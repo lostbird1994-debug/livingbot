@@ -30,6 +30,12 @@ vi.mock("./KnowledgeSection", () => ({
   LoadedMemoryEditor: () => <button type="button">Edit full document</button>,
 }));
 vi.mock("./BotRoleCardEditor", () => ({ BotRoleCardEditor: () => <div>Role editor</div> }));
+vi.mock("./NativeContextDocument", () => ({
+  contextDocumentLabel: (name: string) => name,
+  NativeContextDocument: ({ document }: { document: { excerpt: string } }) => (
+    <pre>{document.excerpt}</pre>
+  ),
+}));
 vi.mock("@livingbot/ui-web", () => ({
   Button: ({
     variant: _variant,
@@ -50,6 +56,68 @@ import { LoadedContextPanel } from "./LoadedContextPanel";
 afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+});
+it("shows every fixed block, including the skill directory, with the native aggregate count", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.preview.mockResolvedValue({
+    nativeContext: {
+      engine: "openclaw",
+      documents: [
+        {
+          path: "/synthetic/AGENTS.md",
+          name: "AGENTS.md",
+          scope: "bot",
+          excerpt: "Loaded document",
+          totalChars: 50,
+          shownChars: 15,
+        },
+      ],
+      budgets: { total: 60000, document: 12000 },
+      fixedContext: {
+        systemPrompt: "All system rules and native environment",
+        skillsPrompt: "NATIVE-SKILL-CATALOG",
+        tools: "NATIVE-TOOL-DEFINITIONS",
+        prependContext: "FIXED-PREFIX",
+        appendContext: "FIXED-SUFFIX",
+        alwaysLoadedChars: 40,
+        toolDefinitionsChars: 35,
+      },
+    },
+    scratchpad: "",
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  try {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <LoadedContextPanel botId="bot" />
+        </QueryClientProvider>,
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(container.textContent).toContain("当前配置下每轮常驻系统提示 · 40 字符");
+    expect(container.textContent).toContain("对话内容和附件不计入此数");
+    for (const content of [
+      "NATIVE-SKILL-CATALOG",
+      "All system rules and native environment",
+      "NATIVE-TOOL-DEFINITIONS",
+      "FIXED-PREFIX",
+      "FIXED-SUFFIX",
+      "Loaded document",
+      "15 / 50 字符",
+      "未计入常驻提示",
+      "系统提示内含",
+    ])
+      expect(container.textContent).toContain(content);
+    expect(container.textContent).not.toContain("仅统计工作区文档");
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
 });
 it("shows actual capped excerpts and distinguishes the directory from automatically loaded text", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

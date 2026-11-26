@@ -110,7 +110,7 @@ test("Bot creation registers the native workspace once and archive retains its p
   } finally { await api.close(); service.detach(); store.close(); }
 });
 
-async function fixture(capabilityProvider?: CapabilityProvider, nativeToolToken?: string, workspaceRoot?: string, memoryProvider?: MemoryProvider, connections?: ServiceConnections, routineProvider?: RoutineProvider, nativeContextPreview?: (agentId: string) => Promise<NativeContextPreview>) {
+async function fixture(capabilityProvider?: CapabilityProvider, nativeToolToken?: string, workspaceRoot?: string, memoryProvider?: MemoryProvider, connections?: ServiceConnections, routineProvider?: RoutineProvider, nativeContextPreview?: (agentId: string, sessionKey?: string) => Promise<NativeContextPreview>) {
   const store = new WorkbenchStore(":memory:");
   const bot = store.createBot({ name: "Example Bot" });
   const conversation = store.privateConversation(bot.id);
@@ -356,6 +356,11 @@ test("loaded context is authenticated, Bot-scoped and returned from the native p
     agentId: "native-example",
     workspace: "/synthetic/workspaces/native-example",
     budgets: { document: 12000, total: 60000 },
+    fixedContext: {
+      systemPrompt: "native system rules", skillsPrompt: "native skill catalog",
+      tools: "[]", prependContext: "", appendContext: "", alwaysLoadedChars: 21,
+      toolDefinitionsChars: 2,
+    },
     documents: [{
       path: "/synthetic/workspaces/native-example/AGENTS.md",
       name: "AGENTS.md",
@@ -367,8 +372,10 @@ test("loaded context is authenticated, Bot-scoped and returned from the native p
     }],
   };
   let previewedAgentId: string | undefined;
-  const preview = async (agentId: string) => {
+  let previewedSessionKey: string | undefined;
+  const preview = async (agentId: string, sessionKey?: string) => {
     previewedAgentId = agentId;
+    previewedSessionKey = sessionKey;
     return nativeContext;
   };
   const f = await fixture(undefined, undefined, undefined, undefined, undefined, undefined, preview);
@@ -379,6 +386,7 @@ test("loaded context is authenticated, Bot-scoped and returned from the native p
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { nativeContext, scratchpad: "" });
     assert.equal(previewedAgentId, f.bot.agentId);
+    assert.equal(previewedSessionKey, f.store.engineSessionKey(f.conversation.id, f.bot.id));
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 

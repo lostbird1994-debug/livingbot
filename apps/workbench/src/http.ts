@@ -55,7 +55,7 @@ type ApiOptions = {
   modelSettings?: Pick<OpenClawModelSettings, "read" | "save"> & Partial<Pick<OpenClawModelSettings, "discover">>;
   botWorkspaces?: Workspaces;
   agentRegistration?: AgentRegistration;
-  nativeContextPreview?: (agentId: string) => Promise<NativeContextPreview>;
+  nativeContextPreview?: (agentId: string, sessionKey?: string) => Promise<NativeContextPreview>;
   /** The gateway's own configuration, for the model the turn names run on. */
   kernelConfigPath: string;
 };
@@ -1211,8 +1211,11 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!options.nativeContextPreview) throw new HttpFailure(503, "OpenClaw context preview is unavailable");
       const bot = store.get<Bot>("bots", decodeURIComponent(loadedContext[1]!));
       if (!bot || bot.archivedAt !== undefined) throw new HttpFailure(404, "Bot not found");
+      const conversation = store.list<Conversation>("conversations", -1)
+        .find(item => item.kind === "private" && item.botIds.includes(bot.id));
       const [nativeContext, scratchpad] = await Promise.all([
-        options.nativeContextPreview(bot.agentId),
+        options.nativeContextPreview(bot.agentId, conversation
+          ? store.engineSessionKey(conversation.id, bot.id) : undefined),
         Promise.resolve(store.listScratchpad(bot.id).map((item) =>
           [item.title, item.notes].filter(Boolean).join("\n")).join("\n\n")),
       ]);

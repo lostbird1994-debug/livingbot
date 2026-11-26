@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { buildKernelConfig, newGatewayToken } from "../../../packages/kernel-runtime/src/config.ts";
 import { discoverLocalEmbeddings, stopLocalEmbeddings, warmLocalEmbeddings } from "./local-embeddings.ts";
 import type { ModelConnection } from "../../../packages/kernel-runtime/src/config.ts";
-import { runtimePaths, preparePaths } from "../../../packages/kernel-runtime/src/paths.ts";
+import { runtimePaths, preparePaths, runtimeEnvironment } from "../../../packages/kernel-runtime/src/paths.ts";
 import { KernelRuntime } from "../../../packages/kernel-runtime/src/runtime.ts";
 import { createOpenClawPeer } from "../../../packages/kernel-runtime/src/sdk-peer.ts";
 import { OpenClawCapabilities } from "../../../packages/kernel-runtime/src/capabilities.ts";
@@ -27,7 +27,7 @@ import { ServiceAuthorizations } from "../../../packages/workbench/src/service-a
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
 import { Files } from "../../../packages/workbench/src/files.ts";
 import { createWorkbenchApi } from "./http.ts";
-import { previewOpenClawContext } from "../../../packages/kernel-runtime/src/context-preview.ts";
+import { previewOpenClawFixedContext } from "../../../packages/kernel-runtime/src/context-preview.ts";
 import { SUPER_ADMIN_AGENT_ID } from "../../../packages/workbench/src/system-policy.ts";
 import { SystemSettings } from "./system-settings.ts";
 
@@ -199,12 +199,16 @@ export async function launchWorkbench(options: {
     marketplace,
     botWorkspaces: workspaces, agentRegistration: new OpenClawAgents(kernel),
     kernelConfigPath: paths.config,
-    nativeContextPreview: async (agentId) => previewOpenClawContext({
-      kernelEntry: options.kernelEntry,
-      config: JSON.parse(await readFile(paths.config, "utf8")) as Record<string, any>,
-      agentId,
-      workspace: join(paths.workspaces, agentId),
-    }),
+    nativeContextPreview: async (agentId, sessionKey = `agent:${agentId}:explicit:livingbot-context-preview`) => {
+      const hookResult = await kernel.request<Record<string, unknown>>(
+        "livingbot.context.hooks", { agentId, sessionKey },
+      );
+      return previewOpenClawFixedContext({
+        agentId, sessionKey, hookResult, kernelEntry: options.kernelEntry,
+        nodeExecutable: options.nodeExecutable, environment: runtimeEnvironment(paths),
+        config: JSON.parse(await readFile(paths.config, "utf8")),
+      });
+    },
   });
   // Declared outside the block so the failure path can stop a warmed child too.
   let warmed: Awaited<ReturnType<typeof warmLocalEmbeddings>> | undefined;

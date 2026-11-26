@@ -862,6 +862,17 @@ export const appContract = {
             agentId: z.string(),
             workspace: z.string(),
             budgets: z.object({ document: z.number(), total: z.number() }),
+            fixedContext: z
+              .object({
+                systemPrompt: z.string(),
+                skillsPrompt: z.string(),
+                tools: z.string(),
+                prependContext: z.string(),
+                appendContext: z.string(),
+                alwaysLoadedChars: z.number(),
+                toolDefinitionsChars: z.number(),
+              })
+              .optional(),
             documents: z.array(
               z.object({
                 path: z.string(),

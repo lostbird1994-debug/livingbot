@@ -6,9 +6,9 @@ import { ChevronRight, RotateCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSpaceQueries } from "../lib/query";
 import { errorText } from "../lib/user-error";
-import { NativeContextDocument, contextDocumentLabel } from "./NativeContextDocument";
 import { BotRoleCardEditor } from "./BotRoleCardEditor";
 import { KnowledgeSection, LoadedMemoryEditor } from "./KnowledgeSection";
+import { contextDocumentLabel, NativeContextDocument } from "./NativeContextDocument";
 
 const characters = (text: string) => Array.from(text).length;
 const textClass =
@@ -26,9 +26,14 @@ function Content({
   return (
     <details className="group/context-document rounded-xl border border-border/70 bg-card px-4 py-3 shadow-xs">
       <summary className="flex cursor-pointer list-none items-start gap-2 text-sm font-medium leading-relaxed text-foreground [&::-webkit-details-marker]:hidden">
-        <ChevronRight aria-hidden="true" className="mt-1 size-3.5 shrink-0 transition-transform group-open/context-document:rotate-90" />
+        <ChevronRight
+          aria-hidden="true"
+          className="mt-1 size-3.5 shrink-0 transition-transform group-open/context-document:rotate-90"
+        />
         <span className="min-w-0 flex-1 break-words">{title}</span>
-        {detail ? <span className="pt-0.5 text-xs font-normal text-muted-foreground">{detail}</span> : null}
+        {detail ? (
+          <span className="pt-0.5 text-xs font-normal text-muted-foreground">{detail}</span>
+        ) : null}
       </summary>
       {children}
     </details>
@@ -70,26 +75,75 @@ export function LoadedContextPanel({
   if (!data) return null;
   if (data.nativeContext) {
     const native = data.nativeContext;
-    const total = native.documents.reduce((sum, doc) => sum + doc.shownChars, 0);
+    const fixed = native.fixedContext;
+    const total = fixed?.alwaysLoadedChars;
     return (
       <div className="space-y-5" data-testid="loaded-context-panel">
         <div className="flex items-center justify-between gap-2">
           <div>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              下轮工作区文档预览 · {total.toLocaleString()} / {native.budgets.total.toLocaleString()} 字符
+              {fixed
+                ? `当前配置下每轮常驻系统提示 · ${total?.toLocaleString()} 字符`
+                : `工作区文档预览 · ${native.documents
+                    .reduce((sum, doc) => sum + doc.shownChars, 0)
+                    .toLocaleString()} 字符`}
             </p>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              仅统计工作区文档；不含系统提示、工具目录、对话历史或本轮消息。
-            </p>
+            {fixed ? (
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                技能目录和工作区文档已包含在系统提示中；工具清单、对话内容和附件不计入此数。
+              </p>
+            ) : null}
           </div>
-          <Button variant="ghost" size="icon-sm" disabled={query.isFetching}
-            aria-label={t`Refresh loaded context`} onClick={() => void query.refetch()}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={query.isFetching}
+            aria-label={t`Refresh loaded context`}
+            onClick={() => void query.refetch()}
+          >
             <RotateCw className="size-4" />
           </Button>
         </div>
-        {query.isError ? <p role="alert" className="text-xs text-destructive">刷新失败，当前显示上次预览。</p> : null}
-        {(["bot", "user"] as const).map(scope => {
-          const documents = native.documents.filter(doc => doc.scope === scope);
+        {query.isError ? (
+          <p role="alert" className="text-xs text-destructive">
+            刷新失败，当前显示上次预览。
+          </p>
+        ) : null}
+        {fixed ? (
+          <section className="space-y-2">
+            <SectionHeading variant="label">运行时常驻上下文</SectionHeading>
+            <Content
+              title="技能目录（系统提示内含）"
+              detail={`${fixed.skillsPrompt.length.toLocaleString()} 字符`}
+            >
+              <pre className={textClass}>{fixed.skillsPrompt || "暂无技能目录"}</pre>
+            </Content>
+            <Content
+              title="完整系统提示"
+              detail={`${fixed.systemPrompt.length.toLocaleString()} 字符`}
+            >
+              <pre className={textClass}>{fixed.systemPrompt}</pre>
+            </Content>
+            <Content
+              title="预览中的工具定义（未计入常驻提示）"
+              detail={`${fixed.toolDefinitionsChars.toLocaleString()} 字符，紧凑格式`}
+            >
+              <pre className={textClass}>{fixed.tools}</pre>
+            </Content>
+            {fixed.prependContext ? (
+              <Content title="本次预览前置上下文（不保证每轮相同）">
+                <pre className={textClass}>{fixed.prependContext}</pre>
+              </Content>
+            ) : null}
+            {fixed.appendContext ? (
+              <Content title="本次预览追加上下文（不保证每轮相同）">
+                <pre className={textClass}>{fixed.appendContext}</pre>
+              </Content>
+            ) : null}
+          </section>
+        ) : null}
+        {(["bot", "user"] as const).map((scope) => {
+          const documents = native.documents.filter((doc) => doc.scope === scope);
           if (!documents.length) return null;
           return (
             <section key={scope} className="space-y-2">
@@ -97,10 +151,21 @@ export function LoadedContextPanel({
                 {scope === "bot" ? "Bot 私有上下文" : "工作区共享上下文"}
               </SectionHeading>
               <div className="space-y-2">
-                {documents.map(doc => (
-                  <Content key={doc.path} title={contextDocumentLabel(doc.name)}
-                    detail={`${doc.totalChars.toLocaleString()} 字符`}>
-                    <NativeContextDocument botId={botId} document={doc} onSaved={() => query.refetch()} />
+                {documents.map((doc) => (
+                  <Content
+                    key={doc.path}
+                    title={contextDocumentLabel(doc.name)}
+                    detail={
+                      doc.shownChars === doc.totalChars
+                        ? `${doc.shownChars.toLocaleString()} 字符`
+                        : `${doc.shownChars.toLocaleString()} / ${doc.totalChars.toLocaleString()} 字符`
+                    }
+                  >
+                    <NativeContextDocument
+                      botId={botId}
+                      document={doc}
+                      onSaved={() => query.refetch()}
+                    />
                   </Content>
                 ))}
               </div>
@@ -126,14 +191,25 @@ export function LoadedContextPanel({
             <SectionHeading variant="label">协作简介</SectionHeading>
             <div className="rounded-xl border border-border/70 bg-card px-4 py-3 shadow-xs">
               {publicProfile}
-              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">其他 Bot 通过这段简介了解你的职责和分工。</p>
+              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                其他 Bot 通过这段简介了解你的职责和分工。
+              </p>
             </div>
           </section>
         ) : null}
         <details className="border-t border-border pt-4">
           <summary className="cursor-pointer text-sm">按需读取的记忆</summary>
-          <p className="mt-2 text-xs text-muted-foreground">memory/ 中的文档由 Bot 按需检索，不会每轮全文加载。</p>
-          <div className="mt-3"><KnowledgeSection botId={botId} excludePaths={native.documents.filter(doc => doc.scope === "bot").map(doc => doc.name)} /></div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            memory/ 中的文档由 Bot 按需检索，不会每轮全文加载。
+          </p>
+          <div className="mt-3">
+            <KnowledgeSection
+              botId={botId}
+              excludePaths={native.documents
+                .filter((doc) => doc.scope === "bot")
+                .map((doc) => doc.name)}
+            />
+          </div>
         </details>
       </div>
     );
