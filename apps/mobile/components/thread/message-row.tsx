@@ -1,22 +1,20 @@
 import { markdownCodeBlocks } from "@livingbot/chat-ui/native";
-import type { BotAvatarSet, LoginFieldInput, MessageReaction } from "@livingbot/contracts";
-import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@livingbot/contracts";
+import type { BotAvatarSet, FeedbackSentiment, LoginFieldInput } from "@livingbot/contracts";
+import { canRateThreadMessage } from "@livingbot/contracts";
 import type { ChildBotBlock, PeerExchange } from "@livingbot/core";
 import { canMarkMessageUnread, isPeerReceiptBlocks, liveMessageComposing } from "@livingbot/core";
 import { appearanceColorScheme } from "@livingbot/ui-tokens";
 import * as Clipboard from "expo-clipboard";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo } from "react";
 import type { GestureResponderEvent, LayoutChangeEvent } from "react-native";
 import { Platform, Text, View } from "react-native";
-import Animated, { useReducedMotion, ZoomIn } from "react-native-reanimated";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api";
 import { blockText, copyableMobileMessageText, selectableMobileMessageText } from "../../lib/api";
 import type { MobileArtifactTarget } from "../../lib/artifact-open";
-import { canDoubleTapReact } from "../../lib/double-tap";
 import { useI18n } from "../../lib/i18n";
 import { presentMessageActionSheet } from "../../lib/message-action-sheet";
-import { buildMessageContextMenu, messageMenuReaction } from "../../lib/message-context-menu";
-import { messageHasInlineControls, quotableMessageSegments } from "../../lib/message-presentation";
+import { buildMessageContextMenu } from "../../lib/message-context-menu";
+import { quotableMessageSegments } from "../../lib/message-presentation";
 import { messageRowLayout } from "../../lib/message-row-layout";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native";
 import { selectableTextFromMarkdown } from "../../lib/selectable-text";
@@ -43,7 +41,7 @@ export type MessageRowActions = {
   quote: (message: MobileMessage) => void;
   select: (text: string) => void;
   speak: (message: MobileMessage) => void;
-  react: (message: MobileMessage, reaction: MessageReaction) => Promise<boolean>;
+  rate: (message: MobileMessage, sentiment: FeedbackSentiment) => Promise<boolean>;
   markUnread: (message: MobileMessage) => void;
   answer: (
     message: MobileMessage,
@@ -83,8 +81,6 @@ type MessageRowProps = {
   markedUnread: boolean;
   replyAuthor: string;
   replyFallbackText?: string;
-  waitingForUser: boolean;
-  messageReactions?: ReadonlyMap<MessageReaction, number>;
   mentions?: readonly ChildBotBlock[];
   /** The adjacent receipts represented by this peer line. */
   peerExchange?: PeerExchange;
@@ -120,9 +116,7 @@ export const MessageRow = memo(function MessageRow({
   markedUnread,
   replyAuthor,
   replyFallbackText,
-  messageReactions,
   mentions,
-  waitingForUser,
   peerExchange,
   activityBotId,
   activityColor,
@@ -153,27 +147,17 @@ export const MessageRow = memo(function MessageRow({
         : undefined,
     [actions, message.id, enableJump, index],
   );
-  const [optimisticLike, setOptimisticLike] = useState(false);
-  const likeInFlight = useRef(false);
-  const reducedMotion = useReducedMotion();
-  const hasLike = messageReactions?.has("👍") ?? false;
-  useEffect(() => {
-    if (hasLike) setOptimisticLike(false);
-  }, [hasLike]);
-  const displayedReactions = new Map(messageReactions);
-  if (optimisticLike && !hasLike) displayedReactions.set("👍", 1);
-  const { actionProps, menu, onMenuAction, likeMessage } = useMemo<{
+  const { actionProps, menu, onMenuAction } = useMemo<{
     actionProps: MessageActionProps;
     menu: ReturnType<typeof buildMessageContextMenu>;
     onMenuAction: (id: string) => void;
-    likeMessage?: () => void;
   }>(() => {
     const messageText = selectableMobileMessageText(message);
     const includeQuote =
       !readOnly &&
       !message.id.startsWith("progress:") &&
       quotableMessageSegments(message.role, message.blocks).length > 0;
-    const includeReact = !readOnly && canReactToThreadMessage(message);
+    const includeRate = !readOnly && canRateThreadMessage(message);
     // The call already reads replies aloud; a second voice would talk over it.
     const includeSpeak = message.role === "bot" && !onCall && Boolean(blockText(message));
     const includeSelect = messageText.trim().length > 0;
@@ -190,7 +174,7 @@ export const MessageRow = memo(function MessageRow({
       const text = copyableMobileMessageText(message);
       if (text) void Clipboard.setStringAsync(text).catch(() => undefined);
     };
-    const react = (reaction: MessageReaction) => actions.react(message, reaction);
+    const rate = (sentiment: FeedbackSentiment) => actions.rate(message, sentiment);
     const markUnread = () => actions.markUnread(message);
     // VoiceOver reads the bubble as one element and can't reach a code block's copy button.
     const codeBlocks = message.role === "user" ? [] : markdownCodeBlocks(blockText(message));
@@ -203,20 +187,20 @@ export const MessageRow = memo(function MessageRow({
         ? [{ name: "unread", text: t("Mark as unread"), onPress: markUnread }]
         : []),
       ...(includeQuote ? [{ name: "quote", text: t("Quote"), onPress: quote }] : []),
-      ...(includeReact
+      ...(includeRate
         ? [
             {
-              name: "react",
-              text: t("React"),
+              name: "rate",
+              text: t("Rate reply"),
               onPress: () =>
                 presentMessageActionSheet({
                   cancel: t("Cancel"),
                   more: t("More"),
                   colorScheme,
-                  actions: MESSAGE_REACTIONS.map((emoji) => ({
-                    text: emoji,
-                    onPress: () => react(emoji),
-                  })),
+                  actions: [
+                    { text: t("Helpful"), onPress: () => rate("up") },
+                    { text: t("Not helpful"), onPress: () => rate("down") },
+                  ],
                 }),
             },
           ]
@@ -232,17 +216,16 @@ export const MessageRow = memo(function MessageRow({
       labels: {
         reply: t("Reply"),
         copy: t("Copy"),
-        react: t("React"),
+        rate: t("Rate reply"),
         quote: t("Quote"),
         speak: t("Speak message"),
         select: t("Select text"),
         unread: t("Mark as unread"),
       },
-      reactions: MESSAGE_REACTIONS,
       include: {
         reply: !readOnly,
         quote: includeQuote,
-        react: includeReact,
+        rate: includeRate,
         speak: includeSpeak,
         select: includeSelect,
         unread: includeUnread,
@@ -251,9 +234,7 @@ export const MessageRow = memo(function MessageRow({
     const openSheet = (event: GestureResponderEvent) =>
       presentMessageMenu({
         anchor: { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY },
-        reactions: includeReact
-          ? MESSAGE_REACTIONS.map((emoji) => ({ emoji, onPress: () => react(emoji) }))
-          : [],
+        reactions: [],
         groups: [
           [
             ...(!readOnly
@@ -314,26 +295,7 @@ export const MessageRow = memo(function MessageRow({
       });
     return {
       menu,
-      likeMessage: canDoubleTapReact(includeReact, message.blocks, waitingForUser)
-        ? () => {
-            if (hasLike || optimisticLike || likeInFlight.current) return;
-            likeInFlight.current = true;
-            setOptimisticLike(true);
-            void react("👍")
-              .then((success) => {
-                if (!success) setOptimisticLike(false);
-              })
-              .finally(() => {
-                likeInFlight.current = false;
-              });
-          }
-        : undefined,
       onMenuAction: (id) => {
-        const reaction = messageMenuReaction(id);
-        if (reaction && (MESSAGE_REACTIONS as readonly string[]).includes(reaction)) {
-          react(reaction as MessageReaction);
-          return;
-        }
         if (id === "reply") reply();
         if (id === "copy") copy();
         if (id === "quote") quote();
@@ -352,19 +314,7 @@ export const MessageRow = memo(function MessageRow({
         },
       },
     };
-  }, [
-    message,
-    actions,
-    markedUnread,
-    readOnly,
-    onCall,
-    colorScheme,
-    t,
-    locale,
-    waitingForUser,
-    hasLike,
-    optimisticLike,
-  ]);
+  }, [message, actions, markedUnread, readOnly, onCall, colorScheme, t, locale]);
   const botResponse = message.role === "bot" && !isPeerReceiptBlocks(message.blocks);
   const senderId = message.botId ?? bubbleBotId;
   const sender =
@@ -460,7 +410,6 @@ export const MessageRow = memo(function MessageRow({
             colorScheme={colorScheme}
             onAction={onMenuAction}
             onLongPress={actionProps.onLongPress}
-            onDoubleTap={messageHasInlineControls(message.blocks) ? undefined : likeMessage}
           >
             <ThreadReadOnlyContext.Provider value={readOnly}>
               <MessageBubble
@@ -483,45 +432,11 @@ export const MessageRow = memo(function MessageRow({
                 peerExchange={peerExchange}
                 onOpenPeerChat={actions.openPeerChat}
                 actionProps={actionProps}
-                doubleTapSurface={Boolean(likeMessage)}
                 onHelperToggle={actions.helperToggle}
                 userBubble={userBubble}
               />
             </ThreadReadOnlyContext.Provider>
           </MessageContextMenu>
-          {displayedReactions.size > 0 ? (
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: 4,
-                marginTop: 4,
-                justifyContent: message.role === "user" ? "flex-end" : "flex-start",
-              }}
-            >
-              {[...displayedReactions].map(([emoji, count]) => (
-                <Animated.Text
-                  entering={
-                    emoji === "👍" && optimisticLike && !reducedMotion
-                      ? ZoomIn.duration(150).withInitialValues({ transform: [{ scale: 0.9 }] })
-                      : undefined
-                  }
-                  key={emoji}
-                  style={{
-                    color: tokens.foreground,
-                    backgroundColor: tokens.muted,
-                    borderRadius: 16,
-                    paddingHorizontal: 8,
-                    paddingVertical: 2,
-                    fontSize: 13,
-                  }}
-                >
-                  {emoji}
-                  {count > 1 ? ` ${count}` : ""}
-                </Animated.Text>
-              ))}
-            </View>
-          ) : null}
         </View>
       </View>
     </View>

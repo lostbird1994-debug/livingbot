@@ -1,7 +1,7 @@
 export const messageMenuSymbols = [
   "reply",
   "copy",
-  "react",
+  "rate",
   "quote",
   "speak",
   "select",
@@ -18,27 +18,15 @@ export type MessageMenuEntry = {
   subactions?: MessageMenuEntry[];
 };
 
-const reactionPrefix = "reaction:";
-
-export function messageMenuReactionId(reaction: string): string {
-  return `${reactionPrefix}${reaction}`;
-}
-
-export function messageMenuReaction(id: string): string | null {
-  return id.startsWith(reactionPrefix) ? id.slice(reactionPrefix.length) : null;
-}
-
 export function buildMessageContextMenu({
   labels,
-  reactions,
   include,
 }: {
   labels: Record<MessageMenuSymbol, string>;
-  reactions: readonly string[];
   include: {
     reply?: boolean;
     quote: boolean;
-    react: boolean;
+    rate: boolean;
     speak: boolean;
     select: boolean;
     unread?: boolean;
@@ -53,17 +41,7 @@ export function buildMessageContextMenu({
     ...(include.reply !== false ? [entry("reply", labels.reply)] : []),
     ...(include.unread ? [entry("unread", labels.unread)] : []),
     entry("copy", labels.copy),
-    ...(include.react
-      ? [
-          {
-            ...entry("react", labels.react),
-            subactions: reactions.map((reaction) => ({
-              id: messageMenuReactionId(reaction),
-              title: reaction,
-            })),
-          },
-        ]
-      : []),
+    ...(include.rate ? [entry("rate", labels.rate)] : []),
     ...(secondary.length > 0
       ? [
           {

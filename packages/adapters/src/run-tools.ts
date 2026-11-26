@@ -142,7 +142,7 @@ async function dispatchTool(
     "stop_job",
     "read_loaded_context",
     "widget_guidelines",
-    "show_widget",
+    "show_figure",
     "visual_guidelines",
     "show_visual",
     "read_file",

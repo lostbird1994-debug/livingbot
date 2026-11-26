@@ -10,6 +10,7 @@ export type NativeContextPreview = {
   fixedContext?: {
     systemPrompt: string;
     skillsPrompt: string;
+    skillCatalog?: Array<{ name: string; description: string; location: string }>;
     tools: string;
     prependContext: string;
     appendContext: string;

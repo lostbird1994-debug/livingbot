@@ -726,8 +726,6 @@ function productMessage(
     ...(message.clientNonce ? { clientNonce: message.clientNonce } : {}),
     role: message.role === "assistant" ? "bot" : message.role,
     blocks,
-    // A reaction is a user message that answers another one: the original transcript
-    // renders it under its target and hides the bubble, so the link has to survive.
     ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
     ...(message.replyQuote ? { replyQuote: message.replyQuote } : {}),
     ...(message.turnTitle ? { turnTitle: message.turnTitle } : {}),
@@ -1154,6 +1152,13 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     if (!body.botId) throw new Error("缺少 Bot 标识");
     return request(connection, `/api/bots/${encodeURIComponent(body.botId)}/loaded-context`);
   }
+  if (path === "memory.updateContextDocument") {
+    const body = input as { botId: string; scope: "bot" | "user"; name: string; content: string; expectedContent: string };
+    if (!body.botId) throw new Error("缺少 Bot 标识");
+    return request(connection, `/api/bots/${encodeURIComponent(body.botId)}/context-document`, {
+      method: "POST", body: JSON.stringify(body),
+    });
+  }
   if (path === "usage.thread") {
     const body = (input ?? {}) as ThreadTargetInput;
     const target = await resolveTarget(connection, body);
@@ -1286,22 +1291,19 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     });
     return { ok: true };
   }
-  if (path === "threads.react") {
+  if (path === "threads.feedback") {
     const body = (input ?? {}) as ThreadTargetInput & {
-      messageId?: string; reaction?: string; clientNonce?: string;
+      messageId?: string; sentiment?: string; reasons?: string[]; note?: string;
     };
-    const target = await resolveTarget(connection, body);
     const messageId = String(body.messageId ?? "");
-    const reaction = String(body.reaction ?? "");
-    if (!messageId || !reaction) throw new Error("缺少消息或表情");
-    // The service writes the emoji reply under its target in one step; a retried
-    // click reuses the nonce and resolves to the same row.
-    await request<unknown>(connection, `/api/messages/${encodeURIComponent(messageId)}/reactions`, {
+    const sentiment = String(body.sentiment ?? "");
+    if (!messageId || !sentiment) throw new Error("缺少消息或评价");
+    await request<unknown>(connection, `/api/messages/${encodeURIComponent(messageId)}/feedback`, {
       method: "POST",
       body: JSON.stringify({
-        emoji: reaction,
-        clientNonce: body.clientNonce ?? crypto.randomUUID(),
-        conversationId: target.conversationId,
+        sentiment,
+        reasons: body.reasons ?? [],
+        ...(body.note ? { note: body.note } : {}),
       }),
     });
     return { ok: true };

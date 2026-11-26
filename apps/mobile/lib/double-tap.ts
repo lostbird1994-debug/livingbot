@@ -49,16 +49,3 @@ export function createDoubleTapDetector() {
     },
   };
 }
-
-export function canDoubleTapReact(
-  includeReact: boolean,
-  blocks: readonly { kind: string }[],
-  waitingForUser: boolean,
-) {
-  return (
-    includeReact &&
-    !waitingForUser &&
-    blocks.length > 0 &&
-    blocks.every((block) => ["text", "image", "file", "chart"].includes(block.kind))
-  );
-}

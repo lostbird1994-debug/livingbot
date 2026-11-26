@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import type { RoutineProvider } from "../../../packages/kernel-runtime/src/routines.ts";
+import type { StoredFeedback } from "../../../packages/workbench/src/contracts.ts";
 import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { WorkbenchService } from "../../../packages/workbench/src/service.ts";
 import { createWorkbenchApi } from "./http.ts";
@@ -105,26 +106,31 @@ test("a read lands on the message boundary that exists and says what was unread"
   } finally { await f.server.close(); f.service.detach(); f.store.close(); }
 });
 
-test("a reaction keeps the emoji the user chose and a retry adds no second reply", async () => {
+test("a verdict replaces the earlier one and never appends a reply", async () => {
   const f = await api();
   try {
-    const [target] = addMessages(f.store, f.conversation.id, 1);
-    const input = { emoji: "❤️", clientNonce: "reaction-nonce" };
-    const first = await f.post(`/api/messages/${target}/reactions`, input);
+    const [, botReply] = addMessages(f.store, f.conversation.id, 2);
+    const before = f.store.messages(f.conversation.id).length;
+
+    const first = await f.post(`/api/messages/${botReply}/feedback`, { sentiment: "up" });
     assert.equal(first.status, 200);
-    const retry = await f.post(`/api/messages/${target}/reactions`, input);
-    assert.equal(retry.status, 200);
+    const rated = f.store.get<StoredFeedback>("feedback", `feedback:${botReply}`)!;
+    assert.equal(rated.messageId, botReply);
+    assert.equal(rated.sentiment, "up");
+    assert.deepEqual(rated.reasons, []);
+    assert.equal(rated.note, undefined);
 
-    const replies = f.store.messages(f.conversation.id)
-      .filter((message) => message.replyToMessageId === target);
-    assert.equal(replies.length, 1);
-    assert.equal(replies[0]!.role, "user");
-    assert.deepEqual(replies[0]!.blocks, [{ id: replies[0]!.blocks[0]!.id, kind: "text", text: "❤️" }]);
-
-    // A different emoji is its own reply, not a rewrite of the first.
-    await f.post(`/api/messages/${target}/reactions`, { emoji: "👍", clientNonce: "another-nonce" });
-    assert.equal(f.store.messages(f.conversation.id)
-      .filter((message) => message.replyToMessageId === target).length, 2);
+    // A change of mind replaces the verdict instead of stacking a second row.
+    const changed = await f.post(`/api/messages/${botReply}/feedback`, {
+      sentiment: "down", reasons: ["vague_answer"], note: "没给数字",
+    });
+    assert.equal(changed.status, 200);
+    const stored = f.store.get<StoredFeedback>("feedback", `feedback:${botReply}`)!;
+    assert.equal(stored.sentiment, "down");
+    assert.deepEqual(stored.reasons, ["vague_answer"]);
+    assert.equal(stored.note, "没给数字");
+    // A verdict is audit data: the transcript keeps exactly the rows it had.
+    assert.equal(f.store.messages(f.conversation.id).length, before);
   } finally { await f.server.close(); f.service.detach(); f.store.close(); }
 });
 

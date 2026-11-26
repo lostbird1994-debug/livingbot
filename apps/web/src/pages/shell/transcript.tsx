@@ -1,11 +1,6 @@
 import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
-import type {
-  BotAvatarSet,
-  LoginFieldInput,
-  MessageReaction,
-  ThreadMessage,
-} from "@livingbot/contracts";
+import type { BotAvatarSet, LoginFieldInput, ThreadMessage } from "@livingbot/contracts";
 import type { ChildBotBlock, FoldedTranscript } from "@livingbot/core";
 import {
   expandPeerReplies,
@@ -15,12 +10,11 @@ import {
   liveMessageComposing,
   peerExchangeLines,
   projectBotMentions,
-  projectMessageReactions,
   timeSeparatorIds,
   unreadDividerMessageId,
   voiceChatHoldsMessage,
 } from "@livingbot/core";
-import { Button, cn, Spinner } from "@livingbot/ui-web";
+import { Button, Spinner } from "@livingbot/ui-web";
 import { ArrowDown } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
@@ -37,19 +31,20 @@ import { WorkingIndicator } from "../../components/ai/CollaborationMarker";
 import { VoiceChatCard } from "../../components/call/VoiceChatCard";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { mergeLiveProgress } from "../../lib/live-progress-merge";
+import type { MessageFeedbackHandler } from "../../lib/message-feedback";
 import { quoteDraftForSelection } from "../../lib/quote-selection";
 import { messageHasVisibleBlocks } from "../../lib/tool-activity-view";
 import { CHAT_COLUMN_PADDING } from "../../lib/transcript-layout";
 import { transcriptIsNearEnd, transcriptMovedDown } from "../../lib/transcript-scroll";
-import { chatTurns } from "../../lib/turn-titles";
 import { useTurnRailPreference } from "../../lib/turn-rail-preference";
+import { chatTurns } from "../../lib/turn-titles";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import { previewMessageText } from "./chat-shared";
 import type { ImportSetupTarget } from "./import-setup-card";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
-import { useTranscriptResize } from "./use-transcript-resize";
 import { TurnRail } from "./turn-rail";
+import { useTranscriptResize } from "./use-transcript-resize";
 
 /** User messages stay compact; Bot responses use the available transcript width. */
 export function bubbleFrameWidth(role: ThreadMessage["role"]) {
@@ -82,7 +77,7 @@ export const Transcript = memo(function Transcript({
   onMarkUnread,
   markedUnreadMessageId,
   onQuote,
-  onReact,
+  onFeedback,
   onJumpToMessage,
   onOpenPeerMessages,
   memberName,
@@ -130,7 +125,7 @@ export const Transcript = memo(function Transcript({
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnreadMessageId?: string;
   onQuote: (message: ThreadMessage, quote: string) => void;
-  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onFeedback: MessageFeedbackHandler;
   onJumpToMessage: (messageId: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
   memberName?: (botId: string | undefined) => string | undefined;
@@ -210,11 +205,7 @@ export const Transcript = memo(function Transcript({
       onJumpToMessage(mentionViewRef.current.foldedInto.get(messageId) ?? messageId),
     [onJumpToMessage],
   );
-  const reactionView = useMemo(
-    () => projectMessageReactions(mentionView.visibleMessages),
-    [mentionView],
-  );
-  const visibleReceipts = reactionView.visibleMessages.filter((message) =>
+  const visibleReceipts = mentionView.visibleMessages.filter((message) =>
     messageHasVisibleBlocks(message.blocks, showToolActivity),
   );
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
@@ -517,7 +508,12 @@ export const Transcript = memo(function Transcript({
   return (
     <div className="relative flex min-h-0 flex-1">
       {turnRail.enabled && turns.length > 0 ? (
-        <TurnRail turns={turns} activeId={activeTurnId} onJump={jumpToTurn} visibleCount={turnRail.count} />
+        <TurnRail
+          turns={turns}
+          activeId={activeTurnId}
+          onJump={jumpToTurn}
+          visibleCount={turnRail.count}
+        />
       ) : null}
       <div
         ref={scrollRef}
@@ -568,9 +564,9 @@ export const Transcript = memo(function Transcript({
             overflowAnchor: "none",
             ...(userBubble
               ? {
-                "--chat-user": userBubble.background,
-                "--chat-user-foreground": userBubble.foreground,
-              }
+                  "--chat-user": userBubble.background,
+                  "--chat-user-foreground": userBubble.foreground,
+                }
               : {}),
           } as CSSProperties
         }
@@ -588,7 +584,7 @@ export const Transcript = memo(function Transcript({
             {t`Load earlier messages`}
           </Button>
         ) : null}
-        {groupVoiceChats(reactionView.visibleMessages, { inlineVoiceMode: true }).map((item) => {
+        {groupVoiceChats(visibleReceipts, { inlineVoiceMode: true }).map((item) => {
           if (item.kind === "voiceChat") {
             return (
               <div key={item.key}>
@@ -616,7 +612,6 @@ export const Transcript = memo(function Transcript({
           const message = item.message;
           if (!messageHasVisibleBlocks(message.blocks, showToolActivity)) return null;
           const peerReceipt = isPeerReceiptBlocks(message.blocks);
-          const messageReactions = reactionView.reactions.get(message.id);
           return (
             <Fragment key={message.id}>
               {separatorIds.has(message.id) ? (
@@ -688,29 +683,10 @@ export const Transcript = memo(function Transcript({
                       active={message.id === activeBotMessageId}
                       onReply={onReply}
                       onMarkUnread={onMarkUnread}
-                      onReact={onReact}
+                      onFeedback={onFeedback}
                     />
                   </div>
                 </div>
-                {!peerReceipt && messageReactions ? (
-                  <div
-                    data-testid="message-reactions"
-                    className={cn(
-                      "mt-1 flex flex-wrap gap-1",
-                      message.role === "user" && "justify-end",
-                    )}
-                  >
-                    {[...messageReactions].map(([emoji, count]) => (
-                      <span
-                        key={emoji}
-                        className="rounded-full border border-border bg-muted px-2 py-0.5 text-xs"
-                      >
-                        {emoji}
-                        {count > 1 ? ` ${count}` : ""}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
               </div>
             </Fragment>
           );

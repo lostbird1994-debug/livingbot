@@ -6,7 +6,7 @@ export type AbilityDisplay = {
   description: string;
   originalName: string;
   type: "技能" | "应用连接" | "工具";
-  origin: "系统内置" | "自行添加";
+  origin: "系统内置" | "自行添加" | "WorkBuddy";
 };
 
 // Display copy reviewed against the local OpenClaw skill manifests.
@@ -123,6 +123,16 @@ const tools: Readonly<Record<string, DisplayCopy>> = {
   end_call: ["结束通话", "结束当前语音通话"],
 };
 
+// 从 WorkBuddy 移植到本地办公资源包（local/office-runtime）的技能。
+// 显式名单：只用于列表展示的名称与来源标识，不影响能力本身是否可用。
+const workbuddySkills: Readonly<Record<string, DisplayCopy>> = {
+  "local-office-tables": ["本地表格", "读取、分析、清洗或生成本地电子表格"],
+  "local-office-documents": ["本地 Word 文档", "创建、排版和精确修改本地 DOCX"],
+  "local-office-html": ["本地 HTML", "生成文档 HTML、离线报告与交互看板"],
+  "local-office-pdf": ["本地 PDF 阅读", "读取和理解本地 PDF 的文字、表格与图片页"],
+  "local-office-pptx": ["本地 PowerPoint 阅读", "读懂本地 PPT 的分页文字、结构与备注"],
+};
+
 const addedBrands: Readonly<Record<string, DisplayCopy>> = {
   "livingbot-ima": ["腾讯 IMA 知识库", "搜索和使用腾讯 IMA 知识库内容"],
   "tencent-ima": ["腾讯 IMA 知识库", "搜索和使用腾讯 IMA 知识库内容"],
@@ -197,9 +207,15 @@ export function abilityDisplay(ability: Ability): AbilityDisplay {
     !brand &&
     !sources.some((source) => addedSources.has(source)) &&
     (native.bundled === true || builtinSources.has(source));
-  const origin = builtin ? "系统内置" : "自行添加";
+  const origin: AbilityDisplay["origin"] = Object.hasOwn(workbuddySkills, key)
+    ? "WorkBuddy"
+    : builtin
+      ? "系统内置"
+      : "自行添加";
   const catalog = type === "技能" ? skills : type === "工具" ? tools : undefined;
-  const known = catalog && Object.hasOwn(catalog, key) ? catalog[key] : undefined;
+  const known =
+    (catalog && Object.hasOwn(catalog, key) ? catalog[key] : undefined) ??
+    (Object.hasOwn(workbuddySkills, key) ? workbuddySkills[key] : undefined);
   const chineseName = hasChinese(ability.name)
     ? text(ability.name)
     : hasChinese(originalName)

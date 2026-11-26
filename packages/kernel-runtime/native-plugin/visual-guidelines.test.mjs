@@ -15,6 +15,7 @@ test("visual guide protocol accepts arrays, encoded arrays and module lists with
 test("native diagram guidance works offline without private guide resources", async () => {
   let tool;
   registerVisualGuidelines({
+    on() {},
     registerTool(value) {
       tool = value;
     },
@@ -25,4 +26,20 @@ test("native diagram guidance works offline without private guide resources", as
   assert.equal(payload.type, "visualizer_read_me_result");
   assert.equal(payload.content, await visualGuidelines(["diagram"]));
   assert.ok(payload.content.length > 100);
+});
+
+test("visualization decision guidance is added to every prompt build", async () => {
+  let buildPrompt;
+  registerVisualGuidelines({
+    on(event, handler) {
+      if (event === "before_prompt_build") buildPrompt = handler;
+    },
+    registerTool() {},
+  });
+
+  const result = await buildPrompt();
+  assert.match(result.appendSystemContext, /介绍、讲解或理解一个主题/);
+  assert.match(result.appendSystemContext, /不要硬画/);
+  assert.match(result.appendSystemContext, /show_figure/);
+  assert.match(result.appendSystemContext, /原生 show_widget/);
 });

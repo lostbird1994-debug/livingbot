@@ -189,15 +189,15 @@ test("Bot actions sit below the document, user actions stay beside the bubble, a
   const toolbar = parentRow.getByTestId("message-hover-actions");
   await expect(toolbar.getByRole("button", { name: "Reply" })).toBeVisible();
   await expect(toolbar.getByRole("button", { name: "More" })).toBeVisible();
-  const react = toolbar.getByRole("button", { name: "React" });
-  await expect(react).toBeVisible();
+  const rateDown = toolbar.getByRole("button", { name: "Not helpful" });
+  await expect(rateDown).toBeVisible();
   await expect
     .poll(async () => {
       const mutedColor = await toolbar
         .getByRole("button", { name: "More" })
         .evaluate((el) => getComputedStyle(el).color);
-      const reactionColor = await react.evaluate((el) => getComputedStyle(el).color);
-      return reactionColor === mutedColor;
+      const rateColor = await rateDown.evaluate((el) => getComputedStyle(el).color);
+      return rateColor === mutedColor;
     })
     .toBe(true);
 
@@ -279,25 +279,16 @@ test("Bot actions sit below the document, user actions stay beside the bubble, a
   });
   await testInfo.attach("message-hover-toolbar", { contentType: "image/png", path: hoverPath });
 
-  await react.click();
-  for (const emoji of ["👍", "👎", "❤️", "😂", "🎉", "😮"]) {
-    await expect(page.getByRole("button", { name: emoji, exact: true })).toBeVisible();
-  }
-  await captureScreenshot(page, testInfo, "message-reaction-picker");
-  await page.getByRole("button", { name: "❤️", exact: true }).click();
-  await expect(parentRow.getByTestId("message-reactions")).toHaveText("❤️");
-  await parentRow.hover();
-  await react.click();
-  await page.getByRole("button", { name: "👍", exact: true }).click();
-  await expect(parentRow.getByTestId("message-reactions")).toContainText("👍");
-  await parentRow.hover();
-  await react.click();
-  await page.getByRole("button", { name: "❤️", exact: true }).click();
-  await expect(parentRow.getByTestId("message-reactions")).toContainText("❤️ 2");
-  await captureScreenshot(page, testInfo, "message-multiple-reactions");
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(parentRow.getByTestId("message-reactions")).toContainText("❤️ 2");
-  await expect(parentRow.getByTestId("message-reactions")).toContainText("👍");
+  // A verdict is audit data: it never writes a transcript bubble, so the row count must
+  // stay the same while the button records the reader's answer.
+  const rowsBeforeVerdict = await transcript.locator("[data-message-id]").count();
+  await rateDown.click();
+  await expect(page.getByRole("button", { name: "Wrong code", exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "message-feedback-panel");
+  await page.getByRole("button", { name: "Wrong code", exact: true }).click();
+  await page.getByRole("button", { name: "Submit feedback", exact: true }).click();
+  await expect(rateDown).toHaveAttribute("aria-pressed", "true");
+  await expect(transcript.locator("[data-message-id]")).toHaveCount(rowsBeforeVerdict);
 
   await parentRow.hover();
   await toolbar.getByRole("button", { name: "More" }).click();
@@ -348,7 +339,6 @@ test("Bot actions sit below the document, user actions stay beside the bubble, a
   await page.setViewportSize({ width: 1280, height: 812 });
   await expectHeaderAboveHoveredRow(page, testInfo, parentRow);
 });
-
 test("a message with an attachment centers hover actions on its text bubble", async ({
   page,
 }, testInfo) => {
@@ -394,7 +384,6 @@ test("a message with an attachment centers hover actions on its text bubble", as
     .toBeLessThan(2);
   await captureScreenshot(page, testInfo, "message-attachment-actions-desktop");
 });
-
 test.describe("touch message actions", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
@@ -427,14 +416,11 @@ test.describe("touch message actions", () => {
     expect(railBox!.x - bubbleBox!.x).toBeLessThan(8);
     await expectNoTouchSideGutter(row.getByTestId("message-bubble-frame"));
     await captureScreenshot(page, testInfo, "message-actions-touch-row");
-    await rail.getByRole("button", { name: "React", exact: true }).tap();
-    await expect(page.getByRole("button", { name: "🎉", exact: true })).toBeVisible();
-    await captureScreenshot(page, testInfo, "message-reaction-picker-touch");
-    await page.getByRole("button", { name: "🎉", exact: true }).tap();
-    await expect(row.getByTestId("message-reactions")).toHaveText("🎉");
-    await rail.getByRole("button", { name: "React", exact: true }).tap();
-    await page.getByRole("button", { name: "🎉", exact: true }).tap();
-    await expect(row.getByTestId("message-reactions")).toHaveText("🎉 2");
+    await rail.getByRole("button", { name: "Helpful", exact: true }).tap();
+    await expect(rail.getByRole("button", { name: "Helpful", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await rail.getByRole("button", { name: "More" }).tap();
     await expect(page.getByRole("menuitem", { name: "Copy" })).toBeVisible();
     await expect(page.getByRole("menu")).toBeVisible();
@@ -452,54 +438,3 @@ test.describe("touch message actions", () => {
   });
 });
 
-test("a reaction receipt refreshes live work and exposes Stop", async ({ page }, testInfo) => {
-  await signup(page, `reaction-work-${Date.now()}@livingbot.test`, "password12", "Reaction Work");
-  await completeOnboarding(page);
-  await expect(page.getByText("What do you want me on first?", { exact: true })).toBeVisible({
-    timeout: 20_000,
-  });
-  await page.getByRole("button", { name: /Day-to-day work/ }).click();
-  const botText = page.getByText(/Got it\./);
-  await expect(botText).toBeVisible({ timeout: 20_000 });
-  const row = page
-    .getByTestId("transcript")
-    .locator("[data-message-id]")
-    .filter({ has: botText })
-    .first();
-  const botId = activeBotId(page);
-  let reacted = false;
-  // No run events are emitted: the receipt alone must refresh the active state.
-  await page.route("**/rpc/threads/react", async (route) => {
-    reacted = true;
-    await route.fulfill({ json: { json: { ok: true, runIds: ["reaction-run"] } } });
-  });
-  await page.route("**/rpc/threads/get", async (route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    if (reacted) {
-      const run = {
-        id: "reaction-run",
-        botId,
-        threadId: body.json.threadId,
-        taskId: "reaction-task",
-        status: "running",
-        trigger: "reaction",
-        routineId: null,
-        modelProvider: null,
-        modelId: null,
-        error: null,
-        startedAt: new Date().toISOString(),
-        completedAt: null,
-        createdAt: new Date().toISOString(),
-      };
-      body.json.run = run;
-      body.json.activeRuns = [run];
-    }
-    await route.fulfill({ response, json: body });
-  });
-  const rail = await revealHoverRail(row);
-  await rail.getByRole("button", { name: "React" }).click();
-  await page.getByRole("button", { name: "🎉", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-  await captureScreenshot(page, testInfo, "reaction-run-working");
-});

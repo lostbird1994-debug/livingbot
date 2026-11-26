@@ -19,6 +19,19 @@ function ability(nativeName: string, patch: Partial<Ability> = {}): Ability {
 }
 
 describe("abilityDisplay", () => {
+  it("marks skills ported from WorkBuddy with their own origin", () => {
+    const item = ability("local-office-pdf", { source: "workspace" });
+    const shown = abilityDisplay(item);
+    expect(shown.origin).toBe("WorkBuddy");
+    expect(shown.name).toBe("本地 PDF 阅读");
+    expect(shown.type).toBe("技能");
+  });
+
+  it("does not label an unknown extra skill as WorkBuddy", () => {
+    const item = ability("some-other-skill", { source: "workspace" });
+    expect(abilityDisplay(item).origin).toBe("自行添加");
+  });
+
   it("uses native identity rather than a translated label and preserves detail data", () => {
     const item = ability("apple-notes", { name: "Upstream label" });
     const before = structuredClone(item);

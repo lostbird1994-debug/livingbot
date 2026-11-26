@@ -532,8 +532,12 @@ export const ThreadMessageSchema = z.object({
 });
 export type ThreadMessage = z.infer<typeof ThreadMessageSchema>;
 
-export function canReactToThreadMessage(message: Pick<ThreadMessage, "id" | "blocks">): boolean {
+/** Only what a bot actually said, and what was persisted, can be audited. */
+export function canRateThreadMessage(
+  message: Pick<ThreadMessage, "id" | "role" | "blocks">,
+): boolean {
   return (
+    message.role === "bot" &&
     !message.id.startsWith("progress:") &&
     !message.id.startsWith("subagent:") &&
     !message.blocks.some((block) => block.kind === "channel_message")

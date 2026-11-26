@@ -102,7 +102,6 @@ export function registerBotHealth(api, target, token) {
                       properties: {
                         steps: { type: "array", minItems: 1, items: { type: "string" } },
                         limitation: { type: "string" },
-                        diagram: { type: "string", description: "Optional Mermaid source explaining a complex relationship or workflow." },
                         illustration: {
                           type: "object",
                           additionalProperties: false,

@@ -163,7 +163,7 @@ import { MemoryOrganizationChangeSchema } from "./memory-organization.js";
 import { ModelHeadersSchema } from "./model-headers.js";
 import { ModelRoleSchema, ModelRoleUpdateSchema, ModelRoleViewSchema } from "./model-roles.js";
 import { PaymentWalletStatusSchema } from "./payments.js";
-import { MessageReactionSchema } from "./reactions.js";
+import { MessageFeedbackInputSchema } from "./feedback.js";
 import { RoutineWatchSchema } from "./routine-watch.js";
 import {
   ROUTINE_HISTORY_PAGE_SIZE,
@@ -649,15 +649,13 @@ export const appContract = {
     sendWithRoutines: oc
       .input(threadSendWithRoutinesInput)
       .output(z.object({ routineRunIds: z.array(Id), send: threadSendOutput.optional() })),
-    react: oc
-      .input(
-        threadTarget.safeExtend({
-          messageId: Id,
-          reaction: MessageReactionSchema,
-          clientNonce: z.string().min(1).max(200),
-        }),
-      )
-      .output(z.object({ ok: z.literal(true), runIds: z.array(Id).optional() })),
+    /**
+     * A quality verdict on one bot message. It writes no message and starts no turn: the row
+     * is audit evidence a reviewer reads later.
+     */
+    feedback: oc
+      .input(threadTarget.safeExtend(MessageFeedbackInputSchema.shape))
+      .output(z.object({ ok: z.literal(true) })),
     stop: oc.input(threadTarget).output(
       z.object({
         ok: z.literal(true),
@@ -866,6 +864,11 @@ export const appContract = {
               .object({
                 systemPrompt: z.string(),
                 skillsPrompt: z.string(),
+                skillCatalog: z.array(z.object({
+                  name: z.string(),
+                  description: z.string(),
+                  location: z.string(),
+                })).optional(),
                 tools: z.string(),
                 prependContext: z.string(),
                 appendContext: z.string(),

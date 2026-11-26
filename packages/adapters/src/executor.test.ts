@@ -34,7 +34,7 @@ import {
 import { createRunWorkspaceCheckpoint } from "./run-lifecycle.js";
 import { isTerminalModelSetupError } from "./run-model.js";
 import { runNotificationsEnabled } from "./run-notifications.js";
-import { REACTION_SILENT_REPLY_GUIDANCE } from "./run-replies.js";
+import { ROUTINE_SILENT_REPLY_GUIDANCE } from "./run-replies.js";
 import { offeredFleetTools, selectBuiltinToolsForRun } from "./run-tool-selection.js";
 import { historyMyChatsAllowed } from "./run-tools-memory.js";
 import {
@@ -1656,10 +1656,10 @@ describe("userTurnInstructions", () => {
     expect(text).not.toContain("search_memory");
   });
 
-  it("keeps the reaction silence rule when message_user is off", () => {
+  it("keeps the routine silence rule when message_user is off", () => {
     const text = userTurnInstructions({
       ...base,
-      replyGuidance: REACTION_SILENT_REPLY_GUIDANCE,
+      replyGuidance: ROUTINE_SILENT_REPLY_GUIDANCE,
       groupContext: undefined,
       messagingContext: undefined,
       redactedMemoryContext: undefined,
@@ -1674,8 +1674,8 @@ describe("userTurnInstructions", () => {
     })
       .filter(Boolean)
       .join("\n");
-    expect(text).toContain("The user reacted with an emoji to your message.");
-    expect(text).toContain("must be exactly NO_RESPONSE.");
+    expect(text).toContain("must be exactly NO_RESPONSE");
+    expect(text).toContain("no surrounding prose");
     expect(text).not.toContain("message_user");
   });
 
@@ -1960,23 +1960,17 @@ describe("createRunExecutor", () => {
     });
   });
 
-  it("keeps the current reaction out of history because its target is supplied in the prompt", () => {
+  it("keeps a reply in history, because nothing is supplied out of band anymore", () => {
     const messages = [
       { id: "parent", role: "assistant", content: "Proceed?" },
-      {
-        id: "reaction",
-        role: "user",
-        content: "User reacted with 👍 to <reaction_target>Proceed?</reaction_target>",
-      },
+      { id: "reply", role: "user", content: "Replying to: Proceed?" },
     ];
+    // Reactions used to be stripped from history because the prompt carried the emoji once.
+    // A plain reply stays: the turn reads it like any other latest message.
     expect(
-      threadContextForRun(
-        "reaction",
-        { messages, summary: null, historyCompactedUpToSeq: null },
-        false,
-        "reaction",
-      ).messages,
-    ).toEqual([messages[0]]);
+      threadContextForRun("user", { messages, summary: null, historyCompactedUpToSeq: null }, false)
+        .messages,
+    ).toEqual(messages);
   });
 
   it("gives scheduled routines the same thread context as a chat turn", () => {

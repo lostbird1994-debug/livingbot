@@ -75,9 +75,9 @@ import { rightPanelStorageKey } from "../lib/right-panel-state";
 import { createSpaceRpc, selectedSpaceId, selectSpace } from "../lib/rpc";
 import { markShellReady, useSpaceEpoch } from "../lib/space-switch";
 import { activeThreadRuns, workingThreadRunIds } from "../lib/thread-events";
-import { useTurnTitleBackfill } from "../lib/turn-title-backfill";
-import { useTurnRailPreference } from "../lib/turn-rail-preference";
 import { getToolActivityEnabled, subscribeToolActivity } from "../lib/tool-activity-preference";
+import { useTurnRailPreference } from "../lib/turn-rail-preference";
+import { useTurnTitleBackfill } from "../lib/turn-title-backfill";
 import type { AppearancePreference } from "../lib/ui-appearance";
 import {
   APPEARANCE_PREFERENCES,
@@ -1032,78 +1032,78 @@ function SpaceShell() {
         <HostComputerPrompt initialMe={bootstrapMe ?? undefined} onMeUpdated={setBootstrapMe} />
       ) : null}
       <ShellSidebar
-          workspaceView={view}
-          settingsOpen={settingsOpen}
-          onWorkspaceNavigate={openWorkspace}
-          isMobile={isMobileSidebar}
-          mobileOpen={mobileSidebarOpen}
-          setMobileOpen={setMobileSidebarOpen}
-          density={botsSidebarDensity}
-          collapsed={botsSidebarCollapsed}
-          mini={miniSidebar}
-          setCollapsedPref={setBotsSidebarCollapsedPref}
-          createMenuOpen={createMenuOpen}
-          setCreateMenuOpen={setCreateMenuOpen}
-          search={search}
-          bots={bots}
-          setPanel={setPanel}
-          navigate={navigate}
-          setNewSpaceOpen={dialogs.setNewSpaceOpen}
-          setCreateBotOpen={dialogs.setCreateBotOpen}
-          roster={
-            <SidebarRoster
-              mini={miniSidebar}
-              sidebarGroups={sidebarGroups}
-              collapsedSidebarSections={collapsedSidebarSections}
-              bootstrapMe={bootstrapMe}
-              botSections={botSections}
-              spaces={spaces}
-              rosterDropKey={rosterDrop.rosterDropKey}
-              setRosterDropKey={rosterDrop.setRosterDropKey}
-              rosterDropAction={rosterDrop.rosterDropAction}
-              applyRosterDrop={rosterDrop.applyRosterDrop}
-              openSpaceChat={openSpaceChat}
-              spaceMenuAnchor={dialogs.spaceMenuAnchor}
-              setSpaceMenu={dialogs.setSpaceMenu}
-              setRenameSectionTarget={dialogs.setRenameSectionTarget}
-              setDeleteSectionTarget={dialogs.setDeleteSectionTarget}
-              toggleSidebarSection={toggleSidebarSection}
-              inGroup={inGroup}
-              active={active}
-              activeGroup={activeGroup}
-              botsSidebarDensity={botsSidebarDensity}
-              dismissedRunErrorIds={composer.dismissedRunErrorIds}
-              displayedRunError={composer.displayedRunError}
-              draggedBotId={rosterDrop.draggedBotId}
-              setDraggedBotId={rosterDrop.setDraggedBotId}
-              botMenu={botMenu}
-              setBotMenu={setBotMenu}
-              reorderRosterBot={roster.reorderRosterBot}
-              activeSnapshot={activeSnapshot}
-              botMenuContent={botMenuContent}
-            />
-          }
-          archived={
-            <ArchivedChats
-              archivedBots={archivedBots}
-              archivedGroups={archivedGroups}
-              showSpaceSearch={search.showSpaceSearch}
-              rpc={rpc}
-              refreshBots={refreshBots}
-              setDeleteTarget={dialogs.setDeleteTarget}
-              setDeleteGroupTarget={dialogs.setDeleteGroupTarget}
-            />
-          }
-          footerLogos={footerLogos}
-          user={session.data?.user}
-          ticketBoardEnabled={Boolean(bootstrapMe?.ticketBoardEnabled)}
-          navLinks={desktopBridge() ? [] : (bootstrapMe?.navLinks ?? [])}
-          openSettings={openSettings}
-          openIntegrations={() =>
-            localConnected() ? openWorkspace("abilities") : setOverlay({ kind: "integrations" })
-          }
-          openSkills={() => setOverlay({ kind: "skills" })}
-        />
+        workspaceView={view}
+        settingsOpen={settingsOpen}
+        onWorkspaceNavigate={openWorkspace}
+        isMobile={isMobileSidebar}
+        mobileOpen={mobileSidebarOpen}
+        setMobileOpen={setMobileSidebarOpen}
+        density={botsSidebarDensity}
+        collapsed={botsSidebarCollapsed}
+        mini={miniSidebar}
+        setCollapsedPref={setBotsSidebarCollapsedPref}
+        createMenuOpen={createMenuOpen}
+        setCreateMenuOpen={setCreateMenuOpen}
+        search={search}
+        bots={bots}
+        setPanel={setPanel}
+        navigate={navigate}
+        setNewSpaceOpen={dialogs.setNewSpaceOpen}
+        setCreateBotOpen={dialogs.setCreateBotOpen}
+        roster={
+          <SidebarRoster
+            mini={miniSidebar}
+            sidebarGroups={sidebarGroups}
+            collapsedSidebarSections={collapsedSidebarSections}
+            bootstrapMe={bootstrapMe}
+            botSections={botSections}
+            spaces={spaces}
+            rosterDropKey={rosterDrop.rosterDropKey}
+            setRosterDropKey={rosterDrop.setRosterDropKey}
+            rosterDropAction={rosterDrop.rosterDropAction}
+            applyRosterDrop={rosterDrop.applyRosterDrop}
+            openSpaceChat={openSpaceChat}
+            spaceMenuAnchor={dialogs.spaceMenuAnchor}
+            setSpaceMenu={dialogs.setSpaceMenu}
+            setRenameSectionTarget={dialogs.setRenameSectionTarget}
+            setDeleteSectionTarget={dialogs.setDeleteSectionTarget}
+            toggleSidebarSection={toggleSidebarSection}
+            inGroup={inGroup}
+            active={active}
+            activeGroup={activeGroup}
+            botsSidebarDensity={botsSidebarDensity}
+            dismissedRunErrorIds={composer.dismissedRunErrorIds}
+            displayedRunError={composer.displayedRunError}
+            draggedBotId={rosterDrop.draggedBotId}
+            setDraggedBotId={rosterDrop.setDraggedBotId}
+            botMenu={botMenu}
+            setBotMenu={setBotMenu}
+            reorderRosterBot={roster.reorderRosterBot}
+            activeSnapshot={activeSnapshot}
+            botMenuContent={botMenuContent}
+          />
+        }
+        archived={
+          <ArchivedChats
+            archivedBots={archivedBots}
+            archivedGroups={archivedGroups}
+            showSpaceSearch={search.showSpaceSearch}
+            rpc={rpc}
+            refreshBots={refreshBots}
+            setDeleteTarget={dialogs.setDeleteTarget}
+            setDeleteGroupTarget={dialogs.setDeleteGroupTarget}
+          />
+        }
+        footerLogos={footerLogos}
+        user={session.data?.user}
+        ticketBoardEnabled={Boolean(bootstrapMe?.ticketBoardEnabled)}
+        navLinks={desktopBridge() ? [] : (bootstrapMe?.navLinks ?? [])}
+        openSettings={openSettings}
+        openIntegrations={() =>
+          localConnected() ? openWorkspace("abilities") : setOverlay({ kind: "integrations" })
+        }
+        openSkills={() => setOverlay({ kind: "skills" })}
+      />
 
       {/* Keep the composer's z-index inside the chat so phone overlays like the side panel cover it. */}
       {workspaceOpen ? (
@@ -1307,7 +1307,7 @@ function SpaceShell() {
                 onReply={replyToMessage}
                 onMarkUnread={markMessageUnread}
                 onQuote={quoteMessage}
-                onReact={composer.reactToMessage}
+                onFeedback={composer.submitFeedback}
                 onJumpToMessage={jumpToReplyMessage}
                 onOpenPeerMessages={openPeerMessages}
                 memberName={resolveTranscriptMemberName}

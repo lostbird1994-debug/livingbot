@@ -845,7 +845,6 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             historyCompactedUpToSeq: thread.historyCompactedUpToSeq,
           },
           messagingChannelRun,
-          run.sourceMessageId,
         );
         const compactedHistory = selectCompactedHistory({
           messages: threadContext.messages,

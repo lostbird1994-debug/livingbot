@@ -409,9 +409,6 @@ function HealthIssueView({
           </details>
         )}
         {issue.plan?.limitation && <p className="text-warning">{issue.plan.limitation}</p>}
-        {issue.plan?.diagram && (
-          <ChatMarkdown>{`\`\`\`mermaid\n${issue.plan.diagram}\n\`\`\``}</ChatMarkdown>
-        )}
         {issue.plan?.illustration && (
           <ChatMarkdown>
             {inlineVisualMarkdown({

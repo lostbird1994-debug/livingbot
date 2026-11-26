@@ -3,6 +3,55 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+// Parse only the native catalog's element structure. Prose and escaped markup
+// outside it never participate in skill discovery.
+export function parseSkillCatalog(prompt = "") {
+  const catalog = /<available_skills>([\s\S]*?)<\/available_skills>/u.exec(prompt)?.[1];
+  if (!catalog) return [];
+  const root = { name: "available_skills", text: "", children: [] };
+  const stack = [root];
+  for (const token of catalog.match(/<[^>]*>|[^<]+/gu) ?? []) {
+    if (!token.startsWith("<")) {
+      stack.at(-1).text += token;
+      continue;
+    }
+    const tag = /^<(\/?)([a-z_]+)>$/u.exec(token);
+    if (!tag) return [];
+    if (tag[1]) {
+      if (stack.length === 1 || stack.at(-1).name !== tag[2]) return [];
+      stack.pop();
+    } else {
+      const node = { name: tag[2], text: "", children: [] };
+      stack.at(-1).children.push(node);
+      stack.push(node);
+    }
+  }
+  if (stack.length !== 1 || root.text.trim()) return [];
+  const entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+  const decode = (text) => text.replace(
+    /&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/giu,
+    (entity, value) => {
+      if (!value.startsWith("#")) return entities[value] ?? entity;
+      const code = value[1].toLowerCase() === "x"
+        ? Number.parseInt(value.slice(2), 16) : Number(value.slice(1));
+      return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
+        ? String.fromCodePoint(code) : entity;
+    },
+  );
+  return root.children.flatMap((skill) => {
+    if (skill.name !== "skill" || skill.text.trim()) return [];
+    const field = (name) => {
+      const nodes = skill.children.filter((child) => child.name === name);
+      return nodes.length === 1 && nodes[0].children.length === 0
+        ? decode(nodes[0].text) : undefined;
+    };
+    const name = field("name");
+    const location = field("location");
+    const description = field("description") ?? "";
+    return name && location ? [{ name, description, location }] : [];
+  });
+}
+
 // Reuse the pinned engine's /context renderer, not a second prompt template.
 // Its distribution uses content-hashed filenames; select the named-export entry.
 export async function commandRenderer(kernelEntry) {
@@ -80,7 +129,6 @@ export async function commandRenderer(kernelEntry) {
         },
         promptSurface: surface,
         nativeCommandGuidanceLines: promptGuidance({ surface }),
-        reactionGuidance: runtime.reactionGuidance,
         messageToolHints: runtime.messageToolHints,
         runtimeInfo: runtime.runtimeInfo,
         sandboxInfo: { enabled: bundle.sandboxRuntime.sandboxed },
@@ -181,6 +229,7 @@ export async function buildContextPreview({
     fixedContext: {
       systemPrompt,
       skillsPrompt: bundle.skillsPrompt,
+      skillCatalog: parseSkillCatalog(bundle.skillsPrompt),
       tools,
       prependContext,
       appendContext,

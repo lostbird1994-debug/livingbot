@@ -2333,7 +2333,7 @@ describe("answerRunInput", () => {
 });
 
 describe("answerWaitingRunWithTextInTransaction", () => {
-  it.each(["latest", "older", "reaction"])(
+  it.each(["latest", "older"])(
     "composer answers only the latest question; older cards still resume (case=%s)",
     async (scenario) => {
       const latest = scenario !== "older";
@@ -2346,20 +2346,10 @@ describe("answerWaitingRunWithTextInTransaction", () => {
               blocks: [{ kind: "ask", text: "Which city?", status: "pending" }],
             },
           ]),
-          findFirst: vi.fn(async ({ where }: { where: { id?: string; seq?: { lt: number } } }) =>
-            scenario === "reaction" && !where.id && !where.seq
-              ? {
-                  id: "reaction-1",
-                  seq: 3,
-                  role: "user",
-                  replyToMessageId: "message-1",
-                  blocks: [{ kind: "text", text: "❤️" }],
-                }
-              : {
-                  id: where.id || latest ? "message-1" : "newer-message",
-                  blocks: [{ kind: "ask", text: "Which city?", status: "pending" }],
-                },
-          ),
+          findFirst: vi.fn(async ({ where }: { where: { id?: string } }) => ({
+            id: where.id || latest ? "message-1" : "newer-message",
+            blocks: [{ kind: "ask", text: "Which city?", status: "pending" }],
+          })),
           update: vi.fn().mockResolvedValue({ id: "message-1" }),
         },
         run: {
@@ -2411,6 +2401,51 @@ describe("answerWaitingRunWithTextInTransaction", () => {
       );
     },
   );
+
+  it("still answers when a newer message arrived after the reader submitted", async () => {
+    // beforeMessageSeq is the send's own seq: anything at or past it was not on screen when the
+    // reader typed, so the pending ask is still the message they were answering. Only messages
+    // that were already there beforehand make the typed answer ambiguous.
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      message: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: "message-1", blocks: [{ kind: "ask", text: "Which city?", status: "pending" }] },
+        ]),
+        findFirst: vi.fn(async ({ where }: { where: { seq?: { lt: number } } }) => ({
+          id: where.seq ? "message-1" : "newer-message",
+          blocks: [{ kind: "ask", text: "Which city?", status: "pending" }],
+        })),
+        update: vi.fn().mockResolvedValue({ id: "message-1" }),
+      },
+      run: {
+        findFirst: vi.fn().mockResolvedValue({ botId: "bot-2", userId: "user-1" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
+      },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 4 }) },
+      event: {
+        create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
+          ...event(data.seq),
+          type: data.type,
+        })),
+      },
+    };
+
+    const result = await answerWaitingRunWithTextInTransaction(tx as never, {
+      spaceId: "workspace-1",
+      threadId: "thread-1",
+      runId: "run-1",
+      answeredByUserId: "user-1",
+      answer: "Paris",
+      beforeMessageSeq: 4,
+    });
+    expect(result).toMatchObject({ threadId: "thread-1" });
+    expect(tx.message.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { threadId: "thread-1", seq: { lt: 4 } } }),
+    );
+  });
 
   it("leaves approval and secret cards on the dedicated answer path", async () => {
     const tx = {

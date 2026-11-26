@@ -3,6 +3,8 @@ import { registerModelUsage } from "./model-usage.mjs";
 import { registerConnectionCredentials } from "./connection-credentials.mjs";
 import { registerBotHealth } from "./bot-health.mjs";
 import { registerVisualGuidelines } from "./visual-guidelines.mjs";
+import { registerOfficeRouting } from "./office-routing.mjs";
+import { registerContextHooks } from "./context-hooks.mjs";
 
 const configSchema = {
   type: "object", additionalProperties: false, required: ["endpoint", "token"],
@@ -23,7 +25,9 @@ export default definePluginEntry({
   description: "Recall permitted LivingBot conversations with explicit source references.",
   configSchema: buildJsonPluginConfigSchema(configSchema),
   register(api) {
+    registerContextHooks(api);
     registerVisualGuidelines(api);
+    registerOfficeRouting(api);
     const { endpoint, token } = api.pluginConfig;
     const target = new URL(endpoint);
     if (target.protocol !== "http:" || target.hostname !== "127.0.0.1" ||

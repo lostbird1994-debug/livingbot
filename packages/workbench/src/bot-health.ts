@@ -116,7 +116,6 @@ function parseIssues(input: unknown): HealthIssue[] {
       plan: {
         steps,
         ...(plan.limitation ? { limitation: text(plan.limitation, 2000) } : {}),
-        ...(plan.diagram ? { diagram: text(plan.diagram, 12000) } : {}),
         ...(illustration
           ? {
               illustration: {

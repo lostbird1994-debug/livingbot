@@ -402,6 +402,7 @@ model Space {
   browserProfiles             BrowserProfile[]
   artifacts                   Artifact[]
   notificationPreferences     NotificationPreference[]
+  messageFeedback             MessageFeedback[]
   computers                   Computer[]
   computerRuns                ComputerRun[]
   externalEffects             ExternalEffect[]
@@ -824,6 +825,7 @@ model Thread {
   tasks                       Task[]
   runs                        Run[]
   routines                    Routine[]
+  feedback                    MessageFeedback[]
 
   @@index([spaceId])
   @@index([spaceId, userId])
@@ -888,6 +890,7 @@ model Message {
   sourceRuns            Run[]             @relation("RunSourceMessage")
   externalTranscriptFor  ExternalMessage?
   steeringMessages SteeringMessage[]
+  feedback         MessageFeedback[]
   createdAt        DateTime  @default(now())
 
   @@unique([threadId, seq])
@@ -896,6 +899,35 @@ model Message {
   @@index([runId, seq])
   @@index([searchTokens], type: Gin)
   @@map("messages")
+}
+
+/// A human's quality verdict on one bot message. Emoji reactions are conversation;
+/// this is audit evidence read long after the turn, so it lives in its own table.
+model MessageFeedback {
+  id        String   @id @default(cuid())
+  spaceId   String
+  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  threadId  String
+  thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  messageId String
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  /// The bot that wrote the rated message. Kept as data rather than a relation so the
+  /// record outlives the bot it judges.
+  botId     String?
+  userId    String
+  /// "up" or "down".
+  sentiment String
+  /// The reasons the down panel offered; empty for an up vote.
+  reasons   String[] @default([])
+  /// What the reader typed instead of, or in addition to, those reasons.
+  note      String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([messageId, userId])
+  @@index([spaceId, sentiment, createdAt])
+  @@index([botId, createdAt])
+  @@map("message_feedback")
 }
 
 model Event {

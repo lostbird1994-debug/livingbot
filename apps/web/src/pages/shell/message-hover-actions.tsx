@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { MessageReaction, ThreadMessage } from "@livingbot/contracts";
-import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@livingbot/contracts";
+import type { FeedbackReason, FeedbackSentiment, ThreadMessage } from "@livingbot/contracts";
+import { canRateThreadMessage } from "@livingbot/contracts";
 import { canMarkMessageUnread } from "@livingbot/core";
 import {
   DropdownMenu,
@@ -11,10 +11,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@livingbot/ui-web";
-import { Copy, MessageSquareDot, MoreHorizontal, Reply, Smile } from "lucide-react";
+import { Copy, MessageSquareDot, MoreHorizontal, Reply, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../components/MessageHoverMetadata";
+import type { MessageFeedbackHandler } from "../../lib/message-feedback";
 import { copyableMessageText } from "../../lib/message-text";
+import { MessageFeedbackPanel } from "./message-feedback-panel";
 
 export function MessageHoverActions({
   message,
@@ -22,21 +24,36 @@ export function MessageHoverActions({
   onReply,
   onMarkUnread,
   markedUnread = false,
-  onReact,
+  onFeedback,
 }: {
   message: ThreadMessage;
   side: "start" | "end";
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
-  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onFeedback: MessageFeedbackHandler;
 }) {
   const { t } = useLingui();
   const [moreOpen, setMoreOpen] = useState(false);
-  const [reactionsOpen, setReactionsOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [verdict, setVerdict] = useState<FeedbackSentiment | null>(null);
 
   // Streaming progress bubbles keep hover free for selection / stop clicks.
   if (message.id.startsWith("progress:")) return null;
+
+  async function rate(sentiment: FeedbackSentiment, reasons: FeedbackReason[] = [], note = "") {
+    setSubmitting(true);
+    try {
+      // Only a saved verdict becomes the shown one; a failed submit leaves the panel open.
+      if (await onFeedback(message, sentiment, reasons, note)) {
+        setVerdict(sentiment);
+        setFeedbackOpen(false);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   function copyMessage() {
     const text = copyableMessageText(message);
@@ -49,37 +66,43 @@ export function MessageHoverActions({
 
   return (
     <MessageHoverMetadata
-      pinned={moreOpen || reactionsOpen}
+      pinned={moreOpen || feedbackOpen}
       side={side}
       inline={message.role === "bot"}
     >
       <div data-testid="message-hover-actions" className="flex items-center gap-0.5">
-        {canReactToThreadMessage(message) ? (
-          <Popover open={reactionsOpen} onOpenChange={setReactionsOpen}>
-            <PopoverTrigger aria-label={t`React`} className={iconButtonClass}>
-              <Smile size={15} strokeWidth={1.7} />
-            </PopoverTrigger>
-            <PopoverContent
-              align={side === "end" ? "start" : "end"}
-              className="w-auto flex-row gap-0 rounded-2xl p-1.5"
-              aria-label={t`Reactions`}
+        {canRateThreadMessage(message) ? (
+          <>
+            <button
+              type="button"
+              aria-label={t`Helpful`}
+              aria-pressed={verdict === "up"}
+              disabled={submitting}
+              onClick={() => void rate("up")}
+              className={`${iconButtonClass} ${verdict === "up" ? "text-foreground" : ""}`}
             >
-              {MESSAGE_REACTIONS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  aria-label={emoji}
-                  className="grid h-11 w-11 place-items-center rounded-xl text-2xl hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-                  onClick={() => {
-                    setReactionsOpen(false);
-                    void onReact(message, emoji);
-                  }}
-                >
-                  {emoji}
-                </button>
-              ))}
-            </PopoverContent>
-          </Popover>
+              <ThumbsUp size={15} strokeWidth={1.7} />
+            </button>
+            <Popover open={feedbackOpen} onOpenChange={setFeedbackOpen}>
+              <PopoverTrigger
+                aria-label={t`Not helpful`}
+                aria-pressed={verdict === "down"}
+                className={`${iconButtonClass} ${verdict === "down" ? "text-foreground" : ""}`}
+              >
+                <ThumbsDown size={15} strokeWidth={1.7} />
+              </PopoverTrigger>
+              <PopoverContent
+                align={side === "end" ? "start" : "end"}
+                className="w-72 flex-col gap-0 p-3"
+                aria-label={t`Feedback`}
+              >
+                <MessageFeedbackPanel
+                  submitting={submitting}
+                  onSubmit={(reasons, note) => void rate("down", reasons, note)}
+                />
+              </PopoverContent>
+            </Popover>
+          </>
         ) : null}
         <button
           type="button"

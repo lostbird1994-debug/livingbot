@@ -1586,6 +1586,10 @@ msgctxt "email sign-in"
 msgid "Code"
 msgstr "Código"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Code formatting"
+msgstr ""
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Code opacity"
 msgstr ""
@@ -2338,6 +2342,10 @@ msgstr "Não foi possível salvar"
 msgid "Could not save Auto Review"
 msgstr ""
 
+#: src/pages/shell/use-composer-actions.ts
+msgid "Could not save feedback"
+msgstr ""
+
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "Não foi possível salvar o grupo"
@@ -2460,10 +2468,6 @@ msgstr "Não foi possível atualizar o computador"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Could not update name"
 msgstr "Não foi possível atualizar o nome"
-
-#: src/pages/shell/use-composer-actions.ts
-msgid "Could not update reaction"
-msgstr ""
 
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Could not update the default memory scope"
@@ -3238,6 +3242,10 @@ msgstr "Falhou."
 msgid "Failure handling"
 msgstr "Tratamento de falhas"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Feedback"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Fields that mark a change"
 msgstr "Campos que indicam uma alteração"
@@ -3463,6 +3471,10 @@ msgstr "Cabeçalhos"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hear a sample"
 msgstr "Ouvir uma amostra"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Helpful"
+msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hi, this is how I'll sound when I read replies out loud."
@@ -4257,6 +4269,10 @@ msgstr "minutos"
 msgid "Missed call"
 msgstr ""
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Misunderstood my question"
+msgstr ""
+
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Mode"
 msgstr "Modo"
@@ -4678,6 +4694,10 @@ msgstr "Ainda não verificado"
 msgid "Not filled in"
 msgstr ""
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Not helpful"
+msgstr ""
+
 #: src/pages/shell/agent-import.tsx
 msgid "Not imported"
 msgstr "Não importado"
@@ -4710,6 +4730,10 @@ msgstr "Não usado pelo LivingBot"
 #: src/components/McpServerHealthLine.tsx
 msgid "Not working"
 msgstr "Não está funcionando"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Note"
+msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
@@ -4867,6 +4891,10 @@ msgstr "Opcional"
 #: src/pages/McpServersOverlay.tsx
 msgid "Optional header value"
 msgstr "Valor de cabeçalho opcional"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Or describe it in your own words"
+msgstr ""
 
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
@@ -5199,14 +5227,6 @@ msgstr ""
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Ran"
 msgstr ""
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "React"
-msgstr "Reagir"
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Reactions"
-msgstr "Reações"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Read"
@@ -6259,6 +6279,10 @@ msgstr ""
 msgid "Some settings are not imported"
 msgstr "Algumas configurações não são importadas"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Something else"
+msgstr ""
+
 #: src/App.tsx
 #: src/lib/user-error.ts
 msgid "Something went wrong. Try again."
@@ -6391,6 +6415,10 @@ msgstr "Enviar"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Submit a plugin"
+msgstr ""
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Submit feedback"
 msgstr ""
 
 #: src/components/ModelCredits.tsx
@@ -6936,6 +6964,10 @@ msgstr "Reativar som"
 msgid "Unpin"
 msgstr "Desafixar"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Unprofessional"
+msgstr ""
+
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Unsaved changes"
 msgstr ""
@@ -7119,6 +7151,10 @@ msgstr ""
 msgid "Using your API key. Free plan ends {freeUntil}."
 msgstr "Usando sua chave de API. O plano gratuito termina em {freeUntil}."
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Vague or unspecific"
+msgstr ""
+
 #: src/components/LoginFields.tsx
 #: src/components/VaultSettings.tsx
 #: src/pages/McpServersOverlay.tsx
@@ -7287,6 +7323,10 @@ msgstr "O que devolver"
 msgid "What to watch"
 msgstr "O que monitorar"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "What went wrong?"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "When a webhook fires"
 msgstr ""
@@ -7358,6 +7398,14 @@ msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Writing a file"
+msgstr ""
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Wrong code"
+msgstr ""
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Wrong context"
 msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx

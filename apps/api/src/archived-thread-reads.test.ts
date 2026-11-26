@@ -108,10 +108,6 @@ describe("archived thread read authorization", () => {
   it.each([
     ["threads/send", { botId: "bot-1", text: "Cannot send" }],
     [
-      "threads/react",
-      { botId: "bot-1", messageId: "message-1", reaction: "👍", clientNonce: "fixture" },
-    ],
-    [
       "threads/answer",
       { botId: "bot-1", runId: "run-1", messageId: "message-1", answer: "Cannot answer" },
     ],

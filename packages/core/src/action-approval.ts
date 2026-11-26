@@ -3,6 +3,7 @@ import type { ActionApprovalRule as StoredActionApprovalRule } from "@livingbot/
 const APPROVAL_EXEMPT_TOOLS = new Set([
   "widget_guidelines",
   "show_widget",
+  "show_figure",
   "visual_guidelines",
   "show_visual",
   "computer_observe",
@@ -72,6 +73,7 @@ const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
 const UNATTENDED_SAFE_BUILTIN_TOOLS = new Set([
   "widget_guidelines",
   "show_widget",
+  "show_figure",
   "visual_guidelines",
   "show_visual",
   "propose_memory_consolidation",
@@ -232,6 +234,7 @@ export function unattendedTriggerToolRequiresApproval(
 const OWN_STATE_RESULT_TOOLS = new Set([
   "widget_guidelines",
   "show_widget",
+  "show_figure",
   "visual_guidelines",
   "show_visual",
   "propose_memory_consolidation",

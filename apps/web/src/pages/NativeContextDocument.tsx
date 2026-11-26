@@ -32,10 +32,14 @@ export function NativeContextDocument({
   botId,
   document: doc,
   onSaved,
+  expanded = false,
+  onEditingChange,
 }: {
   botId: string;
   document: Document;
   onSaved(): Promise<unknown>;
+  expanded?: boolean;
+  onEditingChange?(editing: boolean): void;
 }) {
   const rpc = useSpaceRpc();
   const [draft, setDraft] = useState<string | null>(null);
@@ -60,6 +64,7 @@ export function NativeContextDocument({
       });
       setSaved({ source: doc.content, content: draft });
       setDraft(null);
+      onEditingChange?.(false);
       await onSaved();
     } catch (cause) {
       setError(errorText(cause));
@@ -72,7 +77,13 @@ export function NativeContextDocument({
       {draft === null ? (
         <>
           <p className="text-xs font-medium text-muted-foreground">完整正文</p>
-          <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 p-3 text-xs leading-relaxed">
+          <pre
+            className={
+              expanded
+                ? "whitespace-pre-wrap break-words font-mono text-[13px] leading-7"
+                : "max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 p-3 text-xs leading-relaxed"
+            }
+          >
             {content || "暂无内容"}
           </pre>
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -83,6 +94,7 @@ export function NativeContextDocument({
                 onClick={() => {
                   setBaseline(content);
                   setDraft(content);
+                  onEditingChange?.(true);
                   setError("");
                 }}
               >
@@ -102,7 +114,8 @@ export function NativeContextDocument({
       ) : (
         <>
           <p className="sticky top-0 z-10 bg-card py-2 text-xs font-medium">
-            正在编辑：{contextDocumentLabel(doc.name)}{doc.scope === "user" ? " · 工作区共享" : ""}
+            正在编辑：{contextDocumentLabel(doc.name)}
+            {doc.scope === "user" ? " · 工作区共享" : ""}
           </p>
           <Textarea
             aria-label={contextDocumentLabel(doc.name)}
@@ -122,6 +135,7 @@ export function NativeContextDocument({
               disabled={busy}
               onClick={() => {
                 setDraft(null);
+                onEditingChange?.(false);
                 setError("");
               }}
             >

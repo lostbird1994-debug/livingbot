@@ -5,7 +5,7 @@ import {
   CreateBotInput,
   CreateGroupInput,
   CreateRoutineInput,
-  canReactToThreadMessage,
+  canRateThreadMessage,
   McpServerConfigInput,
   MessageBlock,
   ModelConnectInputSchema,
@@ -245,16 +245,18 @@ describe("contracts", () => {
     expect(MessageBlock.parse({ kind: "steps", steps })).toEqual({ kind: "steps", steps });
   });
 
-  it("limits reactions to persisted non-channel messages", () => {
+  it("rates only what a bot said, never a reader's own message", () => {
+    const reply = { id: "message-1", blocks: [{ kind: "text" as const, text: "Done" }] };
+    expect(canRateThreadMessage({ ...reply, role: "bot" })).toBe(true);
+    expect(canRateThreadMessage({ ...reply, role: "user" })).toBe(false);
+    // Live progress bubbles are not persisted, so there is no row to attach a verdict to.
+    expect(canRateThreadMessage({ ...reply, id: "progress:run-1", role: "bot" })).toBe(false);
+    // A message relayed from an outside channel is not this bot's own reply.
     expect(
-      canReactToThreadMessage({ id: "message-1", blocks: [{ kind: "text", text: "hi" }] }),
-    ).toBe(true);
-    expect(
-      canReactToThreadMessage({ id: "subagent:agent-1", blocks: [{ kind: "text", text: "hi" }] }),
-    ).toBe(false);
-    expect(
-      canReactToThreadMessage({
+      canRateThreadMessage({
+        ...reply,
         id: "message-2",
+        role: "bot",
         blocks: [
           {
             kind: "channel_message",

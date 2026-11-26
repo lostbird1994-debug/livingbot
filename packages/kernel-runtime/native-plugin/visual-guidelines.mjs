@@ -35,7 +35,7 @@ export async function visualGuidelines(selected) {
 export function registerVisualGuidelines(api) {
   api.on("before_prompt_build", async () => ({
     appendSystemContext:
-      "LivingBot 可视化选择：解释由多个步骤、分支或角色交接构成的流程时，优先主动给出简洁流程图；解释角色之间的消息往来时，优先用时序图。简单问题、用户要求纯文本或当前渠道无法渲染图表时，不要硬画。可用 Mermaid 时输出可渲染的 Mermaid 图，不要把代码块说成已生成的图片；需要创建复杂图表或交互组件前，先按需调用 widget_guidelines 读取对应规范。",
+      "LivingBot 可视化选择：当用户要求介绍、讲解或理解一个主题，或问题涉及多步骤流程、条件分支、系统架构、角色协作或数据关系时，先判断图示是否比纯文字更清楚。需要跟随当前回复展示的解释性图示时，使用 show_figure；需要持续存在、可反复访问的网页或仪表盘小部件时，使用原生 show_widget，并按需读取 widget_guidelines。两者用途不同，不能互相替代。简单事实、用户要求纯文本，或图示不会增加理解时，不要硬画。复杂内容拆成易读的小图，并在图前后用简短文字说明。图示只交付实际渲染的结果，未渲染的源码不是图；不要向用户叙述调用工具或加载规范等内部过程。",
   }));
   api.registerTool(
     {

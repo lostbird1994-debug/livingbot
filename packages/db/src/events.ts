@@ -25,7 +25,6 @@ import {
   isConversationalRun,
   isSecretAskBlock,
   messageBypassesTakeoverWait,
-  messageReaction,
   messagingChannelId,
   normalizeRunError,
   QUEUE_HOLDING_RUN_STATUSES,
@@ -1344,8 +1343,6 @@ export async function eligibleWaitingTextAnswer(
     answeredByUserId: string;
     answer: string;
     beforeMessageSeq?: number;
-    /** Explicit reaction target; composer replies must pass the latest-message check. */
-    messageId?: string;
   },
 ): Promise<string | null> {
   const answer = input.answer.trim();
@@ -1359,28 +1356,17 @@ export async function eligibleWaitingTextAnswer(
     isSecretAskBlock(found.pendingAsk)
   )
     return null;
-  if (input.messageId !== undefined) {
-    if (input.messageId !== found.messageId) return null;
-  } else {
-    // Reactions are projected beneath their target, not new transcript messages.
-    let beforeSeq = input.beforeMessageSeq;
-    while (true) {
-      const latest = await tx.message.findFirst({
-        where: {
-          threadId: input.threadId,
-          ...(beforeSeq === undefined ? {} : { seq: { lt: beforeSeq } }),
-        },
-        orderBy: { seq: "desc" },
-        select: { id: true, seq: true, role: true, blocks: true, replyToMessageId: true },
-      });
-      if (!latest) return null;
-      if (!messageReaction({ ...latest, blocks: latest.blocks as MessageBlock[] })) {
-        if (latest.id !== found.messageId) return null;
-        break;
-      }
-      beforeSeq = latest.seq;
-    }
-  }
+  // The ask stays answerable only while nothing newer arrived: any later message means the
+  // conversation moved on, and a typed answer would land under the wrong turn.
+  const latest = await tx.message.findFirst({
+    where: {
+      threadId: input.threadId,
+      ...(input.beforeMessageSeq === undefined ? {} : { seq: { lt: input.beforeMessageSeq } }),
+    },
+    orderBy: { seq: "desc" },
+    select: { id: true },
+  });
+  if (latest?.id !== found.messageId) return null;
   return found.messageId;
 }
 

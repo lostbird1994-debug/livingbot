@@ -1,46 +1,39 @@
 import { describe, expect, it } from "vitest";
 import type { MessageMenuEntry, MessageMenuSymbol } from "./message-context-menu";
-import { buildMessageContextMenu, messageMenuReaction } from "./message-context-menu";
+import { buildMessageContextMenu } from "./message-context-menu";
 
 const labels: Record<MessageMenuSymbol, string> = {
   reply: "Reply",
   copy: "Copy",
-  react: "React",
+  rate: "Rate reply",
   quote: "Quote",
   speak: "Speak message",
   select: "Select text",
   unread: "Mark as unread",
 };
 
-const reactions = ["👍", "👎", "❤️", "😂", "🎉", "😮"] as const;
-
 function ids(entries: readonly MessageMenuEntry[]): string[] {
   return entries.flatMap((entry) => [entry.id, ...(entry.subactions ? ids(entry.subactions) : [])]);
 }
 
 describe("message context menu", () => {
-  it("leads with reply, copy, and react, then groups the rest inline", () => {
+  it("leads with reply, copy, and rate, then groups the rest inline", () => {
     const menu = buildMessageContextMenu({
       labels,
-      reactions,
-      include: { quote: true, react: true, speak: true, select: true },
+      include: { quote: true, rate: true, speak: true, select: true },
     });
-    expect(menu.map((entry) => entry.id)).toEqual(["reply", "copy", "react", "secondary"]);
-    expect(menu.map((entry) => entry.symbol)).toEqual(["reply", "copy", "react", undefined]);
+    expect(menu.map((entry) => entry.id)).toEqual(["reply", "copy", "rate", "secondary"]);
+    expect(menu.map((entry) => entry.symbol)).toEqual(["reply", "copy", "rate", undefined]);
     const secondary = menu[3]!;
     expect(secondary).toMatchObject({ title: "", displayInline: true });
     expect(secondary.subactions?.map((entry) => entry.id)).toEqual(["quote", "speak", "select"]);
-    expect(
-      menu.find((entry) => entry.id === "react")?.subactions?.map((entry) => entry.title),
-    ).toEqual([...reactions]);
     expect(ids(menu)).not.toContain("cancel");
   });
 
-  it("keeps read-only history copyable without reply, quote, or reaction actions", () => {
+  it("keeps read-only history copyable without reply, quote, or rating actions", () => {
     const menu = buildMessageContextMenu({
       labels,
-      reactions,
-      include: { reply: false, quote: false, react: false, speak: true, select: true },
+      include: { reply: false, quote: false, rate: false, speak: true, select: true },
     });
     expect(ids(menu)).toEqual(["copy", "secondary", "speak", "select"]);
   });
@@ -48,8 +41,7 @@ describe("message context menu", () => {
   it("omits actions the message cannot perform", () => {
     const menu = buildMessageContextMenu({
       labels,
-      reactions,
-      include: { quote: false, react: false, speak: false, select: true },
+      include: { quote: false, rate: false, speak: false, select: true },
     });
     expect(ids(menu)).toEqual(["reply", "copy", "secondary", "select"]);
   });
@@ -57,17 +49,15 @@ describe("message context menu", () => {
   it("drops the inline section when every secondary action is absent", () => {
     const menu = buildMessageContextMenu({
       labels,
-      reactions,
-      include: { quote: false, react: true, speak: false, select: false },
+      include: { quote: false, rate: true, speak: false, select: false },
     });
-    expect(menu.map((entry) => entry.id)).toEqual(["reply", "copy", "react"]);
+    expect(menu.map((entry) => entry.id)).toEqual(["reply", "copy", "rate"]);
   });
 
   it("offers Mark as unread right after Reply, only when asked", () => {
     const menu = buildMessageContextMenu({
       labels,
-      reactions,
-      include: { quote: true, react: false, speak: true, select: true, unread: true },
+      include: { quote: true, rate: false, speak: true, select: true, unread: true },
     });
     expect(menu.map((entry) => [entry.id, entry.title, entry.symbol])).toEqual([
       ["reply", "Reply", "reply"],
@@ -84,15 +74,9 @@ describe("message context menu", () => {
       ids(
         buildMessageContextMenu({
           labels,
-          reactions,
-          include: { quote: false, react: false, speak: false, select: false },
+          include: { quote: false, rate: false, speak: false, select: false },
         }),
       ),
     ).not.toContain("unread");
-  });
-
-  it("reads a reaction id back out of a menu event", () => {
-    expect(messageMenuReaction("reaction:🎉")).toBe("🎉");
-    expect(messageMenuReaction("reply")).toBeNull();
   });
 });

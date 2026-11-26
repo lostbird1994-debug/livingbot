@@ -1586,6 +1586,10 @@ msgctxt "email sign-in"
 msgid "Code"
 msgstr "Code"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Code formatting"
+msgstr "Code formatting"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Code opacity"
 msgstr "Code opacity"
@@ -2338,6 +2342,10 @@ msgstr "Could not save"
 msgid "Could not save Auto Review"
 msgstr "Could not save Auto Review"
 
+#: src/pages/shell/use-composer-actions.ts
+msgid "Could not save feedback"
+msgstr "Could not save feedback"
+
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "Could not save group"
@@ -2460,10 +2468,6 @@ msgstr "Could not update computer"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Could not update name"
 msgstr "Could not update name"
-
-#: src/pages/shell/use-composer-actions.ts
-msgid "Could not update reaction"
-msgstr "Could not update reaction"
 
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Could not update the default memory scope"
@@ -3238,6 +3242,10 @@ msgstr "Failed."
 msgid "Failure handling"
 msgstr "Failure handling"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Feedback"
+msgstr "Feedback"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Fields that mark a change"
 msgstr "Fields that mark a change"
@@ -3463,6 +3471,10 @@ msgstr "Headers"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hear a sample"
 msgstr "Hear a sample"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Helpful"
+msgstr "Helpful"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hi, this is how I'll sound when I read replies out loud."
@@ -4257,6 +4269,10 @@ msgstr "minutes"
 msgid "Missed call"
 msgstr "Missed call"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Misunderstood my question"
+msgstr "Misunderstood my question"
+
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Mode"
 msgstr "Mode"
@@ -4678,6 +4694,10 @@ msgstr "Not checked yet"
 msgid "Not filled in"
 msgstr "Not filled in"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Not helpful"
+msgstr "Not helpful"
+
 #: src/pages/shell/agent-import.tsx
 msgid "Not imported"
 msgstr "Not imported"
@@ -4710,6 +4730,10 @@ msgstr "Not used by LivingBot"
 #: src/components/McpServerHealthLine.tsx
 msgid "Not working"
 msgstr "Not working"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Note"
+msgstr "Note"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
@@ -4867,6 +4891,10 @@ msgstr "Optional"
 #: src/pages/McpServersOverlay.tsx
 msgid "Optional header value"
 msgstr "Optional header value"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Or describe it in your own words"
+msgstr "Or describe it in your own words"
 
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
@@ -5199,14 +5227,6 @@ msgstr "rakazo-shared and IDs starting with bot- are reserved for LivingBot."
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Ran"
 msgstr "Ran"
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "React"
-msgstr "React"
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Reactions"
-msgstr "Reactions"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Read"
@@ -6259,6 +6279,10 @@ msgstr "Some plugins could not be loaded."
 msgid "Some settings are not imported"
 msgstr "Some settings are not imported"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Something else"
+msgstr "Something else"
+
 #: src/App.tsx
 #: src/lib/user-error.ts
 msgid "Something went wrong. Try again."
@@ -6392,6 +6416,10 @@ msgstr "Submit"
 #: src/pages/PluginsOverlay.tsx
 msgid "Submit a plugin"
 msgstr "Submit a plugin"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Submit feedback"
+msgstr "Submit feedback"
 
 #: src/components/ModelCredits.tsx
 #: src/pages/Paywall.tsx
@@ -6936,6 +6964,10 @@ msgstr "Unmute"
 msgid "Unpin"
 msgstr "Unpin"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Unprofessional"
+msgstr "Unprofessional"
+
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Unsaved changes"
 msgstr "Unsaved changes"
@@ -7119,6 +7151,10 @@ msgstr "Using your API key"
 msgid "Using your API key. Free plan ends {freeUntil}."
 msgstr "Using your API key. Free plan ends {freeUntil}."
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Vague or unspecific"
+msgstr "Vague or unspecific"
+
 #: src/components/LoginFields.tsx
 #: src/components/VaultSettings.tsx
 #: src/pages/McpServersOverlay.tsx
@@ -7287,6 +7323,10 @@ msgstr "What to return"
 msgid "What to watch"
 msgstr "What to watch"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "What went wrong?"
+msgstr "What went wrong?"
+
 #: src/pages/RoutineEditor.tsx
 msgid "When a webhook fires"
 msgstr "When a webhook fires"
@@ -7359,6 +7399,14 @@ msgstr "Workspace-shared memory"
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Writing a file"
 msgstr "Writing a file"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Wrong code"
+msgstr "Wrong code"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Wrong context"
+msgstr "Wrong context"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Wrote"

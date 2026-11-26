@@ -1587,8 +1587,8 @@ describe("inline widget delivery", () => {
           title: "Local counter",
           widget_code: '<button onclick="this.textContent=2">1</button>',
         };
-        yield { type: "tool", name: "show_widget", args, executionId: "widget-1" };
-        results.push(await request.executeTool!("show_widget", args, "widget-1"));
+        yield { type: "tool", name: "show_figure", args, executionId: "widget-1" };
+        results.push(await request.executeTool!("show_figure", args, "widget-1"));
         yield { type: "turn" };
         yield { type: "text", text: "After the example." };
         yield { type: "done" };
@@ -1618,14 +1618,14 @@ describe("inline widget delivery", () => {
         request.onReplyPreview?.(before);
         yield { type: "progress", text: before, replyPreview: true };
         await request.executeTool!(
-          "show_widget",
+          "show_figure",
           { title: "First", widget_code: "<div>First</div>" },
           "w1",
         );
         request.onReplyPreview?.(before + middle);
         yield { type: "progress", text: before + middle, replyPreview: true };
         await request.executeTool!(
-          "show_widget",
+          "show_figure",
           { title: "Second", widget_code: "<div>Second</div>" },
           "w2",
         );
@@ -1658,7 +1658,7 @@ describe("inline widget delivery", () => {
           yield { type: "progress", text: before, replyPreview: true };
           if (order === "before") yield { type: "progress", text: before, narration: true };
           await request.executeTool!(
-            "show_widget",
+            "show_figure",
             { title: "First", widget_code: "<div>First</div>" },
             "w1",
           );
@@ -1667,7 +1667,7 @@ describe("inline widget delivery", () => {
           yield { type: "progress", text: before + middle, replyPreview: true };
           if (order === "before") yield { type: "progress", text: middle, narration: true };
           await request.executeTool!(
-            "show_widget",
+            "show_figure",
             { title: "Second", widget_code: "<div>Second</div>" },
             "w2",
           );

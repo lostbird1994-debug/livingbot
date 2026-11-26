@@ -78,7 +78,6 @@ function messageMenu(role: "bot" | "user", blocks: string[], markedUnread = fals
     unreadDivider: false,
     markedUnread,
     replyAuthor: "",
-    waitingForUser: false,
     inGroup: false,
     columnWidth: 400,
     enableJump: false,

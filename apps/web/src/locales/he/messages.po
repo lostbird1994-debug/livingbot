@@ -1586,6 +1586,10 @@ msgctxt "email sign-in"
 msgid "Code"
 msgstr "קוד"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Code formatting"
+msgstr ""
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Code opacity"
 msgstr ""
@@ -2338,6 +2342,10 @@ msgstr "השמירה נכשלה"
 msgid "Could not save Auto Review"
 msgstr "לא ניתן לשמור את Auto Review"
 
+#: src/pages/shell/use-composer-actions.ts
+msgid "Could not save feedback"
+msgstr ""
+
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "לא ניתן לשמור את הקבוצה"
@@ -2460,10 +2468,6 @@ msgstr "לא ניתן לעדכן את המחשב"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Could not update name"
 msgstr "לא ניתן לעדכן את השם"
-
-#: src/pages/shell/use-composer-actions.ts
-msgid "Could not update reaction"
-msgstr "לא ניתן לעדכן את האמוג׳י"
 
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Could not update the default memory scope"
@@ -3238,6 +3242,10 @@ msgstr "נכשל."
 msgid "Failure handling"
 msgstr "טיפול בכשלים"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Feedback"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Fields that mark a change"
 msgstr ""
@@ -3463,6 +3471,10 @@ msgstr "Headers"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hear a sample"
 msgstr "השמעת דוגמה"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Helpful"
+msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hi, this is how I'll sound when I read replies out loud."
@@ -4257,6 +4269,10 @@ msgstr "דקות"
 msgid "Missed call"
 msgstr ""
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Misunderstood my question"
+msgstr ""
+
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Mode"
 msgstr "מצב"
@@ -4678,6 +4694,10 @@ msgstr "טרם נבדק"
 msgid "Not filled in"
 msgstr ""
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Not helpful"
+msgstr ""
+
 #: src/pages/shell/agent-import.tsx
 msgid "Not imported"
 msgstr "לא יובא"
@@ -4710,6 +4730,10 @@ msgstr "לא בשימוש ב-LivingBot"
 #: src/components/McpServerHealthLine.tsx
 msgid "Not working"
 msgstr "לא עובד"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Note"
+msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
@@ -4867,6 +4891,10 @@ msgstr "אופציונלי"
 #: src/pages/McpServersOverlay.tsx
 msgid "Optional header value"
 msgstr "ערך header אופציונלי"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Or describe it in your own words"
+msgstr ""
 
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
@@ -5199,14 +5227,6 @@ msgstr ""
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Ran"
 msgstr ""
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "React"
-msgstr "הוספת אמוג׳י"
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Reactions"
-msgstr "אמוג׳י"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Read"
@@ -6259,6 +6279,10 @@ msgstr ""
 msgid "Some settings are not imported"
 msgstr "חלק מההגדרות לא מיובאות"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Something else"
+msgstr ""
+
 #: src/App.tsx
 #: src/lib/user-error.ts
 msgid "Something went wrong. Try again."
@@ -6391,6 +6415,10 @@ msgstr "שליחה"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Submit a plugin"
+msgstr ""
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Submit feedback"
 msgstr ""
 
 #: src/components/ModelCredits.tsx
@@ -6936,6 +6964,10 @@ msgstr "ביטול השתקה"
 msgid "Unpin"
 msgstr "ביטול הצמדה"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Unprofessional"
+msgstr ""
+
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Unsaved changes"
 msgstr ""
@@ -7119,6 +7151,10 @@ msgstr ""
 msgid "Using your API key. Free plan ends {freeUntil}."
 msgstr "נעשה שימוש במפתח ה-API שלך. התוכנית החינמית מסתיימת ב-{freeUntil}."
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Vague or unspecific"
+msgstr ""
+
 #: src/components/LoginFields.tsx
 #: src/components/VaultSettings.tsx
 #: src/pages/McpServersOverlay.tsx
@@ -7287,6 +7323,10 @@ msgstr "מה להחזיר"
 msgid "What to watch"
 msgstr ""
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "What went wrong?"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "When a webhook fires"
 msgstr "כש-webhook מופעל"
@@ -7358,6 +7398,14 @@ msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Writing a file"
+msgstr ""
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Wrong code"
+msgstr ""
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Wrong context"
 msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx

@@ -1,5 +1,4 @@
 import type { MessageBlock } from "@livingbot/contracts";
-import { messageReaction } from "./message-reactions.js";
 
 type PresentableMessage = {
   id: string;
@@ -146,16 +145,6 @@ export function foldPeerReplies<T extends PresentableMessage>(
     if (isPeerReceiptBlocks(message.blocks)) {
       return includePeerReceipts && !mergedInto.has(message.id);
     }
-    // A reaction folds with its folded parent so the count shows when the parent is expanded.
-    const parentMarkerId = message.replyToMessageId
-      ? markerOf.get(message.replyToMessageId)
-      : undefined;
-    if (
-      parentMarkerId !== undefined &&
-      message.role !== undefined &&
-      messageReaction({ ...message, role: message.role, blocks: [...message.blocks] })
-    )
-      return fold(parentMarkerId, message);
     if (!message.runId || !peerRunIds.has(message.runId)) return true;
     // User-input cards stay inline; previews without receipts keep only asks.
     if (message.blocks.some(includePeerReceipts ? isPeerInputBlock : isAskBlock)) return true;

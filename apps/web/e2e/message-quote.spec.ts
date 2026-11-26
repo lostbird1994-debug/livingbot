@@ -187,16 +187,17 @@ test("an armed reply survives the parent paging out of the transcript", async ({
   const lastFillerId = await lastFiller.getAttribute("data-message-id");
   expect(lastFillerId).toBeTruthy();
   await rpc(page, "threads/stop", { botId });
-  // stop deletes the cancelled runs' thread.progress events; if one of those
-  // was the last applied event, the live cursor outranks every later snapshot
-  // and refreshes are discarded as stale. A reaction writes one durable event
-  // past the wedge — no run, no new churn — so the next refresh can commit.
-  await rpc(page, "threads/react", {
+  // stop deletes the cancelled runs' thread.progress events; if one of those was the last
+  // applied event, the live cursor outranks every later snapshot and refreshes are
+  // discarded as stale. One more message then writes a durable thread.message.created past
+  // the wedge; stopping straight after leaves that event as the newest thing applied, the
+  // same shape the reaction receipt used to provide.
+  await rpc(page, "threads/send", {
     botId,
-    messageId: lastFillerId,
-    reaction: "👍",
-    clientNonce: `qr-${stamp}`,
+    text: `quote-evict-marker-${stamp}`,
+    clientNonce: `qm-${stamp}`,
   });
+  await rpc(page, "threads/stop", { botId });
   // Opening the bot panel refreshes the thread.
   const panelButton = page.getByTestId("bot-settings-trigger");
   await expect(async () => {

@@ -4,7 +4,12 @@ import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GatewayRequests } from "./contracts.ts";
 
 export type SkillSummary = { key: string; name: string; description: string; source: string };
-type NativeSkill = SkillSummary & { skillKey?: string; baseDir: string };
+type NativeSkill = SkillSummary & {
+  skillKey?: string;
+  baseDir: string;
+  location?: string;
+  filePath?: string;
+};
 export type SkillDocument = {
   skill: SkillSummary;
   path: string;
@@ -64,6 +69,25 @@ export class SkillDocuments {
     const skill = (await this.catalog(agentId)).find((item) => item.key === key);
     if (!skill || privateSources.has(skill.source) === shared)
       throw new Error("未知技能或技能不属于当前范围");
+    return this.readDocument(agentId, skill, path);
+  }
+  async readByLocation(
+    agentId: string,
+    location: string,
+    path = "SKILL.md",
+  ): Promise<SkillDocument> {
+    const canonical = (value: string) => isAbsolute(value) ? resolve(value) : value;
+    const skill = (await this.catalog(agentId)).find((item) =>
+      [item.location, item.filePath, item.baseDir && join(item.baseDir, "SKILL.md")]
+        .some((candidate) => candidate && canonical(candidate) === canonical(location)));
+    if (!skill) throw new Error("未知技能或技能不属于当前 Bot");
+    return this.readDocument(agentId, skill, path);
+  }
+  private async readDocument(
+    agentId: string,
+    skill: NativeSkill,
+    path: string,
+  ): Promise<SkillDocument> {
     if (!skill.baseDir || !isAbsolute(skill.baseDir)) throw new Error("技能文档位置不可用");
     const root = await realpath(skill.baseDir);
     if (!path || isAbsolute(path) || path.includes("\\") || path.includes("\0"))

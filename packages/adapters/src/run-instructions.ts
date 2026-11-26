@@ -334,7 +334,7 @@ export function userTurnInstructions(parts: {
     parts.botInstructions,
     parts.messagingContext
       ? MESSAGING_PRESENTATION_INSTRUCTION
-      : builtinOffered(parts.disabledBuiltinTools, "widget_guidelines") && builtinOffered(parts.disabledBuiltinTools, "show_widget")
+      : builtinOffered(parts.disabledBuiltinTools, "show_figure")
         ? WIDGET_PRESENTATION_INSTRUCTION
       : builtinOffered(parts.disabledBuiltinTools, "visual_guidelines") &&
           builtinOffered(parts.disabledBuiltinTools, "show_visual")
@@ -418,15 +418,7 @@ export function threadContextForRun<T extends { id?: string; role: string }>(
     historyCompactedUpToSeq: number | null;
   },
   messagingChannelRun: boolean,
-  sourceMessageId?: string | null,
 ) {
-  // The current reaction is supplied with its target in the prompt, once.
-  if (trigger === "reaction" && sourceMessageId) {
-    context = {
-      ...context,
-      messages: context.messages.filter((message) => message.id !== sourceMessageId),
-    };
-  }
   // Only the creation intro is isolated from thread history: a message that arrives
   // during it waits and is answered afterward. Routines read their thread like any
   // other turn, so a scheduled run can act on what was already decided there.

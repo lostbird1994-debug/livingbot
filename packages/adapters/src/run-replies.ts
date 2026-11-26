@@ -17,9 +17,9 @@ export function longWorkProgressGuidance(maxLength = messageUserMaxLength()): st
 
 export const ROUTINE_SILENT_REPLY_GUIDANCE = `If this routine's prompt says to stay silent when there is nothing to report, the entire final assistant reply must be exactly ${NO_RESPONSE} — no surrounding prose, no variants, no progress updates, no all-clear, and no meta note that you are staying silent. Do not call message_user unless you have something to report.`;
 
-export const REACTION_SILENT_REPLY_GUIDANCE = `The user reacted with an emoji to your message. Reply only if the reaction calls for it, such as a correction after 👎, a go-ahead on something you proposed, or a question. Otherwise the entire final assistant reply must be exactly ${NO_RESPONSE}, with no message_user call.`;
-
 export function runAllowsSilentEmpty(trigger: string): boolean {
+  // "reaction" no longer starts runs; the value stays allowed so a queued run from before
+  // the feature was removed still finishes without being forced into a reply.
   return trigger === "reaction" || trigger === "routine" || isBackgroundRunTrigger(trigger);
 }
 
@@ -37,7 +37,6 @@ export const TICKET_SILENT_REPLY_GUIDANCE =
   "Ticket work is reported on the board, not in chat. Put updates and results in ticket_comment and keep the ticket status current with ticket_update. Use the existing ask or approval mechanism when user input is needed. Leave the final reply empty.";
 
 export function runReplyGuidance(trigger: string): string {
-  if (trigger === "reaction") return REACTION_SILENT_REPLY_GUIDANCE;
   if (isBackgroundRunTrigger(trigger)) return TICKET_SILENT_REPLY_GUIDANCE;
   return runAllowsSilentEmpty(trigger) ? ROUTINE_SILENT_REPLY_GUIDANCE : longWorkProgressGuidance();
 }
@@ -49,9 +48,6 @@ export function replyGuidanceForOfferedTools(
   if (!disabled?.has("message_user")) return guidance;
   if (guidance === longWorkProgressGuidance()) {
     return "Always put the complete final answer in your normal reply.";
-  }
-  if (guidance === REACTION_SILENT_REPLY_GUIDANCE) {
-    return guidance.replace(", with no message_user call.", ".");
   }
   if (guidance === ROUTINE_SILENT_REPLY_GUIDANCE) {
     return guidance.replace(" Do not call message_user unless you have something to report.", "");

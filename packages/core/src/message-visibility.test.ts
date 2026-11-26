@@ -1,6 +1,5 @@
 import type { ThreadMessage } from "@livingbot/contracts";
 import { describe, expect, it } from "vitest";
-import { projectMessageReactions } from "./message-reactions.js";
 import {
   expandPeerReplies,
   foldPeerReplies,
@@ -293,9 +292,9 @@ describe("user-visible messages", () => {
     expect(transcript.markerOf.has("received")).toBe(false);
   });
 
-  it("folds a reaction to a folded reply with it, and a text reply stays inline", () => {
-    const reaction: ThreadMessage = {
-      ...message("reaction", "", [{ kind: "text", text: "👍" }]),
+  it("keeps a reply to a folded message inline, an emoji reply included", () => {
+    const emojiReply: ThreadMessage = {
+      ...message("emoji", "", [{ kind: "text", text: "👍" }]),
       runId: undefined,
       role: "user",
       replyToMessageId: "reply",
@@ -306,7 +305,7 @@ describe("user-visible messages", () => {
       role: "user",
       replyToMessageId: "reply",
     };
-    const transcript = foldPeerReplies([...peerExchange, reaction, textReply], {
+    const transcript = foldPeerReplies([...peerExchange, emojiReply, textReply], {
       includePeerReceipts: true,
     });
 
@@ -315,21 +314,10 @@ describe("user-visible messages", () => {
       "sent",
       "received",
       "answer",
+      "emoji",
       "quote",
     ]);
-    expect(transcript.markerOf.get("reaction")).toBe("received");
-    const collapsed = projectMessageReactions(expandPeerReplies(transcript, new Set()));
-    expect(collapsed.visibleMessages.map((item) => item.id)).not.toContain("reaction");
-    const expanded = projectMessageReactions(expandPeerReplies(transcript, new Set(["received"])));
-    expect(expanded.visibleMessages.map((item) => item.id)).toEqual([
-      "user",
-      "sent",
-      "received",
-      "reply",
-      "answer",
-      "quote",
-    ]);
-    expect(expanded.reactions.get("reply")?.get("👍")).toBe(1);
+    expect(transcript.markerOf.has("emoji")).toBe(false);
   });
 
   describe("a human message in a peer run", () => {
@@ -351,15 +339,13 @@ describe("user-visible messages", () => {
       expect(transcript.markerOf.has("paris")).toBe(false);
     });
 
-    it("keeps a reaction to the run's inline ask counted on the ask", () => {
+    it("keeps an emoji reply to the run's inline ask inline", () => {
       const transcript = foldPeerReplies([received, ask, human("thumbs", "👍", "ask")], {
         includePeerReceipts: true,
       });
 
       expect(transcript.messages.map((item) => item.id)).toEqual(["received", "ask", "thumbs"]);
-      const view = projectMessageReactions(expandPeerReplies(transcript, new Set()));
-      expect(view.visibleMessages.map((item) => item.id)).toEqual(["received", "ask"]);
-      expect(view.reactions.get("ask")?.get("👍")).toBe(1);
+      expect(transcript.markerOf.has("thumbs")).toBe(false);
     });
 
     it("stays visible as steering while the bot's own reply still folds", () => {

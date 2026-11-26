@@ -344,7 +344,6 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/markRead", { botId: "missing-bot" }],
       ["threads/markUnread", { botId: "missing-bot" }],
       ["threads/head"],
-      ["threads/react"],
       ["threads/endCall"],
       ["threads/answerCall"],
       ["threads/declineCall"],

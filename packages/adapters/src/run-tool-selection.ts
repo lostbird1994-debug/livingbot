@@ -20,6 +20,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "job_status",
   "widget_guidelines",
   "show_widget",
+  "show_figure",
   "visual_guidelines",
   "show_visual",
   "computer_observe",
@@ -101,7 +102,7 @@ export function selectBuiltinToolsForRun(options: {
   userComputerScreen?: boolean;
 }) {
   const disabled = disabledBuiltinToolSet(options.disabledBuiltinTools);
-  const fullWidgets = !disabled.has("widget_guidelines") && !disabled.has("show_widget");
+  const fullWidgets = !disabled.has("show_figure");
   const ownerStartedRun = isOwnerStartedRun(options.trigger, Boolean(options.followUpFromUser));
   return selectCloudAgentTools(
     selectMemoryTools(
@@ -140,7 +141,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&
       (!(options.messagingChannelRun || options.voiceCall) ||
-        !["show_visual", "visual_guidelines", "show_widget", "widget_guidelines"].includes(
+        !["show_visual", "visual_guidelines", "show_figure"].includes(
           tool.name,
         )) &&
       (options.ticketBoardEnabled ||

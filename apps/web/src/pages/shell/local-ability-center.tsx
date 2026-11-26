@@ -192,6 +192,7 @@ export function LocalAbilityCenter({
             <option value="">全部来源</option>
             <option>系统内置</option>
             <option>自行添加</option>
+            <option>WorkBuddy</option>
           </NativeSelect>
           <NativeSelect
             aria-label="筛选状态"

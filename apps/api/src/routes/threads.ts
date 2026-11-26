@@ -27,6 +27,7 @@ import {
   previewLocalMessageFile,
   resolveLocalMessageFile,
 } from "../local-message-file.js";
+import { setMessageFeedback } from "../message-feedback.js";
 import type { RouterDeps } from "../router.js";
 import { createRoutineTestRun, routineTestRunNonce, routineTestTarget } from "../routines.js";
 import { withSerializableRetry } from "../serializable-retry.js";
@@ -42,7 +43,6 @@ import type { ThreadTarget } from "../thread-target.js";
 import {
   markThreadRead,
   markThreadUnreadFrom,
-  reactToThreadMessage,
   resolveThreadTarget,
   sendTargetBotIds,
   sendThreadMessage,
@@ -96,16 +96,6 @@ export function takeoverReleaser(deps: RouterDeps, actor: Actor, target: ThreadT
 
 export function threadsRoutes(ctx: RouterContext) {
   const { deps, authed, callsEnabled, codexCatalog, repos, agentSkills } = ctx;
-  /** The bot a reaction can wake: the thread's bot, or in a group the bot that wrote the message. */
-  const reactedBotId = async (target: ThreadTarget, messageId: string) =>
-    target.kind === "bot"
-      ? target.botId
-      : ((
-          await deps.prisma.message.findFirst({
-            where: { id: messageId, threadId: target.threadId },
-            select: { botId: true },
-          })
-        )?.botId ?? target.memberBotIds[0]!);
   const send = async (
     actor: Actor,
     input: Parameters<typeof sendThreadMessage>[3] & {
@@ -420,32 +410,11 @@ export function threadsRoutes(ctx: RouterContext) {
           send: sent,
         };
       }),
-      react: authed.threads.react.handler(async ({ context, input }) => {
+      feedback: authed.threads.feedback.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        // Without a model or while teaching, the reaction is still saved; it just starts no turn.
-        const mayStartTurn =
-          (!(await modelSetup(deps, context.actor)).needsModel ||
-            (await botsRunOwnModels(deps, context.actor, [
-              await reactedBotId(target, input.messageId),
-            ]))) &&
-          (target.kind !== "bot" ||
-            (await assertTeachingSendAllowed(deps.prisma, context.actor.spaceId, target.botId).then(
-              () => true,
-              () => false,
-            )));
-        const result = await reactToThreadMessage(
-          deps,
-          context.actor,
-          target,
-          { ...input, mayStartTurn },
-          takeoverReleaser(deps, context.actor, target),
-        );
-        if (result.eventSeq != null) {
-          await deps.events.notify(target.threadId, result.eventSeq).catch((error) => {
-            getLogger().error("thread reaction realtime notification", error);
-          });
-        }
-        return { ok: true as const, runIds: result.runIds };
+        if (!(await setMessageFeedback(deps, context.actor, target, input)))
+          throw new ORPCError("BAD_REQUEST", { message: "Only a bot reply can be rated." });
+        return { ok: true as const };
       }),
       stop: authed.threads.stop.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);

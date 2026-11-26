@@ -3,8 +3,6 @@ import { InlineVisualSchema, inlineVisualMarkdown, WidgetVisualSchema } from "@l
 import { z } from "zod";
 import { appendInlineVisual } from "./run-progress.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
-import type { WidgetModule } from "./widget-guidelines.js";
-import { WIDGET_MODULES, widgetGuidelines } from "./widget-guidelines.js";
 
 export const VISUAL_GUIDE_VERSION = "2";
 const moduleSchema = z
@@ -64,23 +62,10 @@ export function prepareInlineVisual(args: unknown) {
 
 export const inlineVisualToolDefinitions: ConnectorTool[] = [
   {
-    name: "widget_guidelines",
+    name: "show_figure",
     readOnly: true,
     description:
-      "Load required design context before show_widget. Choose diagram, mockup, interactive, chart or art; combine modules for mixed content. Internal setup; do not narrate it.",
-    inputSchema: z.toJSONSchema(
-      z
-        .object({
-          modules: z.union([z.array(z.enum(WIDGET_MODULES)).min(1).max(5), z.string().max(200)]),
-        })
-        .strict(),
-    ),
-  },
-  {
-    name: "show_widget",
-    readOnly: true,
-    description:
-      "Show a raw SVG or interactive HTML/JavaScript fragment inline immediately. Read widget_guidelines first. Use separate calls with connecting prose for distinct ideas. Do not repeat code or a fence in the final answer.",
+      "Render an explanatory SVG or local interactive HTML fragment inline with the conversation. Use for diagrams and illustrations that belong in this reply; use the native show_widget for persistent dashboard widgets. Do not repeat source code in the final answer.",
     inputSchema: z.toJSONSchema(
       z
         .object({
@@ -111,26 +96,7 @@ export const inlineVisualToolDefinitions: ConnectorTool[] = [
 ];
 
 export const inlineVisualTools: ToolHandlers = {
-  async widget_guidelines(_ctx, call) {
-    let selected = call.args.modules;
-    if (typeof selected === "string") {
-      const text = selected;
-      try {
-        selected = JSON.parse(text);
-      } catch {
-        selected = text.split(",").map((part) => part.trim());
-      }
-    }
-    if (
-      !Array.isArray(selected) ||
-      selected.length === 0 ||
-      selected.length > 5 ||
-      selected.some((module) => !WIDGET_MODULES.includes(module))
-    )
-      return { error: "Choose one or more of diagram, mockup, interactive, chart, art." };
-    return { version: "1", guide: widgetGuidelines(selected as WidgetModule[]) };
-  },
-  async show_widget(ctx, call) {
+  async show_figure(ctx, call) {
     if (ctx.source.messagingChannelRun || ctx.source.voiceCall)
       return { error: "This channel requires a prose reply." };
     let messages = call.args.loading_messages;
@@ -184,5 +150,4 @@ export const RESPONSE_PRESENTATION_INSTRUCTION = `Choose a helpful presentation 
 export const MESSAGING_PRESENTATION_INSTRUCTION =
   "Use concise prose and compact lists in messaging channels; keep the answer understandable without app-only visuals.";
 
-export const WIDGET_PRESENTATION_INSTRUCTION = `Use inline visuals proactively when they help people understand. Teaching/explanation requests should include a suitable diagram, illustration or local interactive example, except for a simple word definition or an explicit plain-text request. Architecture and system questions benefit from relationships or exchanges drawn clearly; data comparisons may need a chart. A specification naming a visual, such as a comparison card, form mockup or timeline, asks to see it even without a drawing verb. Respect file/artifact requests and use a connected tool when that better fits the task.
-Load widget_guidelines for all relevant modules: diagram, mockup, interactive, chart or art. Then show_widget can render unrestricted SVG shapes or local HTML/CSS/JavaScript controls, calculations and charts in an isolated frame. For multi-part explanations, use separate focused widgets and ordinary connecting prose between calls, not a single dense overview or several widgets without explanation. The tool inserts each visual directly into the reply; do not echo its code, fence, internal setup, or invent a download/file location. Keep conclusions readable in normal prose, avoid unsupported factual claims, use theme-readable colors and stable role colors. Ordinary tables remain Markdown. Simple answers need no visual. Messaging and voice need self-contained prose.`;
+export const WIDGET_PRESENTATION_INSTRUCTION = `When an explanatory diagram or illustration would materially help, use show_figure to render it inline with this reply. Use the native show_widget only when the user wants a persistent dashboard widget or a webpage that should remain available beyond this reply. Use focused visuals with short connecting prose; keep conclusions readable in ordinary text, use theme-readable colors, and do not invent facts. Respect file/artifact requests and use a connected tool when that better fits. Simple answers need no visual; messaging and voice need self-contained prose.`;

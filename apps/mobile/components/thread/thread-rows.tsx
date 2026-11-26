@@ -41,7 +41,7 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       quote: (message) => rowActionsRef.current.quote(message),
       select: (text) => rowActionsRef.current.select(text),
       speak: (message) => rowActionsRef.current.speak(message),
-      react: (message, reaction) => rowActionsRef.current.react(message, reaction),
+      rate: (message, sentiment) => rowActionsRef.current.rate(message, sentiment),
       markUnread: (message) => rowActionsRef.current.markUnread(message),
       answer: (message, answer, fields, dismiss, remember) =>
         rowActionsRef.current.answer(message, answer, fields, dismiss, remember),
@@ -100,7 +100,7 @@ export function useThreadRows({
   highlightedMessageId: string | null;
 }) {
   const { t, locale } = useI18n();
-  const { showBotSenderName, reactionView, exchanges, visibleMessages } = transcript;
+  const { showBotSenderName, mentionView, exchanges, visibleMessages } = transcript;
   const answerableAskIds = useMemo(() => answerableAskMessageIds(snap), [snap]);
   const dismissableAskIds = useMemo(() => dismissableAskMessageIds(snap, userId), [snap, userId]);
   const separatorIds = useMemo(() => timeSeparatorIds(visibleMessages), [visibleMessages]);
@@ -131,7 +131,6 @@ export function useThreadRows({
             mentionBots.find((bot) => bot.id === replyBotId)?.name ??
             displayName ??
             t("Bot"));
-      const messageReactions = reactionView.reactions.get(message.id);
       const activityBotId =
         !inGroup && message.role === "bot" && message.id.startsWith("progress:")
           ? (message.botId ?? botId)
@@ -167,13 +166,7 @@ export function useThreadRows({
           markedUnread={message.id === markedUnreadMessageId}
           replyAuthor={replyAuthor}
           replyFallbackText={parent ? previewMessageText(parent) : undefined}
-          waitingForUser={[...(snap?.activeRuns ?? []), ...(snap?.run ? [snap.run] : [])].some(
-            (run) =>
-              run.id === message.runId &&
-              (run.status === "waiting_input" || run.status === "waiting_takeover"),
-          )}
-          messageReactions={messageReactions}
-          mentions={reactionView.mentions.get(message.id)}
+          mentions={mentionView.mentions.get(message.id)}
           peerExchange={exchanges.lines.get(message.id)}
           activityBotId={activityBotId}
           activityColor={activityBot?.color}
@@ -195,7 +188,7 @@ export function useThreadRows({
       snap?.run,
       mentionBots,
       displayName,
-      reactionView,
+      mentionView,
       exchanges,
       inGroup,
       botId,

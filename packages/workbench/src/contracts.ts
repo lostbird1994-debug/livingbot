@@ -28,7 +28,13 @@ export type Bot = {
 };
 
 /** A sidebar/panorama section. Order is explicit so a rename never reshuffles. */
-export type BotSection = { id: string; name: string; position: number; createdAt: number; spaceId?: string };
+export type BotSection = {
+  id: string;
+  name: string;
+  position: number;
+  createdAt: number;
+  spaceId?: string;
+};
 
 export type ScratchpadItem = {
   id: string;
@@ -67,8 +73,14 @@ export type ProductSpace = {
 };
 
 export type TaskStatus =
-  | "queued" | "running" | "waiting" | "stopping"
-  | "completed" | "failed" | "cancelled" | "interrupted";
+  | "queued"
+  | "running"
+  | "waiting"
+  | "stopping"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "interrupted";
 
 export type Task = {
   id: string;
@@ -118,11 +130,41 @@ export type TaskProcess = {
 export type VoicePlaybackReceipt = { messageId: string; heardText: string };
 export type Block = (
   | { id: string; kind: "text" | "reasoning"; text: string; voicePlayback?: VoicePlaybackReceipt }
-  | { id: string; kind: "tool"; name: string; title: string; phase: string; detail?: string; parentId?: string }
-  | { id: string; kind: "approval" | "question"; requestId: string; title: string; payload: Record<string, unknown> }
+  | {
+      id: string;
+      kind: "tool";
+      name: string;
+      title: string;
+      phase: string;
+      detail?: string;
+      parentId?: string;
+    }
+  | {
+      id: string;
+      kind: "approval" | "question";
+      requestId: string;
+      title: string;
+      payload: Record<string, unknown>;
+    }
   | { id: string; kind: "file"; artifactId: string; name: string; mediaType: string }
-  | { id: string; kind: "voice_call"; callId: string; title: string; farewell: string; durationSeconds?: number }
-  | { id: string; kind: "call_request"; callId: string; reason: string; opening: string; status: "ringing" | "answered" | "declined" | "missed"; expiresAt: string; durationSeconds?: number }
+  | {
+      id: string;
+      kind: "voice_call";
+      callId: string;
+      title: string;
+      farewell: string;
+      durationSeconds?: number;
+    }
+  | {
+      id: string;
+      kind: "call_request";
+      callId: string;
+      reason: string;
+      opening: string;
+      status: "ringing" | "answered" | "declined" | "missed";
+      expiresAt: string;
+      durationSeconds?: number;
+    }
   | { id: string; kind: "widget"; title: string; docId: string; sessionKey: string }
   | { id: string; kind: "health_check"; reportId: string; botId: string; summary: string }
 ) & { native?: { messageId: string; seq?: number } };
@@ -140,7 +182,7 @@ export type Message = {
   silent?: boolean;
   createdAt: number;
   updatedAt: number;
-  /** A reaction or emoji reply answers this message; the transcript renders it there. */
+  /** A reply answers this message; the transcript renders the quote above it. */
   replyToMessageId?: string;
   replyQuote?: string;
   clientNonce?: string;
@@ -163,7 +205,10 @@ export type Ability = {
   botIds: string[];
   state: "available" | "enabled" | "needs-authorization" | "disabled";
   configuration?: Record<string, unknown>;
-  access?: Record<string, { enabled: boolean; ready: boolean; manageable: boolean; reason?: string }>;
+  access?: Record<
+    string,
+    { enabled: boolean; ready: boolean; manageable: boolean; reason?: string }
+  >;
 };
 
 export type Artifact = {
@@ -268,7 +313,14 @@ export type FileBatchInput = {
 
 export type FileBatch = FileBatchInput & {
   createdAt: number;
-  items: { attachmentId: string; name: string; submissionId: string; taskId: string; accepted?: boolean; retries?: number }[];
+  items: {
+    attachmentId: string;
+    name: string;
+    submissionId: string;
+    taskId: string;
+    accepted?: boolean;
+    retries?: number;
+  }[];
 };
 
 export type FileBatchReceipt = GroupReceipt & { batch: FileBatch };
@@ -306,7 +358,7 @@ export type Snapshot = {
   /** Per-conversation read boundary, so the sidebar and transcript agree after a refresh. */
   readState: ReadState[];
   /** User emoji replies, kept as rows beside the message they answer. */
-  reactions: StoredReaction[];
+  feedback: StoredFeedback[];
   /** Newest message seq per conversation, so an unread dot can be derived without loading messages. */
   lastMessageSeq: Record<string, number>;
   /** Newest message per conversation, so a sidebar row can preview it without loading the thread. */
@@ -329,14 +381,37 @@ export type ReadState = {
   updatedAt?: number;
 };
 
-export type StoredReaction = {
+/**
+ * The reasons a down vote may blame. Mirrors `FEEDBACK_REASONS` in `@livingbot/contracts`;
+ * this package deliberately keeps its own copy instead of depending on the contract graph
+ * (zod and the whole RPC surface) for eight strings. The local service validates against
+ * this list, so a new reason has to be added here too or local mode rejects it outright.
+ */
+export const FEEDBACK_REASON_CODES = [
+  "misunderstood_question",
+  "wrong_context",
+  "vague_answer",
+  "code_error",
+  "unprofessional",
+  "code_format",
+  "other",
+] as const;
+
+export type FeedbackReasonCode = (typeof FEEDBACK_REASON_CODES)[number];
+
+/** Mirrors `FEEDBACK_NOTE_MAX_LENGTH` in `@livingbot/contracts`. */
+export const FEEDBACK_NOTE_MAX_LENGTH = 2000;
+
+/** One reader's quality verdict on a bot reply, kept beside the transcript, not in it. */
+export type StoredFeedback = {
   id: string;
   conversationId: string;
   messageId: string;
-  reaction: string;
+  sentiment: "up" | "down";
+  reasons: FeedbackReasonCode[];
+  note?: string;
   createdAt: number;
-  /** A retried click resolves to the row its nonce already created. */
-  clientNonce: string;
+  updatedAt: number;
 };
 
 export type QuestionField = {
@@ -362,7 +437,11 @@ export type Interaction = {
   secureInput?: {
     name: string;
     allowedHosts: string[];
-    connection?: { name: string; target: "env" | "headers"; fields: { key: string; label: string }[] };
+    connection?: {
+      name: string;
+      target: "env" | "headers";
+      fields: { key: string; label: string }[];
+    };
   };
   resolutionId?: string;
   /** Display-only fields from the native exec approval request, never authorization inputs. */
@@ -384,7 +463,10 @@ export type Interaction = {
   status: "pending" | "answering" | "answered" | "cancelled" | "expired" | "unavailable";
   createdAt: number;
   expiresAt: number;
-  answer?: { answers?: Record<string, string[]>; decision?: "allow-once" | "allow-always" | "deny" };
+  answer?: {
+    answers?: Record<string, string[]>;
+    decision?: "allow-once" | "allow-always" | "deny";
+  };
 };
 
 export type InteractionAnswer =

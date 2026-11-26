@@ -5,7 +5,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ preview: vi.fn() }));
+const api = vi.hoisted(() => ({ preview: vi.fn(), skill: vi.fn() }));
+vi.mock("./shell/skill-document", () => ({
+  skillRequest: (...args: unknown[]) => api.skill(...args),
+  SkillDocumentView: () => <p>技能全文阅读器</p>,
+}));
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
     t: (parts: TemplateStringsArray, ...values: unknown[]) =>
@@ -49,6 +53,7 @@ vi.mock("@livingbot/ui-web", () => ({
     ...props
   }: ComponentProps<"h3"> & { variant?: string }) => <h3 {...props} />,
   Spinner: (props: ComponentProps<"span">) => <span {...props} />,
+  Input: (props: ComponentProps<"input">) => <input {...props} />,
 }));
 
 import { LoadedContextPanel } from "./LoadedContextPanel";
@@ -57,7 +62,7 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
-it("shows every fixed block, including the skill directory, with the native aggregate count", async () => {
+it("groups real skills by loading behavior and searches folded entries without claiming their full text is loaded", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.preview.mockResolvedValue({
     nativeContext: {
@@ -67,6 +72,7 @@ it("shows every fixed block, including the skill directory, with the native aggr
           path: "/synthetic/AGENTS.md",
           name: "AGENTS.md",
           scope: "bot",
+          content: "Loaded document",
           excerpt: "Loaded document",
           totalChars: 50,
           shownChars: 15,
@@ -76,7 +82,12 @@ it("shows every fixed block, including the skill directory, with the native aggr
       fixedContext: {
         systemPrompt: "All system rules and native environment",
         skillsPrompt: "NATIVE-SKILL-CATALOG",
-        tools: "NATIVE-TOOL-DEFINITIONS",
+        tools: JSON.stringify([{ name: "read", description: "读取文件", parameters: {} }]),
+        skillCatalog: Array.from({ length: 8 }, (_, i) => ({
+          name: `能力-${i}`,
+          description: `能力说明-${i}`,
+          location: `/skills/${i}/SKILL.md`,
+        })),
         prependContext: "FIXED-PREFIX",
         appendContext: "FIXED-SUFFIX",
         alwaysLoadedChars: 40,
@@ -85,6 +96,7 @@ it("shows every fixed block, including the skill directory, with the native aggr
     },
     scratchpad: "",
   });
+  api.skill.mockResolvedValue([{ path: "memory/notes.md", kind: "file", bytes: 10 }]);
   const container = document.createElement("div");
   const root = createRoot(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -99,21 +111,67 @@ it("shows every fixed block, including the skill directory, with the native aggr
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    expect(container.textContent).toContain("当前配置下每轮常驻系统提示 · 40 字符");
-    expect(container.textContent).toContain("对话内容和附件不计入此数");
+    expect(container.textContent).toContain("当前配置预览");
+    expect(container.textContent).toContain("系统提示 40 字符");
     for (const content of [
-      "NATIVE-SKILL-CATALOG",
-      "All system rules and native environment",
-      "NATIVE-TOOL-DEFINITIONS",
+      "每轮固定",
+      "随会话变化",
+      "按需读取",
+      "可用工具",
+      "查看全部 8 项技能",
+      "全文按需",
+      "1 个",
+      "1 份",
       "FIXED-PREFIX",
       "FIXED-SUFFIX",
-      "Loaded document",
-      "15 / 50 字符",
-      "未计入常驻提示",
-      "系统提示内含",
     ])
       expect(container.textContent).toContain(content);
-    expect(container.textContent).not.toContain("仅统计工作区文档");
+    expect(container.textContent).not.toContain("流程图与可视化规范");
+    expect(container.textContent).not.toContain("能力-7");
+    const click = async (id: string) => {
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>(`[data-context-id="${id}"]`)!.click(),
+      );
+    };
+    await click("system");
+    expect(container.textContent).toContain("All system rules and native environment");
+    await act(async () =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === "返回总览")!.click(),
+    );
+    await click("catalog");
+    expect(container.textContent).toContain("能力-0");
+    expect(container.textContent).toContain("能力说明-0");
+    expect(container.textContent).not.toContain("<skill>");
+    await act(async () =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === "返回总览")!.click(),
+    );
+    await click("documents");
+    expect(container.textContent).toContain("15 / 50");
+    await click("document:/synthetic/AGENTS.md");
+    expect(container.textContent).toContain("Loaded document");
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((b) => b.textContent === "工作区文档")!
+        .click(),
+    );
+    await act(async () =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === "返回总览")!.click(),
+    );
+    const input = container.querySelector<HTMLInputElement>("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "能力-7",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("能力-7");
+    expect(container.textContent).not.toContain("能力-0");
+    expect(container.textContent).toContain("1 项匹配");
+    await click("skill:/skills/7/SKILL.md");
+    expect(container.textContent).toContain("技能全文阅读器");
+    // The initial load lists memory metadata only; skill documents are not eagerly fetched.
+    expect(api.skill).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());
     client.clear();

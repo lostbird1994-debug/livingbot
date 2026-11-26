@@ -1,6 +1,6 @@
-import type { LoginFieldInput, MessageReaction } from "@livingbot/contracts";
+import type { FeedbackSentiment, LoginFieldInput } from "@livingbot/contracts";
 import type { SlashActionId } from "@livingbot/core";
-import { attachmentsForThread, newClientId, resolveComposerSendPlan } from "@livingbot/core";
+import { attachmentsForThread, resolveComposerSendPlan } from "@livingbot/core";
 import { useNavigation, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -26,7 +26,7 @@ import { errorText } from "./user-error";
 
 /**
  * What the chat sends: composer messages with their reply and attachments, retries, stopping
- * work, ask answers and reactions, and slash actions.
+ * work, ask answers, quality verdicts, and slash actions.
  */
 export function useThreadSend({
   botId,
@@ -273,26 +273,25 @@ export function useThreadSend({
     [botId, groupId, readOnly],
   );
 
-  async function react(message: MobileMessage, reaction: MessageReaction) {
+  async function rate(message: MobileMessage, sentiment: FeedbackSentiment) {
     if (readOnly) return false;
     const targetBotId = botId;
     const targetGroupId = groupId;
     if (!targetBotId && !targetGroupId) return false;
     try {
-      const result = await rpc("threads/react", {
+      // A verdict is audit data, not a turn: nothing is appended to the transcript, so
+      // there is no run to refresh. Mobile records the sentiment alone; reasons are
+      // collected in the desktop and web panels.
+      await rpc("threads/feedback", {
         ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! }),
         messageId: message.id,
-        reaction,
-        clientNonce: newClientId(),
+        sentiment,
+        reasons: [],
       });
-      if (result.runIds?.length && isCurrentTarget(targetBotId, targetGroupId)) {
-        // The reaction is saved; a failed refresh is caught up by live events.
-        await refresh().catch(() => {});
-      }
       return true;
     } catch (err) {
       if (!isCurrentTarget(targetBotId, targetGroupId)) return false;
-      Alert.alert(t("Could not update reaction"), errorText(err, t("Try again.")));
+      Alert.alert(t("Could not save feedback"), errorText(err, t("Try again.")));
       return false;
     }
   }
@@ -310,7 +309,7 @@ export function useThreadSend({
     retry,
     stop,
     answer,
-    react,
+    rate,
     runSlashAction,
   };
 }

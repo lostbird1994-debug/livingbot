@@ -10,7 +10,7 @@ import type { MessageMenuEntry, MessageMenuSymbol } from "../lib/message-context
 const symbols = {
   reply: "arrowshape.turn.up.left",
   copy: "doc.on.doc",
-  react: "face.smiling",
+  rate: "hand.thumbsup",
   quote: "text.quote",
   speak: "speaker.wave.2",
   select: "character.cursor.ibeam",

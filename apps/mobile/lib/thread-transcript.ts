@@ -3,7 +3,6 @@ import {
   foldPeerReplies,
   peerExchangeLines,
   projectBotMentions,
-  projectMessageReactions,
   shouldShowBotSenderName,
 } from "@livingbot/core";
 import { useMemo, useState } from "react";
@@ -36,23 +35,20 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
     () => foldPeerReplies(messages ?? [], { includePeerReceipts: true }),
     [messages],
   );
-  const reactionView = useMemo(() => {
-    const mentionView = projectBotMentions(
-      expandPeerReplies(peerTranscript, expandedPeerMarkers)
-        .map((message) => {
-          const dismissed = dismissedChoiceQuestions.get(message.id);
-          if (!dismissed) return message;
-          const blocks = applyLocalChoiceDismissals(message.blocks, dismissed);
-          return blocks === message.blocks ? message : { ...message, blocks: [...blocks] };
-        })
-        .filter((message) => hasVisibleMessagePresentation(message.blocks)),
-    );
-    return {
-      ...projectMessageReactions(mentionView.visibleMessages),
-      mentions: mentionView.mentions,
-      foldedInto: mentionView.foldedInto,
-    };
-  }, [dismissedChoiceQuestions, expandedPeerMarkers, peerTranscript]);
+  const mentionView = useMemo(
+    () =>
+      projectBotMentions(
+        expandPeerReplies(peerTranscript, expandedPeerMarkers)
+          .map((message) => {
+            const dismissed = dismissedChoiceQuestions.get(message.id);
+            if (!dismissed) return message;
+            const blocks = applyLocalChoiceDismissals(message.blocks, dismissed);
+            return blocks === message.blocks ? message : { ...message, blocks: [...blocks] };
+          })
+          .filter((message) => hasVisibleMessagePresentation(message.blocks)),
+      ),
+    [dismissedChoiceQuestions, expandedPeerMarkers, peerTranscript],
+  );
 
   function dismissChoice(messageId: string, question: string) {
     setDismissedChoiceQuestions((current) => {
@@ -70,22 +66,22 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
     () =>
       peerExchangeLines({
         ...peerTranscript,
-        messages: reactionView.visibleMessages,
+        messages: mentionView.visibleMessages,
       }),
-    [peerTranscript, reactionView],
+    [peerTranscript, mentionView],
   );
   const visibleMessages = useMemo(
     () =>
-      reactionView.visibleMessages.filter(
+      mentionView.visibleMessages.filter(
         (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
       ),
-    [reactionView, exchanges],
+    [mentionView, exchanges],
   );
 
   return {
     showBotSenderName,
     peerTranscript,
-    reactionView,
+    mentionView,
     setExpandedPeerMarkers,
     dismissChoice,
     exchanges,

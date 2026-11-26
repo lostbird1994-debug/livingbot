@@ -2,9 +2,10 @@ import { useLingui } from "@lingui/react/macro";
 import type {
   Bot,
   ComputerStatus,
+  FeedbackReason,
+  FeedbackSentiment,
   LoginFieldInput,
   Me,
-  MessageReaction,
   ThreadMessage,
   ThreadSnapshot,
 } from "@livingbot/contracts";
@@ -235,34 +236,28 @@ export function useComposerActions({
     },
     [],
   );
-  const reactToMessage = useCallback(
-    async (message: ThreadMessage, reaction: MessageReaction) => {
+  const submitFeedback = useCallback(
+    async (
+      message: ThreadMessage,
+      sentiment: FeedbackSentiment,
+      reasons: FeedbackReason[],
+      note: string,
+    ): Promise<boolean> => {
       const botId = activeBotId.current;
       const groupId = activeGroupId.current;
-      if (!botId && !groupId) return;
+      if (!botId && !groupId) return false;
       try {
-        const result = await rpc.threads.react({
+        await rpc.threads.feedback({
           ...(groupId ? { groupId } : { botId: botId! }),
           messageId: message.id,
-          reaction,
-          clientNonce: newClientId(),
+          sentiment,
+          reasons,
+          ...(note ? { note } : {}),
         });
-        if (result.runIds?.length) {
-          // The reaction is saved; a failed refresh is caught up by live events.
-          try {
-            if (groupId && activeGroupId.current === groupId) {
-              await refreshGroupThreadRef.current(groupId);
-            } else if (botId && activeBotId.current === botId) {
-              await refreshThreadRef.current(botId);
-            }
-          } catch {}
-        }
+        return true;
       } catch (error) {
-        const stillHere = groupId
-          ? activeGroupId.current === groupId
-          : activeBotId.current === botId;
-        if (!stillHere) return;
-        setSendError(errorText(error, t`Could not update reaction`));
+        setSendError(errorText(error, t`Could not save feedback`));
+        return false;
       }
     },
     [t],
@@ -584,7 +579,7 @@ export function useComposerActions({
     sendMessage,
     stopRun,
     answerMessage,
-    reactToMessage,
+    submitFeedback,
     sendError,
     setSendError,
     imageConfirmation,

@@ -90,10 +90,12 @@ describe("inline visual tools", () => {
       semanticMemoryEnabled: false,
       messagingChannelRun: false,
     };
-    expect(selectBuiltinToolsForRun(base).some((tool) => tool.name === "show_widget")).toBe(true);
+    const offered = selectBuiltinToolsForRun(base);
+    expect(offered.some((tool) => tool.name === "show_figure")).toBe(true);
+    expect(offered.some((tool) => tool.name === "show_widget")).toBe(false);
     expect(selectBuiltinToolsForRun(base).some((tool) => tool.name === "show_visual")).toBe(false);
     expect(
-      selectBuiltinToolsForRun({ ...base, disabledBuiltinTools: ["show_widget"] }).some(
+      selectBuiltinToolsForRun({ ...base, disabledBuiltinTools: ["show_figure"] }).some(
         (tool) => tool.name === "show_visual",
       ),
     ).toBe(true);

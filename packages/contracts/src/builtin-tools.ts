@@ -72,6 +72,7 @@ export const FLEET_WRITE_TOOL_NAMES = FLEET_TOOL_NAMES.filter(
 export const BUILTIN_TOOL_NAMES = [
   "widget_guidelines",
   "show_widget",
+  "show_figure",
   "visual_guidelines",
   "show_visual",
   "computer_observe",

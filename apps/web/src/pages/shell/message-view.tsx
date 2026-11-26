@@ -1,13 +1,7 @@
-import { LocalDocumentPreview } from "../../components/LocalDocumentPreview";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@livingbot/chat-ui/web";
-import type {
-  BotAvatarSet,
-  LoginFieldInput,
-  MessageReaction,
-  ThreadMessage,
-} from "@livingbot/contracts";
+import type { BotAvatarSet, LoginFieldInput, ThreadMessage } from "@livingbot/contracts";
 import type { ChildBotBlock, PeerExchange } from "@livingbot/core";
 import { isPeerReceiptBlocks, isSecretAskBlock, isToolActivityBlock } from "@livingbot/core";
 import { BotAvatar, Button, cn, resolvePersonaColorDef } from "@livingbot/ui-web";
@@ -20,6 +14,7 @@ import { ArtifactFileCard } from "../../components/ArtifactFileCard";
 import { AskCard } from "../../components/AskCard";
 import { CollaborationMarker } from "../../components/ai/CollaborationMarker";
 import { CloudAgentCard } from "../../components/CloudAgentCard";
+import { LocalDocumentPreview } from "../../components/LocalDocumentPreview";
 import { LocalMessageFileLink } from "../../components/LocalMessageFileLink";
 import { MessageDeliveryFiles } from "../../components/MessageDeliveryFiles";
 import { SubagentCard } from "../../components/SubagentCard";
@@ -36,6 +31,7 @@ import { SkillDraftCard } from "../../components/teach/SkillDraftCard";
 import { groupActivityBlocks, needsTimeline } from "../../lib/activity-timeline";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { localInteraction, localInteractionClient } from "../../lib/local-workbench";
+import type { MessageFeedbackHandler } from "../../lib/message-feedback";
 import { messageProviderLabel } from "../../lib/messaging";
 import {
   isToolOnlyNarration,
@@ -95,7 +91,7 @@ export const MessageView = memo(function MessageView({
   onReply,
   onMarkUnread,
   markedUnread = false,
-  onReact,
+  onFeedback,
 }: {
   artifactTarget: ArtifactTarget;
   canAnswer: boolean;
@@ -136,7 +132,7 @@ export const MessageView = memo(function MessageView({
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
-  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onFeedback: MessageFeedbackHandler;
 }) {
   const { t } = useLingui();
   const renderLocalFile = useCallback(
@@ -243,7 +239,7 @@ export const MessageView = memo(function MessageView({
       onReply={onReply}
       onMarkUnread={onMarkUnread}
       markedUnread={markedUnread}
-      onReact={onReact}
+      onFeedback={onFeedback}
     />
   );
   if (message.taskResult && message.botId) {
@@ -366,7 +362,8 @@ export const MessageView = memo(function MessageView({
                     </ToolActivityDisclosure>
                   );
                 }
-                if (block.kind === "text" && block.preview) return <LocalDocumentPreview key={i} preview={block.preview} message={message} />;
+                if (block.kind === "text" && block.preview)
+                  return <LocalDocumentPreview key={i} preview={block.preview} message={message} />;
                 if (block.kind === "text" || block.kind === "progress") {
                   return (
                     <div
@@ -658,7 +655,8 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
-          if (block.kind === "text" && block.preview) return <LocalDocumentPreview key={i} preview={block.preview} message={message} />;
+          if (block.kind === "text" && block.preview)
+            return <LocalDocumentPreview key={i} preview={block.preview} message={message} />;
           if (block.kind === "text") {
             return (
               <div key={i} className="relative flex w-full min-w-0 flex-wrap justify-start">
@@ -699,7 +697,11 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "ask") {
-            if (!isSecretAskBlock(block) && block.approvalRequestId && localInteraction(block.approvalRequestId)) {
+            if (
+              !isSecretAskBlock(block) &&
+              block.approvalRequestId &&
+              localInteraction(block.approvalRequestId)
+            ) {
               return (
                 <LocalInteraction
                   key={block.approvalRequestId}

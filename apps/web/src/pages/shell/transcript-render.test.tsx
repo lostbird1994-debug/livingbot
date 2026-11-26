@@ -95,7 +95,7 @@ function Host({
   const peer = useCallback(() => undefined, []);
   const refresh = useCallback(async () => undefined, []);
   const answer = useCallback(async () => undefined, []);
-  const react = useCallback(async () => undefined, []);
+  const feedback = useCallback(async () => true, []);
   return (
     <Transcript
       scrollRef={scrollRef}
@@ -123,7 +123,7 @@ function Host({
       onReply={reply}
       onMarkUnread={reply}
       onQuote={quote}
-      onReact={react}
+      onFeedback={feedback}
       onJumpToMessage={reply}
       onOpenPeerMessages={peer}
       peerBot={peer}

@@ -4,7 +4,7 @@ import { BUILTIN_TOOL_NAMES } from "@livingbot/contracts";
 // The catalog is deliberately restricted. Execution still goes through the run's gate.
 export const NATIVE_COLLABORATION_TOOLS = [
   "widget_guidelines",
-  "show_widget",
+  "show_figure",
   "visual_guidelines",
   "show_visual",
   "message_bot",

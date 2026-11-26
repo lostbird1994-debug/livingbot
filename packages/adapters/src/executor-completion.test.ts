@@ -14,7 +14,6 @@ import {
   DELEGATED_EMPTY_NOTICE,
   emptyDelegatedToolTurnShouldFail,
   longWorkProgressGuidance,
-  REACTION_SILENT_REPLY_GUIDANCE,
   ROUTINE_SILENT_REPLY_GUIDANCE,
   runAllowsSilentEmpty,
   runPromotesMidTurnNarration,
@@ -223,9 +222,10 @@ describe("completionMarksUnread", () => {
     expect(
       completionMarksUnread("reaction", completionNotificationBody(silent.assembled, blocks)),
     ).toBe(false);
-    expect(runReplyGuidance("reaction")).toBe(REACTION_SILENT_REPLY_GUIDANCE);
+    // No run starts from a reaction anymore; one queued before the feature was removed
+    // still finishes silently, under the routine silence rule.
+    expect(runReplyGuidance("reaction")).toBe(ROUTINE_SILENT_REPLY_GUIDANCE);
     expect(runReplyGuidance("reaction")).toContain(`exactly ${NO_RESPONSE}`);
-    expect(runReplyGuidance("reaction")).not.toContain("routine's prompt");
     expect(runPromotesMidTurnNarration("reaction")).toBe(true);
   });
 

@@ -8,7 +8,7 @@ import { useSpaceQueries } from "../lib/query";
 import { errorText } from "../lib/user-error";
 import { BotRoleCardEditor } from "./BotRoleCardEditor";
 import { KnowledgeSection, LoadedMemoryEditor } from "./KnowledgeSection";
-import { contextDocumentLabel, NativeContextDocument } from "./NativeContextDocument";
+import { NativeContextOverview } from "./NativeContextOverview";
 
 const characters = (text: string) => Array.from(text).length;
 const textClass =
@@ -74,144 +74,17 @@ export function LoadedContextPanel({
     );
   if (!data) return null;
   if (data.nativeContext) {
-    const native = data.nativeContext;
-    const fixed = native.fixedContext;
-    const total = fixed?.alwaysLoadedChars;
     return (
-      <div className="space-y-5" data-testid="loaded-context-panel">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {fixed
-                ? `当前配置下每轮常驻系统提示 · ${total?.toLocaleString()} 字符`
-                : `工作区文档预览 · ${native.documents
-                    .reduce((sum, doc) => sum + doc.shownChars, 0)
-                    .toLocaleString()} 字符`}
-            </p>
-            {fixed ? (
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                技能目录和工作区文档已包含在系统提示中；工具清单、对话内容和附件不计入此数。
-              </p>
-            ) : null}
-          </div>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            disabled={query.isFetching}
-            aria-label={t`Refresh loaded context`}
-            onClick={() => void query.refetch()}
-          >
-            <RotateCw className="size-4" />
-          </Button>
-        </div>
-        {query.isError ? (
-          <p role="alert" className="text-xs text-destructive">
-            刷新失败，当前显示上次预览。
-          </p>
-        ) : null}
-        {fixed ? (
-          <section className="space-y-2">
-            <SectionHeading variant="label">运行时常驻上下文</SectionHeading>
-            <Content
-              title="技能目录（系统提示内含）"
-              detail={`${fixed.skillsPrompt.length.toLocaleString()} 字符`}
-            >
-              <pre className={textClass}>{fixed.skillsPrompt || "暂无技能目录"}</pre>
-            </Content>
-            <Content
-              title="完整系统提示"
-              detail={`${fixed.systemPrompt.length.toLocaleString()} 字符`}
-            >
-              <pre className={textClass}>{fixed.systemPrompt}</pre>
-            </Content>
-            <Content
-              title="预览中的工具定义（未计入常驻提示）"
-              detail={`${fixed.toolDefinitionsChars.toLocaleString()} 字符，紧凑格式`}
-            >
-              <pre className={textClass}>{fixed.tools}</pre>
-            </Content>
-            {fixed.prependContext ? (
-              <Content title="本次预览前置上下文（不保证每轮相同）">
-                <pre className={textClass}>{fixed.prependContext}</pre>
-              </Content>
-            ) : null}
-            {fixed.appendContext ? (
-              <Content title="本次预览追加上下文（不保证每轮相同）">
-                <pre className={textClass}>{fixed.appendContext}</pre>
-              </Content>
-            ) : null}
-          </section>
-        ) : null}
-        {(["bot", "user"] as const).map((scope) => {
-          const documents = native.documents.filter((doc) => doc.scope === scope);
-          if (!documents.length) return null;
-          return (
-            <section key={scope} className="space-y-2">
-              <SectionHeading variant="label">
-                {scope === "bot" ? "Bot 私有上下文" : "工作区共享上下文"}
-              </SectionHeading>
-              <div className="space-y-2">
-                {documents.map((doc) => (
-                  <Content
-                    key={doc.path}
-                    title={contextDocumentLabel(doc.name)}
-                    detail={
-                      doc.shownChars === doc.totalChars
-                        ? `${doc.shownChars.toLocaleString()} 字符`
-                        : `${doc.shownChars.toLocaleString()} / ${doc.totalChars.toLocaleString()} 字符`
-                    }
-                  >
-                    <NativeContextDocument
-                      botId={botId}
-                      document={doc}
-                      onSaved={() => query.refetch()}
-                    />
-                  </Content>
-                ))}
-              </div>
-            </section>
-          );
-        })}
-        <section className="space-y-2">
-          <SectionHeading variant="label">当前待办</SectionHeading>
-          <Content title="产品待办" detail="私聊中注入">
-            <pre className={textClass}>{data.scratchpad || "暂无待办"}</pre>
-          </Content>
-        </section>
-        <section className="space-y-2">
-          <SectionHeading variant="label">按需能力</SectionHeading>
-          <Content title="流程图与可视化规范" detail="调用时读取">
-            <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-              Bot 会按问题判断何时使用可视化；创建复杂图表或交互内容前，再读取完整设计规范。
-            </p>
-          </Content>
-        </section>
-        {publicProfile ? (
-          <section className="space-y-2" data-testid="bot-collaboration-profile">
-            <SectionHeading variant="label">协作简介</SectionHeading>
-            <div className="rounded-xl border border-border/70 bg-card px-4 py-3 shadow-xs">
-              {publicProfile}
-              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                其他 Bot 通过这段简介了解你的职责和分工。
-              </p>
-            </div>
-          </section>
-        ) : null}
-        <details className="border-t border-border pt-4">
-          <summary className="cursor-pointer text-sm">按需读取的记忆</summary>
-          <p className="mt-2 text-xs text-muted-foreground">
-            memory/ 中的文档由 Bot 按需检索，不会每轮全文加载。
-          </p>
-          <div className="mt-3">
-            <KnowledgeSection
-              botId={botId}
-              excludePaths={native.documents
-                .filter((doc) => doc.scope === "bot")
-                .map((doc) => doc.name)}
-            />
-          </div>
-        </details>
-      </div>
+      <NativeContextOverview
+        botId={botId}
+        active={active}
+        native={data.nativeContext}
+        scratchpad={data.scratchpad}
+        refreshing={query.isFetching}
+        refreshError={query.isError ? errorText(query.error) : undefined}
+        onRefresh={() => query.refetch()}
+        publicProfile={publicProfile}
+      />
     );
   }
   const loaded = data.memory.documents.filter((doc) => doc.shownChars > 0);

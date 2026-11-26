@@ -1586,6 +1586,10 @@ msgctxt "email sign-in"
 msgid "Code"
 msgstr "Code"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Code formatting"
+msgstr ""
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Code opacity"
 msgstr ""
@@ -2338,6 +2342,10 @@ msgstr "Speichern fehlgeschlagen"
 msgid "Could not save Auto Review"
 msgstr ""
 
+#: src/pages/shell/use-composer-actions.ts
+msgid "Could not save feedback"
+msgstr ""
+
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "Gruppe konnte nicht gespeichert werden"
@@ -2460,10 +2468,6 @@ msgstr ""
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Could not update name"
 msgstr "Name konnte nicht aktualisiert werden"
-
-#: src/pages/shell/use-composer-actions.ts
-msgid "Could not update reaction"
-msgstr ""
 
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Could not update the default memory scope"
@@ -3238,6 +3242,10 @@ msgstr "Fehlgeschlagen."
 msgid "Failure handling"
 msgstr "Fehlerbehandlung"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Feedback"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Fields that mark a change"
 msgstr "Felder, die eine Änderung kennzeichnen"
@@ -3463,6 +3471,10 @@ msgstr "Header"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hear a sample"
 msgstr "Beispiel anhören"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Helpful"
+msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hi, this is how I'll sound when I read replies out loud."
@@ -4257,6 +4269,10 @@ msgstr "Minuten"
 msgid "Missed call"
 msgstr "Verpasster Anruf"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Misunderstood my question"
+msgstr ""
+
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Mode"
 msgstr "Modus"
@@ -4678,6 +4694,10 @@ msgstr "Noch nicht geprüft"
 msgid "Not filled in"
 msgstr ""
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Not helpful"
+msgstr ""
+
 #: src/pages/shell/agent-import.tsx
 msgid "Not imported"
 msgstr "Nicht importiert"
@@ -4710,6 +4730,10 @@ msgstr "Wird von LivingBot nicht verwendet"
 #: src/components/McpServerHealthLine.tsx
 msgid "Not working"
 msgstr "Funktioniert nicht"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Note"
+msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
@@ -4867,6 +4891,10 @@ msgstr "Optional"
 #: src/pages/McpServersOverlay.tsx
 msgid "Optional header value"
 msgstr "Optionaler Header-Wert"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Or describe it in your own words"
+msgstr ""
 
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
@@ -5199,14 +5227,6 @@ msgstr ""
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Ran"
 msgstr ""
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "React"
-msgstr "Reagieren"
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Reactions"
-msgstr "Reaktionen"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Read"
@@ -6259,6 +6279,10 @@ msgstr ""
 msgid "Some settings are not imported"
 msgstr "Einige Einstellungen werden nicht importiert"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Something else"
+msgstr ""
+
 #: src/App.tsx
 #: src/lib/user-error.ts
 msgid "Something went wrong. Try again."
@@ -6391,6 +6415,10 @@ msgstr "Absenden"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Submit a plugin"
+msgstr ""
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Submit feedback"
 msgstr ""
 
 #: src/components/ModelCredits.tsx
@@ -6936,6 +6964,10 @@ msgstr "Stummschaltung aufheben"
 msgid "Unpin"
 msgstr "Lösen"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Unprofessional"
+msgstr ""
+
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Unsaved changes"
 msgstr ""
@@ -7119,6 +7151,10 @@ msgstr ""
 msgid "Using your API key. Free plan ends {freeUntil}."
 msgstr "Dein API-Schlüssel wird verwendet. Kostenloser Tarif endet am {freeUntil}."
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Vague or unspecific"
+msgstr ""
+
 #: src/components/LoginFields.tsx
 #: src/components/VaultSettings.tsx
 #: src/pages/McpServersOverlay.tsx
@@ -7287,6 +7323,10 @@ msgstr "Was zurückgegeben werden soll"
 msgid "What to watch"
 msgstr "Was überwachen"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "What went wrong?"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "When a webhook fires"
 msgstr ""
@@ -7358,6 +7398,14 @@ msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Writing a file"
+msgstr ""
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Wrong code"
+msgstr ""
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Wrong context"
 msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx

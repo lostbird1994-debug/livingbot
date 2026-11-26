@@ -7,6 +7,7 @@ import type { GatewayRequests } from "./contracts.ts";
 import { SkillDocuments } from "./skill-documents.ts";
 
 test("skill documents preserve scope, expose support files and reject escape paths", async () => {
+  await mkdir(resolve("local/test-fixtures"), { recursive: true });
   const root = await mkdtemp(resolve("local/test-fixtures/skill-documents-"));
   try {
     await mkdir(join(root, "private"), { recursive: true });
@@ -45,6 +46,52 @@ test("skill documents preserve scope, expose support files and reject escape pat
     await assert.rejects(library.read("agent", "openclaw-workspace:private", "link.md"));
   } finally {
     const trash = await mkdtemp(join(homedir(), ".Trash/LivingBot-skill-documents-test-"));
+    await rename(root, join(trash, "fixture"));
+    console.log(JSON.stringify({ original: root, recovery: join(trash, "fixture") }));
+  }
+});
+
+test("context skill reads select the Bot's native location without collapsing duplicate keys", async () => {
+  await mkdir(resolve("local/test-fixtures"), { recursive: true });
+  const root = await mkdtemp(resolve("local/test-fixtures/context-skill-documents-"));
+  const calls: unknown[] = [];
+  try {
+    for (const folder of ["first", "second", "other"]) {
+      await mkdir(join(root, folder));
+      await writeFile(join(root, folder, "SKILL.md"), `# ${folder}\n${"全文".repeat(10000)}`);
+    }
+    await writeFile(join(root, "first/support.md"), "# Support");
+    await symlink(join(root, "other/SKILL.md"), join(root, "first/link.md"));
+    const gateway = {
+      async request(method: string, params: { agentId: string }) {
+        calls.push([method, params]);
+        assert.equal(method, "skills.status");
+        return { skills: params.agentId === "agent" ? [
+          { name: "same", source: "openclaw-extra", baseDir: join(root, "first"),
+            filePath: join(root, "first/SKILL.md") },
+          { name: "same", source: "openclaw-extra", baseDir: join(root, "second"),
+            location: join(root, "second/SKILL.md") },
+        ] : [{ name: "same", source: "openclaw-workspace", baseDir: join(root, "other") }] };
+      },
+    } as GatewayRequests;
+    const library = new SkillDocuments(gateway);
+    const first = await library.readByLocation("agent", join(root, "first/./SKILL.md"));
+    assert.equal(first.content, `# first\n${"全文".repeat(10000)}`);
+    assert.equal(first.path, "SKILL.md");
+    assert.deepEqual(first.files, ["SKILL.md", "support.md"]);
+    assert.equal((await library.readByLocation("agent", join(root, "second/SKILL.md"))).content,
+      `# second\n${"全文".repeat(10000)}`);
+    assert.equal((await library.readByLocation("other", join(root, "other/SKILL.md"))).skill.source,
+      "openclaw-workspace");
+    assert.equal((await library.readByLocation("agent", join(root, "first/SKILL.md"), "support.md")).content,
+      "# Support");
+    await assert.rejects(library.readByLocation("agent", join(root, "other/SKILL.md")), /当前 Bot/);
+    await assert.rejects(library.readByLocation("unknown", "/etc/passwd"), /当前 Bot/);
+    await assert.rejects(library.readByLocation("agent", join(root, "first/SKILL.md"), "../other/SKILL.md"));
+    await assert.rejects(library.readByLocation("agent", join(root, "first/SKILL.md"), "link.md"));
+    assert.ok(calls.every((call) => (call as unknown[])[0] === "skills.status"));
+  } finally {
+    const trash = await mkdtemp(join(homedir(), ".Trash/LivingBot-context-skill-test-"));
     await rename(root, join(trash, "fixture"));
     console.log(JSON.stringify({ original: root, recovery: join(trash, "fixture") }));
   }

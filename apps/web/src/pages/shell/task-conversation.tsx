@@ -23,13 +23,13 @@ import { useSpaceQueries } from "../../lib/query";
 import type { RpcClient } from "../../lib/rpc";
 import type { TaskDraftFile } from "../../lib/task-draft-files";
 import { readTaskDraftFiles, writeTaskDraftFiles } from "../../lib/task-draft-files";
-import { useTurnTitleBackfill } from "../../lib/turn-title-backfill";
-import { useTurnRailPreference } from "../../lib/turn-rail-preference";
 import {
   prependThreadMessagePage,
   reduceThreadSnapshot,
   workingThreadRunIds,
 } from "../../lib/thread-events";
+import { useTurnRailPreference } from "../../lib/turn-rail-preference";
+import { useTurnTitleBackfill } from "../../lib/turn-title-backfill";
 import { errorText } from "../../lib/user-error";
 import { Composer } from "./composer";
 import { ComposerUsage } from "./composer-usage";
@@ -393,14 +393,19 @@ export function TaskConversation({
             await rpc.threads.markUnread({ ...target, messageId: message.id });
             await onChanged();
           }}
-          onReact={async (message, reaction) => {
-            await rpc.threads.react({
-              ...target,
-              messageId: message.id,
-              reaction,
-              clientNonce: newClientId(),
-            });
-            await refresh();
+          onFeedback={async (message, sentiment, reasons, note) => {
+            try {
+              await rpc.threads.feedback({
+                ...target,
+                messageId: message.id,
+                sentiment,
+                reasons,
+                ...(note ? { note } : {}),
+              });
+              return true;
+            } catch {
+              return false;
+            }
           }}
           onJumpToMessage={(messageId) => setScrollRequest({ messageId, nonce: Date.now() })}
           onOpenPeerMessages={() => setError("请在主聊天查看 Bot 间消息")}

@@ -6,7 +6,6 @@ export type HealthDecision = {
 export type HealthPlan = {
   steps: string[];
   limitation?: string;
-  diagram?: string;
   illustration?: { title: string; format: "svg" | "html"; code: string };
 };
 export type HealthAction = {

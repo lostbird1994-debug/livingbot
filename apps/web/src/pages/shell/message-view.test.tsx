@@ -109,7 +109,7 @@ function renderView(
         showToolActivity={false}
         onReply={vi.fn()}
         onMarkUnread={vi.fn()}
-        onReact={vi.fn()}
+        onFeedback={vi.fn()}
         {...props}
       />,
     ),
@@ -258,7 +258,7 @@ it("keeps an edit made after a save when the saved status arrives late", async (
         showToolActivity={false}
         onReply={vi.fn()}
         onMarkUnread={vi.fn()}
-        onReact={vi.fn()}
+        onFeedback={vi.fn()}
       />,
     );
   act(() => render(draft));

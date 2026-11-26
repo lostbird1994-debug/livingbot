@@ -1586,6 +1586,10 @@ msgctxt "email sign-in"
 msgid "Code"
 msgstr "验证码"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Code formatting"
+msgstr "代码格式问题"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Code opacity"
 msgstr "代码块不透明度"
@@ -2338,6 +2342,10 @@ msgstr "无法保存"
 msgid "Could not save Auto Review"
 msgstr "无法保存自动审核"
 
+#: src/pages/shell/use-composer-actions.ts
+msgid "Could not save feedback"
+msgstr "无法保存反馈"
+
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "无法保存群组"
@@ -2460,10 +2468,6 @@ msgstr "无法更新电脑"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Could not update name"
 msgstr "无法更新姓名"
-
-#: src/pages/shell/use-composer-actions.ts
-msgid "Could not update reaction"
-msgstr "无法更新反应"
 
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Could not update the default memory scope"
@@ -3238,6 +3242,10 @@ msgstr "失败。"
 msgid "Failure handling"
 msgstr "失败处理"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Feedback"
+msgstr "反馈"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Fields that mark a change"
 msgstr "标记变化的字段"
@@ -3463,6 +3471,10 @@ msgstr "请求头"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hear a sample"
 msgstr "试听"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Helpful"
+msgstr "有帮助"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hi, this is how I'll sound when I read replies out loud."
@@ -4257,6 +4269,10 @@ msgstr "分钟"
 msgid "Missed call"
 msgstr "未接来电"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Misunderstood my question"
+msgstr "误解了我的问题"
+
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Mode"
 msgstr "模式"
@@ -4678,6 +4694,10 @@ msgstr "尚未检查"
 msgid "Not filled in"
 msgstr "未填写"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Not helpful"
+msgstr "没帮助"
+
 #: src/pages/shell/agent-import.tsx
 msgid "Not imported"
 msgstr "未导入"
@@ -4710,6 +4730,10 @@ msgstr "LivingBot 不使用"
 #: src/components/McpServerHealthLine.tsx
 msgid "Not working"
 msgstr "无法正常工作"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Note"
+msgstr "说明"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
@@ -4867,6 +4891,10 @@ msgstr "可选"
 #: src/pages/McpServersOverlay.tsx
 msgid "Optional header value"
 msgstr "可选请求头值"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Or describe it in your own words"
+msgstr "或者用自己的话描述"
 
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
@@ -5199,14 +5227,6 @@ msgstr "rakazo-shared 和以 bot- 开头的 ID 保留给 LivingBot 使用。"
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Ran"
 msgstr "运行"
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "React"
-msgstr "回应"
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Reactions"
-msgstr "表情回应"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Read"
@@ -6259,6 +6279,10 @@ msgstr "部分插件无法加载。"
 msgid "Some settings are not imported"
 msgstr "部分设置不会导入"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Something else"
+msgstr "其他原因"
+
 #: src/App.tsx
 #: src/lib/user-error.ts
 msgid "Something went wrong. Try again."
@@ -6392,6 +6416,10 @@ msgstr "提交"
 #: src/pages/PluginsOverlay.tsx
 msgid "Submit a plugin"
 msgstr "提交插件"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Submit feedback"
+msgstr "提交反馈"
 
 #: src/components/ModelCredits.tsx
 #: src/pages/Paywall.tsx
@@ -6936,6 +6964,10 @@ msgstr "取消静音"
 msgid "Unpin"
 msgstr "取消置顶"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Unprofessional"
+msgstr "回答不专业"
+
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Unsaved changes"
 msgstr "有未保存的修改"
@@ -7119,6 +7151,10 @@ msgstr "使用你的 API 密钥"
 msgid "Using your API key. Free plan ends {freeUntil}."
 msgstr "正在使用你的 API 密钥。免费方案将于 {freeUntil} 结束。"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Vague or unspecific"
+msgstr "回答模糊、不具体"
+
 #: src/components/LoginFields.tsx
 #: src/components/VaultSettings.tsx
 #: src/pages/McpServersOverlay.tsx
@@ -7287,6 +7323,10 @@ msgstr "返回什么"
 msgid "What to watch"
 msgstr "监视内容"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "What went wrong?"
+msgstr "哪里不满意？"
+
 #: src/pages/RoutineEditor.tsx
 msgid "When a webhook fires"
 msgstr "当 Webhook 触发时"
@@ -7359,6 +7399,14 @@ msgstr "工作区共享记忆"
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Writing a file"
 msgstr "写入文件"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Wrong code"
+msgstr "代码有错误"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Wrong context"
+msgstr "上下文理解错误"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Wrote"

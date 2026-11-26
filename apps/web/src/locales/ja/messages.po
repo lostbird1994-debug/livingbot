@@ -1586,6 +1586,10 @@ msgctxt "email sign-in"
 msgid "Code"
 msgstr "コード"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Code formatting"
+msgstr ""
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Code opacity"
 msgstr ""
@@ -2338,6 +2342,10 @@ msgstr "保存できませんでした"
 msgid "Could not save Auto Review"
 msgstr "自動レビューを保存できませんでした"
 
+#: src/pages/shell/use-composer-actions.ts
+msgid "Could not save feedback"
+msgstr ""
+
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
 msgstr "グループを保存できませんでした"
@@ -2460,10 +2468,6 @@ msgstr "コンピューターを更新できませんでした"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Could not update name"
 msgstr "名前を更新できませんでした"
-
-#: src/pages/shell/use-composer-actions.ts
-msgid "Could not update reaction"
-msgstr "リアクションを更新できませんでした"
 
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Could not update the default memory scope"
@@ -3238,6 +3242,10 @@ msgstr "失敗しました。"
 msgid "Failure handling"
 msgstr "失敗時の対応"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Feedback"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Fields that mark a change"
 msgstr "変更とみなすフィールド"
@@ -3463,6 +3471,10 @@ msgstr "ヘッダー"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hear a sample"
 msgstr "サンプルを再生"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Helpful"
+msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hi, this is how I'll sound when I read replies out loud."
@@ -4257,6 +4269,10 @@ msgstr "分"
 msgid "Missed call"
 msgstr "不在着信"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Misunderstood my question"
+msgstr ""
+
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Mode"
 msgstr "モード"
@@ -4678,6 +4694,10 @@ msgstr "未確認"
 msgid "Not filled in"
 msgstr ""
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Not helpful"
+msgstr ""
+
 #: src/pages/shell/agent-import.tsx
 msgid "Not imported"
 msgstr "インポートされていません"
@@ -4710,6 +4730,10 @@ msgstr "LivingBotでは使用しません"
 #: src/components/McpServerHealthLine.tsx
 msgid "Not working"
 msgstr "動作していません"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Note"
+msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
@@ -4867,6 +4891,10 @@ msgstr "任意"
 #: src/pages/McpServersOverlay.tsx
 msgid "Optional header value"
 msgstr "ヘッダー値（任意）"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Or describe it in your own words"
+msgstr ""
 
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
@@ -5199,14 +5227,6 @@ msgstr "rakazo-sharedおよびbot-で始まるIDはLivingBot用に予約され�
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Ran"
 msgstr ""
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "React"
-msgstr "リアクション"
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Reactions"
-msgstr "リアクション"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Read"
@@ -6259,6 +6279,10 @@ msgstr ""
 msgid "Some settings are not imported"
 msgstr "一部の設定はインポートされません"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Something else"
+msgstr ""
+
 #: src/App.tsx
 #: src/lib/user-error.ts
 msgid "Something went wrong. Try again."
@@ -6391,6 +6415,10 @@ msgstr "送信"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Submit a plugin"
+msgstr ""
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Submit feedback"
 msgstr ""
 
 #: src/components/ModelCredits.tsx
@@ -6936,6 +6964,10 @@ msgstr "ミュート解除"
 msgid "Unpin"
 msgstr "ピン留めを解除"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Unprofessional"
+msgstr ""
+
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Unsaved changes"
 msgstr ""
@@ -7119,6 +7151,10 @@ msgstr "APIキーを使用中"
 msgid "Using your API key. Free plan ends {freeUntil}."
 msgstr "自分の API キーを使用中。無料プランは{freeUntil}に終了します。"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Vague or unspecific"
+msgstr ""
+
 #: src/components/LoginFields.tsx
 #: src/components/VaultSettings.tsx
 #: src/pages/McpServersOverlay.tsx
@@ -7287,6 +7323,10 @@ msgstr "返す内容"
 msgid "What to watch"
 msgstr "監視する対象"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "What went wrong?"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "When a webhook fires"
 msgstr "Webhookが呼び出されたとき"
@@ -7358,6 +7398,14 @@ msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Writing a file"
+msgstr ""
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Wrong code"
+msgstr ""
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Wrong context"
 msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx

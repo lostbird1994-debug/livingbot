@@ -10,7 +10,7 @@ import { createWorkbenchApi } from "./http.ts";
 import type { CapabilityProvider } from "../../../packages/kernel-runtime/src/capabilities.ts";
 import { OpenClawMemory } from "../../../packages/kernel-runtime/src/memory.ts";
 import type { MemoryProvider } from "../../../packages/kernel-runtime/src/memory.ts";
-import type { Bot, Conversation, Run, ScratchpadItem } from "../../../packages/workbench/src/contracts.ts";
+import type { Bot, Conversation, Run, ScratchpadItem, StoredFeedback } from "../../../packages/workbench/src/contracts.ts";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Files } from "../../../packages/workbench/src/files.ts";
@@ -127,7 +127,7 @@ async function fixture(capabilityProvider?: CapabilityProvider, nativeToolToken?
   return { store, service, kernel, bot, conversation, api, url, headers };
 }
 
-test("interrupted reply history, search and reactions address the displayed continuation", async () => {
+test("interrupted reply history, search and a verdict address the displayed continuation", async () => {
   const f = await fixture();
   try {
     const input = { botId: f.bot.id, conversationId: f.conversation.id };
@@ -148,11 +148,13 @@ test("interrupted reply history, search and reactions address the displayed cont
     const search = await (await fetch(`${f.url}/api/search?q=AFTER&conversationId=${f.conversation.id}`, { headers: f.headers })).json();
     assert.equal(search.hits[0].messageId, partId);
     assert.equal(search.hits[0].seq, 3);
-    const reaction = await fetch(`${f.url}/api/messages/${encodeURIComponent(partId)}/reactions`, {
-      method: "POST", headers: f.headers, body: JSON.stringify({ reaction: "👍", clientNonce: "reaction-1" }),
+    const verdict = await fetch(`${f.url}/api/messages/${encodeURIComponent(partId)}/feedback`, {
+      method: "POST", headers: f.headers, body: JSON.stringify({ sentiment: "up" }),
     });
-    assert.equal(reaction.status, 200);
-    assert.equal(f.store.messages(f.conversation.id).at(-1)?.replyToMessageId, partId);
+    assert.equal(verdict.status, 200);
+    // A verdict names the message the reader actually sees, and never appends a transcript row.
+    assert.equal(f.store.get<{ messageId: string }>("feedback", `feedback:${partId}`)?.messageId, partId);
+    assert.equal(f.store.messages(f.conversation.id).length, history.messages.length);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -358,6 +360,7 @@ test("loaded context is authenticated, Bot-scoped and returned from the native p
     budgets: { document: 12000, total: 60000 },
     fixedContext: {
       systemPrompt: "native system rules", skillsPrompt: "native skill catalog",
+      skillCatalog: [{ name: "Native", description: "Rendered description", location: "/synthetic/skills/native/SKILL.md" }],
       tools: "[]", prependContext: "", appendContext: "", alwaysLoadedChars: 21,
       toolDefinitionsChars: 2,
     },
@@ -1577,4 +1580,57 @@ test("native health inspection credentials cannot read user reports or approve m
       body: JSON.stringify({ operation: "begin" }) })).status, 401);
     assert.deepEqual(f.store.get("settings", report.id), report);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("feedback rates only a bot reply and only the reasons it can aggregate", async () => {
+  const root = await mkdtemp("local/test-fixtures/feedback-");
+  const store = new WorkbenchStore(":memory:");
+  const service = new WorkbenchService(store, new TestKernel());
+  const api = createWorkbenchApi({
+    service, token: "synthetic-test-token-with-at-least-32-characters",
+    botWorkspaces: new Workspaces(resolve(root)),
+    agentRegistration: { async ensure() {} },
+    kernelConfigPath: resolve(root, "kernel-config.json"),
+  });
+  const origin = await api.listen();
+  const headers = { authorization: "Bearer synthetic-test-token-with-at-least-32-characters", "content-type": "application/json" };
+  const rate = (messageId: string, input: unknown) =>
+    fetch(`${origin}/api/messages/${messageId}/feedback`, {
+      method: "POST", headers, body: JSON.stringify(input),
+    });
+  try {
+    const created = await fetch(`${origin}/api/bots`, {
+      method: "POST", headers, body: JSON.stringify({ name: "Synthetic Bot", spawnKey: "feedback-bot" }),
+    });
+    const bot = await created.json() as Bot;
+    const conversation = store.privateConversation(bot.id);
+    const now = Date.now();
+    store.put("messages", {
+      id: "bot-reply", conversationId: conversation.id, botId: bot.id, role: "assistant",
+      blocks: [{ id: "b1", kind: "text", text: "Done" }], final: true, createdAt: now, updatedAt: now,
+    });
+    store.put("messages", {
+      id: "user-line", conversationId: conversation.id, role: "user",
+      blocks: [{ id: "u1", kind: "text", text: "Hi" }], final: true,
+      createdAt: now + 1, updatedAt: now + 1,
+    });
+
+    const accepted = await rate("bot-reply", {
+      sentiment: "down", reasons: ["code_error", "code_error"], note: "  没跑通 ",
+    });
+    assert.equal(accepted.status, 200);
+    const stored = store.get<StoredFeedback>("feedback", "feedback:bot-reply");
+    assert.deepEqual(stored?.reasons, ["code_error"]);
+    assert.equal(stored?.note, "没跑通");
+
+    // A reader's own message has no answer quality to judge, exactly as the product API decides.
+    const ownMessage = await rate("user-line", { sentiment: "up", reasons: [] });
+    assert.equal(ownMessage.status, 400);
+    assert.equal(store.get("feedback", "feedback:user-line"), undefined);
+
+    // Free text would be unaggregatable later, so the reason has to be one of the known codes.
+    assert.equal((await rate("bot-reply", { sentiment: "down", reasons: ["made_up"] })).status, 400);
+    assert.equal((await rate("bot-reply", { sentiment: "meh" })).status, 400);
+    assert.equal((await rate("missing-message", { sentiment: "up" })).status, 404);
+  } finally { await api.close(); service.detach(); store.close(); }
 });
