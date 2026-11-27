@@ -341,9 +341,11 @@ export class WorkbenchService {
     return {
       outcomes: started.map(({ task, submission }, index) => {
         const result = results[index];
+        const saved = this.store.get<SubmissionRecord>("submissions", submission.id);
         return {
           botId: task.botId, task: this.task(task.id),
-          accepted: this.store.get<SubmissionRecord>("submissions", submission.id)?.state === "accepted",
+          accepted: saved?.state === "accepted",
+          ...(saved?.engineRunId ? { runId: saved.engineRunId } : {}),
           ...(result.status === "rejected" ? { error: result.reason instanceof Error ? result.reason.message : String(result.reason) } : {}),
         };
       }),

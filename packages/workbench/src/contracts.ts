@@ -300,7 +300,8 @@ export type GroupInput = {
 };
 
 export type GroupReceipt = {
-  outcomes: { botId: string; task: Task; accepted: boolean; error?: string }[];
+  /** `runId` is the run the recipient's task started, known once it accepted the input. */
+  outcomes: { botId: string; task: Task; accepted: boolean; runId?: string; error?: string }[];
 };
 
 export type FileBatchInput = {

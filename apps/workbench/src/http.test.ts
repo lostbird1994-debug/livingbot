@@ -963,6 +963,21 @@ test("input mode is validated before dispatch and steering cannot be changed by 
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
+test("the acceptance receipt carries the run and the message's place", async () => {
+  const f = await fixture();
+  try {
+    const input = { submissionId: "receipt-input", conversationId: f.conversation.id, botId: f.bot.id, message: "Hello" };
+    const response = await fetch(`${f.url}/api/submissions`, { method: "POST", headers: f.headers, body: JSON.stringify(input) });
+    assert.equal(response.status, 202);
+    const receipt = await response.json();
+    const submission = f.store.get<{ taskId: string; engineRunId?: string }>("submissions", input.submissionId)!;
+    assert.equal(receipt.id, submission.taskId);
+    assert.equal(receipt.runId, submission.engineRunId);
+    assert.ok(receipt.runId, "A sender needs the run it started without reading the task again");
+    assert.equal(receipt.seq, f.store.visibleMessages(f.conversation.id).findIndex((message) => message.id === `input:${input.submissionId}`));
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
 test("connection management requires user authentication and explicit boolean global changes", async () => {
   const nativeToken = randomBytes(32).toString("hex");
   const changes: unknown[] = [];
@@ -1319,6 +1334,8 @@ test("group HTTP dispatch deduplicates input and native reporting cannot use ord
     const receipt = await initial.json();
     assert.ok(receipt.outcomes.every((outcome: { accepted: boolean }) => outcome.accepted));
     const run = f.store.list<Run>("runs").find((item) => item.taskId === receipt.outcomes[0].task.id)!;
+    assert.equal(receipt.outcomes[0].runId, run.id);
+    assert.equal(receipt.seq, 0, "The receipt names the group input's place without a transcript read");
     const bot = f.store.snapshot().bots.find((item) => item.id === receipt.outcomes[0].botId)!;
     f.store.put("runs", { ...run, state: "running" });
     const authority = { agentId: bot.agentId, sessionKey: run.sessionKey, runId: run.id };

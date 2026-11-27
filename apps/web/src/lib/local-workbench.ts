@@ -791,6 +791,71 @@ function productArtifact(file: Artifact, groupId?: string) {
   };
 }
 
+type AttachmentUpload = ThreadTargetInput & {
+  conversationId?: string;
+  name?: string;
+  mimeType?: string;
+  clientNonce?: string;
+  draftTitle?: string;
+};
+
+/**
+ * Writes one attachment's bytes through the service's own attachment endpoint. The nonce is
+ * the file's identity there, so a retried upload returns the file it already wrote.
+ */
+async function attachLocalFile(connection: Connection, body: AttachmentUpload, file: File) {
+  // An attachment belongs to the session it was dropped into, not always to main.
+  let target: ThreadTargetInput = body;
+  if (body.taskSessionId?.startsWith("draft:")) {
+    if (!body.botId || body.groupId) throw new Error("新会话缺少所属 Bot");
+    const created = await request<{ id: string }>(connection, "/api/conversations", {
+      method: "POST", body: JSON.stringify({ kind: "private", botIds: [body.botId],
+        title: body.draftTitle?.trim() || "新会话", clientNonce: body.taskSessionId }),
+    });
+    target = { botId: body.botId, taskSessionId: created.id };
+  }
+  const conversationId = body.conversationId ??
+    (await resolveTarget(connection, target)).conversationId;
+  const group = body.groupId ? (await request<LocalSnapshot>(connection, "/api/snapshot"))
+    .conversations.find((entry) => entry.id === body.groupId && entry.kind === "group") : undefined;
+  const attachmentBotId = body.botId ?? group?.botIds[0] ?? "";
+  // A picked file can carry no type at all (a .md or .ts from Finder); the caller's inferred
+  // type is the one the transcript will render it by.
+  const query = new URLSearchParams({
+    botId: attachmentBotId,
+    name: body.name || file.name,
+    mediaType: body.mimeType || file.type || "application/octet-stream",
+  });
+  const response = await fetch(
+    `${connection.origin}/api/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(body.clientNonce ?? crypto.randomUUID())}?${query}`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${connection.token}`,
+        "content-type": "application/octet-stream",
+      },
+      body: file,
+    },
+  );
+  if (!response.ok) {
+    const failure = await response.json().catch(() => undefined) as { error?: string } | undefined;
+    throw new Error(failure?.error || "附件上传失败");
+  }
+  return productArtifact((await response.json()) as Artifact, body.groupId);
+}
+
+/**
+ * Uploads picked bytes as they are. The RPC layer carries JSON only, so an attachment goes
+ * straight to the local service instead of a base64 copy of itself travelling both ways.
+ */
+export async function localUploadAttachment(
+  body: AttachmentUpload & { file: File },
+): Promise<ReturnType<typeof productArtifact>> {
+  const connection = await localConnection();
+  if (!connection) throw new Error("本机服务不可用");
+  return attachLocalFile(connection, body, body.file);
+}
+
 async function threadSnapshot(
   connection: Connection,
   target: { conversationId: string; botId: string; groupId?: string },
@@ -1730,7 +1795,10 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
       const group = (snapshot.conversations ?? []).find((entry) => entry.id === groupId);
       if (!group || group.kind !== "group") throw new Error("群聊不存在");
       const submissionId = body.clientNonce ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const receipt = await request<{ outcomes: { botId: string; task: { id: string }; accepted: boolean }[] }>(
+      const receipt = await request<{
+        outcomes: { botId: string; task: { id: string }; accepted: boolean; runId?: string }[];
+        seq: number;
+      }>(
         connection, "/api/group-submissions", {
           method: "POST",
           body: JSON.stringify({ submissionId, conversationId: groupId, botIds: group.botIds,
@@ -1740,12 +1808,9 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
       const accepted = receipt.outcomes.filter((outcome) => outcome.accepted);
       const first = accepted[0];
       if (!first) throw new Error("群内没有 Bot 接收这条消息");
-      const detail = await request<{ run: { id: string } | null }>(
-        connection, `/api/tasks/${encodeURIComponent(first.task.id)}`).catch(() => ({ run: null }));
-      const history = await request<{ messages: LocalMessage[]; cursor: number }>(
-        connection, `/api/conversations/${encodeURIComponent(groupId)}/messages`).catch(() => ({ messages: [], cursor: 0 }));
-      const groupSend = { taskId: first.task.id, runId: detail?.run?.id ?? first.task.id,
-        seq: Math.max(0, history.messages.findIndex((message) => message.id === `group-input:${submissionId}`)) };
+      // The receipt already names the run, the message and its place; nothing else is needed.
+      const groupSend = { taskId: first.task.id, runId: first.runId ?? first.task.id, seq: receipt.seq,
+        messageId: `group-input:${submissionId}` };
       return path === "threads.sendWithRoutines" ? { routineRunIds: [], send: groupSend }
         : path === "threads.followUp" ? { ok: true } : groupSend;
     }
@@ -1755,7 +1820,9 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     // The shell identifies a send by its nonce; reuse it as the accepted submission
     // identity so a retried click cannot create a second native input.
     const submissionId = body.clientNonce ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const task = await request<{ id: string; runId?: string; conversationId: string }>(
+    // The acceptance receipt already carries the run it started and the message's place, so
+    // a send needs no follow-up read of the task and the whole transcript.
+    const task = await request<{ id: string; runId?: string; seq: number; conversationId: string }>(
       connection,
       "/api/submissions",
       {
@@ -1771,23 +1838,9 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
         }),
       },
     );
-    // The native run identity comes from the run record the service keeps for this task.
-    const detail = await request<{ run: { id: string } | null }>(
-      connection,
-      `/api/tasks/${encodeURIComponent(task.id)}`,
-    ).catch(() => ({ run: null }));
-    const history = await request<{ messages: LocalMessage[] }>(
-      connection,
-      `/api/conversations/${encodeURIComponent(target.conversationId)}/messages`,
-    ).catch(() => ({ messages: [] }));
-    const send = {
-      taskId: task.id,
-      runId: detail?.run?.id ?? task.runId ?? task.id,
-      seq: Math.max(
-        0,
-        history.messages.findIndex((message) => message.id === `input:${submissionId}`),
-      ),
-    };
+    // A submission already rejected keeps its task without a run, as before.
+    const send = { taskId: task.id, runId: task.runId ?? task.id, seq: task.seq,
+      messageId: `input:${submissionId}` };
     return path === "threads.sendWithRoutines" ? { routineRunIds: [], send } : path === "threads.followUp" ? { ok: true } : send;
   }
   if (path === "threads.get" || path === "threads.head" || path === "threads.messages") {
@@ -1933,42 +1986,7 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
           )
         : undefined);
     if (!file) throw new Error("没有可上传的文件");
-    // An attachment belongs to the session it was dropped into, not always to main.
-    let target: ThreadTargetInput = body;
-    if (body.taskSessionId?.startsWith("draft:")) {
-      if (!body.botId || body.groupId) throw new Error("新会话缺少所属 Bot");
-      const created = await request<{ id: string }>(connection, "/api/conversations", {
-        method: "POST", body: JSON.stringify({ kind: "private", botIds: [body.botId],
-          title: body.draftTitle?.trim() || "新会话", clientNonce: body.taskSessionId }),
-      });
-      target = { botId: body.botId, taskSessionId: created.id };
-    }
-    const conversationId = body.conversationId ??
-      (await resolveTarget(connection, target)).conversationId;
-    const group = body.groupId ? (await request<LocalSnapshot>(connection, "/api/snapshot"))
-      .conversations.find((entry) => entry.id === body.groupId && entry.kind === "group") : undefined;
-    const attachmentBotId = body.botId ?? group?.botIds[0] ?? "";
-    const query = new URLSearchParams({
-      botId: attachmentBotId,
-      name: file.name,
-      mediaType: file.type || "application/octet-stream",
-    });
-    const response = await fetch(
-      `${connection.origin}/api/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(body.clientNonce ?? crypto.randomUUID())}?${query}`,
-      {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${connection.token}`,
-          "content-type": "application/octet-stream",
-        },
-        body: file,
-      },
-    );
-    if (!response.ok) {
-      const failure = await response.json().catch(() => undefined) as { error?: string } | undefined;
-      throw new Error(failure?.error || "附件上传失败");
-    }
-    return productArtifact((await response.json()) as Artifact, body.groupId);
+    return attachLocalFile(connection, body, file);
   }
   if (path === "artifacts.listSpace" || path === "artifacts.list") {
     const body = (input ?? {}) as { botId?: string; cursor?: string; limit?: number };

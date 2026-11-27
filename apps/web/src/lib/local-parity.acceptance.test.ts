@@ -98,7 +98,8 @@ beforeEach(() => {
           lastReadSeq: 0,
         });
       if (url.pathname.endsWith("/feedback")) return Response.json({ ok: true });
-      if (url.pathname === "/api/submissions") return Response.json({ id: "task-1" });
+      if (url.pathname === "/api/submissions")
+        return Response.json({ id: "task-1", runId: "run-1", seq: 0 });
       if (url.pathname === "/api/tasks/task-1") return Response.json({ run: { id: "run-1" } });
       if (url.pathname.startsWith("/api/files/"))
         return new Response("合成交付", {
@@ -180,6 +181,25 @@ it("continues the selected session instead of sending the followup to the main c
   expect(calls.find((call) => call.path === "/api/submissions")?.body.conversationId).toBe(
     "session-a",
   );
+});
+
+it("answers a plain send from the acceptance receipt alone", async () => {
+  const before = calls.length;
+  const receipt = await localRpc("threads.send", {
+    botId: "bot-1",
+    text: "合成消息",
+    clientNonce: "plain-send",
+  });
+  expect(receipt).toEqual({
+    taskId: "task-1",
+    runId: "run-1",
+    seq: 0,
+    messageId: "input:plain-send",
+  });
+  const reads = calls.slice(before).map((call) => call.path);
+  // The receipt already names the run and the message's place.
+  expect(reads).not.toContain("/api/tasks/task-1");
+  expect(reads.some((path) => path.endsWith("/messages"))).toBe(false);
 });
 
 it("returns the global-search contract including a usable message destination", async () => {

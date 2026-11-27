@@ -77,6 +77,7 @@ export const Composer = memo(function Composer({
   onAttachmentPick,
   onRemoveAttachment,
   onSend,
+  onSendOutcome,
   onStop,
   onStartCall,
   dictationTranscribe,
@@ -117,6 +118,11 @@ export const Composer = memo(function Composer({
     clientNonce: string,
     imageHandling?: "file",
   ) => Promise<boolean>;
+  /**
+   * Tells the shell whether this composer took a failed message back into its draft. Without
+   * it the message must stay in the transcript, retryable from there.
+   */
+  onSendOutcome?: (nonce: string, outcome: "restored" | "kept") => void;
   onStop: () => Promise<void>;
   /** Present when this chat can be called; the call button sits beside the composer. */
   onStartCall?: () => void;
@@ -516,16 +522,20 @@ export const Composer = memo(function Composer({
       // A rejected callback leaves acceptance unknown; do not restore a possible send.
       return;
     }
-    // Restore only an untouched draft, retaining its nonce for an unchanged retry.
+    // Restore only an untouched draft, retaining its nonce for an unchanged retry. A draft
+    // that cannot come back here leaves the message in the transcript to be retried there.
     if (
       !mountedRef.current ||
       draftKeyRef.current !== draftKey ||
       editRevision.current !== revision
-    )
+    ) {
+      onSendOutcome?.(clientNonce, "kept");
       return;
+    }
     retryNonce.current = clientNonce;
     commitComposition(submitted, false);
     setSelectedSkill(selectedSkill);
+    onSendOutcome?.(clientNonce, "restored");
   }
 
   function handleDragEnter(event: DragEvent<HTMLFieldSetElement>) {

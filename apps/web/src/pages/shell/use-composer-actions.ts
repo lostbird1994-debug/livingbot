@@ -15,20 +15,22 @@ import {
   attachmentsForThread,
   inferAttachmentMimeType,
   isImageInputConfirmation,
-  newClientId,
   resolveComposerSendPlan,
 } from "@livingbot/core";
 import { toast } from "@livingbot/ui-web";
 import type { RefObject } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { uploadAttachment } from "../../lib/attachment-upload";
 import { requestBrowserNotificationPermission } from "../../lib/browser-notifications";
 import { setComposerUnsavedWork } from "../../lib/composer-draft";
 import { scheduleFocusPrompt } from "../../lib/focus-prompt";
 import {
-  readFileAsBase64,
   revokePendingAttachmentPreviews,
   usePendingAttachmentPreviewCleanup,
 } from "../../lib/pending-attachments";
+import type { PendingSend } from "../../lib/pending-send";
+import { pendingSendsIn, shownSends } from "../../lib/pending-send";
+import { measureSendStage } from "../../lib/performance";
 import { canPrepareImage, prepareImage } from "../../lib/prepare-image";
 import type { createSpaceRpc } from "../../lib/rpc";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../lib/run-error-storage";
@@ -89,6 +91,10 @@ export function useComposerActions({
   flushPendingBrowserNotifications: () => void;
 }) {
   const { t } = useLingui();
+  const activeSnapshotRef = useRef(activeSnapshot);
+  useLayoutEffect(() => {
+    activeSnapshotRef.current = activeSnapshot;
+  }, [activeSnapshot]);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
   usePendingAttachmentPreviewCleanup(pendingAttachments);
   const [replyTarget, setReplyTarget] = useState<ThreadMessage | null>(null);
@@ -127,6 +133,28 @@ export function useComposerActions({
     () => attachmentsForThread(pendingAttachments, inGroup ? groupId : activeId),
     [activeId, groupId, inGroup, pendingAttachments],
   );
+  // A sent message shows before its submission returns, keyed by the nonce the server
+  // stores, so the accepted message replaces it instead of repeating it.
+  const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
+  const pendingSendsRef = useRef(pendingSends);
+  const updatePendingSends = useCallback((update: (current: PendingSend[]) => PendingSend[]) => {
+    const next = update(pendingSendsRef.current);
+    pendingSendsRef.current = next;
+    setPendingSends(next);
+  }, []);
+  const pendingAttachmentsRef = useRef(pendingAttachments);
+  pendingAttachmentsRef.current = pendingAttachments;
+  const sendThreadKey = inGroup ? groupId : activeId;
+  const visiblePendingSends = useMemo(
+    () => pendingSendsIn(pendingSends, sendThreadKey, activeSnapshot?.messages ?? []),
+    [activeSnapshot?.messages, pendingSends, sendThreadKey],
+  );
+  useEffect(() => {
+    if (!pendingSends.length) return;
+    const delivered = shownSends(pendingSends, activeSnapshot?.messages ?? []);
+    if (!delivered.length) return;
+    updatePendingSends((current) => current.filter((send) => !delivered.includes(send)));
+  }, [activeSnapshot?.messages, pendingSends, updatePendingSends]);
   // Keep the armed reply even when its parent leaves the loaded page: the
   // server resolves a paged-out target and degrades a deleted one to a plain
   // reply instead of failing the send.
@@ -302,12 +330,79 @@ export function useComposerActions({
     [pendingAttachments, bootstrapMe, t],
   );
   useEffect(() => {
-    if (!pendingAttachments.length) uploadedSendArtifacts.current.clear();
-  }, [pendingAttachments]);
+    // Keep every live submission's uploads, including while its retry is in flight.
+    if (pendingAttachments.length) return;
+    const retained = new Set(pendingSends.map((send) => send.nonce));
+    for (const nonce of uploadedSendArtifacts.current.keys()) {
+      if (!retained.has(nonce)) uploadedSendArtifacts.current.delete(nonce);
+    }
+  }, [pendingAttachments, pendingSends]);
   const removeAttachment = useCallback((attachment: PendingAttachment) => {
     revokePendingAttachmentPreviews([attachment]);
     setPendingAttachments((current) => current.filter((item) => item.id !== attachment.id));
   }, []);
+  /** Replaces one send's own fields, or drops it when `patch` is null. */
+  const patchPendingSend = useCallback(
+    (nonce: string, patch: Partial<PendingSend> | null) => {
+      updatePendingSends((current) =>
+        patch === null
+          ? current.filter((send) => send.nonce !== nonce)
+          : current.map((send) => (send.nonce === nonce ? { ...send, ...patch } : send)),
+      );
+    },
+    [updatePendingSends],
+  );
+  /** Uploads whatever the send still needs and submits it again under the same nonce. */
+  const deliverSend = useCallback(
+    async (send: PendingSend) =>
+      measureSendStage("total", async () => {
+        const uploaded =
+          uploadedSendArtifacts.current.get(send.nonce) ?? new WeakMap<File, string>();
+        uploadedSendArtifacts.current.set(send.nonce, uploaded);
+        // Every file is prepared and uploaded at once, so one heavy photo never holds the rest
+        // back. Each success stays cached, so a retry repeats only what failed.
+        const attached = await Promise.allSettled(
+          send.attachments.map(async (attachment) => {
+            const existing = uploaded.get(attachment.file);
+            if (existing) return existing;
+            const file = await measureSendStage("prepare", () => prepareImage(attachment.file));
+            const artifact = await measureSendStage("upload", () =>
+              uploadAttachment(rpc, send.request.target, file, attachment.mimeType),
+            );
+            uploaded.set(attachment.file, artifact.id);
+            return artifact.id;
+          }),
+        );
+        const artifactIds = attached.map((result) => {
+          if (result.status === "rejected") throw result.reason;
+          return result.value;
+        });
+        const payload = {
+          ...send.request.target,
+          clientNonce: send.nonce,
+          imageHandling: send.request.imageHandling,
+          text: send.text || undefined,
+          mentions: send.request.mentions?.length ? send.request.mentions : undefined,
+          artifactIds: artifactIds.length ? artifactIds : undefined,
+          replyToMessageId: send.request.replyToMessageId,
+          replyQuote: send.request.replyQuote,
+        };
+        // The routines run in the same server operation as the message: both or neither.
+        const sent = await measureSendStage("receipt", async () =>
+          send.request.routineIds?.length
+            ? (
+                await rpc.threads.sendWithRoutines({
+                  ...payload,
+                  routineIds: send.request.routineIds,
+                })
+              ).send
+            : await rpc.threads.send(payload),
+        );
+        uploadedSendArtifacts.current.delete(send.nonce);
+        return sent;
+      }),
+    [rpc],
+  );
   const sendMessage = useCallback(
     async (
       text: string,
@@ -317,9 +412,9 @@ export function useComposerActions({
     ) => {
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
-      if ((!initialBotTarget && !initialGroupTarget) || sending) return false;
-      const editsAtSend = draftEdits.current;
       const originThreadKey = initialGroupTarget ?? initialBotTarget;
+      if (!originThreadKey || sendingRef.current) return false;
+      const editsAtSend = draftEdits.current;
       const attachments = attachmentsForThread(pendingAttachments, originThreadKey);
       const plan = resolveComposerSendPlan({
         text,
@@ -340,11 +435,58 @@ export function useComposerActions({
         if (permissionRequest) void permissionRequest.then(flushPendingBrowserNotifications);
       }
       const trimmed = plan.trimmed;
+      const snapshotAtSend = activeSnapshotRef.current;
       sendingRef.current = true;
       setSending(true);
       setSendError(null);
       clearReadBoundary();
       setSentCount((count) => count + 1);
+      // The record belongs to the chat the message actually goes to, which a group mention
+      // can change; its own nonce and files let it be retried where it stands.
+      const record: PendingSend | undefined = plan.shouldSend
+        ? {
+            nonce: clientNonce,
+            threadKey: groupTarget ?? botTarget!,
+            text: trimmed,
+            attachments: attachments.map((pending) => ({
+              id: pending.id,
+              name: pending.file.name,
+              mimeType:
+                inferAttachmentMimeType(pending.file.name, pending.file.type) ||
+                "application/octet-stream",
+              size: pending.file.size,
+              file: pending.file,
+            })),
+            status: "sending",
+            createdAt: new Date().toISOString(),
+            startedAt: performance.now(),
+            afterSeq:
+              (groupTarget ?? botTarget) === (snapshotAtSend?.groupId ?? snapshotAtSend?.botId)
+                ? Math.max(
+                    -1,
+                    ...(snapshotAtSend?.messages
+                      .filter((message) => !message.id.startsWith("progress:"))
+                      .map((message) => message.seq) ?? []),
+                  )
+                : undefined,
+            request: {
+              target: groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
+              imageHandling: imageHandling ?? "confirm",
+              ...(plan.mentionPayload.length ? { mentions: plan.mentionPayload } : {}),
+              ...(!reroutedToGroup && activeReplyTarget?.id
+                ? { replyToMessageId: activeReplyTarget.id }
+                : {}),
+              ...(!reroutedToGroup && activeReplyQuote ? { replyQuote: activeReplyQuote } : {}),
+              ...(plan.shouldRunRoutines ? { routineIds: plan.routineIds } : {}),
+            },
+          }
+        : undefined;
+      if (record) {
+        updatePendingSends((current) => [
+          ...current.filter((send) => send.nonce !== clientNonce),
+          record,
+        ]);
+      }
       const dropDelayedSetup = () => {
         // Only after successful engagement so a failed upload/send keeps the setup card.
         if (initialBotTarget && focusPromptBotIdRef.current === initialBotTarget) {
@@ -354,7 +496,7 @@ export function useComposerActions({
       // Keep the draft cleared once the submission is confirmed accepted.
       let accepted = false;
       try {
-        if (!plan.shouldSend) {
+        if (!record) {
           if (plan.shouldRunRoutines) {
             await rpc.threads.sendWithRoutines({
               ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
@@ -381,45 +523,14 @@ export function useComposerActions({
           }
           return true;
         }
-        const artifactIds: string[] = [];
-        const uploaded =
-          uploadedSendArtifacts.current.get(clientNonce) ?? new WeakMap<File, string>();
-        uploadedSendArtifacts.current.set(clientNonce, uploaded);
-        for (const pending of attachments) {
-          const existing = uploaded.get(pending.file);
-          if (existing) {
-            artifactIds.push(existing);
-            continue;
-          }
-          const mimeType = inferAttachmentMimeType(pending.file.name, pending.file.type);
-          if (!mimeType) {
-            throw new Error(t`Unsupported file type: ${pending.file.name}`);
-          }
-          const file = await prepareImage(pending.file);
-          const contentBase64 = await readFileAsBase64(file);
-          const artifact = await rpc.artifacts.create(
-            groupTarget
-              ? { groupId: groupTarget, name: pending.file.name, mimeType, contentBase64 }
-              : { botId: botTarget!, name: pending.file.name, mimeType, contentBase64 },
-          );
-          uploaded.set(pending.file, artifact.id);
-          artifactIds.push(artifact.id);
-        }
-        const payload = {
-          ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
-          clientNonce,
-          imageHandling: imageHandling ?? "confirm",
-          text: trimmed || undefined,
-          mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
-          artifactIds: artifactIds.length ? artifactIds : undefined,
-          replyToMessageId: reroutedToGroup ? undefined : activeReplyTarget?.id,
-          replyQuote: reroutedToGroup ? undefined : (activeReplyQuote ?? undefined),
-        } as const;
-        // The routines run in the same server operation as the message: both or neither.
-        const sent = plan.shouldRunRoutines
-          ? (await rpc.threads.sendWithRoutines({ ...payload, routineIds: plan.routineIds })).send
-          : await rpc.threads.send(payload);
+        const sent = await deliverSend(record);
         accepted = true;
+        // The bubble steps aside for the message the receipt names. Without one there is
+        // nothing to align it with, so it must not stay behind.
+        patchPendingSend(
+          clientNonce,
+          sent?.messageId ? { status: "accepted", messageId: sent.messageId } : null,
+        );
         if (sent && botTarget && activeBotId.current === botTarget) {
           updateSnapshot((current) =>
             applyThreadSendReceipt(
@@ -433,7 +544,6 @@ export function useComposerActions({
             ),
           );
         }
-        uploadedSendArtifacts.current.delete(clientNonce);
         dropDelayedSetup();
         clearReply();
         revokePendingAttachmentPreviews(attachments);
@@ -453,13 +563,17 @@ export function useComposerActions({
         else if (botTarget) void refreshThreadRef.current(botTarget).catch(() => undefined);
         return true;
       } catch (error) {
+        const message = errorText(error, t`Failed to send message`);
+        // The message keeps its own nonce and files, so a retry repeats the same submission
+        // instead of creating another one. It only turns "failed" once the composer says it
+        // cannot take it back, so a draft that does come back never flashes a failure.
         const isConfirmation = isImageInputConfirmation(error);
+        if (record && !accepted) {
+          patchPendingSend(clientNonce, { error: message, imageConfirmation: isConfirmation });
+        }
         // Offer the file resend only for the unchanged draft this send carried.
         const confirmation = isConfirmation && draftEdits.current === editsAtSend;
-        const failure = {
-          message: errorText(error, t`Failed to send message`),
-          imageConfirmation: confirmation,
-        };
+        const failure = { message, imageConfirmation: confirmation };
         if (
           reroutedToGroup &&
           groupTarget &&
@@ -482,12 +596,95 @@ export function useComposerActions({
       activeReplyTarget?.id,
       activeReplyQuote,
       clearReply,
+      deliverSend,
       flushPendingBrowserNotifications,
       navigate,
+      patchPendingSend,
       pendingAttachments,
-      sending,
       t,
+      updatePendingSends,
     ],
+  );
+  /**
+   * A failed send either goes back into the composer's own draft or stays in the transcript.
+   * The composer decides, because it is the one that can tell if its draft is still free.
+   */
+  const settleSendOutcome = useCallback(
+    (nonce: string, outcome: "restored" | "kept") => {
+      const record = pendingSendsRef.current.find((send) => send.nonce === nonce);
+      if (!record || record.status === "accepted") return;
+      if (outcome === "restored") {
+        patchPendingSend(nonce, null);
+        return;
+      }
+      patchPendingSend(nonce, { status: "failed" });
+      // The transcript owns the message now, so its files leave the composer with it.
+      const files = record.attachments.map((attachment) => attachment.file);
+      const owned = pendingAttachmentsRef.current.filter((attachment) =>
+        files.includes(attachment.file),
+      );
+      if (!owned.length) return;
+      revokePendingAttachmentPreviews(owned);
+      setPendingAttachments((current) =>
+        current.filter((attachment) => !files.includes(attachment.file)),
+      );
+    },
+    [patchPendingSend],
+  );
+  /** Sends a failed message again from where it stands, with the same submission identity. */
+  const retryPendingSend = useCallback(
+    async (nonce: string, imageHandling?: "file") => {
+      const record = pendingSendsRef.current.find(
+        (send) => send.nonce === nonce && send.status === "failed",
+      );
+      if (!record || sendingRef.current) return;
+      sendingRef.current = true;
+      setSending(true);
+      const attempt = imageHandling
+        ? { ...record, request: { ...record.request, imageHandling } }
+        : record;
+      patchPendingSend(nonce, {
+        status: "sending",
+        error: undefined,
+        imageConfirmation: false,
+        request: attempt.request,
+      });
+      try {
+        const sent = await deliverSend(attempt);
+        patchPendingSend(
+          nonce,
+          sent?.messageId ? { status: "accepted", messageId: sent.messageId } : null,
+        );
+        const target = record.request.target;
+        if ("botId" in target) {
+          if (sent && activeBotId.current === target.botId) {
+            updateSnapshot((current) =>
+              applyThreadSendReceipt(
+                current,
+                { botId: target.botId, runId: sent.runId, taskId: sent.taskId },
+                terminalRunReceipts.current,
+              ),
+            );
+          }
+          if (activeBotId.current === target.botId) {
+            void refreshThreadRef.current(target.botId).catch(() => undefined);
+          }
+        } else if (activeGroupId.current === target.groupId) {
+          void refreshGroupThreadRef.current(target.groupId).catch(() => undefined);
+        }
+        void refreshBots().catch(() => undefined);
+      } catch (error) {
+        patchPendingSend(nonce, {
+          status: "failed",
+          error: errorText(error, t`Failed to send message`),
+          imageConfirmation: isImageInputConfirmation(error),
+        });
+      } finally {
+        sendingRef.current = false;
+        setSending(false);
+      }
+    },
+    [deliverSend, patchPendingSend, t],
   );
   const stopRun = useCallback(async () => {
     if (sending) return;
@@ -565,6 +762,9 @@ export function useComposerActions({
 
   return {
     activePendingAttachments,
+    pendingSends: visiblePendingSends,
+    settleSendOutcome,
+    retryPendingSend,
     attachmentNotice,
     fileInputRef,
     onAttachmentPick,

@@ -1,0 +1,104 @@
+import type { ThreadMessage } from "@livingbot/contracts";
+import type { ThreadItem } from "@livingbot/core";
+
+/** An attachment the bubble shows while its upload is still in flight. */
+export type PendingSendAttachment = {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  /** The picked file, so the thumbnail needs no uploaded copy and a retry keeps its source. */
+  file: File;
+};
+
+/** A mention chip in the shape the send call takes it. */
+export type PendingSendMention =
+  | string
+  | { kind: "bot" | "group" | "routine" | "connector"; id: string };
+
+/** Everything a retry repeats, captured when the send was first attempted. */
+export type PendingSendRequest = {
+  target: { botId: string } | { groupId: string };
+  imageHandling: "confirm" | "file";
+  mentions?: PendingSendMention[];
+  replyToMessageId?: string;
+  replyQuote?: string;
+  routineIds?: string[];
+};
+
+/**
+ * A message on its way to the server. It shows in the transcript before the submission
+ * returns, and steps aside once the message the receipt names is in the transcript.
+ */
+export type PendingSend = {
+  nonce: string;
+  /** The chat it was sent to, after a group mention rerouted it. */
+  threadKey: string;
+  text: string;
+  attachments: PendingSendAttachment[];
+  status: "sending" | "accepted" | "failed";
+  /** Retained across retries, so newer messages do not move this bubble. */
+  afterSeq?: number;
+  createdAt: string;
+  startedAt: number;
+  /** The message the server created for this send, from its receipt. */
+  messageId?: string;
+  /** Why the last attempt failed, for the bubble's own line. */
+  error?: string;
+  imageConfirmation?: boolean;
+  request: PendingSendRequest;
+};
+
+function deliveredBy(send: PendingSend, shown: ReadonlySet<string>): boolean {
+  return send.messageId !== undefined && shown.has(send.messageId);
+}
+
+/** The sends this chat still shows, because its transcript has not shown them yet. */
+export function pendingSendsIn(
+  sends: readonly PendingSend[],
+  threadKey: string | undefined,
+  messages: readonly { id: string }[],
+): PendingSend[] {
+  if (!threadKey || !sends.length) return [];
+  const shown = new Set(messages.map((message) => message.id));
+  return sends.filter((send) => send.threadKey === threadKey && !deliveredBy(send, shown));
+}
+
+/** The records the transcript now shows itself, so the shell can stop holding them. */
+export function shownSends(
+  sends: readonly PendingSend[],
+  messages: readonly { id: string }[],
+): PendingSend[] {
+  const shown = new Set(messages.map((message) => message.id));
+  return sends.filter((send) => deliveredBy(send, shown));
+}
+
+/** Insert local sends without reordering authoritative messages or splitting call cards. */
+export function pendingTranscriptItems(
+  items: ThreadItem<ThreadMessage>[],
+  sends: readonly PendingSend[],
+): (ThreadItem<ThreadMessage> | { kind: "pending"; send: PendingSend })[] {
+  if (!sends.length) return items;
+  const before = new Map<number, PendingSend[]>();
+  for (const send of sends) {
+    const index = items.findIndex((item) => {
+      const message = item.kind === "message" ? item.message : item.messages[0];
+      return (
+        message &&
+        (send.afterSeq === undefined
+          ? message.createdAt > send.createdAt
+          : message.seq > send.afterSeq)
+      );
+    });
+    const position = index < 0 ? items.length : index;
+    const bucket = before.get(position) ?? [];
+    bucket.push(send);
+    before.set(position, bucket);
+  }
+  const result: (ThreadItem<ThreadMessage> | { kind: "pending"; send: PendingSend })[] = [];
+  for (let index = 0; index <= items.length; index++) {
+    for (const send of before.get(index) ?? []) result.push({ kind: "pending", send });
+    if (index < items.length) result.push(items[index]!);
+  }
+  return result;
+}

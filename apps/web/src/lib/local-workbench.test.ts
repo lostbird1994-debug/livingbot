@@ -13,6 +13,7 @@ import {
   localConnected,
   localConnection,
   localRpc,
+  localUploadAttachment,
   openLocalThreadEvents,
   subscribeLocalResults,
 } from "./local-workbench";
@@ -517,6 +518,19 @@ it("adapts the original base64 attachment upload and full artifact download cont
   ).toBe("交付");
 });
 
+it("uploads picked bytes as they are instead of a base64 copy", async () => {
+  const file = new File(["abc"], "photo.png", { type: "image/png" });
+  const artifact = await localUploadAttachment({ botId: "bot-1", file, name: file.name, mimeType: "image/png" });
+
+  expect(artifact).toMatchObject({ id: "file-1" });
+  const upload = calls.at(-1)!;
+  expect(upload.path).toMatch(/^\/api\/conversations\/conversation-1\/attachments\/[0-9a-f-]{36}$/);
+  // The file itself is the request body: nothing is encoded on the way to the service.
+  expect(upload.body).toBe(file);
+  const init = vi.mocked(fetch).mock.calls.at(-1)?.[1];
+  expect(init?.headers).toMatchObject({ "content-type": "application/octet-stream" });
+});
+
 it.each(["draft:synthetic-1", "task-session-1"])("uploads an attachment into its own task session (%s)", async (sessionId) => {
   const nonce = "12345678-1234-4234-8234-123456789abc";
   const created: unknown[] = [];
@@ -629,7 +643,7 @@ it("keeps original group contracts, member edits, native send identity and each 
             { id: "group-input:stable-group-send", conversationId: group.id, role: "user", blocks: [], createdAt: 2 },
           ] }
         : path === "/api/group-submissions"
-          ? { outcomes: [{ botId: "bot-1", accepted: true, task: { id: "task-1" } }] }
+          ? { outcomes: [{ botId: "bot-1", accepted: true, task: { id: "task-1" }, runId: "run-task-1" }], seq: 1 }
           : path.startsWith("/api/tasks/")
             ? { run: { id: `run-${path.split("/").at(-1)}`, state: "running", createdAt: 1 } }
             : group;
@@ -645,8 +659,19 @@ it("keeps original group contracts, member edits, native send identity and each 
   expect(updated.name).toBe("改名");
   expect(updated.pinned).toBe(true);
   expect(updated.members.map((member) => member.botId)).toEqual(["bot-1", "bot-3"]);
+  const beforeSend = seen.length;
   const result = await localRpc("threads.send", { groupId: group.id, text: "执行任务", clientNonce: "stable-group-send" });
-  expect(result).toMatchObject({ taskId: "task-1", runId: "run-task-1", seq: 1 });
+  expect(result).toMatchObject({
+    taskId: "task-1",
+    runId: "run-task-1",
+    seq: 1,
+    messageId: "group-input:stable-group-send",
+  });
+  // The receipt answers the send; no task detail or transcript read follows it.
+  expect(seen.slice(beforeSend).map((call) => call.path)).toEqual([
+    "/api/snapshot",
+    "/api/group-submissions",
+  ]);
   expect(seen.find((call) => call.path === "/api/group-submissions")?.body).toMatchObject({
     conversationId: group.id, botIds: ["bot-1", "bot-3"], submissionId: "stable-group-send",
   });

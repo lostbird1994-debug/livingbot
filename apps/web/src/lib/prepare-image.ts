@@ -1,41 +1,39 @@
-import { ATTACHMENT_IMAGE_MAX_EDGE, ATTACHMENT_IMAGE_QUALITY } from "@livingbot/contracts";
-import { inferAttachmentMimeType } from "@livingbot/core";
+import { canPrepareImage, prepareImageOnCanvas } from "./prepare-image-canvas";
 
-// Recompress byte-heavy images even when their dimensions already fit.
-const IMAGE_RECOMPRESS_BYTES = 5 * 1024 * 1024;
+export { canPrepareImage } from "./prepare-image-canvas";
 
-export function canPrepareImage(file: File): boolean {
-  const mimeType = inferAttachmentMimeType(file.name, file.type);
-  // Canvas encodes a single frame. Preserve formats that can contain animations,
-  // matching the mobile picker rather than flattening animated WebP uploads.
-  return mimeType === "image/jpeg" || mimeType === "image/png";
-}
-
-/** Best effort: unsupported browsers and unreadable images retain the original upload. */
+/** The existing resize/encode path runs in a disposable worker on supported browsers. */
 export async function prepareImage(file: File): Promise<File> {
   if (!canPrepareImage(file)) return file;
-  let image: ImageBitmap | undefined;
-  try {
-    image = await createImageBitmap(file);
-    const edge = Math.max(image.width, image.height);
-    if (edge <= ATTACHMENT_IMAGE_MAX_EDGE && file.size < IMAGE_RECOMPRESS_BYTES) return file;
-    const scale = Math.min(1, ATTACHMENT_IMAGE_MAX_EDGE / edge);
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(image.width * scale));
-    canvas.height = Math.max(1, Math.round(image.height * scale));
-    const context = canvas.getContext("2d");
-    if (!context) return file;
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const mimeType = inferAttachmentMimeType(file.name, file.type)!;
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, mimeType, ATTACHMENT_IMAGE_QUALITY),
-    );
-    // Browsers may silently encode PNG when the requested format is unsupported.
-    if (!blob?.size || blob.type !== mimeType) return file;
-    return new File([blob], file.name, { type: mimeType, lastModified: file.lastModified });
-  } catch {
-    return file;
-  } finally {
-    image?.close();
+  if (typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined") {
+    try {
+      return await new Promise<File>((resolve, reject) => {
+        const worker = new Worker(new URL("./prepare-image.worker.ts", import.meta.url), {
+          type: "module",
+        });
+        worker.onmessage = (event: MessageEvent<File>) => {
+          worker.terminate();
+          resolve(event.data);
+        };
+        worker.onerror = (event) => {
+          event.preventDefault();
+          worker.terminate();
+          reject(new Error("Image worker failed"));
+        };
+        worker.onmessageerror = () => {
+          worker.terminate();
+          reject(new Error("Image worker response could not be read"));
+        };
+        try {
+          worker.postMessage(file);
+        } catch (error) {
+          worker.terminate();
+          reject(error);
+        }
+      });
+    } catch {
+      // Keep the existing browser canvas path when workers are unavailable or blocked.
+    }
   }
+  return prepareImageOnCanvas(file);
 }

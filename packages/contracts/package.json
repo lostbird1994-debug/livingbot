@@ -4,6 +4,11 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./attachments": {
+      "types": "./src/attachments.ts",
+      "development": "./src/attachments.ts",
+      "default": "./src/attachments.ts"
+    },
     ".": {
       "types": "./src/index.ts",
       "development": "./src/index.ts",

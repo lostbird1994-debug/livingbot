@@ -1292,6 +1292,8 @@ function SpaceShell() {
                 artifactTarget={transcriptArtifactTarget}
                 markedUnreadMessageId={read.markedUnreadMessageId}
                 transcript={transcript}
+                pendingSends={composer.pendingSends}
+                onRetryPendingSend={composer.retryPendingSend}
                 showToolActivity={showToolActivity}
                 olderCursor={activeSnapshot?.olderCursor ?? null}
                 unreadAfterSeq={read.unreadAfterSeq}
@@ -1374,6 +1376,7 @@ function SpaceShell() {
                 onAttachmentPick={composer.onAttachmentPick}
                 onRemoveAttachment={composer.removeAttachment}
                 onSend={composer.sendMessage}
+                onSendOutcome={composer.settleSendOutcome}
                 onStop={stopRun}
                 onStartCall={
                   bootstrapMe?.phoneCallsEnabled && !inGroup && active

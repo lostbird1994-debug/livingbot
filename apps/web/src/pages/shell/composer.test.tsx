@@ -268,11 +268,13 @@ it("switches conversation drafts without replacing the textarea or its focus", (
 
 it("does not restore a previous conversation's failed send into the active draft", async () => {
   let settle!: (accepted: boolean) => void;
+  const outcomes: [string, string][] = [];
   const textarea = renderComposer(
     () =>
       new Promise<boolean>((resolve) => {
         settle = resolve;
       }),
+    { onSendOutcome: (nonce, outcome) => outcomes.push([nonce, outcome]) },
   );
   type(textarea, "First send");
   pressEnter(textarea);
@@ -280,8 +282,27 @@ it("does not restore a previous conversation's failed send into the active draft
   rerenderComposer({ draftKey: "bot:bot-2", artifactTarget: { botId: "bot-2" } });
   await act(async () => settle(false));
   expect(textarea.value).toBe("Second draft");
+  // This composer could not take the message back, so the transcript keeps it.
+  expect(outcomes.map(([, outcome]) => outcome)).toEqual(["kept"]);
   rerenderComposer({ draftKey: "bot:bot-1", artifactTarget: { botId: "bot-1" } });
   expect(textarea.value).toBe("First send");
+});
+
+it("takes a failed send back into the draft and says so", async () => {
+  let settle!: (accepted: boolean) => void;
+  const outcomes: string[] = [];
+  const textarea = renderComposer(
+    () =>
+      new Promise<boolean>((resolve) => {
+        settle = resolve;
+      }),
+    { onSendOutcome: (_nonce, outcome) => outcomes.push(outcome) },
+  );
+  type(textarea, "Send me");
+  pressEnter(textarea);
+  await act(async () => settle(false));
+  expect(textarea.value).toBe("Send me");
+  expect(outcomes).toEqual(["restored"]);
 });
 
 describe("Composer", () => {

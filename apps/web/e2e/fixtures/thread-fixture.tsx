@@ -4,6 +4,7 @@ import type { GroupAvatarMember } from "@livingbot/ui-web";
 import { DEFAULT_BOT_AVATAR_COLOR } from "@livingbot/ui-web";
 import type { ReactNode } from "react";
 import { useMemo, useRef } from "react";
+import type { PendingSend } from "../../src/lib/pending-send";
 import { reduceThreadSnapshot } from "../../src/lib/thread-events";
 import { Transcript } from "../../src/pages/shell/transcript";
 
@@ -53,6 +54,8 @@ export function FixtureTranscript({
   header,
   answerableAskIds = NO_IDS,
   bots = [BOT],
+  pendingSends,
+  onRetryPendingSend,
 }: {
   messages: readonly ThreadMessage[];
   running: boolean;
@@ -63,6 +66,8 @@ export function FixtureTranscript({
   answerableAskIds?: Set<string>;
   /** The chat's own bot first, then any peers it mentions or hands off to. */
   bots?: GroupAvatarMember[];
+  pendingSends?: PendingSend[];
+  onRetryPendingSend?: (nonce: string, imageHandling?: "file") => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const transcript = useMemo(
@@ -77,8 +82,11 @@ export function FixtureTranscript({
         scrollRef={scrollRef}
         scrollRequest={null}
         onScrollRequestHandled={noop}
+        followRequest={0}
         artifactTarget={{ botId: BOT.botId }}
         transcript={transcript}
+        pendingSends={pendingSends}
+        onRetryPendingSend={onRetryPendingSend}
         showToolActivity={showToolActivity}
         olderCursor={null}
         unreadAfterSeq={null}

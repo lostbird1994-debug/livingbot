@@ -14,6 +14,7 @@ import {
   PopoverTrigger,
 } from "@livingbot/ui-web";
 import { ImageIcon, X } from "lucide-react";
+import type { RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../components/ai/primitives";
 import { OptionRow } from "../../components/OptionRow";
@@ -525,9 +526,6 @@ export function ArtifactImage({
   name: string;
   inline?: boolean;
 }) {
-  const { t } = useLingui();
-  const [open, setOpen] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(false);
   const [visible, setVisible] = useState(false);
   const container = useRef<HTMLSpanElement>(null);
   const src = useArtifactImage(target, artifactId, visible);
@@ -551,8 +549,29 @@ export function ArtifactImage({
     return () => observer.disconnect();
   }, []);
 
+  return <MessageImage src={src} name={name} inline={inline} containerRef={container} />;
+}
+
+/** Reuses the artifact preview for local files before they have been uploaded. */
+export function MessageImage({
+  src,
+  name,
+  inline = false,
+  containerRef,
+}: {
+  src: string | null | undefined;
+  name: string;
+  inline?: boolean;
+  containerRef?: RefObject<HTMLSpanElement | null>;
+}) {
+  const { t } = useLingui();
+  const [open, setOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   return (
-    <span ref={container} className={inline ? "me-2 inline-flex max-w-full align-middle" : "block"}>
+    <span
+      ref={containerRef}
+      className={inline ? "me-2 inline-flex max-w-full align-middle" : "block"}
+    >
       {inline ? (
         <Popover open={previewOpen && !open} onOpenChange={setPreviewOpen}>
           <PopoverTrigger
@@ -615,7 +634,13 @@ export function ArtifactImage({
             <DialogTitle className="sr-only">{name}</DialogTitle>
             <DialogClose
               aria-label={t`Close image preview`}
-              render={<Button variant="ghost" size="icon-sm" className="absolute end-2 top-2" />}
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="absolute end-2 top-2 bg-background/80 text-foreground hover:bg-background"
+                />
+              }
             >
               <X />
             </DialogClose>

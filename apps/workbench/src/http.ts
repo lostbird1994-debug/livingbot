@@ -40,6 +40,7 @@ import type {
   Run,
   ScratchpadItem,
   StoredFeedback,
+  SubmissionRecord,
   Task,
 } from "../../../packages/workbench/src/contracts.ts";
 import {
@@ -55,6 +56,7 @@ import {
 } from "../../../packages/workbench/src/model-usage.ts";
 import type { WorkbenchService } from "../../../packages/workbench/src/service.ts";
 import type { ServiceAuthorizations } from "../../../packages/workbench/src/service-authorizations.ts";
+import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
 import { BotRemoval } from "./bot-removal.ts";
 import { localCalls } from "./calls.ts";
@@ -70,6 +72,14 @@ class HttpFailure extends Error {
     super(message);
     this.status = status;
   }
+}
+
+/** Where a submission's own message sits in its conversation, as the transcript counts it. */
+function inputSeq(store: WorkbenchStore, conversationId: string, messageId: string): number {
+  return Math.max(
+    0,
+    store.visibleMessages(conversationId).findIndex((message) => message.id === messageId),
+  );
 }
 
 type ApiOptions = {
@@ -2909,8 +2919,9 @@ export function createWorkbenchApi(options: ApiOptions) {
           !input.attachmentIds.every((id) => typeof id === "string"))
       )
         throw new HttpFailure(400, "Invalid attachment identities");
+      const submissionId = string(input.submissionId, "submissionId");
       const task = await options.service.submit({
-        submissionId: string(input.submissionId, "submissionId"),
+        submissionId,
         conversationId: string(input.conversationId, "conversationId"),
         botId: string(input.botId, "botId"),
         message:
@@ -2924,7 +2935,13 @@ export function createWorkbenchApi(options: ApiOptions) {
           ? { reportConversationId: string(input.reportConversationId, "reportConversationId") }
           : {}),
       });
-      json(response, 202, task);
+      // The acceptance receipt carries where the message sits and which run it started,
+      // so a sender needs no second request for the task and the whole transcript.
+      json(response, 202, {
+        ...task,
+        runId: store.get<SubmissionRecord>("submissions", submissionId)!.engineRunId,
+        seq: inputSeq(store, task.conversationId, `input:${submissionId}`),
+      });
       return;
     }
     if (method === "POST" && url.pathname === "/api/group-submissions") {
@@ -2944,19 +2961,23 @@ export function createWorkbenchApi(options: ApiOptions) {
           !input.attachmentIds.every((id) => typeof id === "string"))
       )
         throw new HttpFailure(400, "Invalid attachment identities");
-      json(
-        response,
-        202,
-        await options.service.submitGroup({
-          submissionId: string(input.submissionId, "submissionId"),
-          conversationId: string(input.conversationId, "conversationId"),
-          botIds: input.botIds,
-          ...(input.queueMode ? { queueMode: input.queueMode as "followup" | "steer" } : {}),
-          message:
-            typeof input.message === "string" ? input.message : string(input.message, "message"),
-          ...(input.attachmentIds ? { attachmentIds: input.attachmentIds as string[] } : {}),
-        }),
-      );
+      const submissionId = string(input.submissionId, "submissionId");
+      const conversationId = string(input.conversationId, "conversationId");
+      const receipt = await options.service.submitGroup({
+        submissionId,
+        conversationId,
+        botIds: input.botIds,
+        ...(input.queueMode ? { queueMode: input.queueMode as "followup" | "steer" } : {}),
+        message:
+          typeof input.message === "string" ? input.message : string(input.message, "message"),
+        ...(input.attachmentIds ? { attachmentIds: input.attachmentIds as string[] } : {}),
+      });
+      // The group's one visible input is what the sender renders; its seq saves the same
+      // second request the single-recipient receipt does.
+      json(response, 202, {
+        ...receipt,
+        seq: inputSeq(store, conversationId, `group-input:${submissionId}`),
+      });
       return;
     }
     const cancel = /^\/api\/tasks\/([^/]+)\/cancel$/.exec(url.pathname);

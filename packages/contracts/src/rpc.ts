@@ -252,6 +252,8 @@ const threadSendOutput = z.object({
   runId: Id,
   seq: z.number().int(),
   runIds: z.array(Id).optional(),
+  /** The message this send created, so a client can align what it already shows with it. */
+  messageId: Id.optional(),
 });
 
 /** Without text or attachments, only the routines run and no message is saved. */

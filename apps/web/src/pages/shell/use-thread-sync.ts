@@ -267,51 +267,82 @@ export function useThreadSync({
     sidebarRefresh: () => Promise<void>,
   ): AsyncGenerator<ProductEvent> {
     let coveredCursor = cursor;
-    for await (const stored of openLocalThreadEvents(signal, cursor)) {
-      if (stored.type === "heartbeat") {
+    let refreshFailed = false;
+    let refreshFailure: unknown;
+    // Its own controller, so a failed read can wake the suspended stream immediately instead
+    // of waiting for the next journal frame; a heartbeat can be fifteen seconds away.
+    const readStop = new AbortController();
+    // A reply writes a journal record per update, and each record read the thread again: its
+    // snapshot, run state and history. A burst now shares the read already running plus at
+    // most one more instead of paying that cost for every record.
+    const snapshotRefresh = createRefreshCoalescer(async () => {
+      const refreshed = await refresh(threadSnapshotSignal(signal));
+      coveredCursor = Math.max(coveredCursor, refreshed.cursor);
+    });
+    try {
+      for await (const stored of openLocalThreadEvents(
+        anySignal([signal, readStop.signal]),
+        cursor,
+      )) {
+        // A read that failed must not leave the chat showing stale state behind live events:
+        // end the stream so the subscription reconnects and refreshes from where it stands.
+        if (refreshFailed) throw refreshFailure;
+        if (stored.type === "heartbeat") {
+          yield {
+            id: "local:heartbeat",
+            spaceId: "local",
+            botId: target.botId,
+            threadId: target.threadId,
+            seq: 0,
+            type: "heartbeat",
+            createdAt: new Date().toISOString(),
+            payload: {},
+          };
+          continue;
+        }
+        if (stored.type === "journal.reset") {
+          resetHistory();
+          terminalRunReceipts.current.clear();
+        }
+        if (["tasks.changed", "bots.changed", "conversations.changed", "journal.reset"].includes(stored.type)) {
+          void sidebarRefresh().catch(() => undefined);
+        }
+        if (
+          stored.type === "runs.changed" &&
+          typeof stored.data.id === "string" &&
+          ["completed", "failed", "cancelled"].includes(String(stored.data.state))
+        ) {
+          terminalRunReceipts.current.add(stored.data.id);
+        }
+        if (
+          localThreadEventMatches(stored, target.threadId, target.botId) &&
+          (stored.type === "journal.reset" || stored.cursor > coveredCursor)
+        ) {
+          // Delivery never waits for the read. The message the reader just sent is already on
+          // screen, and a terminal state arrives with the read this asks for.
+          void snapshotRefresh.invalidate().catch((error: unknown) => {
+            if (refreshFailed) return;
+            refreshFailed = true;
+            refreshFailure = error;
+            readStop.abort();
+          });
+        }
         yield {
-          id: "local:heartbeat",
+          id: `local:${stored.cursor}`,
           spaceId: "local",
-          botId: target.botId,
           threadId: target.threadId,
-          seq: 0,
-          type: "heartbeat",
+          botId: target.botId,
+          seq: stored.cursor,
+          type: "thread.meta",
           createdAt: new Date().toISOString(),
-          payload: {},
+          payload: { localJournalType: stored.type },
         };
-        continue;
       }
-      if (stored.type === "journal.reset") {
-        resetHistory();
-        terminalRunReceipts.current.clear();
-      }
-      if (["tasks.changed", "bots.changed", "conversations.changed", "journal.reset"].includes(stored.type)) {
-        void sidebarRefresh().catch(() => undefined);
-      }
-      if (
-        stored.type === "runs.changed" &&
-        typeof stored.data.id === "string" &&
-        ["completed", "failed", "cancelled"].includes(String(stored.data.state))
-      ) {
-        terminalRunReceipts.current.add(stored.data.id);
-      }
-      if (
-        localThreadEventMatches(stored, target.threadId, target.botId) &&
-        (stored.type === "journal.reset" || stored.cursor > coveredCursor)
-      ) {
-        const refreshed = await refresh(threadSnapshotSignal(signal));
-        coveredCursor = Math.max(coveredCursor, refreshed.cursor);
-      }
-      yield {
-        id: `local:${stored.cursor}`,
-        spaceId: "local",
-        threadId: target.threadId,
-        botId: target.botId,
-        seq: stored.cursor,
-        type: "thread.meta",
-        createdAt: new Date().toISOString(),
-        payload: { localJournalType: stored.type },
-      };
+      // The read a record asked for failed: end the stream here rather than leave the chat
+      // showing stale state behind live events.
+      if (refreshFailed) throw refreshFailure;
+    } finally {
+      snapshotRefresh.dispose();
     }
   }
 

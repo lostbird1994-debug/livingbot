@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { canPrepareImage, prepareImage } from "./prepare-image.js";
+import { prepareImageOnCanvas } from "./prepare-image-canvas";
 
 const close = vi.fn();
 const drawImage = vi.fn();
@@ -27,6 +28,81 @@ function photo(type = "image/jpeg", size = 100) {
 }
 
 describe("prepareImage", () => {
+  it("prepares photos in a worker without decoding them on the main thread", async () => {
+    const result = photo();
+    const terminate = vi.fn();
+    const construct = vi.fn();
+    let worker!: FakeWorker;
+    class FakeWorker {
+      onmessage: ((event: { data: File }) => void) | null = null;
+      onerror = null;
+      onmessageerror = null;
+      postMessage = vi.fn(() => queueMicrotask(() => this.onmessage?.({ data: result })));
+      terminate = terminate;
+      constructor(url: URL, options: WorkerOptions) {
+        worker = this;
+        construct(url, options);
+      }
+    }
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("OffscreenCanvas", class {});
+    const file = photo();
+    expect(await prepareImage(file)).toBe(result);
+    expect(worker.postMessage).toHaveBeenCalledWith(file);
+    expect(construct).toHaveBeenCalledWith(expect.any(URL), { type: "module" });
+    expect(bitmap).not.toHaveBeenCalled();
+    expect(terminate).toHaveBeenCalledOnce();
+  });
+
+  it("uses the existing canvas fallback if a worker cannot start", async () => {
+    vi.stubGlobal(
+      "Worker",
+      class {
+        constructor() {
+          throw new Error("blocked");
+        }
+      },
+    );
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        width = 0;
+        height = 0;
+        getContext = () => ({ drawImage });
+        convertToBlob = async ({ type }: { type: string }) => new Blob(["image"], { type });
+      },
+    );
+    const file = photo();
+    expect(await prepareImage(file)).not.toBe(file);
+    expect(drawImage).toHaveBeenCalled();
+  });
+
+  it("resizes and encodes with OffscreenCanvas without touching the DOM", async () => {
+    const convertToBlob = vi.fn(
+      async ({ type }: { type: string }) => new Blob(["image"], { type }),
+    );
+    let offscreen!: { width: number; height: number };
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        width = 0;
+        height = 0;
+        constructor() {
+          offscreen = this;
+        }
+        getContext = () => ({ drawImage });
+        convertToBlob = convertToBlob;
+      },
+    );
+    const file = photo();
+    const result = await prepareImageOnCanvas(file);
+    expect([offscreen.width, offscreen.height]).toEqual([1600, 1200]);
+    expect(result.type).toBe("image/jpeg");
+    expect(document.createElement).not.toHaveBeenCalled();
+    expect(convertToBlob).toHaveBeenCalledWith({ type: "image/jpeg", quality: 0.7 });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it.each([
     [1600, 1200],
     [800, 1600],

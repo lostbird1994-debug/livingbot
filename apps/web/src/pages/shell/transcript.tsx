@@ -32,6 +32,8 @@ import { VoiceChatCard } from "../../components/call/VoiceChatCard";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { mergeLiveProgress } from "../../lib/live-progress-merge";
 import type { MessageFeedbackHandler } from "../../lib/message-feedback";
+import type { PendingSend } from "../../lib/pending-send";
+import { pendingTranscriptItems } from "../../lib/pending-send";
 import { quoteDraftForSelection } from "../../lib/quote-selection";
 import { messageHasVisibleBlocks } from "../../lib/tool-activity-view";
 import { CHAT_COLUMN_PADDING } from "../../lib/transcript-layout";
@@ -43,6 +45,7 @@ import { TimeSeparator, UnreadDivider } from "./chat-context";
 import { previewMessageText } from "./chat-shared";
 import type { ImportSetupTarget } from "./import-setup-card";
 import { MessageView } from "./message-view";
+import { PendingMessage } from "./pending-message";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { TurnRail } from "./turn-rail";
 import { useTranscriptResize } from "./use-transcript-resize";
@@ -54,6 +57,9 @@ export function bubbleFrameWidth(role: ThreadMessage["role"]) {
     : "w-full max-w-full";
 }
 
+/** No send is in flight in transcripts that have no composer of their own. */
+const NO_PENDING_SENDS: PendingSend[] = [];
+
 export const Transcript = memo(function Transcript({
   scrollRef,
   scrollRequest,
@@ -61,6 +67,8 @@ export const Transcript = memo(function Transcript({
   followRequest,
   artifactTarget,
   transcript,
+  pendingSends = NO_PENDING_SENDS,
+  onRetryPendingSend,
   showToolActivity,
   olderCursor,
   unreadAfterSeq,
@@ -99,6 +107,10 @@ export const Transcript = memo(function Transcript({
   followRequest: number;
   artifactTarget: ArtifactTarget;
   transcript: FoldedTranscript<ThreadMessage>;
+  /** Your messages still on their way to the server, shown without waiting for it. */
+  pendingSends?: PendingSend[];
+  /** Sends one of them again, with the identity it already has. */
+  onRetryPendingSend?: (nonce: string, imageHandling?: "file") => void;
   showToolActivity: boolean;
   olderCursor: number | null;
   /** The seq read up to when this chat opened; null when nothing was unread. */
@@ -477,7 +489,7 @@ export const Transcript = memo(function Transcript({
     if (following.current) snapToEnd();
     // Content can grow below a reader who is not following without any scroll event.
     else if (element) setAtEnd(transcriptIsNearEnd(element));
-  }, [messages, running, scrollRef, snapToEnd]);
+  }, [messages, pendingSends, running, scrollRef, snapToEnd]);
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
@@ -590,7 +602,15 @@ export const Transcript = memo(function Transcript({
             {t`Load earlier messages`}
           </Button>
         ) : null}
-        {groupVoiceChats(visibleReceipts, { inlineVoiceMode: true }).map((item, index) => {
+        {pendingTranscriptItems(
+          groupVoiceChats(visibleReceipts, { inlineVoiceMode: true }),
+          pendingSends,
+        ).map((item, index) => {
+          if (item.kind === "pending") {
+            return (
+              <PendingMessage key={item.send.nonce} send={item.send} onRetry={onRetryPendingSend} />
+            );
+          }
           if (item.kind === "voiceChat") {
             return (
               <div key={item.key}>

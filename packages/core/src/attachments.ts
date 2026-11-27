@@ -7,7 +7,7 @@ import {
   attachmentSizeLabel,
   isAllowedAttachmentMimeType,
   isAttachmentImageMimeType,
-} from "@livingbot/contracts";
+} from "@livingbot/contracts/attachments";
 
 export class AttachmentValidationError extends Error {
   constructor(message: string) {

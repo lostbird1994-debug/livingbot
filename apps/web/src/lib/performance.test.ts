@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { markAfterPaint, markOnce } from "./performance";
+import { markAfterPaint, markOnce, measureSend, measureSendStage } from "./performance";
 
 describe("performance marks", () => {
   beforeEach(() => {
@@ -28,5 +28,25 @@ describe("performance marks", () => {
     expect(performance.getEntriesByName("rk:test:painted")).toHaveLength(1);
 
     vi.unstubAllGlobals();
+  });
+
+  it("records failed send work without changing the error or storing request data", async () => {
+    performance.clearMeasures();
+    const error = new Error("offline");
+    await expect(
+      measureSendStage("upload", async () => {
+        throw error;
+      }),
+    ).rejects.toBe(error);
+    const entries = performance.getEntriesByName("livingbot:send:upload");
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.duration).toBeGreaterThanOrEqual(0);
+    expect((entries[0] as PerformanceMeasure).detail).toBeNull();
+  });
+
+  it("bounds the send timing history", () => {
+    performance.clearMeasures();
+    for (let index = 0; index < 75; index++) measureSend("total", performance.now());
+    expect(performance.getEntriesByName("livingbot:send:total").length).toBeLessThanOrEqual(30);
   });
 });
