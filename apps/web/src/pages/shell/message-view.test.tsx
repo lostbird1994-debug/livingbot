@@ -56,10 +56,21 @@ afterEach(() => {
 
 it("routes native credential interactions to the masked card instead of the ordinary question form", () => {
   nativePrompts.set("credential-card", { id: "credential-card", kind: "question" });
-  renderView("bot", [{
-    kind: "ask", text: "Configure notes", input: "secret", secureConnection: "notes",
-    approvalRequestId: "credential-card", loginFields: ["Client ID", "API Key"], status: "pending",
-  }], { canAnswer: true, canDismiss: true });
+  renderView(
+    "bot",
+    [
+      {
+        kind: "ask",
+        text: "Configure notes",
+        input: "secret",
+        secureConnection: "notes",
+        approvalRequestId: "credential-card",
+        loginFields: ["Client ID", "API Key"],
+        status: "pending",
+      },
+    ],
+    { canAnswer: true, canDismiss: true },
+  );
   expect(container.querySelector('[data-testid="secret-ask-card"]')).not.toBeNull();
   expect(container.querySelectorAll('input[type="password"]')).toHaveLength(2);
 });
@@ -115,6 +126,14 @@ function renderView(
     ),
   );
 }
+
+it("hides the action rail until a bot reply finishes", () => {
+  renderView("bot", [{ kind: "text", text: "Still being written…" }], { active: true });
+  expect(container.querySelector('[data-testid="message-hover-actions"]')).toBeNull();
+
+  renderView("bot", [{ kind: "text", text: "The completed reply." }]);
+  expect(container.querySelector('[data-testid="message-hover-actions"]')).not.toBeNull();
+});
 
 function renderMessage(
   blocks: ThreadMessage["blocks"],

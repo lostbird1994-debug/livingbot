@@ -17,6 +17,7 @@ import { CloudAgentCard } from "../../components/CloudAgentCard";
 import { LocalDocumentPreview } from "../../components/LocalDocumentPreview";
 import { LocalMessageFileLink } from "../../components/LocalMessageFileLink";
 import { MessageDeliveryFiles } from "../../components/MessageDeliveryFiles";
+import { PacedMarkdown } from "../../components/PacedMarkdown";
 import { SubagentCard } from "../../components/SubagentCard";
 import {
   ActivityTimeline,
@@ -235,6 +236,7 @@ export const MessageView = memo(function MessageView({
   const hoverActions = peerReceipt ? null : (
     <MessageHoverActions
       message={message}
+      active={active}
       side={message.role === "user" ? "start" : "end"}
       onReply={onReply}
       onMarkUnread={onMarkUnread}
@@ -370,7 +372,9 @@ export const MessageView = memo(function MessageView({
                       key={i}
                       data-quote-message-id={block.kind === "text" ? quoteMessageId : undefined}
                     >
-                      <ChatMarkdown
+                      <PacedMarkdown
+                        text={block.text}
+                        streamKey={`${message.runId ?? message.id}:${visibleNarrationBlocks.indexOf(block)}`}
                         streaming={
                           isLive &&
                           block.kind === "progress" &&
@@ -380,9 +384,7 @@ export const MessageView = memo(function MessageView({
                         renderLocalFile={
                           message.role === "bot" && !isLive ? renderLocalFile : undefined
                         }
-                      >
-                        {block.text}
-                      </ChatMarkdown>
+                      />
                     </div>
                   );
                 }
@@ -414,15 +416,15 @@ export const MessageView = memo(function MessageView({
                 live={isLive}
                 activeBlock={visibleNarrationBlocks.at(-1)}
                 renderText={(block) => (
-                  <ChatMarkdown
+                  <PacedMarkdown
+                    text={block.text}
+                    streamKey={`${message.runId ?? message.id}:${visibleNarrationBlocks.indexOf(block)}`}
                     streaming={
                       isLive && block.kind === "progress" && block === visibleNarrationBlocks.at(-1)
                     }
                     renderMention={renderMention}
                     renderLocalFile={!isLive ? renderLocalFile : undefined}
-                  >
-                    {block.text}
-                  </ChatMarkdown>
+                  />
                 )}
               />
             );
@@ -524,15 +526,15 @@ export const MessageView = memo(function MessageView({
                   className={cn("w-full min-w-0 text-body1 text-foreground")}
                   dir="auto"
                 >
-                  <ChatMarkdown
+                  <PacedMarkdown
+                    text={block.text}
+                    streamKey={`${message.runId ?? message.id}:${visibleNarrationBlocks.indexOf(block)}`}
                     streaming={isLive && block === visibleNarrationBlocks.at(-1)}
                     renderMention={renderMention}
                     renderLocalFile={
                       message.role === "bot" && !isLive ? renderLocalFile : undefined
                     }
-                  >
-                    {block.text}
-                  </ChatMarkdown>
+                  />
                 </div>
               </div>
             );

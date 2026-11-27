@@ -38,6 +38,7 @@ import { CHAT_COLUMN_PADDING } from "../../lib/transcript-layout";
 import { transcriptIsNearEnd, transcriptMovedDown } from "../../lib/transcript-scroll";
 import { useTurnRailPreference } from "../../lib/turn-rail-preference";
 import { chatTurns } from "../../lib/turn-titles";
+import { STREAM_REVEAL_EVENT } from "../../lib/use-stream-reveal";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import { previewMessageText } from "./chat-shared";
 import type { ImportSetupTarget } from "./import-setup-card";
@@ -319,6 +320,18 @@ export const Transcript = memo(function Transcript({
     autoScrolling.current = false;
     setAtEnd(true);
     element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
+  }, [scrollRef]);
+
+  // Paced reply text grows between thread updates. A reader already following the
+  // tail keeps it in view; one who scrolled away is left where they are.
+  useEffect(() => {
+    const onReveal = () => {
+      const element = scrollRef.current;
+      if (!element || !following.current || jumpScrolling.current || autoScrolling.current) return;
+      element.scrollTop = element.scrollHeight;
+    };
+    window.addEventListener(STREAM_REVEAL_EVENT, onReveal);
+    return () => window.removeEventListener(STREAM_REVEAL_EVENT, onReveal);
   }, [scrollRef]);
 
   const jumpToLatest = useCallback(() => {

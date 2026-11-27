@@ -20,6 +20,7 @@ import { MessageFeedbackPanel } from "./message-feedback-panel";
 
 export function MessageHoverActions({
   message,
+  active = false,
   side,
   onReply,
   onMarkUnread,
@@ -27,6 +28,7 @@ export function MessageHoverActions({
   onFeedback,
 }: {
   message: ThreadMessage;
+  active?: boolean;
   side: "start" | "end";
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
@@ -39,8 +41,8 @@ export function MessageHoverActions({
   const [submitting, setSubmitting] = useState(false);
   const [verdict, setVerdict] = useState<FeedbackSentiment | null>(null);
 
-  // Streaming progress bubbles keep hover free for selection / stop clicks.
-  if (message.id.startsWith("progress:")) return null;
+  // A live reply is incomplete; keep its action rail off the changing message.
+  if (active || message.id.startsWith("progress:")) return null;
 
   async function rate(sentiment: FeedbackSentiment, reasons: FeedbackReason[] = [], note = "") {
     setSubmitting(true);
