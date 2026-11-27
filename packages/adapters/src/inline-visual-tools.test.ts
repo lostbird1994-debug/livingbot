@@ -115,4 +115,16 @@ describe("inline visual tools", () => {
       ),
     ).toBe(false);
   });
+
+  it("refuses a widget whose colour variable the renderer does not define", async () => {
+    const result = await inlineVisualTools.show_figure!({ source: {} } as never, {
+      args: {
+        title: "Flow",
+        widget_code: '<svg viewBox="0 0 680 100"><rect fill="var(--color-text-main)"/></svg>',
+        loading_messages: ["Drawing the flow"],
+      },
+    } as never);
+    expect(result).toHaveProperty("error", "Invalid widget.");
+    expect(JSON.stringify(result)).toContain("--color-text-main");
+  });
 });

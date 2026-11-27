@@ -10,17 +10,19 @@ export type RoutineDefinition = {
   name: string; message: string; schedule: RoutineSchedule;
 };
 export type RoutineEdit = Pick<RoutineDefinition, "name" | "message" | "schedule">;
-export type NativeRoutine = RoutineDefinition & {
+export type NativeRoutine = Omit<RoutineDefinition, "declarationKey"> & {
+  declarationKey?: string;
   id: string; enabled: boolean; revision: string;
   nextRunAt?: number; lastRunAt?: number; runningAt?: number; disabledReason?: string;
 };
 export type RoutineOutcome = {
-  occurrenceKey: string; runId?: string; jobId: string; timestamp: number; startedAt?: number;
+  occurrenceKey: string; runId?: string; occurrenceId?: string; jobId: string; timestamp: number; startedAt?: number;
   status: "ok" | "error" | "skipped" | "unknown"; completion?: "succeeded" | "failed" | "unknown";
   summary?: string; error?: string; delivery: "delivered" | "not-delivered" | "unknown" | "not-requested";
   sessionKey?: string; sessionId?: string;
 };
 export interface RoutineProvider {
+  list(agentId: string): Promise<NativeRoutine[]>;
   create(definition: RoutineDefinition): Promise<NativeRoutine>;
   get(id: string): Promise<NativeRoutine>;
   setEnabled(id: string, revision: string, enabled: boolean): Promise<NativeRoutine>;
@@ -70,12 +72,15 @@ function job(value: unknown): NativeRoutine {
   const payload = object(record.payload);
   const state = object(record.state);
   if (payload.kind !== "agentTurn" || typeof record.enabled !== "boolean") throw new Error("Unsupported native automation");
-  if (record.sessionTarget !== `session:${record.sessionKey}`) throw new Error("Schedule execution session differs from its destination");
-  if (object(record.delivery).mode !== "none") throw new Error("Schedule delivery differs from its conversation-only definition");
+  if (record.sessionTarget !== `session:${record.sessionKey}` && record.sessionTarget !== "current")
+    throw new Error("Schedule execution session differs from its destination");
+  const delivery = object(record.delivery);
+  if (delivery.mode !== "none" && !(delivery.mode === "announce" && !delivery.channel && !delivery.to))
+    throw new Error("Schedule delivery differs from its conversation-only definition");
   const agentId = text(record.agentId);
   validateAgentId(agentId);
   return {
-    id: text(record.id), declarationKey: text(record.declarationKey), agentId,
+    id: text(record.id), ...(record.declarationKey ? { declarationKey: text(record.declarationKey) } : {}), agentId,
     sessionKey: text(record.sessionKey), name: text(record.name), message: text(payload.message),
     schedule: routineSchedule(record.schedule), enabled: record.enabled, revision: text(record.configRevision),
     nextRunAt: timestamp(state.nextRunAtMs), lastRunAt: timestamp(state.lastRunAtMs),
@@ -88,6 +93,27 @@ function job(value: unknown): NativeRoutine {
 export class OpenClawRoutines implements RoutineProvider {
   private readonly gateway: GatewayRequests;
   constructor(gateway: GatewayRequests) { this.gateway = gateway; }
+
+  async list(agentId: string): Promise<NativeRoutine[]> {
+    validateAgentId(agentId);
+    const result: NativeRoutine[] = [];
+    for (let offset = 0;;) {
+      const page = object(await this.gateway.request("cron.list", {
+        agentId, includeDisabled: true, includeDeliveryPreviews: false, limit: 100, offset,
+      }));
+      if (!Array.isArray(page.jobs)) throw new Error("Invalid native schedule inventory");
+      for (const value of page.jobs) {
+        const record = object(value);
+        // System maintenance and detached jobs do not belong to a product conversation.
+        if (record.agentId !== agentId || object(record.payload).kind !== "agentTurn" ||
+          !(record.sessionTarget === "current" || record.sessionTarget === `session:${record.sessionKey}`)) continue;
+        result.push(job(record));
+      }
+      if (page.hasMore !== true) return result;
+      if (!page.jobs.length) throw new Error("Native schedule inventory did not advance");
+      offset += page.jobs.length;
+    }
+  }
 
   async create(definition: RoutineDefinition): Promise<NativeRoutine> {
     validateAgentId(definition.agentId);
@@ -156,6 +182,7 @@ export class OpenClawRoutines implements RoutineProvider {
         }
         return {
           occurrenceKey: runId ? `run:${runId}` : `time:${startedAt ?? occurredAt}`,
+          ...(startedAt !== undefined ? { occurrenceId: routineExecutionId(id, startedAt) } : {}),
           ...(runId ? { runId } : {}), jobId: id, timestamp: occurredAt,
           startedAt, status: status as RoutineOutcome["status"],
           ...(["succeeded", "failed", "unknown"].includes(String(entry.completionStatus))

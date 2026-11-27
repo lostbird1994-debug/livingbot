@@ -10,8 +10,11 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   revoke: vi.fn(),
   fileAction: vi.fn(),
+  fileInfo: vi.fn(),
 }));
-vi.mock("../lib/rpc", () => ({ rpc: { artifacts: { fileAction: mocks.fileAction } } }));
+vi.mock("../lib/rpc", () => ({
+  rpc: { artifacts: { fileAction: mocks.fileAction, fileInfo: mocks.fileInfo } },
+}));
 vi.mock("../lib/artifact-open", () => ({
   fetchArtifactBytes: mocks.fetch,
   downloadArtifact: mocks.download,
@@ -48,6 +51,7 @@ beforeEach(() => {
   mocks.fetch.mockReset().mockResolvedValue(new Uint8Array([1, 2, 3]));
   mocks.download.mockReset().mockResolvedValue(undefined);
   mocks.fileAction.mockReset().mockResolvedValue({ ok: true });
+  mocks.fileInfo.mockReset().mockResolvedValue({ sourcePath: null });
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   container = document.createElement("div");
@@ -60,6 +64,38 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+it("copies this Mac's path for a delivered file from the card menu", async () => {
+  const path = "/workspace/tasks/t-1/deliveries/a-1/科目明细表.xlsx";
+  mocks.fileInfo.mockResolvedValue({ sourcePath: path, size: 4096 });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        compact
+        target={{ botId: "bot-1" }}
+        artifactId="a-1"
+        name="科目明细表.xlsx"
+        mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        size={4096}
+      />,
+    ),
+  );
+  const trigger = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="科目明细表.xlsx 的操作"]',
+  );
+  expect(trigger).not.toBeNull();
+  await act(async () => trigger?.click());
+  const copy = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent === "复制路径",
+  );
+  expect(copy).toBeTruthy();
+  await act(async () => copy!.click());
+  expect(mocks.fileInfo).toHaveBeenCalledExactlyOnceWith({ artifactId: "a-1" });
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(path);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
 it("recognizes a legacy dotted spreadsheet title and opens it with the default application", async () => {
   const title = "季度报表.1115（修订版）";
   await act(async () =>

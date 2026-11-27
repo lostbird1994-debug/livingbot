@@ -476,6 +476,16 @@ const rich: Scenario = {
         size: 184_320,
       },
     ]),
+    message("user", [
+      {
+        kind: "file",
+        artifactId: "image-2",
+        mimeType: "image/svg+xml",
+        name: "layout.svg",
+        size: 1024,
+      },
+      { kind: "text", text: "Please check the layout in this screenshot." },
+    ]),
     bot([
       {
         kind: "chart",

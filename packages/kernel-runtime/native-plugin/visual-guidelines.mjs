@@ -35,7 +35,7 @@ export async function visualGuidelines(selected) {
 export function registerVisualGuidelines(api) {
   api.on("before_prompt_build", async () => ({
     appendSystemContext:
-      "LivingBot 可视化选择：当用户要求介绍、讲解或理解一个主题，或问题涉及多步骤流程、条件分支、系统架构、角色协作或数据关系时，先判断图示是否比纯文字更清楚。需要跟随当前回复展示的解释性图示时，使用 show_figure；需要持续存在、可反复访问的网页或仪表盘小部件时，使用原生 show_widget，并按需读取 widget_guidelines。两者用途不同，不能互相替代。简单事实、用户要求纯文本，或图示不会增加理解时，不要硬画。复杂内容拆成易读的小图，并在图前后用简短文字说明。图示只交付实际渲染的结果，未渲染的源码不是图；不要向用户叙述调用工具或加载规范等内部过程。",
+      "LivingBot 可视化选择：当用户要求介绍、讲解或理解一个主题，或问题涉及多步骤流程、条件分支、系统架构、角色协作或数据关系时，先判断图示是否比纯文字更清楚。需要跟随当前回复展示的解释性图示时，先读取 widget_guidelines，再用 show_figure：它返回一段围栏，把那段原样放进回复即可，图会随聊天主题配色。只有用户明确要求长期保留的仪表盘或网页时，才用内核的 show_widget（pin=true）。简单事实、用户要求纯文本，或图示不会增加理解时，不要硬画。复杂内容拆成易读的小图，并在图前后用简短文字说明。图示只交付实际渲染的结果，未渲染的源码不是图；不要向用户叙述调用工具或加载规范等内部过程。",
   }));
   api.registerTool(
     {

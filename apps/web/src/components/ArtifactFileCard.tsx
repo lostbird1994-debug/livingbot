@@ -11,12 +11,14 @@ import {
   DialogContent,
   DialogTitle,
   Spinner,
+  toast,
 } from "@livingbot/ui-web";
 import { Download, FolderOpen, Play, X } from "lucide-react";
 import type { RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../lib/artifact-open";
 import { downloadArtifact, downloadArtifactBytes, fetchArtifactBytes } from "../lib/artifact-open";
+import { copyText } from "../lib/copy-text";
 import { isMarkdownFile, useOpenDocument } from "../lib/document-tabs";
 import { getFileOpenMode } from "../lib/opening-prefs";
 import { rpc } from "../lib/rpc";
@@ -120,6 +122,14 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
             else await openOnThisMac("open");
           }}
           onReveal={props.sourceAvailable === false ? undefined : () => openOnThisMac("reveal")}
+          onCopy={async () => {
+            const { sourcePath } = await rpc.artifacts.fileInfo({
+              artifactId: props.artifactId,
+            });
+            if (!sourcePath) throw new Error("这个文件没有本机路径，可改用「下载」保存");
+            await copyText(sourcePath);
+            toast.success("已复制路径");
+          }}
           onDownload={startDownload}
           error={fileError || downloadError || undefined}
         />

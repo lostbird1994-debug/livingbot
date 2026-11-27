@@ -1,7 +1,9 @@
 import type { RefObject } from "react";
 import { useLayoutEffect } from "react";
+import { transcriptIsNearEnd } from "../../lib/transcript-scroll";
 
-/** Keep the reader's message in place when a rail changes the chat width. */
+/** Keep the reader's message in place when a rail changes the chat width, and keep the
+ *  newest message above a composer that grows over the chat. */
 export function useTranscriptResize(
   scrollRef: RefObject<HTMLDivElement | null>,
   following: RefObject<boolean>,
@@ -17,6 +19,7 @@ export function useTranscriptResize(
         parseFloat(style.paddingRight || "0");
     };
     let measure = contentWidth();
+    let height = element.clientHeight;
     let anchor: { row: HTMLElement; top: number } | undefined;
 
     const remember = () => {
@@ -43,6 +46,7 @@ export function useTranscriptResize(
       if (element.clientWidth !== width || contentWidth() !== measure) {
         width = element.clientWidth;
         measure = contentWidth();
+        height = element.clientHeight;
         if (!jumpScrolling.current) {
           if (anchor && element.contains(anchor.row)) {
             element.scrollTop +=
@@ -55,6 +59,15 @@ export function useTranscriptResize(
           if (element.scrollHeight - element.scrollTop - element.clientHeight > 1)
             following.current = false;
         }
+      } else if (element.clientHeight !== height) {
+        height = element.clientHeight;
+        // The composer above the transcript's bottom edge grows and shrinks as the
+        // draft wraps. Its own height is not content: a reader watching the newest
+        // message follows that edge, so the last message is never swallowed and
+        // never has to be yanked back into view by a later refresh. A reader
+        // further up is left exactly where they are.
+        if (following.current && transcriptIsNearEnd(element) && !jumpScrolling.current)
+          element.scrollTop = element.scrollHeight;
       }
       remember();
     });

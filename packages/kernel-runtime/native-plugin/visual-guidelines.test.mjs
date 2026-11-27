@@ -41,5 +41,5 @@ test("visualization decision guidance is added to every prompt build", async () 
   assert.match(result.appendSystemContext, /介绍、讲解或理解一个主题/);
   assert.match(result.appendSystemContext, /不要硬画/);
   assert.match(result.appendSystemContext, /show_figure/);
-  assert.match(result.appendSystemContext, /原生 show_widget/);
+  assert.match(result.appendSystemContext, /show_widget（pin=true）/);
 });

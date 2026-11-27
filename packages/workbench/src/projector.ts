@@ -42,6 +42,18 @@ export class EngineProjector {
   observe(observation: RuntimeObservation): void {
     if (observation.type === "frame") this.frame(observation.generation, observation.frame);
     else this.store.recordEvent(`kernel.${observation.type}`, "kernel", observation);
+    if (observation.type === "phase" && observation.phase === "starting") {
+      this.store.transaction(() => {
+        // The desktop can exit before observing its child's exit. Native
+        // restart continuations can only rebind an interrupted task.
+        for (const run of this.store.list<Run>("runs", -1)) {
+          if (run.generation >= observation.generation ||
+            !["running", "waiting", "stopping"].includes(run.state)) continue;
+          this.store.put("runs", { ...run, state: "interrupted" });
+          this.store.updateTask(run.taskId, "interrupted");
+        }
+      });
+    }
     if (observation.type === "exit") {
       this.store.transaction(() => {
         for (const run of this.store.list<Run>("runs")) {
@@ -61,7 +73,7 @@ export class EngineProjector {
     }
   }
 
-  frame(generation: number, frame: KernelFrame): void {
+  frame(generation: number, frame: KernelFrame, endedAt?: number): void {
     if (frame.event !== "agent" && frame.event !== "chat") return;
     const payload = frame.payload ?? {};
     if (typeof payload.runId !== "string" || typeof payload.sessionKey !== "string") return;
@@ -205,7 +217,7 @@ export class EngineProjector {
         }
         const status: TaskStatus = payload.state === "final" ? "completed" : payload.state === "error" ? "failed" : "cancelled";
         current.state = status;
-        current.endedAt = now;
+        current.endedAt = endedAt ?? now;
         message.final = true;
         const finalText = textContent(payload.message);
         if (isSilentReply(finalText)) message.silent = true;

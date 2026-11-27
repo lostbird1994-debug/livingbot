@@ -11,6 +11,7 @@ let resize: () => void;
 let width = 900;
 let rowShift = 0;
 let scrollHeight = 2000;
+let clientHeight = 600;
 const following = { current: false };
 const jumping = { current: false };
 const disconnect = vi.fn();
@@ -31,6 +32,7 @@ beforeEach(() => {
   width = 900;
   rowShift = 0;
   scrollHeight = 2000;
+  clientHeight = 600;
   following.current = false;
   jumping.current = false;
   disconnect.mockClear();
@@ -45,7 +47,7 @@ beforeEach(() => {
         scroller = element;
         Object.defineProperty(element, "clientWidth", { get: () => width });
         Object.defineProperty(element, "scrollHeight", { get: () => scrollHeight });
-        Object.defineProperty(element, "clientHeight", { get: () => 600 });
+        Object.defineProperty(element, "clientHeight", { get: () => clientHeight });
         element.scrollTop = 400;
         element.getBoundingClientRect = () => ({ top: 100 }) as DOMRect;
         const rows = element.querySelectorAll<HTMLElement>("[data-message-id]");
@@ -138,11 +140,29 @@ it("lets explicit message jumps win over width compensation", () => {
   expect(scroller.scrollTop).toBe(250);
 });
 
-it("ignores height-only changes and disconnects on unmount", () => {
+it("leaves a reader further up in place when the composer resizes", () => {
   rowShift = 100;
+  // Even a stale "follow the reply" flag must not yank a reader out of the history.
+  following.current = true;
+  clientHeight = 540;
   resize();
   expect(scroller.scrollTop).toBe(400);
   act(() => root.unmount());
   expect(disconnect).toHaveBeenCalledOnce();
   root = createRoot(host);
+});
+
+it("keeps the newest message above a composer that grows over the chat", () => {
+  // Reading the tail: the last message sits on the bottom edge.
+  scroller.scrollTop = 1400;
+  scroller.dispatchEvent(new Event("scroll"));
+  following.current = true;
+  // The draft wrapped: the composer took 60px of the viewport.
+  clientHeight = 540;
+  resize();
+  // Pinned to the end, which the browser clamps to the new last page. Left where
+  // it was, the message would sit 60px behind the composer until a refresh
+  // yanked the whole transcript back up.
+  expect(scroller.scrollTop).toBe(scrollHeight);
+  expect(following.current).toBe(true);
 });

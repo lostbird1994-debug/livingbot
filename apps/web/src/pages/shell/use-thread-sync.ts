@@ -21,7 +21,7 @@ import {
   openLogoAvatarActivityFeed,
   webLogoAvatarActivity,
 } from "../../lib/logo-avatar-activity.js";
-import { localConnected, openLocalThreadEvents } from "../../lib/local-workbench";
+import { localConnected, localThreadEventMatches, openLocalThreadEvents } from "../../lib/local-workbench";
 import { markOnce } from "../../lib/performance";
 import type { SpaceQueries } from "../../lib/query";
 import { queryClient } from "../../lib/query";
@@ -266,6 +266,7 @@ export function useThreadSync({
     refresh: (signal: AbortSignal) => Promise<ThreadSnapshot>,
     sidebarRefresh: () => Promise<void>,
   ): AsyncGenerator<ProductEvent> {
+    let coveredCursor = cursor;
     for await (const stored of openLocalThreadEvents(signal, cursor)) {
       if (stored.type === "heartbeat") {
         yield {
@@ -280,7 +281,11 @@ export function useThreadSync({
         };
         continue;
       }
-      if (["tasks.changed", "bots.changed", "conversations.changed"].includes(stored.type)) {
+      if (stored.type === "journal.reset") {
+        resetHistory();
+        terminalRunReceipts.current.clear();
+      }
+      if (["tasks.changed", "bots.changed", "conversations.changed", "journal.reset"].includes(stored.type)) {
         void sidebarRefresh().catch(() => undefined);
       }
       if (
@@ -290,7 +295,13 @@ export function useThreadSync({
       ) {
         terminalRunReceipts.current.add(stored.data.id);
       }
-      await refresh(threadSnapshotSignal(signal));
+      if (
+        localThreadEventMatches(stored, target.threadId, target.botId) &&
+        (stored.type === "journal.reset" || stored.cursor > coveredCursor)
+      ) {
+        const refreshed = await refresh(threadSnapshotSignal(signal));
+        coveredCursor = Math.max(coveredCursor, refreshed.cursor);
+      }
       yield {
         id: `local:${stored.cursor}`,
         spaceId: "local",

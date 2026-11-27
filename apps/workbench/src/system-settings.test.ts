@@ -83,6 +83,7 @@ test("system ownership transfers to the administrator once, preserving other con
 
 class Schedules implements RoutineProvider {
   rows = new Map<string, NativeRoutine>();
+  async list(agentId: string) { return [...this.rows.values()].filter((row) => row.agentId === agentId); }
   created = 0;
   removed = 0;
   async create(input: RoutineDefinition) {

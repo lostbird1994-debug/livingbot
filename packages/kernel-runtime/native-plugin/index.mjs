@@ -4,6 +4,8 @@ import { registerConnectionCredentials } from "./connection-credentials.mjs";
 import { registerBotHealth } from "./bot-health.mjs";
 import { registerVisualGuidelines } from "./visual-guidelines.mjs";
 import { registerOfficeRouting } from "./office-routing.mjs";
+import { registerShowFigure } from "./show-figure.mjs";
+import { registerWidgetRouting } from "./widget-routing.mjs";
 import { registerContextHooks } from "./context-hooks.mjs";
 
 const configSchema = {
@@ -27,6 +29,8 @@ export default definePluginEntry({
   register(api) {
     registerContextHooks(api);
     registerVisualGuidelines(api);
+    registerShowFigure(api);
+    registerWidgetRouting(api);
     registerOfficeRouting(api);
     const { endpoint, token } = api.pluginConfig;
     const target = new URL(endpoint);

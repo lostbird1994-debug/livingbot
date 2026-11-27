@@ -37,6 +37,7 @@ test("gallery renders every chat scenario in both themes", async ({ page }, test
       if (label === "Rich content") {
         // Both load after mount and fall back quietly, so wait for the real content.
         await expect(page.locator("svg[class^='plot-']")).toBeVisible();
+        await page.getByRole("button", { name: "whiteboard.svg", exact: true }).hover();
         await expect
           .poll(() =>
             page
@@ -44,6 +45,8 @@ test("gallery renders every chat scenario in both themes", async ({ page }, test
               .evaluate((image: HTMLImageElement) => image.naturalWidth),
           )
           .toBeGreaterThan(0);
+        await page.mouse.move(0, 0);
+        await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0);
       }
       await captureScreenshot(
         page,
@@ -62,4 +65,36 @@ test("gallery renders every chat scenario in both themes", async ({ page }, test
   ).toBe(390);
   await captureScreenshot(page, testInfo, "gallery-questions-phone");
   expect(errors).toEqual([]);
+});
+
+test("user images stay inside the bubble and open a large hover preview", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto("/e2e/fixtures/gallery.html?scenario=rich&theme=light&embed");
+  const bubble = page.getByTestId("message-user-bubble").filter({ hasText: "Please check" });
+  const chip = bubble.getByRole("button", { name: "layout.svg", exact: true });
+  await expect(chip).toBeVisible();
+  const row = bubble.locator("xpath=ancestor::*[@data-message-id]");
+  expect(
+    await row.evaluate((node) => Number.parseFloat(getComputedStyle(node).marginTop)),
+  ).toBeGreaterThanOrEqual(24);
+  await chip.hover();
+  const preview = page.locator('[data-slot="popover-content"]');
+  const image = preview.getByRole("img", { name: "layout.svg" });
+  await expect(image).toBeVisible();
+  expect((await image.boundingBox())!.width).toBeGreaterThan(600);
+  await image.hover();
+  await expect(preview).toBeVisible();
+  await captureScreenshot(page, testInfo, "user-image-large-hover-preview");
+  await image.click();
+  await expect(page.locator('[data-slot="dialog-content"] img')).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-slot="dialog-content"] img')).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await chip.click();
+  const fullImage = page.locator('[data-slot="dialog-content"] img');
+  await expect(fullImage).toBeVisible();
+  expect((await fullImage.boundingBox())!.width).toBeLessThanOrEqual(390);
+  await captureScreenshot(page, testInfo, "user-image-phone-preview");
 });

@@ -10,7 +10,7 @@ import { createWorkbenchApi } from "./http.ts";
 import type { CapabilityProvider } from "../../../packages/kernel-runtime/src/capabilities.ts";
 import { OpenClawMemory } from "../../../packages/kernel-runtime/src/memory.ts";
 import type { MemoryProvider } from "../../../packages/kernel-runtime/src/memory.ts";
-import type { Bot, Conversation, Run, ScratchpadItem, StoredFeedback } from "../../../packages/workbench/src/contracts.ts";
+import type { Bot, Conversation, Message, Run, ScratchpadItem, StoredFeedback } from "../../../packages/workbench/src/contracts.ts";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Files } from "../../../packages/workbench/src/files.ts";
@@ -30,6 +30,123 @@ class TestKernel extends EventEmitter {
   async recoverHistory(): Promise<HistoryPage> { return { messages: [] }; }
   async abort() { return { aborted: true }; }
 }
+
+test("conversation snapshots read scoped state without rebuilding global history previews", async () => {
+  const f = await fixture();
+  try {
+    const other = f.store.createBot({ name: "Other", agentId: "other" });
+    const conversation = f.store.privateConversation(f.bot.id);
+    f.store.privateConversation(other.id);
+    const original = f.store.snapshot;
+    f.store.snapshot = () => { throw new Error("Global history must not be scanned"); };
+    try {
+      const response = await fetch(`${f.url}/api/snapshot?conversationId=${conversation.id}`, { headers: f.headers });
+      assert.equal(response.status, 200);
+      const state = await response.json();
+      assert.deepEqual(state.bots.map((bot: Bot) => bot.id), [f.bot.id]);
+      assert.deepEqual(state.conversations.map((chat: Conversation) => chat.id), [conversation.id]);
+      assert.deepEqual(state.tasks, []);
+      assert.deepEqual(state.interactions, []);
+      assert.equal(state.lastMessages, undefined);
+      assert.equal(state.cursor, f.store.cursor());
+      assert.equal((await fetch(`${f.url}/api/snapshot?conversationId=missing`, { headers: f.headers })).status, 404);
+    } finally { f.store.snapshot = original; }
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("inventory and head reads never project transcripts and retain only the selected Bot", async () => {
+  const f = await fixture();
+  try {
+    const other = f.store.createBot({ name: "Other" });
+    f.store.privateConversation(other.id);
+    f.store.snapshot = () => { throw new Error("Global snapshot"); };
+    f.store.visibleMessages = () => { throw new Error("Transcript projection"); };
+    const inventory = await (await fetch(`${f.url}/api/snapshot?inventory=1&botId=${f.bot.id}`, { headers: f.headers })).json();
+    assert.deepEqual(inventory.bots.map((bot: Bot) => bot.id), [f.bot.id]);
+    assert.deepEqual(inventory.conversations.map((chat: Conversation) => chat.id), [f.conversation.id]);
+    assert.equal(inventory.lastMessages, undefined);
+    const head = await (await fetch(`${f.url}/api/snapshot?head=1`, { headers: f.headers })).json();
+    assert.deepEqual(head, { cursor: f.store.cursor() });
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("message deltas reuse idle projections, retain changed replies and reset after clearing", async () => {
+  const f = await fixture();
+  try {
+    const input = { botId: f.bot.id, conversationId: f.conversation.id };
+    await f.service.submit({ ...input, submissionId: "delta-first", message: "FIRST" });
+    const path = `${f.url}/api/conversations/${f.conversation.id}/messages`;
+    const get = async (after?: number) => (await fetch(`${path}${after === undefined ? "" : `?after=${after}`}`, { headers: f.headers })).json();
+    const first = await get();
+    assert.equal(first.reset, true);
+    assert.equal(first.messages.length, 1);
+    const original = f.store.visibleMessages.bind(f.store);
+    let projections = 0;
+    f.store.visibleMessages = (id) => { projections++; return original(id); };
+    f.store.recordEvent("runs.changed", "delta-first", { id: "delta-first", botId: f.bot.id });
+    const idle = await get(first.cursor);
+    assert.equal(idle.reset, false);
+    assert.deepEqual(idle.messages, []);
+    assert.equal(projections, 0);
+    const sessionKey = f.store.engineSessionKey(f.conversation.id, f.bot.id);
+    const stream = (seq: number, text: string) => f.kernel.emit("observation", {
+      type: "frame", generation: 1, frame: { event: "agent", payload: {
+        runId: "delta-first", sessionKey, seq, stream: "assistant", data: { itemId: "answer", text },
+      } },
+    });
+    stream(1, "BEFORE");
+    const reply = await get(idle.cursor);
+    assert.equal(reply.reset, false);
+    assert.equal(reply.messages.length, 1);
+    assert.equal(reply.messages[0].role, "assistant");
+    await f.service.submit({ ...input, submissionId: "delta-second", message: "INTERRUPT" });
+    stream(2, "BEFOREAFTER");
+    const delta = await get(reply.cursor);
+    const merged = new Map([...first.messages, ...reply.messages].map((item: { id: string }) => [item.id, item]));
+    for (const id of delta.removedMessageIds) merged.delete(id);
+    for (const item of delta.messages) merged.set(item.id, item);
+    const full = await get();
+    assert.deepEqual([...merged.keys()].sort(), full.messages.map((item: { id: string }) => item.id).sort());
+    assert.ok(full.messages.some((item: { id: string }) => item.id.startsWith("reply-part:")));
+    f.store.clearConversation(f.conversation.id);
+    const cleared = await get(full.cursor);
+    assert.equal(cleared.reset, true);
+    assert.deepEqual(cleared.messages, []);
+    assert.equal((await fetch(`${path}?after=-1`, { headers: f.headers })).status, 400);
+    const unrelated = f.store.createBot({ name: "Unrelated" });
+    f.store.privateConversation(unrelated.id);
+    const before = projections;
+    await get(cleared.cursor);
+    assert.equal(projections, before);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("message deltas remove a now-silent reply and refresh file projections after artifact changes", async () => {
+  const f = await fixture();
+  try {
+    const message: Message = {
+      id: "delta-reply", conversationId: f.conversation.id, botId: f.bot.id,
+      role: "assistant", blocks: [{ id: "delta-text", kind: "text", text: "VISIBLE" }],
+      final: true, createdAt: 1, updatedAt: 1,
+    };
+    f.store.put("messages", message);
+    const path = `${f.url}/api/conversations/${f.conversation.id}/messages`;
+    const get = async (after?: number) => (await fetch(`${path}${after === undefined ? "" : `?after=${after}`}`, { headers: f.headers })).json();
+    const first = await get();
+    f.store.put("messages", { ...message, blocks: [], updatedAt: 2 });
+    const hidden = await get(first.cursor);
+    assert.equal(hidden.reset, false);
+    assert.deepEqual(hidden.messages, []);
+    assert.deepEqual(hidden.removedMessageIds, [message.id]);
+    f.store.recordEvent("artifacts.changed", "synthetic-file", { conversationId: f.conversation.id });
+    const artifact = await get(hidden.cursor);
+    assert.equal(artifact.reset, true);
+    assert.deepEqual(artifact.messages, []);
+    f.store.pruneEvents({ maxEntries: 1, maxBytes: 1 });
+    const stale = await get(first.cursor);
+    assert.equal(stale.reset, true);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
 
 test("first workspace assistant opens once, without a visible synthetic user prompt", async () => {
   await mkdir("local/test-fixtures", { recursive: true });
@@ -274,6 +391,7 @@ test("space removal pauses native schedules, cancels work and retains data; paus
   const native = new Map<string, NativeRoutine>();
   let failPause = true;
   const provider: RoutineProvider = {
+    async list(agentId) { return [...native.values()].filter((row) => row.agentId === agentId); },
     async create(definition) {
       const job = { ...definition, id: definition.declarationKey, enabled: true, revision: "r1" };
       native.set(job.id, job);
@@ -735,6 +853,7 @@ test("scheduled work requires user authentication, explicit enabled state and an
   let creates = 0;
   let changes = 0;
   const provider: RoutineProvider = {
+    async list(agentId) { return native?.agentId === agentId ? [native] : []; },
     async create(definition) {
       creates++;
       return native = { ...definition, id: "synthetic-native-job", revision: "revision-one", enabled: true };
@@ -801,6 +920,22 @@ test("scheduled work requires user authentication, explicit enabled state and an
     assert.equal(saved.enabled, false);
     assert.equal((await fetch(`${endpoint}/${input.id}/history`, { headers: f.headers })).status, 200);
     assert.equal((await fetch(`${endpoint}/${input.id}/refresh`, { method: "POST", headers: f.headers, body: "{}" })).status, 200);
+    native = { ...native, id: "bot-created", declarationKey: undefined, revision: "bot-revision" };
+    const discovered = await fetch(endpoint, { headers: f.headers });
+    assert.equal(discovered.status, 200);
+    const imported = (await discovered.json()).routines.find((row: { nativeId: string }) => row.nativeId === "bot-created");
+    assert.equal(imported.id, "native:bot-created");
+    assert.equal(imported.botId, f.bot.id);
+    assert.equal(imported.conversationId, f.conversation.id);
+    const cursor = f.store.cursor();
+    assert.equal((await fetch(endpoint, { headers: f.headers })).status, 200);
+    assert.equal(f.store.cursor(), cursor);
+    assert.equal((await fetch(`${endpoint}/${encodeURIComponent(imported.id)}/access`, {
+      method: "POST", headers: f.headers, body: JSON.stringify({ enabled: true, revision: imported.revision }),
+    })).status, 200);
+    assert.equal(native.id, "bot-created");
+    assert.equal(native.enabled, true);
+    assert.equal(creates, 1, "Discovery and panel operations must retain the Bot's original job");
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -1119,6 +1254,7 @@ test("scheduled execution binding requires host credentials and exact active nat
   const nativeToken = randomBytes(32).toString("hex");
   let native: NativeRoutine;
   const provider: RoutineProvider = {
+    async list(agentId) { return native?.agentId === agentId ? [native] : []; },
     async create(definition) { return native = { ...definition, id: "native-job", enabled: true, revision: "r1", runningAt: 1 }; },
     async get() { return native; },
     async setEnabled(_id, _revision, enabled) { return native = { ...native, enabled }; },
@@ -1358,6 +1494,84 @@ test("event backpressure detaches before the next event in the same transaction"
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
+test("a trimmed event cursor receives an explicit reset, then live events on the same connection", async () => {
+  const f = await fixture();
+  const controller = new AbortController();
+  try {
+    const after = f.store.cursor();
+    for (let index = 0; index < 5; index++) f.store.recordEvent("synthetic", `old-${index}`, { index });
+    f.store.pruneEvents({ maxEntries: 1 });
+    const head = f.store.cursor();
+    const response = await fetch(`${f.url}/api/events?after=${after}`, { headers: f.headers, signal: controller.signal });
+    const reader = response.body!.getReader();
+    let text = new TextDecoder().decode((await reader.read()).value);
+    assert.match(text, /journal.reset/);
+    assert.match(text, new RegExp(`id: ${head}\\n`));
+    const next = f.store.recordEvent("synthetic.live", "new", {});
+    while (!text.includes("synthetic.live")) text += new TextDecoder().decode((await reader.read()).value);
+    assert.match(text, new RegExp(`id: ${next.cursor}\\n`));
+    assert(!text.includes('"entityId":"old-'));
+    await reader.cancel();
+  } finally { controller.abort(); await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("a connected client falling behind pruning receives reset before further changes", async () => {
+  const f = await fixture();
+  const controller = new AbortController();
+  try {
+    const response = await fetch(`${f.url}/api/events?after=${f.store.cursor()}`, { headers: f.headers, signal: controller.signal });
+    const reader = response.body!.getReader();
+    await reader.read();
+    f.store.transaction(() => {
+      f.store.recordEvent("synthetic.old", "old", {});
+      f.store.pruneEvents({ maxEntries: 0 });
+      f.store.recordEvent("synthetic.new", "new", {});
+    });
+    const text = new TextDecoder().decode((await reader.read()).value);
+    assert.match(text, /journal.reset/);
+    assert(!text.includes('"type":"synthetic.old"'));
+    await reader.cancel();
+  } finally { controller.abort(); await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("bounded byte replay continues past a short page", async () => {
+  const f = await fixture();
+  try {
+    const before = f.store.cursor();
+    for (let index = 0; index < 3; index++)
+      f.store.recordEvent("synthetic.large", `page-${index}`, { text: "x".repeat(300_000) });
+    const response = await fetch(`${f.url}/api/events?after=${before}`, { headers: f.headers, signal: AbortSignal.timeout(5000) });
+    const reader = response.body!.getReader();
+    let text = "";
+    // A large replay can hit transport backpressure and close; reconnect from
+    // the last received cursor must still deliver the remaining page.
+    let last = before;
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      text += new TextDecoder().decode(chunk.value);
+      if (text.includes(": connected")) break;
+    }
+    for (const match of text.matchAll(/^id: (\d+)$/gm)) last = Number(match[1]);
+    await reader.cancel();
+    while (last < f.store.cursor()) {
+      const replay = await fetch(`${f.url}/api/events?after=${last}`, { headers: f.headers, signal: AbortSignal.timeout(5000) });
+      const more = replay.body!.getReader();
+      let part = "";
+      for (;;) {
+        const chunk = await more.read();
+        if (chunk.done) break;
+        part += new TextDecoder().decode(chunk.value);
+        if (part.includes(": connected")) break;
+      }
+      for (const match of part.matchAll(/^id: (\d+)$/gm)) last = Number(match[1]);
+      text += part;
+      await more.cancel();
+    }
+    for (let index = 0; index < 3; index++) assert(text.includes(`page-${index}`));
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
 test("native document revision requires the host credential and returns the new version", async () => {
   await mkdir("local/test-fixtures", { recursive: true });
   const root = await mkdtemp("local/test-fixtures/http-revision-");
@@ -1418,7 +1632,12 @@ test("file HTTP uploads keep stable identity and authenticated downloads preserv
     assert.equal(created.status, 201);
     const file = await created.json();
     assert.equal(file.path, undefined);
-    assert.deepEqual(await (await fetch(`${f.url}/api/files/${file.id}?metadata=1`, { headers: f.headers })).json(), file);
+    // "Copy path" needs this Mac's exact file, which the product model still hides as `path`.
+    const { localPath, ...metadata } = await (
+      await fetch(`${f.url}/api/files/${file.id}?metadata=1`, { headers: f.headers })
+    ).json();
+    assert.deepEqual(metadata, file);
+    assert.ok(localPath.endsWith(`${file.id}/${file.name}`));
     assert.equal((await fetch(`${f.url}/api/bots/${f.bot.id}/files`)).status, 401);
     const inventory = await fetch(`${f.url}/api/bots/${f.bot.id}/files`, { headers: f.headers });
     assert.equal(inventory.status, 200);

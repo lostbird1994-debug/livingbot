@@ -80,6 +80,44 @@ export async function localVoiceHeaders(headers?: HeadersInit): Promise<Headers>
 let pending: Promise<Connection | null> | undefined;
 let resolved: Connection | null = null;
 const interactions = new Map<string, Interaction>();
+type LocalHistory = { messages: LocalMessage[]; artifacts?: Artifact[]; cursor: number };
+const histories = new Map<string, { value?: LocalHistory; pending?: Promise<LocalHistory> }>();
+const productMessages = new WeakMap<LocalMessage, {
+  seq: number; botId: string; artifacts: string; value: ThreadMessage;
+}>();
+
+/** Cursor deltas retain unchanged message objects across live updates. */
+async function threadHistory(connection: Connection, conversationId: string): Promise<LocalHistory> {
+  const key = `${connection.origin}:${conversationId}`;
+  let cached = histories.get(key);
+  if (!cached) {
+    cached = {};
+    histories.set(key, cached);
+    if (histories.size > 4) histories.delete(histories.keys().next().value!);
+  }
+  if (cached.pending) {
+    await cached.pending;
+    return threadHistory(connection, conversationId);
+  }
+  const entry = cached;
+  const previous = entry.value;
+  entry.pending = request<LocalHistory & { reset?: boolean; removedMessageIds?: string[] }>(
+    connection,
+    `/api/conversations/${encodeURIComponent(conversationId)}/messages${previous ? `?after=${previous.cursor}` : ""}`,
+  ).then((delta) => {
+    const rows = new Map((delta.reset === false ? previous?.messages ?? [] : []).map((message) => [message.id, message]));
+    for (const id of delta.removedMessageIds ?? []) rows.delete(id);
+    for (const message of delta.messages) rows.set(message.id, message);
+    const value = {
+      messages: [...rows.values()].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
+      artifacts: delta.artifacts ?? previous?.artifacts,
+      cursor: delta.cursor,
+    };
+    entry.value = value;
+    return value;
+  }).finally(() => { entry.pending = undefined; });
+  return entry.pending;
+}
 
 export function localInteraction(id: string): Interaction | undefined {
   return interactions.get(id);
@@ -151,6 +189,7 @@ export function forgetConnection(): void {
   resolved = null;
   pending = undefined;
   interactions.clear();
+  histories.clear();
   try {
     window.sessionStorage.removeItem(STORAGE_KEY);
   } catch {
@@ -364,7 +403,7 @@ async function privateSessions(
   connection: Connection, botId: string,
 ): Promise<TaskSessionRow[]> {
   const [snapshot, main] = await Promise.all([
-    request<LocalSnapshot>(connection, "/api/snapshot"),
+    request<LocalSnapshot>(connection, `/api/snapshot?inventory=1&botId=${encodeURIComponent(botId)}`),
     mainConversationId(connection, botId).catch(() => ""),
   ]);
   return (snapshot.conversations ?? [])
@@ -441,19 +480,19 @@ async function resolveTarget(
 ): Promise<{ conversationId: string; botId: string; groupId?: string }> {
   const groupId = input.groupId ? String(input.groupId) : undefined;
   if (groupId) {
-    const snapshot = await request<LocalSnapshot>(connection, "/api/snapshot");
+    const snapshot = await request<LocalSnapshot>(connection, `/api/snapshot?conversationId=${encodeURIComponent(groupId)}`);
     const group = snapshot.conversations.find((entry) => entry.id === groupId && entry.kind === "group");
     if (!group || (group.spaceId ?? "local") !== selectedLocalSpaceId(connection)) throw new Error("群聊不存在");
     return { conversationId: groupId, botId: String(input.botId ?? group.botIds[0] ?? ""), groupId };
   }
   const botId = String(input.botId ?? "");
   if (!botId) throw new Error("缺少 Bot 标识");
-  const owner = (await request<LocalSnapshot>(connection, "/api/snapshot"))
+  const snapshot = await request<LocalSnapshot>(connection, `/api/snapshot?inventory=1&botId=${encodeURIComponent(botId)}`);
+  const owner = snapshot
     .bots.find((bot) => bot.id === botId);
   if (owner && (owner.spaceId ?? "local") !== selectedLocalSpaceId(connection)) throw new Error("Bot 不属于当前空间");
   const sessionId = input.taskSessionId ? String(input.taskSessionId) : undefined;
   if (!sessionId) return { conversationId: await mainConversationId(connection, botId), botId };
-  const snapshot = await request<LocalSnapshot>(connection, "/api/snapshot");
   const session = snapshot.conversations.find((entry) => entry.id === sessionId);
   if (!session || session.kind !== "private" || !session.botIds.includes(botId) ||
     (session.spaceId ?? owner?.spaceId ?? "local") !== selectedLocalSpaceId(connection)) {
@@ -758,11 +797,8 @@ async function threadSnapshot(
 ): Promise<ThreadSnapshot> {
   const { conversationId, botId, groupId } = target;
   const [history, snapshot] = await Promise.all([
-    request<{ messages: LocalMessage[]; cursor: number; artifacts?: Artifact[] }>(
-      connection,
-      `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
-    ),
-    request<LocalSnapshot>(connection, "/api/snapshot"),
+    threadHistory(connection, conversationId),
+    request<LocalSnapshot>(connection, `/api/snapshot?conversationId=${encodeURIComponent(conversationId)}`),
   ]);
   const clearedAt = snapshot.conversations.find((entry) => entry.id === conversationId)?.clearedAt ?? 0;
   for (const prompt of snapshot.interactions ?? []) interactions.set(prompt.id, prompt);
@@ -786,15 +822,22 @@ async function threadSnapshot(
       .map((prompt) => interactionMessage(prompt, snapshot.tasks.find((task) => task.id === prompt.taskId)?.botId ?? botId)),
   ].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   const group = groupId ? snapshot.conversations.find((entry) => entry.id === groupId && entry.kind === "group") : undefined;
+  const artifacts = history.artifacts ?? snapshot.artifacts ?? [];
+  const artifactRevision = JSON.stringify(artifacts);
   return {
     threadId: conversationId,
     ...(groupId ? { groupId } : { botId }),
     ...(group ? { groupName: group.title, members: productGroup(group, snapshot.bots).members } : {}),
     cursor: history.cursor,
     olderCursor: null,
-    messages: messages.map((message, index) =>
-      productMessage(message, index, botId, history.artifacts ?? snapshot.artifacts ?? []),
-    ),
+    messages: messages.map((message, index) => {
+      const cached = productMessages.get(message);
+      if (cached && cached.seq === index && cached.botId === botId && cached.artifacts === artifactRevision)
+        return cached.value;
+      const value = productMessage(message, index, botId, artifacts);
+      productMessages.set(message, { seq: index, botId, artifacts: artifactRevision, value });
+      return value;
+    }),
     run: runs.find((run) => run.status === "running" || run.status === "waiting_input") ?? runs[0] ?? null,
     activeRuns: runs,
   };
@@ -1347,7 +1390,7 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
   }
   if (path === "me") return (await bootstrap(connection, {}, false)).me;
   if (path === "events.head") {
-    const snapshot = await request<{ cursor: number }>(connection, "/api/snapshot");
+    const snapshot = await request<{ cursor: number }>(connection, "/api/snapshot?head=1");
     return { threadId: "local-inventory", cursor: snapshot.cursor };
   }
   if (path.startsWith("models.")) {
@@ -1752,10 +1795,13 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
       before?: number; around?: { messageId?: string; seq?: number };
     };
     const target = await resolveTarget(connection, body);
+    if (path === "threads.head") {
+      const head = await request<{ cursor: number }>(connection, "/api/snapshot?head=1");
+      return { threadId: target.conversationId, cursor: head.cursor };
+    }
     const snapshot = await threadSnapshot(connection, target);
     if (path === "threads.messages")
       return { threadId: snapshot.threadId, messages: snapshot.messages, olderCursor: null };
-    if (path === "threads.head") return { threadId: snapshot.threadId, cursor: snapshot.cursor };
     return snapshot;
   }
   if (path === "threads.nameTurns") {
@@ -1942,8 +1988,12 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
   }
   if (path === "artifacts.listVersions" || path === "artifacts.fileInfo") {
     const body = input as { artifactId?: string; familyId?: string };
-    const metadata = await request<Artifact>(connection, `/api/files/${encodeURIComponent(body.artifactId ?? body.familyId ?? "")}?metadata=1`);
-    if (path === "artifacts.fileInfo") return { sourcePath: null, size: metadata.bytes };
+    const metadata = await request<Omit<Artifact, "path"> & { localPath?: string }>(
+      connection,
+      `/api/files/${encodeURIComponent(body.artifactId ?? body.familyId ?? "")}?metadata=1`,
+    );
+    if (path === "artifacts.fileInfo")
+      return { sourcePath: metadata.localPath ?? null, size: metadata.bytes };
     return [{ id: metadata.id, name: metadata.name, version: 1, createdAt: new Date(metadata.createdAt).toISOString() }];
   }
   if (path === "artifacts.fileAction" || path === "artifacts.remove") {
@@ -2020,10 +2070,10 @@ export async function* localThreadSubscription(
   const target = await resolveTarget(connection, input);
   const known = new Map<string, string>();
   let artifacts: Artifact[] = [];
-  const loaded = await request<{ messages: LocalMessage[]; artifacts?: Artifact[] }>(connection,
-    `/api/conversations/${encodeURIComponent(target.conversationId)}/messages`)
-    .catch(() => ({ messages: [] as LocalMessage[], artifacts: [] as Artifact[] }));
+  const loaded = await threadHistory(connection, target.conversationId)
+    .catch(() => ({ messages: [] as LocalMessage[], artifacts: [] as Artifact[], cursor: undefined }));
   artifacts = loaded.artifacts ?? [];
+  let coveredCursor = Math.max(input.cursor ?? 0, loaded.cursor ?? 0);
   for (const message of loaded.messages) known.set(message.id, messageFingerprint(message));
   for await (const stored of openLocalThreadEvents(signal, input.cursor ?? 0)) {
     if (stored.type === "thread.call.ended" && stored.data.conversationId === target.conversationId) {
@@ -2043,9 +2093,11 @@ export async function* localThreadSubscription(
       continue;
     }
     if (!localThreadEventTypes.has(stored.type)) continue;
-    const history = await request<{ messages: LocalMessage[]; artifacts?: Artifact[] }>(connection,
-      `/api/conversations/${encodeURIComponent(target.conversationId)}/messages`)
-      .catch(() => ({ messages: [] as LocalMessage[], artifacts: [] as Artifact[] }));
+    if (!localThreadEventMatches(stored, target.conversationId, target.botId)) continue;
+    if (stored.type !== "journal.reset" && stored.cursor <= coveredCursor) continue;
+    const history = await threadHistory(connection, target.conversationId)
+      .catch(() => ({ messages: [] as LocalMessage[], artifacts: [] as Artifact[], cursor: undefined }));
+    coveredCursor = Math.max(coveredCursor, history.cursor ?? stored.cursor);
     if (history.artifacts) artifacts = history.artifacts;
     for (const message of history.messages) {
       const fingerprint = messageFingerprint(message);
@@ -2082,20 +2134,62 @@ export async function* localThreadSubscription(
 
 const localThreadEventTypes = new Set([
   "messages.changed", "conversations.changed", "tasks.changed", "runs.changed", "interactions.changed",
+  "conversations.cleared", "conversations.main", "artifacts.changed", "bots.changed", "bots.removed",
+  "thread.call.ended", "history.reconciled", "kernel.phase", "kernel.ready",
+  "kernel.disconnected", "kernel.exit", "kernel.generation", "journal.reset",
 ]);
 
+/** Scope record-backed journal updates before reading a conversation again. */
+export function localThreadEventMatches(
+  event: { type: string; data: Record<string, unknown> },
+  conversationId: string,
+  botId: string,
+): boolean {
+  if (event.type === "journal.reset") return true;
+  if (event.type === "bots.changed" || event.type === "bots.removed") return event.data.id === botId;
+  if (!localThreadEventTypes.has(event.type)) return false;
+  if (event.type.startsWith("conversations.") && typeof event.data.id === "string")
+    return event.data.id === conversationId;
+  if (typeof event.data.conversationId === "string")
+    return event.data.conversationId === conversationId || event.data.reportConversationId === conversationId;
+  if (event.type === "runs.changed" && typeof event.data.sessionKey === "string") {
+    const key = event.data.sessionKey;
+    // Native cron/delegation sessions have no conversation suffix; keep those updates.
+    if (key.includes(":explicit:livingbot-") || key.includes(":livingbot:group:"))
+      return key.endsWith(`:explicit:livingbot-${conversationId}`) || key.endsWith(`:livingbot:group:${conversationId}`);
+  }
+  return true;
+}
+
+const messageFingerprints = new WeakMap<LocalMessage, string>();
 function messageFingerprint(message: LocalMessage): string {
-  return JSON.stringify([message.blocks, message.final, message.updatedAt]);
+  let fingerprint = messageFingerprints.get(message);
+  if (fingerprint === undefined) {
+    fingerprint = JSON.stringify([message.blocks, message.final, message.updatedAt]);
+    messageFingerprints.set(message, fingerprint);
+  }
+  return fingerprint;
 }
 
 /**
  * Run `refresh` whenever the local journal reports one of `types`. The task tab row
  * uses it so a status change shows up on the event instead of waiting for its timer.
  */
-export function useLocalJournalRefresh(types: string[], refresh: () => void): void {
+type LocalJournalRecord = { type: string; data: Record<string, unknown> };
+
+export function localBotEventMatches(event: LocalJournalRecord, botId: string): boolean {
+  if (typeof event.data.botId === "string") return event.data.botId === botId;
+  if (Array.isArray(event.data.botIds)) return event.data.botIds.includes(botId);
+  return true;
+}
+
+export function useLocalJournalRefresh(
+  types: string[], refresh: () => void | Promise<void>,
+  accept?: (event: LocalJournalRecord) => boolean,
+): void {
   // Reuse the inventory feed's current cursor and reconnect handling. Starting
   // from zero replays the entire history and can close a busy feed on backpressure.
-  useLocalInventoryUpdates(async () => refresh(), types);
+  useLocalInventoryUpdates(async () => { await refresh(); }, types, accept);
 }
 
 /** True when a local connection was already handed to this page (URL or preload). */export function localConnected(): boolean {
@@ -2109,18 +2203,26 @@ export function useLocalJournalRefresh(types: string[], refresh: () => void): vo
 }
 
 /** Reuse 1.0's reconnect loop for native journal updates outside the open chat. */
-export function useLocalInventoryUpdates(onChange: () => Promise<void>, eventTypes = [
+export function useLocalInventoryUpdates(onChange: (types: ReadonlySet<string>) => Promise<void>, eventTypes = [
   "tasks.changed", "bots.changed", "botSections.changed", "conversations.changed",
   "artifacts.changed", "routines.changed", "notifications.changed",
-]): void {
+], accept?: (event: LocalJournalRecord) => boolean): void {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const acceptRef = useRef(accept);
+  acceptRef.current = accept;
   const key = eventTypes.join(",");
   useEffect(() => {
     if (!localConnected()) return;
     const controller = new AbortController();
     const wanted = new Set(key.split(","));
-    const refresh = createRefreshCoalescer(() => onChangeRef.current());
+    wanted.add("journal.reset");
+    const pendingTypes = new Set<string>();
+    const refresh = createRefreshCoalescer(() => {
+      const types = new Set(pendingTypes);
+      pendingTypes.clear();
+      return onChangeRef.current(types);
+    });
     let head: { threadId: string; cursor: number } | null = null;
     const load = async () => {
       head = await localRpc("events.head", {}) as { threadId: string; cursor: number };
@@ -2128,20 +2230,29 @@ export function useLocalInventoryUpdates(onChange: () => Promise<void>, eventTyp
     };
     void runThreadSubscription({
       signal: controller.signal, loadInitial: load, loadHead: load,
-      refresh: async () => { await refresh.invalidate(); await load(); },
+      refresh: async () => {
+        pendingTypes.add("journal.reset");
+        await refresh.invalidate();
+        await load();
+      },
       currentSnapshot: () => head,
       subscribe: async (cursor, signal) => (async function* () {
         for await (const event of openLocalThreadEvents(signal, cursor)) yield {
           id: `local-inventory:${event.cursor}`, spaceId: selectedLocalSpaceId(), botId: "local-inventory",
           threadId: "local-inventory", seq: event.cursor,
           type: event.type === "heartbeat" ? "heartbeat" as const : "thread.meta" as const,
-          createdAt: new Date().toISOString(), payload: { localJournalType: event.type },
+          createdAt: new Date().toISOString(), payload: { localJournalType: event.type, localJournalData: event.data },
         };
       })(),
       applyEvent: (event) => { head = { threadId: "local-inventory", cursor: event.seq }; },
       onEvent: (event) => {
-        if (wanted.has(String(event.payload.localJournalType)))
+        const type = String(event.payload.localJournalType);
+        if (wanted.has(type) && (type === "journal.reset" || !acceptRef.current || acceptRef.current({
+          type, data: (event.payload.localJournalData ?? {}) as Record<string, unknown>,
+        }))) {
+          pendingTypes.add(type);
           void refresh.invalidate().catch(() => undefined);
+        }
       },
     }).catch(() => undefined);
     return () => controller.abort();

@@ -54,9 +54,11 @@ it.each([[false, false], [true, false], [false, true], [true, true]])(
       messages: [],
       run: null,
     } as unknown as ThreadSnapshot;
+    const resetRead = deferred<ThreadSnapshot>();
     const reads = [deferred<ThreadSnapshot>(), deferred<ThreadSnapshot>()];
-    const get = vi.fn(() => reads[get.mock.calls.length - 1]!.promise);
-    const roster = deferred<void>();
+    let resetting = false;
+    const get = vi.fn(() => resetting ? resetRead.promise : reads[get.mock.calls.length - 1]!.promise);
+    let roster = deferred<void>();
     const refreshBots = vi.fn(() => roster.promise);
     const commitSnapshot = vi.fn();
     const input = {
@@ -112,10 +114,33 @@ it.each([[false, false], [true, false], [false, true], [true, true]])(
     await act(async () => root.render(createElement(Probe)));
     const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
     if (local) {
+      vi.mocked(openLocalThreadEvents).mockImplementation(async function* () {
+        yield { cursor: 0, type: "heartbeat", data: {} };
+        yield { cursor: 50, type: "journal.reset", data: { floor: 40 } };
+        yield { cursor: 51, type: "messages.changed", data: { conversationId: "other-thread" } };
+        yield { cursor: 52, type: "messages.changed", data: { conversationId: "thread-1" } };
+        yield { cursor: 53, type: "messages.changed", data: { conversationId: "thread-1" } };
+      });
       const stream = await subscription.subscribe(12, subscription.signal);
       const iterator = stream[Symbol.asyncIterator]();
       expect((await iterator.next()).value).toMatchObject({ type: "heartbeat" });
       expect(openLocalThreadEvents).toHaveBeenCalledWith(subscription.signal, 12);
+      resetting = true;
+      const reset = iterator.next();
+      resetRead.resolve({ ...snapshot, cursor: 100 });
+      await act(async () => { expect((await reset).value).toMatchObject({ type: "thread.meta", seq: 50 }); });
+      expect(input.thread.resetHistory).toHaveBeenCalledTimes(1);
+      expect(commitSnapshot).toHaveBeenCalledWith({ ...snapshot, cursor: 100 });
+      for (const seq of [51, 52, 53]) {
+        expect((await iterator.next()).value).toMatchObject({ type: "thread.meta", seq });
+      }
+      expect(get).toHaveBeenCalledTimes(1);
+      roster.resolve();
+      await flush();
+      roster = deferred<void>();
+      get.mockClear();
+      refreshBots.mockClear();
+      resetting = false;
       await iterator.return?.();
     }
     const event = { type: "run.completed", payload: {}, runId: "run-1" } as ProductEvent;

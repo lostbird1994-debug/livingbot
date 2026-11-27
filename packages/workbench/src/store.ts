@@ -30,6 +30,11 @@ import { hasReplyContent } from "./reply-content.ts";
 
 const terminal = new Set<TaskStatus>(["completed", "failed", "cancelled"]);
 const DEFAULT_SPACE_ID = "local";
+export const eventRetention = {
+  maxAgeMs: 7 * 24 * 60 * 60_000,
+  maxEntries: 20_000,
+  maxBytes: 32 * 1024 * 1024,
+};
 const allowedKinds = new Set([
   "spaces",
   "botSections",
@@ -118,7 +123,15 @@ export class WorkbenchStore extends EventEmitter {
         received_at INTEGER NOT NULL,
         associated INTEGER NOT NULL DEFAULT 0
       );
+      CREATE TABLE IF NOT EXISTS event_journal_state (
+        id INTEGER PRIMARY KEY CHECK(id=1),
+        pruned_through INTEGER NOT NULL DEFAULT 0
+      );
+      INSERT OR IGNORE INTO event_journal_state(id) VALUES(1);
     `);
+    if (!this.db.prepare("PRAGMA table_info(events)").all().some((column) => column.name === "record_kind"))
+      this.db.exec("ALTER TABLE events ADD COLUMN record_kind TEXT");
+    this.db.exec("CREATE INDEX IF NOT EXISTS events_record ON events(record_kind,entity_id,cursor)");
   }
 
   close(): void {
@@ -317,13 +330,16 @@ export class WorkbenchStore extends EventEmitter {
     if (!allowedKinds.has(kind)) throw new Error("Invalid product record kind");
     return this.transaction(() => {
       const now = Date.now();
-      this.db
+      const result = this.db
         .prepare(`INSERT INTO records(kind,id,data,created_at,updated_at) VALUES(?,?,?,?,?)
-        ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at`)
+        ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at
+        WHERE records.data<>excluded.data`)
         .run(kind, value.id, JSON.stringify(value), now, now);
+      if (!result.changes) return value;
       // Voice credentials share the local database's protection, never its public
       // event journal. As with native model settings, clients receive metadata only.
-      this.recordEvent(eventType, value.id, kind === "voiceCredentials" ? { id: value.id } : value);
+      this.recordEvent(eventType, value.id, kind === "voiceCredentials" ? { id: value.id } : value,
+        kind === "voiceCredentials" ? undefined : kind);
       // A reply the reader has not acknowledged yet is unread from the moment it exists,
       // so the sidebar dot and the "New" divider come from the stored boundary.
       if (kind === "messages") this.noteArrival(value as unknown as Message);
@@ -350,12 +366,12 @@ export class WorkbenchStore extends EventEmitter {
     this.put("readState", { ...read, unread: true, updatedAt: Date.now() }, "readState.changed");
   }
 
-  recordEvent(type: string, entityId: string, data: unknown): ProductEvent {
+  recordEvent(type: string, entityId: string, data: unknown, recordKind?: string): ProductEvent {
     return this.transaction(() => {
       const now = Date.now();
       const result = this.db
-        .prepare("INSERT INTO events(type,entity_id,data,created_at) VALUES(?,?,?,?)")
-        .run(type, entityId, JSON.stringify(data), now);
+        .prepare("INSERT INTO events(type,entity_id,data,created_at,record_kind) VALUES(?,?,?,?,?)")
+        .run(type, entityId, JSON.stringify(recordKind ? { id: entityId } : data), now, recordKind ?? null);
       const event: ProductEvent = {
         cursor: Number(result.lastInsertRowid),
         type,
@@ -364,6 +380,8 @@ export class WorkbenchStore extends EventEmitter {
         createdAt: now,
       };
       this.transactionEvents?.push(event);
+      // Bound the replay journal as it grows, never on startup or with a polling timer.
+      if (event.cursor % 512 === 0) this.pruneEvents();
       return event;
     });
   }
@@ -405,22 +423,75 @@ export class WorkbenchStore extends EventEmitter {
   }
 
   eventsAfter(cursor: number, limit = 500): ProductEvent[] {
-    return this.db
-      .prepare("SELECT * FROM events WHERE cursor>? ORDER BY cursor LIMIT ?")
-      .all(cursor, limit)
-      .map((row) => ({
+    const result: ProductEvent[] = [];
+    let bytes = 0;
+    // Replay needs the newest state of each changed record, not every streamed
+    // snapshot. Bound each read by bytes too, so long replies cannot fill memory.
+    const rows = this.db
+      .prepare(`SELECT e.cursor,e.type,e.entity_id,coalesce(r.data,e.data) AS data,e.created_at
+        FROM events e LEFT JOIN records r ON r.kind=e.record_kind AND r.id=e.entity_id
+        WHERE e.cursor>? AND (e.record_kind IS NULL OR (r.id IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM events newer WHERE newer.record_kind=e.record_kind
+            AND newer.entity_id=e.entity_id AND newer.cursor>e.cursor
+        ))) ORDER BY e.cursor LIMIT ?`)
+      .iterate(cursor, limit);
+    for (const row of rows) {
+      const size = Buffer.byteLength(String(row.data));
+      if (result.length && bytes + size > 512 * 1024) break;
+      result.push({
         cursor: Number(row.cursor),
         type: String(row.type),
         entityId: String(row.entity_id),
         data: JSON.parse(String(row.data)),
         createdAt: Number(row.created_at),
-      }));
+      });
+      bytes += size;
+    }
+    return result;
   }
 
   cursor(): number {
     return Number(
-      this.db.prepare("SELECT coalesce(max(cursor),0) AS value FROM events").get()?.value ?? 0,
+      this.db.prepare("SELECT seq AS value FROM sqlite_sequence WHERE name='events'").get()?.value ?? 0,
     );
+  }
+
+  eventFloor(): number {
+    return Number(this.db.prepare("SELECT pruned_through FROM event_journal_state WHERE id=1").get()!.pruned_through);
+  }
+
+  /** Only the disposable SSE journal is trimmed; records own conversations and results. */
+  pruneEvents(options: Partial<typeof eventRetention> & { now?: number } = {}): { removed: number; floor: number } {
+    const { maxAgeMs, maxEntries, maxBytes } = { ...eventRetention, ...options };
+    const now = options.now ?? Date.now();
+    return this.transaction(() => {
+      const age = Number(this.db.prepare("SELECT coalesce(max(cursor),0) AS value FROM events WHERE created_at<?")
+        .get(now - maxAgeMs)!.value);
+      const count = Number(this.db.prepare("SELECT cursor AS value FROM events ORDER BY cursor DESC LIMIT 1 OFFSET ?")
+        .get(maxEntries)?.value ?? 0);
+      const first = Math.max(age, count);
+      const bytes = Number(this.db.prepare(`SELECT coalesce(max(cursor),0) AS value FROM (
+        SELECT cursor,sum(length(CAST(data AS BLOB))+length(type)+length(entity_id)+64)
+          OVER (ORDER BY cursor DESC) AS size FROM events WHERE cursor>?
+      ) WHERE size>?`).get(first, maxBytes)!.value);
+      const floor = Math.max(this.eventFloor(), first, bytes);
+      const removed = Number(this.db.prepare("DELETE FROM events WHERE cursor<=?").run(floor).changes);
+      this.db.prepare("UPDATE event_journal_state SET pruned_through=? WHERE id=1").run(floor);
+      return { removed, floor };
+    });
+  }
+
+  /** Explicit maintenance for older full snapshots, after a verified operator backup. */
+  compactEventSnapshots(): number {
+    return this.transaction(() => Number(this.db.prepare(`UPDATE events SET
+      record_kind=CASE WHEN type IN ('messages.delivered') THEN 'messages'
+        WHEN type='migration.changed' THEN 'settings' ELSE substr(type,1,length(type)-8) END,
+      data=json_object('id',entity_id)
+      WHERE record_kind IS NULL AND type<>'voiceCredentials.changed' AND EXISTS (
+        SELECT 1 FROM records r WHERE r.id=events.entity_id AND r.kind=
+          CASE WHEN type IN ('messages.delivered') THEN 'messages'
+            WHEN type='migration.changed' THEN 'settings' ELSE substr(type,1,length(type)-8) END
+      ) AND (type LIKE '%.changed' OR type='messages.delivered')`).run().changes));
   }
 
   createBot(input: Pick<Bot, "name"> & Partial<Omit<Bot, "createdAt">>): Bot {
@@ -1243,7 +1314,7 @@ export class WorkbenchStore extends EventEmitter {
       )
         return undefined;
       if (
-        task.routine &&
+        task.routine && run.state === "completed" &&
         this.get<{ runId: string }>("settings", `automation-result:${task.routine.occurrenceId}`)
           ?.runId !== runId
       )

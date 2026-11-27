@@ -21,6 +21,13 @@ insertion points, so final text neither duplicates preceding prose nor displaces
 its diagrams. Tool settings, approvals and channel restrictions use the same
 shared contracts as other built-ins.
 
+Each build draws an inline explanation with one renderer: the desktop kernel renders
+a reply through the native widget's canvas document, while the server build offers the
+in-product `show_figure`. The shared design guide names both palettes. Before a widget
+runs, the desktop plugin aliases the guide's `--color-*` names onto the canvas ones, so
+either spelling renders readably; an invented name still has no fallback and is the
+reason the guide states both palettes explicitly.
+
 Web and Electron render the same document layout: Bot avatar/name above a body
 that fills the available transcript width. Content colors are unrestricted;
 application chrome continues to use semantic tokens. The host supplies readable
@@ -51,7 +58,10 @@ remote image URLs are not supported; images can be embedded as data URLs.
 
 The backend and client both validate the envelope. Raw fragments are bounded at
 64,000 characters; encoded parsing is bounded at 96,000. Document wrappers, meta
-navigation, nested browsing contexts and forms are rejected. These checks improve
+navigation, nested browsing contexts and forms are rejected. A `var(--name)` that
+the fragment neither declares nor falls back on must be one of the theme variables
+the in-reply renderer defines; anything else would paint black, so it is rejected
+with the palette it should have used. These checks improve
 repair feedback; isolation is enforced by the browser, not by a text blacklist.
 Rendering errors preserve inspectable source. Validation does not judge factual
 claims; factual or explanation-quality evaluation requires the project's opt-in,

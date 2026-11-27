@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { RuntimeObservation } from "../../kernel-runtime/src/contracts.ts";
 import { routineExecutionId, routineSchedule } from "../../kernel-runtime/src/routines.ts";
 import type { NativeRoutine, RoutineEdit, RoutineOutcome, RoutineProvider, RoutineSchedule } from "../../kernel-runtime/src/routines.ts";
-import type { Bot, Run, Task } from "./contracts.ts";
+import type { Bot, Conversation, Run, Task } from "./contracts.ts";
 import type { WorkbenchStore } from "./store.ts";
 
 export type RoutineInput = {
@@ -15,6 +15,8 @@ export type Routine = RoutineInput & {
   /** Set when the schedule was removed; receipts stay readable. */
   removedAt?: number;
   error?: string; disabledReason?: string;
+  /** An existing kernel job discovered in its owning product conversation. */
+  nativeOrigin?: true;
 };
 export type RoutineReceipt = RoutineOutcome & { id: string; routineId: string; botId: string; conversationId: string };
 export type NativeScheduledRun = {
@@ -37,11 +39,14 @@ function sameContent(left: RoutineEdit, right: RoutineEdit): boolean {
 export class Routines {
   private readonly store: WorkbenchStore;
   private readonly provider: RoutineProvider;
+  private readonly onRefreshed?: (id: string) => Promise<void>;
   private readonly changing = new Map<string, Promise<Routine>>();
   private readonly refreshing = new Map<string, Promise<void>>();
   private readonly refreshAgain = new Set<string>();
   private detached = false;
-  constructor(store: WorkbenchStore, provider: RoutineProvider) { this.store = store; this.provider = provider; }
+  constructor(store: WorkbenchStore, provider: RoutineProvider, onRefreshed?: (id: string) => Promise<void>) {
+    this.store = store; this.provider = provider; this.onRefreshed = onRefreshed;
+  }
   detach(): void { this.detached = true; }
   list(): Routine[] { return this.store.list<Routine>("routines", -1); }
   receipts(id: string): RoutineReceipt[] {
@@ -60,7 +65,12 @@ export class Routines {
       throw new Error("Invalid native scheduled run");
     }
     if (this.detached) throw new Error("The application closed before binding scheduled work");
-    const routine = this.list().find((item) => item.nativeId === input.jobId);
+    let routine = this.list().find((item) => item.nativeId === input.jobId);
+    if (!routine) {
+      await this.discover(input.agentId);
+      assertCurrent();
+      routine = this.list().find((item) => item.nativeId === input.jobId);
+    }
     // Other kernel schedules, such as memory maintenance, are not product tasks.
     if (!routine) return undefined;
     this.store.engineSessionKey(routine.conversationId, routine.botId);
@@ -157,16 +167,18 @@ export class Routines {
   private accept(routine: Routine, native: NativeRoutine): Routine {
     if (this.detached) throw new Error("The application closed before confirming the schedule");
     const expected = this.definition(routine);
-    if (native.declarationKey !== expected.declarationKey || native.agentId !== expected.agentId ||
+    if ((!routine.nativeOrigin && native.declarationKey !== expected.declarationKey) || native.agentId !== expected.agentId ||
       native.sessionKey !== expected.sessionKey || routine.nativeId && native.id !== routine.nativeId) {
       throw new Error("Native schedule ownership changed");
     }
-    return this.store.put<Routine>("routines", {
+    const next: Routine = {
       ...routine, name: native.name, message: native.message, schedule: native.schedule,
       nativeId: native.id, revision: native.revision, enabled: native.enabled, state: "ready",
       nextRunAt: native.nextRunAt, lastRunAt: native.lastRunAt, runningAt: native.runningAt,
-      disabledReason: native.disabledReason, error: undefined, updatedAt: Date.now(),
-    });
+      disabledReason: native.disabledReason, error: undefined,
+    };
+    if (JSON.stringify(next) === JSON.stringify(routine)) return routine;
+    return this.store.put<Routine>("routines", { ...next, updatedAt: Date.now() });
   }
   private async install(routine: Routine): Promise<Routine> {
     try {
@@ -253,24 +265,75 @@ export class Routines {
       throw new Error("Refresh this schedule before removing it");
     }
     this.store.engineSessionKey(routine.conversationId, routine.botId);
-    await this.provider.remove(routine.nativeId, revision);
-    return this.store.put<Routine>("routines", {
-      ...routine, enabled: false, state: "removed", nextRunAt: undefined, runningAt: undefined,
-      error: undefined, removedAt: Date.now(), updatedAt: Date.now(),
-    });
+    const work = (async () => {
+      await this.provider.remove(routine.nativeId!, revision);
+      return this.store.put<Routine>("routines", {
+        ...this.get(id), enabled: false, state: "removed", nextRunAt: undefined, runningAt: undefined,
+        error: undefined, removedAt: Date.now(), updatedAt: Date.now(),
+      });
+    })().finally(() => this.changing.delete(id));
+    this.changing.set(id, work);
+    return work;
   }
 
   async reconcile(): Promise<void> {
-    await Promise.all(this.list().map((routine) => routine.nativeId ? this.refresh(routine.id) :
+    await this.discover();
+    await Promise.all(this.list().filter((routine) => routine.state !== "removed").map((routine) => routine.nativeId ? this.refresh(routine.id) :
       this.create(routine).then(() => undefined)));
+  }
+  /** Native inventory owns schedules; local rows only supply UI identity and history. */
+  async discover(agentId?: string): Promise<void> {
+    const bots = this.store.list<Bot>("bots", -1).filter((bot) =>
+      !bot.removedAt && (!agentId || bot.agentId === agentId));
+    await Promise.all(bots.map(async (bot) => {
+      const before = new Map(this.list().map((routine) => [routine.id, JSON.stringify(routine)]));
+      const jobs = await this.provider.list(bot.agentId);
+      if (this.detached) return;
+      const conversations = this.store.list<Conversation>("conversations", -1)
+        .filter((conversation) => conversation.botIds.includes(bot.id));
+      this.store.transaction(() => {
+        const current = this.list();
+        const byNativeId = new Map(current.filter((routine) => routine.nativeId)
+          .map((routine) => [routine.nativeId!, routine]));
+        for (const native of jobs) {
+          const conversation = conversations.find((item) =>
+            this.store.engineSessionKey(item.id, bot.id, { allowArchived: true }) === native.sessionKey);
+          if (!conversation) continue;
+          const existing = byNativeId.get(native.id);
+          if (existing?.state === "removed") continue;
+          if (existing) {
+            if (this.changing.has(existing.id) || before.get(existing.id) !== JSON.stringify(existing)) continue;
+            this.accept(existing, native);
+            continue;
+          }
+          const now = Date.now();
+          this.accept({
+            id: `native:${native.id}`, botId: bot.id, conversationId: conversation.id,
+            name: native.name, message: native.message, schedule: native.schedule,
+            nativeId: native.id, nativeOrigin: true,
+            state: "ready", enabled: native.enabled, createdAt: now, updatedAt: now,
+          }, native);
+        }
+        const known = new Set(jobs.map((job) => job.id));
+        for (const routine of current) {
+          if (routine.botId !== bot.id || !routine.nativeId || routine.state === "removed" || known.has(routine.nativeId)) continue;
+          if (this.changing.has(routine.id) || before.get(routine.id) !== JSON.stringify(routine)) continue;
+          this.store.put<Routine>("routines", {
+            ...routine, state: "removed", enabled: false, removedAt: Date.now(), updatedAt: Date.now(),
+            nextRunAt: undefined, runningAt: undefined, error: undefined,
+          });
+        }
+      });
+    }));
   }
   observe(observation: RuntimeObservation): void {
     if (observation.type !== "frame" || observation.frame.event !== "cron") return;
     const jobId = observation.frame.payload?.jobId;
     const routine = this.list().find((item) => item.nativeId === jobId);
-    if (routine) void this.refresh(routine.id).catch((error: unknown) => {
+    if (routine && routine.state !== "removed" && observation.frame.payload?.action !== "removed") void this.refresh(routine.id).catch((error: unknown) => {
       if (!this.detached) this.store.put("routines", { ...this.get(routine.id), error: String(error), updatedAt: Date.now() });
     });
+    else void this.discover().catch(() => undefined);
   }
   refresh(id: string): Promise<void> {
     const current = this.refreshing.get(id);
@@ -279,6 +342,7 @@ export class Routines {
       do {
         this.refreshAgain.delete(id);
         await this.readNative(id);
+        if (!this.detached) await this.onRefreshed?.(id);
       } while (!this.detached && this.refreshAgain.has(id));
     })().finally(() => { this.refreshing.delete(id); this.refreshAgain.delete(id); });
     this.refreshing.set(id, work);
@@ -286,10 +350,11 @@ export class Routines {
   }
   private async readNative(id: string): Promise<void> {
     const routine = this.get(id);
-    if (!routine.nativeId) return;
+    if (!routine.nativeId || routine.state === "removed") return;
     const native = await this.provider.get(routine.nativeId);
     if (this.detached) return;
     const latest = this.get(id);
+    if (latest.state === "removed") return;
     if (latest.revision !== routine.revision || latest.enabled !== routine.enabled) {
       this.refreshAgain.add(id);
       return;

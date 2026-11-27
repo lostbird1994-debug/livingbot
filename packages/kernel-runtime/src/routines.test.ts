@@ -118,6 +118,21 @@ test("an old detached schedule cannot be accepted as an execution bound to the d
   assert.equal(f.calls.filter((call) => call.method === "cron.add").length, 1);
 });
 
+test("native history preserves the full execution id and separately exposes its product occurrence", async () => {
+  const gateway: GatewayRequests = {
+    async request<T>(): Promise<T> {
+      return { entries: [{
+        jobId: "job", runId: "cron:job:123:cron-slot-v1.synthetic",
+        runAtMs: 123, ts: 456, status: "error", completionStatus: "failed",
+      }], hasMore: false } as T;
+    },
+  };
+  const [receipt] = (await new OpenClawRoutines(gateway).history("job")).entries;
+  assert.equal(receipt.runId, "cron:job:123:cron-slot-v1.synthetic");
+  assert.equal(receipt.occurrenceKey, "run:cron:job:123:cron-slot-v1.synthetic");
+  assert.equal(receipt.occurrenceId, "cron:job:123");
+});
+
 test("a native schedule redirected to an external channel cannot be silently adopted or edited", async () => {
   const f = fixture();
   await f.adapter.create(definition);
@@ -125,4 +140,33 @@ test("a native schedule redirected to an external channel cannot be silently ado
   await assert.rejects(f.adapter.get("native-job"), /conversation-only/);
   await assert.rejects(f.adapter.create(definition), /conversation-only/);
   assert.equal(f.calls.filter((call) => call.method === "cron.add").length, 1);
+});
+
+test("native inventory pages discover conversational jobs without declaration keys and preserve their execution policy", async () => {
+  const calls: Record<string, unknown>[] = [];
+  const raw = {
+    id: "bot-created", agentId: definition.agentId, sessionKey: definition.sessionKey,
+    name: definition.name, schedule: definition.schedule, enabled: false, configRevision: "native-revision",
+    sessionTarget: "current", delivery: { mode: "announce" },
+    payload: { kind: "agentTurn", message: definition.message, timeoutSeconds: 1800, toolsAllow: ["*"] },
+  };
+  const gateway: GatewayRequests = {
+    async request<T>(method: string, params: unknown): Promise<T> {
+      assert.equal(method, "cron.list");
+      const input = params as Record<string, unknown>;
+      calls.push(input);
+      return (input.offset === 0 ? { jobs: [
+        { ...raw, id: "system", agentId: undefined, sessionTarget: "isolated" },
+        { ...raw, id: "foreign", agentId: "other" },
+      ], hasMore: true } : { jobs: [raw], hasMore: false }) as T;
+    },
+  };
+  const jobs = await new OpenClawRoutines(gateway).list("atlas");
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].id, raw.id);
+  assert.equal(jobs[0].declarationKey, undefined);
+  assert.equal(jobs[0].enabled, false);
+  assert.equal(jobs[0].sessionKey, definition.sessionKey);
+  assert.deepEqual(calls.map((call) => call.offset), [0, 2]);
+  assert(calls.every((call) => call.agentId === "atlas" && call.includeDisabled === true));
 });

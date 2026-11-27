@@ -166,13 +166,6 @@ export const Transcript = memo(function Transcript({
     () => mergeLiveProgress(expandPeerReplies(transcript, expandedPeerMarkers)),
     [transcript, expandedPeerMarkers],
   );
-  // Only the reply a still-working run produced keeps its thoughts and actions
-  // expanded. The previous turn's answer no longer counts just for being the
-  // newest bot message, so starting the next turn leaves it folded.
-  const activeBotMessageId = messages.findLast(
-    (message) =>
-      message.role === "bot" && message.runId !== undefined && activeRunIds.has(message.runId),
-  )?.id;
   const messageById = useMemo(
     () => new Map(messages.map((message) => [message.id, message])),
     [messages],
@@ -597,7 +590,7 @@ export const Transcript = memo(function Transcript({
             {t`Load earlier messages`}
           </Button>
         ) : null}
-        {groupVoiceChats(visibleReceipts, { inlineVoiceMode: true }).map((item) => {
+        {groupVoiceChats(visibleReceipts, { inlineVoiceMode: true }).map((item, index) => {
           if (item.kind === "voiceChat") {
             return (
               <div key={item.key}>
@@ -636,7 +629,11 @@ export const Transcript = memo(function Transcript({
               <div
                 data-message-id={message.id}
                 data-turn-anchor={message.role === "user" && !peerReceipt ? message.id : undefined}
-                className={peerReceipt ? "relative py-0.5" : "group/message relative hover:z-[1]"}
+                className={
+                  peerReceipt
+                    ? "relative py-0.5"
+                    : `group/message relative hover:z-[1] ${message.role === "user" && index > 0 ? "mt-6 md:mt-8" : ""}`
+                }
               >
                 <div
                   className={
@@ -693,7 +690,11 @@ export const Transcript = memo(function Transcript({
                       onOpenComputer={onOpenComputer}
                       onOpenImportSetup={onOpenImportSetup}
                       showToolActivity={showToolActivity}
-                      active={message.id === activeBotMessageId}
+                      active={
+                        message.role === "bot" &&
+                        message.runId !== undefined &&
+                        activeRunIds.has(message.runId)
+                      }
                       onReply={onReply}
                       onMarkUnread={onMarkUnread}
                       onFeedback={onFeedback}

@@ -69,6 +69,7 @@ function BotPortrait({ bot, dark, small = false }: { bot: Bot; dark: boolean; sm
 }
 
 export function App() {
+  const [journalRevision, setJournalRevision] = useState(0);
   const [client, setClient] = useState<WorkbenchClient>();
   const [origin, setOrigin] = useState(location.origin);
   const [token, setToken] = useState("");
@@ -139,6 +140,18 @@ export function App() {
       if (event.cursor <= cursor.current) return;
       cursor.current = event.cursor;
       setConnected(true);
+      if (event.type === "journal.reset") {
+        void client.snapshot().then((next) => {
+          if (abort.signal.aborted) return;
+          setSnapshot((current) => current && current.cursor > next.cursor ? current : next);
+          setJournalRevision((revision) => revision + 1);
+          setRoutineRevision((revision) => revision + 1);
+          setFileRevision((revision) => revision + 1);
+        }).catch((cause: unknown) => {
+          if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
+        });
+        return;
+      }
       if (event.type.startsWith("messages.")) {
         setMessages((current) => upsert(current, event.data as Message)); return;
       }
@@ -195,7 +208,7 @@ export function App() {
       }, current));
     }).catch((cause: unknown) => { if (live) setError(String(cause)); });
     return () => { live = false; };
-  }, [client, conversationId]);
+  }, [client, conversationId, journalRevision]);
 
   const conversation = snapshot?.conversations.find((item) => item.id === conversationId);
   const draft = conversationId ? drafts[conversationId] ?? "" : "";

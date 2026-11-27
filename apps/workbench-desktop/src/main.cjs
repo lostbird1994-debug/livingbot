@@ -266,9 +266,12 @@ async function start() {
     if (new URL(url).origin !== ready.origin) event.preventDefault();
   });
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
-    callback(contents === window.webContents && permission === "media" &&
-      details.mediaTypes?.every((type) => type === "audio") === true &&
-      new URL(contents.getURL()).origin === ready.origin);
+    const fromApp = contents === window.webContents && new URL(contents.getURL()).origin === ready.origin;
+    // Copy actions write to the clipboard through the window's own origin; dictation
+    // additionally needs audio-only microphone access.
+    if (permission === "clipboard-sanitized-write") { callback(fromApp); return; }
+    callback(fromApp && permission === "media" &&
+      details.mediaTypes?.every((type) => type === "audio") === true);
   });
   if (!smokeRoot) window.once("ready-to-show", () => window.show());
   await window.loadURL(ready.origin);

@@ -199,6 +199,29 @@ export function createWorkbenchApi(options: ApiOptions) {
   if (options.token.length < 32)
     throw new Error("An application token of at least 32 characters is required");
   const streams = new Set<ServerResponse>();
+  // Reuse the existing visible-message projection. Journal invalidation avoids
+  // rebuilding it for run progress, and cursor deltas avoid retransmitting it.
+  type TranscriptRead = {
+    base: number;
+    dirty: boolean;
+    reset: boolean;
+    rows: Map<string, { message: Message; encoded: string; cursor: number }>;
+    removed: Map<string, number>;
+    artifacts: Artifact[];
+  };
+  const transcripts = new Map<string, TranscriptRead>();
+  const invalidateTranscripts = (event: ProductEvent) => {
+    if (!/^(messages\.|conversations\.|artifacts\.|tasks\.|history\.|kernel\.)/.test(event.type)) return;
+    const data = event.data as { conversationId?: string; id?: string };
+    const id = event.type.startsWith("conversations.") ? data.id : data.conversationId;
+    for (const [conversationId, cached] of transcripts) {
+      if (id && id !== conversationId && (data as { reportConversationId?: string }).reportConversationId !== conversationId) continue;
+      cached.dirty = true;
+      if (event.type.startsWith("artifacts.") || event.type === "conversations.cleared")
+        cached.reset = true;
+    }
+  };
+  options.service.store.on("event", invalidateTranscripts);
   const voice = localVoice(options.service.store);
   const voiceLive = createVoiceLive();
   const calls = localCalls(options.service);
@@ -811,6 +834,7 @@ export function createWorkbenchApi(options: ApiOptions) {
     if (url.pathname === "/api/routines" && (method === "GET" || method === "POST")) {
       if (!options.service.routines) throw new HttpFailure(503, "Scheduling is unavailable");
       if (method === "GET") {
+        await options.service.routines.discover();
         json(response, 200, { routines: options.service.routines.list() });
         return;
       }
@@ -2078,8 +2102,10 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (url.searchParams.get("metadata") === "1") {
         const artifact = store.get<Artifact>("artifacts", decodeURIComponent(download[1]));
         if (!artifact) throw new HttpFailure(404, "File not found");
-        const { path: _path, ...metadata } = artifact;
-        json(response, 200, metadata);
+        // `path` stays out of the file model, but this Mac's exact path is what
+        // "copy path" copies and what Finder reveals for the same file.
+        const { path, ...metadata } = artifact;
+        json(response, 200, { ...metadata, localPath: path });
         return;
       }
       const { artifact, bytes } = await options.service.files.read(download[1]);
@@ -2093,6 +2119,45 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     if (method === "GET" && url.pathname === "/api/snapshot") {
+      if (url.searchParams.get("head") === "1") {
+        json(response, 200, { cursor: store.cursor() });
+        return;
+      }
+      if (url.searchParams.get("inventory") === "1") {
+        const botId = url.searchParams.get("botId");
+        const bots = botId ? [store.get<Bot>("bots", botId)].filter(Boolean) : store.list<Bot>("bots", -1);
+        const conversations = store.list<Conversation>("conversations", -1)
+          .filter((entry) => !botId || entry.botIds.includes(botId));
+        const ids = new Set(conversations.map((entry) => entry.id));
+        const tasks = store.list<Task>("tasks", -1).filter((entry) => ids.has(entry.conversationId));
+        json(response, 200, {
+          bots, conversations,
+          tasks: tasks.map(({ id, botId, conversationId, status, createdAt, updatedAt }) =>
+            ({ id, botId, conversationId, status, createdAt, updatedAt })),
+          readState: store.list<{ conversationId: string }>("readState", -1).filter((entry) => ids.has(entry.conversationId)),
+          interactions: [], cursor: store.cursor(),
+        });
+        return;
+      }
+      const conversationId = url.searchParams.get("conversationId");
+      if (conversationId) {
+        const conversation = store.get<Conversation>("conversations", conversationId);
+        if (!conversation) throw new HttpFailure(404, "Unknown conversation");
+        json(response, 200, {
+          bots: conversation.botIds.flatMap((id) => {
+            const bot = store.get<Bot>("bots", id);
+            return bot ? [bot] : [];
+          }),
+          conversations: [conversation],
+          tasks: store.find<Task>("tasks", "conversationId", conversationId)
+            .map(({ id, botId, conversationId, status, createdAt, updatedAt }) =>
+              ({ id, botId, conversationId, status, createdAt, updatedAt })),
+          interactions: store.find("interactions", "conversationId", conversationId),
+          cursor: store.cursor(),
+          kernel: { phase: options.service.kernel.phase },
+        });
+        return;
+      }
       json(response, 200, {
         ...store.snapshot(),
         runs: store.list<Run>("runs", -1),
@@ -2264,6 +2329,18 @@ export function createWorkbenchApi(options: ApiOptions) {
       };
       const send = (event: ProductEvent) => {
         if (event.cursor <= last || response.destroyed || response.writableEnded) return;
+        if (last < store.eventFloor()) {
+          const head = store.cursor();
+          last = head;
+          if (!response.write(`id: ${head}\nevent: change\ndata: ${JSON.stringify({
+            cursor: head, type: "journal.reset", entityId: "journal",
+            data: { floor: store.eventFloor() }, createdAt: Date.now(),
+          })}\n\n`)) {
+            detach();
+            response.end();
+          }
+          return;
+        }
         last = event.cursor;
         if (
           !response.write(`id: ${event.cursor}\nevent: change\ndata: ${JSON.stringify(event)}\n\n`)
@@ -2278,6 +2355,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       store.on("event", send);
       response.on("close", detach);
       response.on("error", detach);
+      if (last < store.eventFloor()) {
+        send({ cursor: store.cursor(), type: "journal.reset", entityId: "journal", data: {}, createdAt: Date.now() });
+      }
       // Subscribe before replay: synchronous transactions cannot fall into a
       // replay/subscription gap, and cursor deduplication handles overlap.
       for (;;) {
@@ -2286,7 +2366,7 @@ export function createWorkbenchApi(options: ApiOptions) {
           send(event);
           if (response.writableEnded) return;
         }
-        if (page.length < 500) break;
+        if (!page.length) break;
       }
       response.write(": connected\n\n");
       return;
@@ -2765,17 +2845,46 @@ export function createWorkbenchApi(options: ApiOptions) {
     if (method === "GET" && messages) {
       if (!store.get("conversations", messages[1]))
         throw new HttpFailure(404, "Unknown conversation");
-      const history = store.visibleMessages(messages[1]);
-      const fileIds = new Set(
-        history.flatMap((message) =>
-          message.blocks.flatMap((block) => (block.kind === "file" ? [block.artifactId] : [])),
-        ),
-      );
-      const artifacts = [...fileIds].flatMap((id) => {
-        const file = store.get<Artifact>("artifacts", id);
-        return file ? [file] : [];
+      const after = url.searchParams.has("after") ? Number(url.searchParams.get("after")) : undefined;
+      const cursor = store.cursor();
+      if (after !== undefined && (!Number.isSafeInteger(after) || after < 0 || after > cursor))
+        throw new HttpFailure(400, "Invalid message cursor");
+      let cached = transcripts.get(messages[1]);
+      if (!cached) {
+        cached = { base: cursor, dirty: true, reset: false, rows: new Map(), removed: new Map(), artifacts: [] };
+        transcripts.set(messages[1], cached);
+        if (transcripts.size > 4) transcripts.delete(transcripts.keys().next().value!);
+      } else {
+        transcripts.delete(messages[1]);
+        transcripts.set(messages[1], cached);
+      }
+      if (cached.dirty) {
+        const history = store.visibleMessages(messages[1]);
+        const next = new Map<string, { message: Message; encoded: string; cursor: number }>();
+        for (const message of history) {
+          const encoded = JSON.stringify(message);
+          const previous = cached.rows.get(message.id);
+          next.set(message.id, previous?.encoded === encoded ? previous : { message, encoded, cursor });
+          cached.removed.delete(message.id);
+        }
+        for (const id of cached.rows.keys()) if (!next.has(id)) cached.removed.set(id, cursor);
+        cached.rows = next;
+        const fileIds = new Set(history.flatMap((message) =>
+          message.blocks.flatMap((block) => block.kind === "file" ? [block.artifactId] : [])));
+        cached.artifacts = [...fileIds].flatMap((id) => {
+          const file = store.get<Artifact>("artifacts", id);
+          return file ? [file] : [];
+        });
+        if (cached.reset) cached.base = cursor;
+        cached.dirty = false;
+        cached.reset = false;
+      }
+      const reset = after === undefined || after < cached.base || after < store.eventFloor();
+      json(response, 200, {
+        messages: [...cached.rows.values()].filter((row) => reset || row.cursor > after!).map((row) => row.message),
+        artifacts: cached.artifacts, cursor, reset,
+        removedMessageIds: reset ? [] : [...cached.removed].filter(([, revision]) => revision > after!).map(([id]) => id),
       });
-      json(response, 200, { messages: history, artifacts, cursor: store.cursor() });
       return;
     }
     if (method === "POST" && url.pathname === "/api/submissions") {
@@ -2956,6 +3065,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     },
     async close(): Promise<void> {
+      options.service.store.off("event", invalidateTranscripts);
       for (const stream of streams) stream.end();
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),

@@ -40,10 +40,13 @@ beforeEach(() => {
   messageRenders.clear();
   messageActive.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("ResizeObserver", class {
-    observe() {}
-    disconnect() {}
-  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   window.matchMedia ??= ((query: string) => ({
     matches: false,
     media: query,
@@ -183,6 +186,31 @@ it("opens only the reply a still-working run produced", () => {
     root.render(<Host messages={[earlier]} running activeRunIds={new Set(["run-earlier"])} />),
   );
   expect(messageActive.get("earlier")).toBe(true);
+});
+
+it("keeps every message of a working run active until it completes", () => {
+  const earlier: ThreadMessage = { ...message("earlier", "Done"), runId: "run-earlier" };
+  const reasoning: ThreadMessage = {
+    ...message("reasoning", ""),
+    runId: "run-next",
+    blocks: [
+      { kind: "reasoning", text: "Checking the records." },
+      { kind: "text", text: "Checking your records…" },
+    ],
+  };
+  const live: ThreadMessage = {
+    ...message("engine:run-next", "Checking the next record."),
+    runId: "run-next",
+  };
+  const messages = [earlier, reasoning, live];
+  act(() => root.render(<Host messages={messages} running activeRunIds={new Set(["run-next"])} />));
+  expect(messageActive.get("earlier")).toBe(false);
+  expect(messageActive.get("reasoning")).toBe(true);
+  expect(messageActive.get("engine:run-next")).toBe(true);
+
+  act(() => root.render(<Host messages={messages} />));
+  expect(messageActive.get("reasoning")).toBe(false);
+  expect(messageActive.get("engine:run-next")).toBe(false);
 });
 
 it("lists the turns a person opened and marks the one being read", () => {

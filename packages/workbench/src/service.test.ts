@@ -5,6 +5,7 @@ import type { Acceptance, HistoryPage, RuntimeObservation, Submission } from "..
 import type { Run, Task } from "./contracts.ts";
 import { WorkbenchService } from "./service.ts";
 import { WorkbenchStore } from "./store.ts";
+import { nativeTask } from "./authority.ts";
 
 export class FakeKernel extends EventEmitter {
   generation = 1;
@@ -521,6 +522,102 @@ test("empty history never claims completion; cancellation waits for the terminal
   } });
   assert.equal(service.task(task.id).status, "cancelled");
   service.detach(); store.close();
+});
+
+test("a new kernel recovers restart continuation ownership when the old exit was never observed", async () => {
+  const { store, kernel, service, input, bot } = fixture();
+  try {
+    const task = await service.submit(input);
+    const key = kernel.sent[0].sessionKey;
+    kernel.observe({ type: "frame", generation: 1, frame: { event: "agent", payload: {
+      runId: input.submissionId, sessionKey: key, stream: "lifecycle", seq: 1, data: { phase: "start" },
+    } } });
+    kernel.generation = 2;
+    kernel.observe({ type: "phase", phase: "starting", generation: 2 });
+    assert.equal(store.get<Run>("runs", input.submissionId)?.state, "interrupted");
+    assert.equal(service.task(task.id).status, "interrupted");
+    assert.equal(store.get<Run>("runs", input.submissionId)?.kernelExit, undefined, "Do not invent an exit receipt");
+    kernel.observe({ type: "frame", generation: 2, frame: { event: "agent", payload: {
+      runId: "native-restart-run", sessionKey: key, stream: "lifecycle", seq: 1, data: { phase: "start" },
+    } } });
+    assert.equal(store.get<Run>("runs", "native-restart-run")?.taskId, task.id);
+    assert.equal(service.task(task.id).status, "running");
+    assert.equal(nativeTask(store, {
+      agentId: bot.agentId, sessionKey: key, runId: "native-restart-run",
+    }).task.id, task.id, "Restarted tools must retain their original conversation authority");
+    kernel.observe({ type: "frame", generation: 2, frame: { event: "chat", payload: {
+      runId: "native-restart-run", sessionKey: key, state: "final", seq: 2, message: { content: "Recovered answer" },
+    } } });
+    assert.equal(service.task(task.id).status, "completed");
+    assert.equal(kernel.sent.length, 1, "Recovery must not dispatch a replacement task");
+  } finally { service.detach(); store.close(); }
+});
+
+test("an explicit stop retires a stale running receipt after the native session and queue are confirmed idle", async () => {
+  const { store, kernel, service, input } = fixture();
+  try {
+    const task = await service.submit(input);
+    const key = kernel.sent[0].sessionKey;
+    kernel.observe({ type: "frame", generation: 1, frame: { event: "agent", payload: {
+      runId: input.submissionId, sessionKey: key, stream: "assistant", seq: 1, data: { text: "Retained partial answer" },
+    } } });
+    kernel.generation = 2; // Existing persisted run with no old exit notification.
+    kernel.history = { sessionInfo: { key, hasActiveRun: false, activeRunIds: [] },
+      pendingInputs: { items: [], total: 0, queuedCount: 0 }, messages: [] };
+    assert.equal((await service.cancel(task.id)).status, "cancelled");
+    assert.equal(store.get<Run>("runs", input.submissionId)?.state, "cancelled");
+    const message = store.messages(task.conversationId).find((row) => row.runId === input.submissionId)!;
+    assert.equal(message.final, true);
+    assert.ok(message.blocks.some((block) => block.kind === "text" && block.text === "Retained partial answer"));
+    assert.equal(store.list("notifications").length, 0, "Cancellation is not successful delivery");
+    assert.equal(kernel.sent.length, 1);
+    await service.reconcile();
+    assert.equal(service.task(task.id).status, "cancelled");
+  } finally { service.detach(); store.close(); }
+});
+
+test("a stop cannot retire execution from unknown, busy, queued or mismatched native snapshots", async () => {
+  for (const variant of ["unknown", "busy", "queue-unknown", "queued", "pending", "wrong-session"] as const) {
+    const { store, kernel, service, input } = fixture();
+    try {
+      const task = await service.submit(input);
+      const key = kernel.sent[0].sessionKey;
+      kernel.history = variant === "unknown" ? {} : {
+        sessionInfo: { key: variant === "wrong-session" ? "foreign-session" : key, hasActiveRun: variant === "busy" },
+        ...(variant === "queue-unknown" ? {} : {
+          pendingInputs: { items: variant === "pending"
+            ? [{ id: "pending-input", runId: input.submissionId, state: "queued" }] : [],
+          total: 0, queuedCount: variant === "queued" ? 1 : 0 },
+        }),
+      };
+      assert.equal((await service.cancel(task.id)).status, "stopping", variant);
+      assert.notEqual(store.get<Run>("runs", input.submissionId)?.state, "cancelled", variant);
+    } finally { service.detach(); store.close(); }
+  }
+});
+
+test("a newer frame or kernel generation invalidates an in-flight stop confirmation", async () => {
+  for (const change of ["frame", "generation"] as const) {
+    const { store, kernel, service, input } = fixture();
+    try {
+      const task = await service.submit(input);
+      const key = kernel.sent[0].sessionKey;
+      let release!: (page: HistoryPage) => void;
+      let entered!: () => void;
+      const reading = new Promise<void>((resolve) => { entered = resolve; });
+      kernel.recoverHistory = async () => { entered(); return new Promise((resolve) => { release = resolve; }); };
+      const stopping = service.cancel(task.id);
+      await reading;
+      if (change === "generation") kernel.generation++;
+      else kernel.observe({ type: "frame", generation: 1, frame: { event: "agent", payload: {
+        runId: input.submissionId, sessionKey: key, stream: "lifecycle", seq: 2, data: { phase: "start" },
+      } } });
+      release({ sessionInfo: { key, hasActiveRun: false }, pendingInputs: { items: [], total: 0, queuedCount: 0 } });
+      await stopping;
+      assert.equal(service.task(task.id).status, "stopping", change);
+      assert.notEqual(store.get<Run>("runs", input.submissionId)?.state, "cancelled", change);
+    } finally { service.detach(); store.close(); }
+  }
 });
 
 test("a stop whose run already ended becomes cancelled instead of stopping forever", async () => {

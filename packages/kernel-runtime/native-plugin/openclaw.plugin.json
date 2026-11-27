@@ -21,7 +21,8 @@
       "widget_guidelines",
       "livingbot_scratchpad",
       "call_user",
-      "end_call"
+      "end_call",
+      "show_figure"
     ]
   },
   "activation": {

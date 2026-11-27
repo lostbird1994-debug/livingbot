@@ -194,6 +194,14 @@ export const MessageView = memo(function MessageView({
   const replyBotId = message.replyPreview?.botId ?? replyParent?.botId;
   const speakerBot = message.botId ? peerBot?.(message.botId) : undefined;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
+  const userBubbleBlocks = blocks.filter(
+    (block) =>
+      message.role === "user" &&
+      !peerReceipt &&
+      (block.kind === "text" ||
+        block.kind === "image" ||
+        (block.kind === "file" && block.mimeType.startsWith("image/"))),
+  );
   const messageContext = (
     <>
       {message.role === "bot" && !peerReceipt ? (
@@ -429,6 +437,40 @@ export const MessageView = memo(function MessageView({
               />
             );
           const block = segment.kind === "activity" ? segment.blocks[0]! : segment.block;
+          if (userBubbleBlocks.includes(block)) {
+            if (block !== userBubbleBlocks[0]) return null;
+            return (
+              <div
+                key={i}
+                className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
+              >
+                <div
+                  data-testid="message-user-bubble"
+                  data-quote-message-id={quoteMessageId}
+                  className="max-w-full whitespace-pre-wrap wrap-anywhere rounded-[20px] rk-bubble-user px-[18px] py-3 text-body1 text-chat-user-foreground"
+                  dir="auto"
+                >
+                  {userBubbleBlocks.map((attachment, index) =>
+                    attachment.kind === "image" || attachment.kind === "file" ? (
+                      <ArtifactImage
+                        key={index}
+                        target={artifactTarget}
+                        artifactId={attachment.artifactId}
+                        name={attachment.name}
+                        inline
+                      />
+                    ) : null,
+                  )}
+                  <LinkifiedText>
+                    {userBubbleBlocks
+                      .flatMap((part) => (part.kind === "text" ? [part.text] : []))
+                      .join("\n\n")}
+                  </LinkifiedText>
+                </div>
+                {hoverActions}
+              </div>
+            );
+          }
           if (block.kind === "reasoning" && showToolActivity)
             return (
               <ReasoningActivity
@@ -636,27 +678,6 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
-          if (block.kind === "text" && message.role === "user") {
-            // User bubbles stay literal text on web and mobile. Only explicit URLs
-            // and email addresses are links, so a sent address is tappable without
-            // formatting bold or headings.
-            return (
-              <div
-                key={i}
-                className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
-              >
-                <div
-                  data-testid="message-user-bubble"
-                  data-quote-message-id={quoteMessageId}
-                  className="max-w-full whitespace-pre-wrap wrap-anywhere rounded-[20px] rk-bubble-user px-[18px] py-3 text-body1 text-chat-user-foreground"
-                  dir="auto"
-                >
-                  <LinkifiedText>{block.text}</LinkifiedText>
-                </div>
-                {block === blocks[hoverAnchorIndex] ? hoverActions : null}
-              </div>
-            );
-          }
           if (block.kind === "text" && block.preview)
             return <LocalDocumentPreview key={i} preview={block.preview} message={message} />;
           if (block.kind === "text") {
@@ -792,7 +813,7 @@ export const MessageView = memo(function MessageView({
           return null;
         })}
         {deliveredFiles}
-        {hoverAnchorIndex === -1 ? hoverActions : null}
+        {hoverAnchorIndex === -1 && userBubbleBlocks.length === 0 ? hoverActions : null}
       </div>
     </>
   );

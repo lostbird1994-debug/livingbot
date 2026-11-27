@@ -21,7 +21,7 @@ test("chat shows mid-turn progress without Working…", async ({ page }, testInf
       await expect(bubbles.nth(1)).toHaveText(state.reply);
       await expect(
         page.locator('[data-message-id="bot-progress"]').getByTestId("message-hover-actions"),
-      ).toHaveCount(1);
+      ).toHaveCount(state.live ? 0 : 1);
       await expect(page.locator(".rk-chat-markdown-streaming")).toHaveCount(state.live ? 1 : 0);
       await expect(page.getByTestId("tool-activity")).toHaveCount(0);
       await expect(page.getByRole("status")).toHaveCount(0);

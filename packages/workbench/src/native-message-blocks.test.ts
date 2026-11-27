@@ -17,3 +17,19 @@ test("durable native boundaries recover thinking, tools and text without wording
   assert.equal(recovered[1].kind === "tool" && recovered[1].phase, "result");
   assert.deepEqual(mergeNativeMessage(mergeNativeMessage(recovered, later), earlier), recovered);
 });
+
+test("a visual after the streamed reply does not leave the same prose twice", () => {
+  const live: Block[] = [
+    { id: "native:earlier:0", kind: "reasoning", text: "Plan", native: { messageId: "earlier", seq: 446 } },
+    { id: "tool:call-1", kind: "tool", name: "dispatch_action", title: "Show Widget", phase: "result" },
+    { id: "text:item-1", kind: "text", text: "Reply" },
+    { id: "widget:cv-1", kind: "widget", docId: "cv-1", sessionKey: "session", title: "Flow" },
+  ] as Block[];
+  const durable = nativeMessageBlocks({ __openclaw: { seq: 449 }, content: [{ type: "text", text: "Reply" }] }, "durable");
+  const merged = mergeNativeMessage(live, durable);
+  const prose = merged.filter((block) => block.kind === "text");
+  assert.equal(prose.length, 1);
+  assert.equal(prose[0].kind === "text" && prose[0].text, "Reply");
+  assert.equal(merged.at(-1)?.kind, "widget");
+  assert.deepEqual(mergeNativeMessage(merged, durable), merged);
+});

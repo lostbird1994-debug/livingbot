@@ -33,6 +33,7 @@ export function mergeNativeMessage(existing: Block[], incoming: Block[]): Block[
   const seen = existing.some((block) => block.native?.messageId === source.messageId);
   const newer = source.seq !== undefined && existing.some((block) => (block.native?.seq ?? -1) > source.seq!);
   let start = existing.findIndex((block) => ids.has(block.id));
+  const remove = new Set<string>();
   if (!seen && !newer) {
     if (start < 0) start = existing.length;
     while (start > 0) {
@@ -40,8 +41,12 @@ export function mergeNativeMessage(existing: Block[], incoming: Block[]): Block[
       if (before.native || !["text", "reasoning"].includes(before.kind)) break;
       start--;
     }
+    // Streamed prose is provisional until its durable message arrives. A visual or a tool
+    // can land between that prose and the durable record, so the provisional tail starts
+    // after the newest durable block instead of ending where those interleaved blocks begin.
+    const durableEnd = existing.findLastIndex((block) => block.native) + 1;
+    if (durableEnd < start) start = durableEnd;
   }
-  const remove = new Set<string>();
   if (!seen && !newer) {
     let end = existing.findIndex((block, index) => index >= start && ids.has(block.id));
     if (end < 0) end = existing.length;

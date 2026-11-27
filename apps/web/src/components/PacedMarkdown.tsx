@@ -19,7 +19,7 @@ export const PacedMarkdown = memo(function PacedMarkdown({
   const shown = useRevealedText(text, streaming, streamKey);
   return (
     <ChatMarkdown
-      streaming={streaming}
+      streaming={streaming || shown !== text}
       renderMention={renderMention}
       renderLocalFile={renderLocalFile}
     >

@@ -2,8 +2,18 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useLinkPrompt } from "@livingbot/chat-ui/web";
 import type { MessageBlock } from "@livingbot/contracts";
 import { appConnectedInput, waitForConnection } from "@livingbot/core";
-import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@livingbot/ui-web";
-import { X } from "lucide-react";
+import {
+  Button,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@livingbot/ui-web";
+import { ImageIcon, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../components/ai/primitives";
 import { OptionRow } from "../../components/OptionRow";
@@ -508,15 +518,18 @@ export function ArtifactImage({
   target,
   artifactId,
   name,
+  inline = false,
 }: {
   target: ArtifactTarget;
   artifactId: string;
   name: string;
+  inline?: boolean;
 }) {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [visible, setVisible] = useState(false);
-  const container = useRef<HTMLDivElement>(null);
+  const container = useRef<HTMLSpanElement>(null);
   const src = useArtifactImage(target, artifactId, visible);
 
   useEffect(() => {
@@ -539,8 +552,48 @@ export function ArtifactImage({
   }, []);
 
   return (
-    <div ref={container}>
-      {src ? (
+    <span ref={container} className={inline ? "me-2 inline-flex max-w-full align-middle" : "block"}>
+      {inline ? (
+        <Popover open={previewOpen && !open} onOpenChange={setPreviewOpen}>
+          <PopoverTrigger
+            openOnHover
+            delay={150}
+            closeDelay={200}
+            onClick={() => {
+              setPreviewOpen(false);
+              setOpen(true);
+            }}
+            className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-foreground/15 bg-background/60 px-2 py-1 text-sm text-foreground transition-colors hover:bg-background focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <ImageIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="truncate">{name}</span>
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            sideOffset={8}
+            collisionAvoidance={{ side: "shift", align: "shift" }}
+            initialFocus={false}
+            finalFocus={false}
+            className="w-[min(720px,calc(100vw-32px))] p-2"
+          >
+            <PopoverTitle className="sr-only">{name}</PopoverTitle>
+            {src ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewOpen(false);
+                  setOpen(true);
+                }}
+                className="overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <img src={src} alt={name} className="max-h-[65vh] w-full object-contain" />
+              </button>
+            ) : (
+              <div className="p-4 text-muted-foreground">{name}</div>
+            )}
+          </PopoverContent>
+        </Popover>
+      ) : src ? (
         <button
           type="button"
           onClick={() => setOpen(true)}
@@ -549,9 +602,9 @@ export function ArtifactImage({
           <img src={src} alt={name} className="max-h-48 w-full object-cover" />
         </button>
       ) : (
-        <div className="rounded-[20px] bg-muted px-4 py-3 text-[14px] text-muted-foreground">
+        <span className="block rounded-[20px] bg-muted px-4 py-3 text-[14px] text-muted-foreground">
           {name}
-        </div>
+        </span>
       )}
       {src ? (
         <Dialog open={open} onOpenChange={setOpen}>
@@ -574,6 +627,6 @@ export function ArtifactImage({
           </DialogContent>
         </Dialog>
       ) : null}
-    </div>
+    </span>
   );
 }

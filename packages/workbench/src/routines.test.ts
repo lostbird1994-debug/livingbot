@@ -18,6 +18,7 @@ function fixture(path = ":memory:") {
   let changes = 0;
   let loseCreation = false;
   const provider: RoutineProvider = {
+    async list(agentId) { return native?.agentId === agentId ? [native] : []; },
     async create(definition: RoutineDefinition) {
       creates++;
       native ??= { ...definition, id: "native-job", revision: "rev-one", enabled: true };
@@ -53,6 +54,190 @@ function fixture(path = ":memory:") {
     changeNative(value: Partial<NativeRoutine>) { native = { ...native, ...value }; },
   };
 }
+
+test("kernel-created schedules appear once and panel changes target the original native job", async () => {
+  const f = fixture();
+  try {
+    const sessionKey = f.store.engineSessionKey(f.input.conversationId, f.input.botId);
+    f.changeNative({
+      id: "bot-created", agentId: "atlas", sessionKey, name: "Native weekly work",
+      message: "Synthetic native instructions", schedule: { kind: "cron", expr: "0 11 * * 5", tz: "Asia/Shanghai" },
+      enabled: false, revision: "native-r1",
+    });
+    await f.routines.discover();
+    const imported = f.routines.get("native:bot-created");
+    assert.equal(imported.botId, f.input.botId);
+    assert.equal(imported.conversationId, f.input.conversationId);
+    assert.equal(imported.enabled, false);
+    assert.equal(imported.nativeOrigin, true);
+    assert.equal(f.counts().creates, 0);
+    const cursor = f.store.cursor();
+    await f.routines.discover();
+    assert.equal(f.store.cursor(), cursor, "Inventory reads must not generate an event refresh loop");
+    await f.routines.setEnabled(imported.id, true, imported.revision!);
+    assert.equal(f.native().id, "bot-created");
+    await f.routines.update(imported.id, f.routines.get(imported.id).revision!, {
+      name: "Edited", message: "Edited instructions", schedule: imported.schedule,
+    });
+    assert.equal(f.native().id, "bot-created");
+    assert.equal(f.native().message, "Edited instructions");
+    assert.equal(f.counts().creates, 0);
+    f.provider.list = async () => [];
+    await f.routines.reconcile();
+    assert.equal(f.routines.get(imported.id).state, "removed");
+    assert.equal(f.counts().creates, 0, "Removal in the kernel must not recreate a job");
+  } finally { f.routines.detach(); f.store.close(); }
+});
+
+test("discovery retains existing IDs, ignores foreign destinations and leaves removed jobs removed", async () => {
+  const f = fixture();
+  try {
+    await f.routines.create(f.input);
+    await f.routines.discover();
+    assert.equal(f.routines.list().length, 1);
+    assert.equal(f.routines.list()[0].id, f.input.id);
+    f.changeNative({ sessionKey: "agent:atlas:foreign" });
+    await f.routines.discover();
+    assert.equal(f.routines.list().length, 1);
+    await assert.rejects(f.routines.refresh(f.input.id), /ownership changed/);
+    f.changeNative({ sessionKey: f.store.engineSessionKey(f.input.conversationId, f.input.botId) });
+    await f.routines.remove(f.input.id, f.routines.get(f.input.id).revision!);
+    await f.routines.reconcile();
+    assert.equal(f.routines.get(f.input.id).state, "removed");
+    assert.equal(f.counts().creates, 1);
+  } finally { f.routines.detach(); f.store.close(); }
+});
+
+test("discovery reads the routine inventory a bounded number of times for many native jobs", async () => {
+  const f = fixture();
+  try {
+    const jobs = Array.from({ length: 40 }, (_, index) => ({
+      id: `native-${index}`, agentId: "atlas",
+      sessionKey: f.store.engineSessionKey(f.input.conversationId, f.input.botId),
+      name: `Synthetic schedule ${index}`, message: "Synthetic instructions",
+      schedule: f.input.schedule, enabled: true, revision: "revision-one",
+    }));
+    f.provider.list = async () => jobs;
+    const original = f.store.list.bind(f.store);
+    let reads = 0;
+    f.store.list = ((kind: string, limit?: number) => {
+      if (kind === "routines") reads++;
+      return original(kind, limit);
+    }) as typeof f.store.list;
+    await f.routines.discover();
+    assert.equal(reads, 2, "Native job count must not multiply database inventory reads");
+    assert.equal(f.routines.list().length, jobs.length);
+    const cursor = f.store.cursor();
+    reads = 0;
+    await f.routines.discover();
+    assert.equal(reads, 2);
+    assert.equal(f.store.cursor(), cursor, "Unchanged discovery must remain read-only");
+    jobs[0]!.enabled = false;
+    jobs[0]!.revision = "revision-two";
+    jobs.pop();
+    await f.routines.discover();
+    assert.equal(f.routines.get("native:native-0").enabled, false);
+    assert.equal(f.routines.get("native:native-39").state, "removed");
+  } finally { f.routines.detach(); f.store.close(); }
+});
+
+test("an older inventory cannot overwrite an edit or remove a newly installed schedule", async () => {
+  const f = fixture();
+  try {
+    let release!: () => void;
+    let entered!: () => void;
+    const original = f.provider.list;
+    const hold = () => {
+      const held = new Promise<void>((done) => { release = done; });
+      const reading = new Promise<void>((done) => { entered = done; });
+      f.provider.list = async (...args) => {
+        const snapshot = await original(...args);
+        entered(); await held; return snapshot;
+      };
+      return reading;
+    };
+    let reading = hold();
+    let discovery = f.routines.discover();
+    await reading;
+    const created = await f.routines.create(f.input);
+    release(); await discovery;
+    assert.equal(f.routines.get(created.id).state, "ready");
+    reading = hold();
+    discovery = f.routines.discover();
+    await reading;
+    await f.routines.update(created.id, created.revision!, {
+      name: "Confirmed edit", message: "Updated task", schedule: f.input.schedule,
+    });
+    release(); await discovery;
+    assert.equal(f.routines.get(created.id).name, "Confirmed edit");
+    assert.equal(f.routines.get(created.id).revision, "edited-revision");
+  } finally { f.routines.detach(); f.store.close(); }
+});
+
+test("native add and remove events synchronize the panel without creating another schedule", async () => {
+  const f = fixture();
+  try {
+    f.changeNative({
+      id: "bot-created", agentId: "atlas",
+      sessionKey: f.store.engineSessionKey(f.input.conversationId, f.input.botId),
+      name: "Native work", message: "Synthetic instructions", schedule: f.input.schedule,
+      enabled: true, revision: "native-r1",
+    });
+    f.routines.observe({ type: "frame", generation: 1, frame: {
+      event: "cron", payload: { jobId: "bot-created", action: "added" },
+    } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(f.routines.get("native:bot-created").state, "ready");
+    f.provider.list = async () => [];
+    f.routines.observe({ type: "frame", generation: 1, frame: {
+      event: "cron", payload: { jobId: "bot-created", action: "removed" },
+    } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(f.routines.get("native:bot-created").state, "removed");
+    await f.routines.refresh("native:bot-created");
+    assert.equal(f.routines.get("native:bot-created").state, "removed");
+    assert.equal(f.counts().creates, 0);
+  } finally { f.routines.detach(); f.store.close(); }
+});
+
+test("an in-flight native refresh cannot revive a schedule removed from the panel", async () => {
+  const f = fixture();
+  try {
+    const routine = await f.routines.create(f.input);
+    let release!: () => void;
+    let entered!: () => void;
+    const held = new Promise<void>((done) => { release = done; });
+    const reading = new Promise<void>((done) => { entered = done; });
+    f.provider.get = async () => {
+      const snapshot = f.native();
+      entered(); await held; return snapshot;
+    };
+    const refreshing = f.routines.refresh(routine.id);
+    await reading;
+    await f.routines.remove(routine.id, routine.revision!);
+    release(); await refreshing;
+    assert.equal(f.routines.get(routine.id).state, "removed");
+    assert.equal(f.routines.get(routine.id).enabled, false);
+  } finally { f.routines.detach(); f.store.close(); }
+});
+
+test("a previously unknown native run is bound after discovering its original job", async () => {
+  const f = fixture();
+  try {
+    const sessionKey = f.store.engineSessionKey(f.input.conversationId, f.input.botId);
+    f.changeNative({
+      id: "bot-created", agentId: "atlas", sessionKey, name: "Native work",
+      message: "Synthetic", schedule: f.input.schedule, enabled: true, revision: "r1", runningAt: 123,
+    });
+    const task = await f.routines.adoptRun({
+      trigger: "cron", jobId: "bot-created", runId: "model-native-run", sessionId: "physical",
+      agentId: "atlas", sessionKey,
+    }, 1, () => {});
+    assert.equal(task?.routine?.id, "native:bot-created");
+    assert.equal(task?.routine?.occurrenceId, "cron:bot-created:123");
+    assert.equal(f.counts().creates, 0);
+  } finally { f.routines.detach(); f.store.close(); }
+});
 test("pending schedules retain their request through uncertain creation and recovery without another visible task", async () => {
   const f = fixture();
   f.loseCreation();
@@ -89,18 +274,15 @@ test("native events update one occurrence receipt, preserve uncertain delivery a
   assert.equal(receipts.length, 1);
   assert.equal(receipts[0].delivery, "unknown");
   assert.equal(receipts[0].completion, "unknown");
-  const changed = new Promise<void>((done) => {
-    const observer = (event: { type: string }) => {
-      if (event.type !== "routineReceipts.changed") return;
-      f.store.off("event", observer); done();
-    };
-    f.store.on("event", observer);
+  let repeatedReceipts = 0;
+  f.store.on("event", (event: { type: string }) => {
+    if (event.type === "routineReceipts.changed") repeatedReceipts++;
   });
   f.routines.observe({ type: "frame", generation: 1, frame: { event: "cron", payload: { jobId: "native-job", action: "finished" } } });
-  await changed;
   // Join the event-triggered read before detaching the database.
   await f.routines.refresh(f.input.id);
   assert.equal(f.routines.receipts(f.input.id).length, 1);
+  assert.equal(repeatedReceipts, 0, "An unchanged native receipt does not grow the journal");
   assert.deepEqual(f.counts(), { creates: 1, changes: 0 });
   f.routines.detach(); f.store.close();
 });

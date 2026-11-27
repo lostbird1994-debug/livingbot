@@ -19,6 +19,7 @@ import { isSilentReply } from "./reply-content.ts";
 import { Routines } from "./routines.ts";
 import type { NativeScheduledRun } from "./routines.ts";
 import type { RoutineProvider } from "../../kernel-runtime/src/routines.ts";
+import { routineExecutionId } from "../../kernel-runtime/src/routines.ts";
 import { nativeWidgets } from "./widgets.ts";
 
 export interface KernelControl extends GatewayRequests {
@@ -64,6 +65,7 @@ export class WorkbenchService {
   private readonly projector: EngineProjector;
   private readonly dispatching = new Map<string, Promise<Task>>();
   private readonly recovering = new Map<string, Promise<void>>();
+  private readonly recoveringRoutines = new Map<string, Promise<void>>();
   private readonly advancingFileBatches = new Map<string, Promise<void>>();
   private detached = false;
   private readonly observer: (observation: RuntimeObservation) => void;
@@ -76,7 +78,7 @@ export class WorkbenchService {
     this.processes = new Processes(store, kernel);
     this.context = new ConversationContext(store);
     this.files = files;
-    if (routineProvider) this.routines = new Routines(store, routineProvider);
+    if (routineProvider) this.routines = new Routines(store, routineProvider, (id) => this.reconcileRoutine(id));
     if (memoryProvider) this.memories = new Memories(store, memoryProvider);
     if (capabilityProvider) this.abilities = new Abilities(store, capabilityProvider);
     this.observer = (observation) => {
@@ -124,7 +126,7 @@ export class WorkbenchService {
       if (observation.type === "ready" || observation.type === "gap") {
         // Recovery is triggered by a connection fact, never by a polling clock.
         void this.reconcile().catch((error: unknown) => this.diagnostic("recovery", error));
-        if (this.routines?.list().length) void this.routines.reconcile().then(() => this.reconcile())
+        if (this.routines) void this.routines.reconcile().then(() => this.reconcile())
           .catch((error: unknown) => this.diagnostic("schedules", error));
       }
     };
@@ -515,6 +517,7 @@ export class WorkbenchService {
       this.diagnostic("cancellation", error, taskId);
       throw error;
     }
+    if (run && !finished) await this.reconcileSession(run.sessionKey);
     // The abort receipt is not an execution terminal, so a stop keeps the task
     // "stopping" until the run reports its own end. When that run is already gone
     // nothing will ever report it, and the session would claim to be working forever.
@@ -547,6 +550,7 @@ export class WorkbenchService {
         .map((routine) => this.store.engineSessionKey(routine.conversationId, routine.botId)),
     ]);
     await Promise.all([...sessions].map((sessionKey) => this.reconcileSession(sessionKey)));
+    await Promise.all((this.routines?.list() ?? []).map((routine) => this.reconcileRoutine(routine.id)));
     // Retrying the exact accepted-input identity is safe under the Gateway's
     // durable receipt contract, including after a lost acknowledgment.
     await Promise.all(this.store.list<SubmissionRecord>("submissions")
@@ -578,7 +582,68 @@ export class WorkbenchService {
     return work;
   }
 
+  private reconcileRoutine(id: string): Promise<void> {
+    const existing = this.recoveringRoutines.get(id);
+    if (existing) return existing;
+    const work = this.recoverRoutine(id).finally(() => this.recoveringRoutines.delete(id));
+    this.recoveringRoutines.set(id, work);
+    return work;
+  }
+
+  /** Native cron history owns the outcome when its chat terminal was not delivered. */
+  private async recoverRoutine(id: string): Promise<void> {
+    if (!this.routines || this.detached) return;
+    const receipts = this.routines.receipts(id);
+    const candidates = this.store.list<Task>("tasks", -1).flatMap((task) => {
+      if (task.routine?.id !== id || ["completed", "failed", "cancelled"].includes(task.status) ||
+        task.continuationSubmissionId) return [];
+      const run = this.store.get<Run>("runs", task.routine.runId);
+      if (!run || run.taskId !== task.id ||
+        this.store.find<Run>("runs", "taskId", task.id).at(-1)?.id !== run.id) return [];
+      const receipt = receipts.find((entry) => {
+        if (entry.startedAt === undefined || entry.jobId !== task.routine!.jobId ||
+          !["succeeded", "failed"].includes(entry.completion ?? "") ||
+          entry.timestamp < entry.startedAt) return false;
+        const occurrenceId = routineExecutionId(entry.jobId, entry.startedAt);
+        return occurrenceId === task.routine!.occurrenceId &&
+          (!entry.occurrenceId || entry.occurrenceId === occurrenceId) &&
+          (!entry.sessionKey || entry.sessionKey === run.sessionKey) &&
+          (!entry.sessionId || entry.sessionId === task.routine!.sessionId);
+      });
+      return receipt ? [{ task, run, receipt }] : [];
+    });
+    if (!candidates.length) return;
+    const generation = this.kernel.generation;
+    const sessionKey = candidates[0].run.sessionKey;
+    const page = await this.kernel.recoverHistory(sessionKey);
+    const session = page.sessionInfo;
+    if (this.detached || generation !== this.kernel.generation || session?.key !== sessionKey) return;
+    this.store.transaction(() => {
+      for (const { task, run, receipt } of candidates) {
+        if (session.sessionId !== task.routine!.sessionId ||
+          !(session.hasActiveRun === false || session.activeRunIds && !session.activeRunIds.includes(run.id)) ||
+          page.pendingInputs?.items.some((input) => input.runId === run.id && !["cancelled", "consumed"].includes(input.state))) continue;
+        const current = this.task(task.id);
+        if (["completed", "failed", "cancelled"].includes(current.status) || current.continuationSubmissionId) continue;
+        for (const entry of page.messages ?? []) this.restoreMessage(sessionKey, entry, false);
+        // Use the same message/status/notification transaction as a live terminal.
+        // Cron run IDs and model run UUIDs are separate; the exact job/start/session
+        // association above is what authorizes closing this model run.
+        this.projector.frame(run.generation, {
+          event: "chat", payload: {
+            runId: run.id, sessionKey, state: receipt.completion === "succeeded" ? "final" : "error",
+            ...(receipt.completion === "failed" ? { errorMessage: receipt.error ?? receipt.summary } : {}),
+          },
+        }, receipt.timestamp);
+      }
+    });
+  }
+
   private async recoverSession(sessionKey: string): Promise<void> {
+    const generation = this.kernel.generation;
+    const stoppedRuns = this.store.find<Run>("runs", "sessionKey", sessionKey)
+      .filter((run) => !["completed", "failed", "cancelled"].includes(run.state) &&
+        this.store.get<Task>("tasks", run.taskId)?.stopRequestedAt !== undefined);
     const id = `history:${sessionKey}`;
     const checkpoint = this.store.get<HistoryCheckpoint>("settings", id);
     const uncertain = this.store.find<Run>("runs", "sessionKey", sessionKey)
@@ -592,8 +657,30 @@ export class WorkbenchService {
       if (batch.sessionInfo?.sessionId !== page.sessionInfo?.sessionId) throw new Error("Native session changed during recovery");
       receipts.push(...batch.inputReceipts ?? []);
     }
+    if (this.detached || generation !== this.kernel.generation) return;
     this.store.transaction(() => {
       for (const entry of page.messages ?? []) this.restoreMessage(sessionKey, entry);
+      // An explicit stop can settle without the lost run's terminal event.
+      // Require the native session and queue to be idle, and reject a snapshot
+      // overtaken by a newer live frame. This never infers successful completion.
+      if (page.sessionInfo?.key === sessionKey && page.sessionInfo.hasActiveRun === false &&
+        page.pendingInputs?.queuedCount === 0) {
+        for (const before of stoppedRuns) {
+          const run = this.store.get<Run>("runs", before.id);
+          if (!run || run.sessionKey !== sessionKey || run.generation !== before.generation ||
+            run.lastSequence !== before.lastSequence || run.state !== before.state ||
+            receipts.some((input) => input.runId === run.id && input.queued) ||
+            page.pendingInputs.items.some((input) => input.runId === run.id &&
+              !["cancelled", "consumed"].includes(input.state))) continue;
+          this.store.put("runs", { ...run, state: "cancelled", endedAt: Date.now() });
+          for (const id of [`engine:${run.id}`, `report:${run.taskId}`]) {
+            const message = this.store.get<Message>("messages", id);
+            if (message?.runId === run.id && !message.final)
+              this.store.put("messages", { ...message, final: true, updatedAt: Date.now() });
+          }
+          this.concludeStoppedTask(run.taskId);
+        }
+      }
       const retired = [
         ...(page.pendingInputs?.items ?? []).filter((input) => input.state === "cancelled")
           .map((input) => ({ runId: input.runId, cancelled: true })),

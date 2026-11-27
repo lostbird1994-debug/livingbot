@@ -19,9 +19,10 @@ import {
 import { MoreHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { composerDraftBindingsKey, composerDraftStorageKey } from "../../lib/composer-draft";
 import type { DocumentTab } from "../../lib/document-tabs";
-import { localConnected, useLocalJournalRefresh } from "../../lib/local-workbench";
+import { localBotEventMatches, localConnected, useLocalJournalRefresh } from "../../lib/local-workbench";
 import type { RpcClient } from "../../lib/rpc";
 import { clearTaskDraftFiles } from "../../lib/task-draft-files";
 
@@ -154,7 +155,7 @@ export function useBotTaskTabs(
   const refresh = useCallback(async () => {
     if (!botId) return;
     const tasks = await rpc.taskSessions.list({ botId });
-    setRows({ botId, tasks });
+    setRows((previous) => replaceEqualDeep(previous, { botId, tasks }));
   }, [rpc, botId]);
   useEffect(() => {
     let alive = true;
@@ -189,8 +190,8 @@ export function useBotTaskTabs(
   }, [botId, enabled, refresh]);
   // Native sessions use the durable journal, including its reconnect replay.
   useLocalJournalRefresh(["tasks.changed", "conversations.changed", "runs.changed"], () => {
-    if (botId && enabled) void refresh().catch(() => undefined);
-  });
+    if (botId && enabled) return refresh().catch(() => undefined);
+  }, (event) => localBotEventMatches(event, botId));
   const change = useCallback(
     (next: Layout) => {
       setLayout(next);

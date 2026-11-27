@@ -17,6 +17,7 @@ import { ArtifactFileCard } from "../../components/ArtifactFileCard";
 import { DeliveryFileCard } from "../../components/DeliveryFileCard";
 import { HighlightedText } from "../../components/HighlightedText";
 import type { ArtifactTarget } from "../../lib/artifact-open";
+import { copyText } from "../../lib/copy-text";
 import { useSpaceQueries } from "../../lib/query";
 import type { createSpaceRpc } from "../../lib/rpc";
 import { errorText } from "../../lib/user-error";
@@ -481,7 +482,7 @@ function HistoryFile({
             }
           : undefined
       }
-      onCopy={local ? async () => navigator.clipboard.writeText(local.path) : undefined}
+      onCopy={local ? async () => copyText(local.path) : undefined}
     />
   );
 }

@@ -19,6 +19,9 @@ const skills = vi.hoisted(() => ({
   testRun: vi.fn(async () => ({ runId: "run" })),
 }));
 vi.mock("../../lib/rpc", () => ({ rpc: { skills } }));
+vi.mock("../../lib/use-artifact-image", () => ({
+  useArtifactImage: () => "data:image/png;base64,iVBORw0KGgo=",
+}));
 
 vi.mock("@lingui/core/macro", () => ({
   t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
@@ -126,6 +129,42 @@ function renderView(
     ),
   );
 }
+
+it("keeps image and image-file attachments with literal text in one user bubble", () => {
+  renderView("user", [
+    {
+      kind: "file",
+      artifactId: "screenshot",
+      name: "screenshot.png",
+      mimeType: "image/png",
+      size: 80,
+    },
+    { kind: "text", text: "**Keep this literal** https://example.com" },
+    { kind: "image", artifactId: "photo", name: "photo.jpg", mimeType: "image/jpeg" },
+    { kind: "file", artifactId: "notes", name: "notes.txt", mimeType: "text/plain", size: 20 },
+  ]);
+  const bubbles = container.querySelectorAll('[data-testid="message-user-bubble"]');
+  expect(bubbles).toHaveLength(1);
+  expect(bubbles[0]?.textContent).toContain("**Keep this literal**");
+  expect(bubbles[0]?.querySelector("strong")).toBeNull();
+  expect(bubbles[0]?.querySelector('a[href="https://example.com"]')).not.toBeNull();
+  expect(bubbles[0]?.querySelectorAll('[data-slot="popover-trigger"]')).toHaveLength(2);
+  expect(bubbles[0]?.textContent).toContain("screenshot.png");
+  expect(bubbles[0]?.textContent).toContain("photo.jpg");
+  expect(bubbles[0]?.textContent).not.toContain("notes.txt");
+  expect(container.textContent).toContain("notes.txt");
+  expect(container.querySelectorAll('[data-testid="message-hover-rail"]')).toHaveLength(1);
+});
+
+it("gives an image-only user message one bubble and one action rail", () => {
+  renderView("user", [
+    { kind: "image", artifactId: "photo", name: "photo.jpg", mimeType: "image/jpeg" },
+  ]);
+  expect(container.querySelector('[data-testid="message-user-bubble"]')?.textContent).toBe(
+    "photo.jpg",
+  );
+  expect(container.querySelectorAll('[data-testid="message-hover-rail"]')).toHaveLength(1);
+});
 
 it("hides the action rail until a bot reply finishes", () => {
   renderView("bot", [{ kind: "text", text: "Still being written…" }], { active: true });

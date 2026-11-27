@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { validateWidgetCode } from "./widget-code.js";
 
-export { validateWidgetCode } from "./widget-code.js";
+export { validateWidgetCode, WIDGET_CANVAS_VARIABLES, WIDGET_THEME_VARIABLES } from "./widget-code.js";
 
 export const INLINE_VISUAL_FENCE = "livingbot-visual";
 export const INLINE_VISUAL_REFERENCE_EVENT = "livingbot:visual-reference";

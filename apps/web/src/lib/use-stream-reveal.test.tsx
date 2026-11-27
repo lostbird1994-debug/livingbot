@@ -3,7 +3,14 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { PacedMarkdown } from "../components/PacedMarkdown";
 import { useRevealedText } from "./use-stream-reveal";
+
+vi.mock("@livingbot/chat-ui/web", () => ({
+  ChatMarkdown: ({ children, streaming }: { children: string; streaming: boolean }) => (
+    <div data-streaming={streaming}>{children}</div>
+  ),
+}));
 
 function Probe({ text, streaming }: { text: string; streaming: boolean }) {
   return <span>{useRevealedText(text, streaming, streamKey)}</span>;
@@ -95,4 +102,19 @@ it("drains the final tail at catch-up speed when streaming completes", () => {
   expect(container.textContent?.length).toBe(beforeFinish);
   expect(run(100).length).toBeGreaterThan(beforeFinish);
   expect(run(2_000)).toBe(reply);
+});
+
+it("keeps the rendered reply streaming until its final visible characters are revealed", () => {
+  const text = "a".repeat(300);
+  const render = (streaming: boolean) =>
+    act(() =>
+      root.render(<PacedMarkdown text={text} streaming={streaming} streamKey={streamKey} />),
+    );
+  render(true);
+  run(100);
+  render(false);
+  expect(container.textContent!.length).toBeLessThan(text.length);
+  expect(container.firstElementChild?.getAttribute("data-streaming")).toBe("true");
+  expect(run(3_000)).toBe(text);
+  expect(container.firstElementChild?.getAttribute("data-streaming")).toBe("false");
 });

@@ -214,13 +214,18 @@ function SpaceShell() {
     setBootstrapMe,
     refreshBots,
   } = roster;
-  useLocalInventoryUpdates(async () => {
-    await Promise.all([
-      refreshBots(),
-      queryClient.invalidateQueries({ queryKey: queries.runs.list.key() }),
-      queryClient.invalidateQueries({ queryKey: queries.artifacts.listSpace.key() }),
-      queryClient.invalidateQueries({ queryKey: queries.routines.list.key() }),
-    ]);
+  useLocalInventoryUpdates(async (types) => {
+    const reset = types.has("journal.reset");
+    const reads: Promise<unknown>[] = [];
+    if (reset || ["tasks.changed", "bots.changed", "botSections.changed", "conversations.changed"]
+      .some((type) => types.has(type))) reads.push(refreshBots());
+    if (reset || types.has("tasks.changed"))
+      reads.push(queryClient.invalidateQueries({ queryKey: queries.runs.list.key() }));
+    if (reset || types.has("artifacts.changed"))
+      reads.push(queryClient.invalidateQueries({ queryKey: queries.artifacts.listSpace.key() }));
+    if (reset || types.has("routines.changed"))
+      reads.push(queryClient.invalidateQueries({ queryKey: queries.routines.list.key() }));
+    await Promise.all(reads);
   });
   useEffect(() => subscribeLocalResults(navigate), [navigate]);
   const { collapsedSidebarSections, toggleSidebarSection } = useSidebarExpansion(userId);
