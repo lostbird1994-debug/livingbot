@@ -7,6 +7,7 @@ import { applyCronResultPatches } from "../../../scripts/patch-openclaw-cron-res
 import { applySilentSkillNoticePatch } from "../../../scripts/openclaw-silent-skill-notice.mjs";
 import { applyModelBudgetPatches } from "../../../scripts/openclaw-model-budget-patches.mjs";
 import { applyMemoryCorpusPatches } from "../../../scripts/openclaw-memory-corpus-patches.mjs";
+import { pruneLocalReleases } from "../../../scripts/prune-local-releases.mjs";
 
 // Fresh staging only: repeated packaging never removes or replaces a previous build.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -134,4 +135,6 @@ await writeFile(join(stage, "build.json"), JSON.stringify({
   version: "2.0.0-dev.1", electron: "45.0.0", kernel: kernelPackage.version, electronSha256: actual,
   builtAt: new Date().toISOString(),
 }, null, 2));
+// A finished build stays; earlier ones are discarded so repeated packaging stays bounded.
+await pruneLocalReleases();
 console.log(JSON.stringify({ app, zip, stage }));
