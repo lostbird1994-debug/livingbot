@@ -8,6 +8,8 @@ export function useTranscriptResize(
   scrollRef: RefObject<HTMLDivElement | null>,
   following: RefObject<boolean>,
   jumpScrolling: RefObject<boolean>,
+  restoring?: RefObject<unknown>,
+  onUserInput?: () => void,
 ) {
   useLayoutEffect(() => {
     const element = scrollRef.current;
@@ -15,8 +17,11 @@ export function useTranscriptResize(
     let width = element.clientWidth;
     const contentWidth = () => {
       const style = getComputedStyle(element);
-      return element.clientWidth - parseFloat(style.paddingLeft || "0") -
-        parseFloat(style.paddingRight || "0");
+      return (
+        element.clientWidth -
+        parseFloat(style.paddingLeft || "0") -
+        parseFloat(style.paddingRight || "0")
+      );
     };
     let measure = contentWidth();
     let height = element.clientHeight;
@@ -28,6 +33,7 @@ export function useTranscriptResize(
     let frame = 0;
 
     const remember = () => {
+      if (restoring?.current != null) return;
       // Layout can emit a scroll before ResizeObserver runs. Keep the old anchor
       // until the new width has been compensated.
       if (element.clientWidth !== width || contentWidth() !== measure) return;
@@ -50,7 +56,13 @@ export function useTranscriptResize(
     };
 
     const correct = () => {
-      if (jumpScrolling.current || !anchor || !element.contains(anchor.row)) return;
+      if (
+        restoring?.current != null ||
+        jumpScrolling.current ||
+        !anchor ||
+        !element.contains(anchor.row)
+      )
+        return;
       const drift =
         anchor.row.getBoundingClientRect().top -
         element.getBoundingClientRect().top -
@@ -60,6 +72,8 @@ export function useTranscriptResize(
 
     // A gesture means the reader has taken the viewport back; stop holding the old row.
     const release = () => {
+      if (onUserInput) onUserInput();
+      else if (restoring) restoring.current = null;
       if (!settling) return;
       settling = false;
       cancelAnimationFrame(frame);
@@ -88,6 +102,7 @@ export function useTranscriptResize(
         width = element.clientWidth;
         measure = contentWidth();
         height = element.clientHeight;
+        if (restoring?.current != null) return;
         if (!jumpScrolling.current) {
           // Reflow is not a new reply. Keep the visible content still even if
           // the reader was at the tail before the width changed.
@@ -106,6 +121,7 @@ export function useTranscriptResize(
         }
       } else if (element.clientHeight !== height) {
         height = element.clientHeight;
+        if (restoring?.current != null) return;
         // The composer above the transcript's bottom edge grows and shrinks as the
         // draft wraps. Its own height is not content: a reader watching the newest
         // message follows that edge, so the last message is never swallowed and
@@ -130,5 +146,5 @@ export function useTranscriptResize(
       for (const gesture of ["pointerdown", "wheel", "touchstart", "keydown"])
         element.removeEventListener(gesture, release);
     };
-  }, [scrollRef, following, jumpScrolling]);
+  }, [scrollRef, following, jumpScrolling, restoring, onUserInput]);
 }

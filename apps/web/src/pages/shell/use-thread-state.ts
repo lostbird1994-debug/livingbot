@@ -5,6 +5,7 @@ import {
   getResponseStreamingEnabled,
   subscribeResponseStreaming,
 } from "../../lib/response-streaming";
+import type { TranscriptSpot } from "../../lib/transcript-scroll";
 
 export type PinnedAround = {
   botId?: string;
@@ -34,6 +35,8 @@ export function useThreadState() {
   const expandedHistoryThread = useRef<string | null>(null);
   const historyEpoch = useRef(0);
   const messageScroll = useRef<HTMLDivElement>(null);
+  /** Where each chat was left, so reopening it returns to the same message instead of the tail. */
+  const scrollSpots = useRef(new Map<string, TranscriptSpot>());
   const pinnedAroundRef = useRef<PinnedAround | null>(null);
 
   function commitSnapshot(next: ThreadSnapshot | null) {
@@ -73,6 +76,7 @@ export function useThreadState() {
     expandedHistoryThread,
     historyEpoch,
     messageScroll,
+    scrollSpots,
     pinnedAroundRef,
     resetHistory,
   };

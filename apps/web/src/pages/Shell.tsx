@@ -1295,6 +1295,7 @@ function SpaceShell() {
                   userId={userId ?? ""}
                   enterToSend={enterToSend}
                   findRequest={taskTabs.findRequest}
+                  scrollSpots={thread.scrollSpots.current}
                   onStarted={taskTabs.adopt}
                   onChanged={taskTabs.refresh}
                   onOpenBot={openBot}
@@ -1313,6 +1314,8 @@ function SpaceShell() {
               <Transcript
                 key={activeSnapshot?.threadId}
                 scrollRef={thread.messageScroll}
+                threadKey={activeSnapshot?.threadId}
+                spots={thread.scrollSpots.current}
                 scrollRequest={scrollRequest}
                 onScrollRequestHandled={clearScrollRequest}
                 followRequest={composer.sentCount}

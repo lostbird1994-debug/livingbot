@@ -37,7 +37,14 @@ import { pendingTranscriptItems } from "../../lib/pending-send";
 import { quoteDraftForSelection } from "../../lib/quote-selection";
 import { messageHasVisibleBlocks } from "../../lib/tool-activity-view";
 import { CHAT_COLUMN_PADDING } from "../../lib/transcript-layout";
-import { transcriptIsNearEnd, transcriptMovedDown } from "../../lib/transcript-scroll";
+import type { TranscriptSpot } from "../../lib/transcript-scroll";
+import {
+  transcriptAnchorRestoreTop,
+  transcriptIsNearEnd,
+  transcriptMovedDown,
+  transcriptRestoreTop,
+  transcriptSpotAt,
+} from "../../lib/transcript-scroll";
 import { useTurnRailPreference } from "../../lib/turn-rail-preference";
 import { chatTurns } from "../../lib/turn-titles";
 import { STREAM_REVEAL_EVENT } from "../../lib/use-stream-reveal";
@@ -62,6 +69,8 @@ const NO_PENDING_SENDS: PendingSend[] = [];
 
 export const Transcript = memo(function Transcript({
   scrollRef,
+  threadKey,
+  spots,
   scrollRequest,
   onScrollRequestHandled,
   followRequest,
@@ -102,6 +111,10 @@ export const Transcript = memo(function Transcript({
   onRetryTurn,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
+  /** Identifies the chat this transcript belongs to; its reading position survives a switch. */
+  threadKey?: string;
+  /** Where each chat was left, shared across transcript mounts. */
+  spots?: Map<string, TranscriptSpot>;
   scrollRequest: { messageId: string; nonce: number; alignment?: "start" | "center" } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
@@ -158,10 +171,20 @@ export const Transcript = memo(function Transcript({
   onRetryTurn?: (message: ThreadMessage) => void | Promise<void>;
 }) {
   const { t } = useLingui();
-  const [atEnd, setAtEnd] = useState(true);
-  const following = useRef(true);
+  // A reopened chat returns to where it was left; one never read before opens on its tail.
+  const spot = threadKey && spots ? spots.get(threadKey) : undefined;
+  const [atEnd, setAtEnd] = useState(spot ? spot.following : true);
+  const following = useRef(spot ? spot.following : true);
+  /** An offset this mount has not reached yet, because its chat still renders shorter. */
+  const restoring = useRef<TranscriptSpot | null>(spot && !spot.following ? spot : null);
+  const restorationObservers = useRef<(() => void) | null>(null);
+  const stopRestoring = useCallback(() => {
+    restoring.current = null;
+    restorationObservers.current?.();
+    restorationObservers.current = null;
+  }, []);
   const jumpScrolling = useRef(false);
-  useTranscriptResize(scrollRef, following, jumpScrolling);
+  useTranscriptResize(scrollRef, following, jumpScrolling, restoring, stopRestoring);
   const autoScrolling = useRef(false);
   const lastScrollTop = useRef<number | null>(null);
   const autoScrollTimer = useRef<number | undefined>(undefined);
@@ -345,6 +368,7 @@ export const Transcript = memo(function Transcript({
   const snapToEnd = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
+    stopRestoring();
     following.current = true;
     autoScrolling.current = false;
     setAtEnd(true);
@@ -367,6 +391,7 @@ export const Transcript = memo(function Transcript({
     const element = scrollRef.current;
     if (!element) return;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    stopRestoring();
     following.current = true;
     autoScrolling.current = !reducedMotion;
     setAtEnd(true);
@@ -405,6 +430,7 @@ export const Transcript = memo(function Transcript({
     );
     if (!element || !row) return;
     scrolledJump.current = scrollRequest.nonce;
+    stopRestoring();
     following.current = false;
     autoScrolling.current = false;
     jumpScrolling.current = true;
@@ -510,9 +536,74 @@ export const Transcript = memo(function Transcript({
 
   useLayoutEffect(() => {
     const element = scrollRef.current;
-    if (following.current) snapToEnd();
-    // Content can grow below a reader who is not following without any scroll event.
-    else if (element) setAtEnd(transcriptIsNearEnd(element));
+    if (!element) return;
+    const restore = () => {
+      const spot = restoring.current;
+      if (spot === null) return;
+      if (spot.anchor) {
+        const row = element.querySelector<HTMLElement>(
+          `[data-message-id="${CSS.escape(spot.anchor.messageId)}"]`,
+        );
+        if (!row) {
+          // The remembered row may not be in the first history page. Use the old offset only
+          // as a temporary view; once the row arrives, the anchor corrects layout differences.
+          element.scrollTop = transcriptRestoreTop(spot.scrollTop, element) ?? element.scrollHeight;
+          setAtEnd(transcriptIsNearEnd(element));
+          return;
+        }
+        const viewportTop = element.getBoundingClientRect().top;
+        element.scrollTop = transcriptAnchorRestoreTop(
+          element.scrollTop,
+          viewportTop,
+          row.getBoundingClientRect().top,
+          spot.anchor.offset,
+        );
+        setAtEnd(transcriptIsNearEnd(element));
+        return;
+      }
+      const top = transcriptRestoreTop(spot.scrollTop, element);
+      // While content is shorter, hold at its current end. Keep the requested position alive:
+      // widgets and rich blocks can grow after the message array has stopped changing.
+      element.scrollTop = top ?? element.scrollHeight;
+      setAtEnd(transcriptIsNearEnd(element));
+    };
+    restore();
+    if (restoring.current === null) {
+      if (following.current) snapToEnd();
+      else setAtEnd(transcriptIsNearEnd(element));
+      return;
+    }
+
+    // Observe message rows (including newly inserted rows) so async widget/image sizing cannot
+    // strand a returning reader at the temporary bottom used while history is still loading.
+    const sizes = new ResizeObserver(restore);
+    const observeRows = (node: ParentNode) => {
+      node.querySelectorAll("[data-message-id]").forEach((row) => {
+        sizes.observe(row);
+      });
+    };
+    observeRows(element);
+    const additions = new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => {
+          if (node instanceof HTMLElement) {
+            if (node.matches("[data-message-id]")) sizes.observe(node);
+            observeRows(node);
+          }
+        });
+      }
+      restore();
+    });
+    additions.observe(element, { childList: true, subtree: true });
+    const disconnect = () => {
+      additions.disconnect();
+      sizes.disconnect();
+    };
+    restorationObservers.current = disconnect;
+    return () => {
+      disconnect();
+      if (restorationObservers.current === disconnect) restorationObservers.current = null;
+    };
   }, [messages, pendingSends, running, scrollRef, snapToEnd]);
 
   useLayoutEffect(() => {
@@ -564,18 +655,23 @@ export const Transcript = memo(function Transcript({
           lastScrollTop.current = event.currentTarget.scrollTop;
           autoScrolling.current = false;
           following.current = false;
+          stopRestoring();
         }}
         onTouchStart={(event) => {
           lastScrollTop.current = event.currentTarget.scrollTop;
           autoScrolling.current = false;
           following.current = false;
+          stopRestoring();
         }}
         onScrollEnd={followIfNearEnd}
         onWheel={(event) => {
+          // Any deliberate wheel movement takes ownership from a pending restore.
+          stopRestoring();
           if (event.deltaY < 0) {
             lastScrollTop.current = event.currentTarget.scrollTop;
             autoScrolling.current = false;
             following.current = false;
+            stopRestoring();
           }
         }}
         onScroll={(event) => {
@@ -589,15 +685,30 @@ export const Transcript = memo(function Transcript({
           scheduleActiveTurn();
           // A jump scroll owns the viewport until its animation settles; its
           // own near-end crossings must not re-arm tail-following.
-          if (jumpScrolling.current) return;
-          if (nearEnd) {
-            if (scrolledDown) following.current = true;
-            if (autoScrolling.current) {
-              autoScrolling.current = false;
-              window.clearTimeout(autoScrollTimer.current);
+          if (!jumpScrolling.current) {
+            if (nearEnd) {
+              if (scrolledDown) following.current = true;
+              if (autoScrolling.current) {
+                autoScrolling.current = false;
+                window.clearTimeout(autoScrollTimer.current);
+              }
+            } else if (!autoScrolling.current) {
+              following.current = false;
             }
-          } else if (!autoScrolling.current) {
-            following.current = false;
+          }
+          // Where this chat was left, for the next time it opens.
+          if (restoring.current === null && threadKey && spots) {
+            const viewport = event.currentTarget.getBoundingClientRect();
+            const anchorRow = [
+              ...event.currentTarget.querySelectorAll<HTMLElement>("[data-message-id]"),
+            ].find((row) => row.getBoundingClientRect().bottom > viewport.top);
+            const anchor = anchorRow
+              ? {
+                  messageId: anchorRow.dataset.messageId!,
+                  offset: anchorRow.getBoundingClientRect().top - viewport.top,
+                }
+              : undefined;
+            spots.set(threadKey, transcriptSpotAt(event.currentTarget, following.current, anchor));
           }
         }}
         className={`rk-scroll isolate flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto scroll-pt-4 scroll-pb-7 pt-6 pb-12 md:pt-7 md:pb-13 ${CHAT_COLUMN_PADDING}`}
@@ -636,7 +747,12 @@ export const Transcript = memo(function Transcript({
                 key={item.send.nonce}
                 send={item.send}
                 onRetry={onRetryPendingSend}
-                replyAuthor={item.send.replyPreview?.botId ? peerBot(item.send.replyPreview.botId)?.name ?? memberName?.(item.send.replyPreview.botId) : undefined}
+                replyAuthor={
+                  item.send.replyPreview?.botId
+                    ? (peerBot(item.send.replyPreview.botId)?.name ??
+                      memberName?.(item.send.replyPreview.botId))
+                    : undefined
+                }
                 onJumpToMessage={jumpToMessage}
               />
             );

@@ -14,11 +14,12 @@ let scrollHeight = 2000;
 let clientHeight = 600;
 const following = { current: false };
 const jumping = { current: false };
+const restoring: { current: object | null } = { current: null };
 const disconnect = vi.fn();
 
 function Harness() {
   const ref = useRef<HTMLDivElement>(null);
-  useTranscriptResize(ref, following, jumping);
+  useTranscriptResize(ref, following, jumping, restoring);
   return (
     <div ref={ref}>
       <div data-message-id="earlier" />
@@ -35,6 +36,7 @@ beforeEach(() => {
   clientHeight = 600;
   following.current = false;
   jumping.current = false;
+  restoring.current = null;
   disconnect.mockClear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
@@ -101,15 +103,17 @@ it("anchors a visible time separator rather than the message below it", () => {
   separator.dataset.testid = "time-separator";
   rows[1]!.before(separator);
   rows.forEach((row, index) => {
-    row.getBoundingClientRect = () => ({
-      top: index * 400 - scroller.scrollTop + rowShift + 150,
-      bottom: index * 400 - scroller.scrollTop + rowShift + 180,
-    }) as DOMRect;
+    row.getBoundingClientRect = () =>
+      ({
+        top: index * 400 - scroller.scrollTop + rowShift + 150,
+        bottom: index * 400 - scroller.scrollTop + rowShift + 180,
+      }) as DOMRect;
   });
-  separator.getBoundingClientRect = () => ({
-    top: 520 - scroller.scrollTop,
-    bottom: 540 - scroller.scrollTop,
-  }) as DOMRect;
+  separator.getBoundingClientRect = () =>
+    ({
+      top: 520 - scroller.scrollTop,
+      bottom: 540 - scroller.scrollTop,
+    }) as DOMRect;
   scroller.dispatchEvent(new Event("scroll"));
   width = 516;
   rowShift = 150;
@@ -165,4 +169,16 @@ it("keeps the newest message above a composer that grows over the chat", () => {
   // yanked the whole transcript back up.
   expect(scroller.scrollTop).toBe(scrollHeight);
   expect(following.current).toBe(true);
+});
+
+it("does not apply its previous anchor while transcript restoration owns the viewport", () => {
+  restoring.current = {};
+  width = 516;
+  rowShift = 180;
+  resize();
+  expect(scroller.scrollTop).toBe(400);
+  expect(restoring.current).not.toBeNull();
+
+  scroller.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown" }));
+  expect(restoring.current).toBeNull();
 });

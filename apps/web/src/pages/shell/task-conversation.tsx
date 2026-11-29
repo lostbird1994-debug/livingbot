@@ -28,6 +28,7 @@ import {
   reduceThreadSnapshot,
   workingThreadRunIds,
 } from "../../lib/thread-events";
+import type { TranscriptSpot } from "../../lib/transcript-scroll";
 import { useTurnRailPreference } from "../../lib/turn-rail-preference";
 import { useTurnTitleBackfill } from "../../lib/turn-title-backfill";
 import { errorText } from "../../lib/user-error";
@@ -58,6 +59,7 @@ export function TaskConversation({
   onOpenBot,
   onOpenComputer,
   findRequest,
+  scrollSpots,
 }: {
   bot: Bot;
   tabKey: string;
@@ -68,6 +70,7 @@ export function TaskConversation({
   userId: string;
   enterToSend: boolean;
   findRequest: number;
+  scrollSpots: Map<string, TranscriptSpot>;
   onStarted: (draftKey: string, session: TaskSession) => void;
   onChanged: () => Promise<void>;
   onOpenBot: (id: string) => void;
@@ -371,6 +374,8 @@ export function TaskConversation({
       ) : snapshot ? (
         <Transcript
           scrollRef={scroll}
+          threadKey={`task:${scope}:${bot.id}:${tabKey}`}
+          spots={scrollSpots}
           scrollRequest={scrollRequest}
           onScrollRequestHandled={() => setScrollRequest(null)}
           followRequest={sent}

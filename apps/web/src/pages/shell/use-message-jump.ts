@@ -52,7 +52,6 @@ export function useMessageJump({
   resetRoutineTarget: () => void;
 }) {
   const {
-    snapshot,
     commitSnapshot,
     routines,
     setRoutines,
@@ -70,7 +69,6 @@ export function useMessageJump({
     alignment?: "start" | "center";
   } | null>(null);
   const clearScrollRequest = useCallback(() => setScrollRequest(null), []);
-  const initiallyScrolledThread = useRef<string | null>(null);
 
   async function jumpToMessage(target: JumpTarget, alignment: "start" | "center" = "center") {
     const threadTarget = searchHitThreadTarget(target);
@@ -105,7 +103,6 @@ export function useMessageJump({
           olderCursor: page.olderCursor,
         }
       : null;
-    if (targetInPage) initiallyScrolledThread.current = page.threadId;
     commitSnapshot({
       ...snap,
       messages: targetInPage ? page.messages : snap.messages,
@@ -138,10 +135,7 @@ export function useMessageJump({
       window.requestAnimationFrame(() => {
         if (epoch !== historyEpoch.current || jumpId !== jumpGeneration.current) return;
         const element = messageScroll.current;
-        if (element) {
-          element.scrollTop = element.scrollHeight;
-          initiallyScrolledThread.current = page.threadId;
-        }
+        if (element) element.scrollTop = element.scrollHeight;
       });
     }
     return targetInPage;
@@ -194,25 +188,6 @@ export function useMessageJump({
     transcriptRef.current = transcript;
   }, [transcript]);
 
-  useLayoutEffect(() => {
-    const pin = pinnedAroundRef.current;
-    if (inGroup) {
-      if (!groupId || !snapshot || snapshot.groupId !== groupId) return;
-      if (initiallyScrolledThread.current === snapshot.threadId) return;
-      if (expandedHistoryThread.current === snapshot.threadId) return;
-      if (pin?.groupId === groupId) return;
-    } else {
-      if (!active || !snapshot || snapshot.botId !== active.id) return;
-      if (initiallyScrolledThread.current === snapshot.threadId) return;
-      if (expandedHistoryThread.current === snapshot.threadId) return;
-      if (pin?.botId === active.id) return;
-    }
-    const element = messageScroll.current;
-    if (!element) return;
-    element.scrollTop = element.scrollHeight;
-    initiallyScrolledThread.current = snapshot.threadId;
-  }, [active, groupId, inGroup, snapshot?.botId, snapshot?.groupId, snapshot?.threadId]);
-
   const jumpToMessageRef = useRef(jumpToMessage);
   jumpToMessageRef.current = jumpToMessage;
   const jumpToReplyMessage = useCallback((replyId: string) => {
@@ -236,8 +211,11 @@ export function useMessageJump({
   }, []);
 
   const jumpToHistoryMessage = useCallback(async (messageId: string) => {
-    const target = activeGroupId.current ? { groupId: activeGroupId.current, messageId } : { botId: activeBotId.current, messageId };
-    if (!await jumpToMessageRef.current(target, "start")) throw new Error("原消息已不存在，或当前无权查看。");
+    const target = activeGroupId.current
+      ? { groupId: activeGroupId.current, messageId }
+      : { botId: activeBotId.current, messageId };
+    if (!(await jumpToMessageRef.current(target, "start")))
+      throw new Error("原消息已不存在，或当前无权查看。");
   }, []);
   return { scrollRequest, clearScrollRequest, jumpToReplyMessage, jumpToHistoryMessage };
 }

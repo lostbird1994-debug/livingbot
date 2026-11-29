@@ -146,8 +146,14 @@ export function useThreadSync({
     const queuedScrollTop = queuedElement.scrollTop;
     window.requestAnimationFrame(() => {
       const element = messageScroll.current;
-      if (transcriptCanSnapAfterFrame(element, queuedElement, queuedScrollTop)) {
-        queuedElement.scrollTop = queuedElement.scrollHeight;
+      // Content that grew after this was queued may have left the reader no longer at the
+      // tail; snapping then would pull them away from the message they came back to.
+      if (
+        element &&
+        transcriptCanSnapAfterFrame(element, queuedElement, queuedScrollTop) &&
+        transcriptIsNearEnd(element)
+      ) {
+        element.scrollTop = element.scrollHeight;
       }
     });
   }
