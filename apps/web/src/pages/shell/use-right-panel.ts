@@ -1,8 +1,9 @@
 import type { Routine } from "@livingbot/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
-import type { Panel, RightPanelState } from "../../lib/right-panel-state";
+import type { Panel, PanelSection, RightPanelState } from "../../lib/right-panel-state";
 import {
+  isPanelSection,
   readRightPanelState,
   rightPanelStorageKey,
   writeRightPanelState,
@@ -18,6 +19,8 @@ export function useRightPanel({
 }) {
   const [modelFocusRequest, setModelFocusRequest] = useState(0);
   const [panel, setPanelState] = useState<Panel>(null);
+  // Sections stay open as tabs even while another one is shown.
+  const [openSections, setOpenSections] = useState<PanelSection[]>([]);
   const [restoredPanelKey, setRestoredPanelKey] = useState<string | null>(null);
   const panelStorageKeyRef = useRef<string | null>(null);
   const observedPanelKey = useRef<string | null>(null);
@@ -26,12 +29,15 @@ export function useRightPanel({
   const pendingExplicitPanel = useRef(false);
   const panelSearch = useRef({ searchParams, setSearchParams });
   panelSearch.current = { searchParams, setSearchParams };
-  const setPanel = useCallback((next: Panel | ((current: Panel) => Panel)) => {
+  const setPanel = useCallback((next: Panel) => {
     // A user navigation wins over a saved routine still waiting for its list.
     pendingPanelRestore.current = null;
     pendingExplicitPanel.current = panelStorageKeyRef.current === null;
     setRestoredPanelKey(panelStorageKeyRef.current);
     setModelFocusRequest(0);
+    if (isPanelSection(next)) {
+      setOpenSections((current) => (current.includes(next) ? current : [...current, next]));
+    }
     setPanelState(next);
     const currentSearch = panelSearch.current;
     if (currentSearch.searchParams.has("routine")) {
@@ -39,6 +45,17 @@ export function useRightPanel({
       params.delete("routine");
       currentSearch.setSearchParams(params, { replace: true });
     }
+  }, []);
+
+  const openSectionsRef = useRef<PanelSection[]>([]);
+  openSectionsRef.current = openSections;
+
+  /** Closes a section's tab. The shown tab hands over to its neighbour, then to Home. */
+  const closePanelSection = useCallback((section: PanelSection) => {
+    setOpenSections((current) => current.filter((entry) => entry !== section));
+    setPanelState((shown) =>
+      shown === section ? resolveAfterClose(openSectionsRef.current, section) : shown,
+    );
   }, []);
 
   /** Opens `next` in another chat, saved under that chat's `destKey` rather than this one's. */
@@ -54,6 +71,9 @@ export function useRightPanel({
   return {
     panel,
     setPanel,
+    openSections,
+    setOpenSections,
+    closePanelSection,
     setPanelState,
     openPanelInChat,
     modelFocusRequest,
@@ -69,6 +89,13 @@ export function useRightPanel({
 }
 
 export type RightPanel = ReturnType<typeof useRightPanel>;
+
+/** The tab that takes over when `section` closes: the one after it, the one before, else Home. */
+export function resolveAfterClose(open: PanelSection[], section: PanelSection): Panel {
+  const index = open.indexOf(section);
+  if (index < 0) return "home";
+  return open[index + 1] ?? open[index - 1] ?? "home";
+}
 
 /** Restores the open chat's saved panel and saves changes to it. */
 export function useRightPanelRestore({
@@ -100,7 +127,9 @@ export function useRightPanelRestore({
 }) {
   const {
     panel,
+    openSections,
     setPanelState,
+    setOpenSections,
     restoredPanelKey,
     setRestoredPanelKey,
     panelStorageKeyRef,
@@ -153,6 +182,7 @@ export function useRightPanelRestore({
       restoreRoutine(routine ?? null);
     }
     pendingPanelRestore.current = null;
+    if (saved.openSections) setOpenSections(saved.openSections);
     setPanelState(next);
     setRestoredPanelKey(panelStorageKey);
   }, [panelStorageKey, activeId, routinesBotId, routines, searchParams]);
@@ -163,6 +193,6 @@ export function useRightPanelRestore({
     // bot-switch close so restoredPanelKey stays unset until an intentional setPanel.
     if (!panelStorageKey || restoredPanelKey !== panelStorageKey || pendingPanelRestore.current)
       return;
-    writeRightPanelState(panelStorageKey, panel, editingRoutineId);
-  }, [panelStorageKey, restoredPanelKey, panel, editingRoutineId]);
+    writeRightPanelState(panelStorageKey, panel, editingRoutineId, openSections);
+  }, [panelStorageKey, restoredPanelKey, panel, editingRoutineId, openSections]);
 }

@@ -29,7 +29,6 @@ export default definePluginEntry({
   register(api) {
     registerContextHooks(api);
     registerVisualGuidelines(api);
-    registerShowFigure(api);
     registerWidgetRouting(api);
     registerOfficeRouting(api);
     const { endpoint, token } = api.pluginConfig;
@@ -38,6 +37,7 @@ export default definePluginEntry({
       target.username || target.password || target.pathname !== "/api/kernel/conversation-context") {
       throw new Error("LivingBot tools require their authenticated loopback endpoint");
     }
+    registerShowFigure(api, target, token);
     api.registerTool({
       contextVersion: 2,
       create(context) {

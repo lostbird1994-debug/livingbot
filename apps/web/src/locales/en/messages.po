@@ -1876,6 +1876,10 @@ msgstr "Conversation"
 msgid "Conversation data"
 msgstr "Conversation data"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Conversation ID copied"
+msgstr "Conversation ID copied"
+
 #: src/pages/shell/composer-usage.tsx
 msgid "Conversation usage"
 msgstr "Conversation usage"
@@ -1914,9 +1918,17 @@ msgstr "Copy .env example"
 msgid "Copy code"
 msgstr "Copy code"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Copy conversation ID"
+msgstr "Copy conversation ID"
+
 #: src/components/markdown-copy.tsx
 msgid "Copy diagram source"
 msgstr "Copy diagram source"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Copy failed"
+msgstr "Copy failed"
 
 #: src/pages/shell/agent-import.tsx
 msgid "Copy prompt"
@@ -5649,6 +5661,8 @@ msgstr "Restoring your workspace"
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/ScratchpadSection.tsx
+#: src/pages/shell/message-hover-actions.tsx
+#: src/pages/shell/pending-message.tsx
 #: src/pages/SpaceSettingSection.tsx
 msgid "Retry"
 msgstr "Retry"
@@ -6004,6 +6018,7 @@ msgid "Send answer"
 msgstr "Send answer"
 
 #: src/pages/shell/composer-error.tsx
+#: src/pages/shell/pending-message.tsx
 msgid "Send as file"
 msgstr "Send as file"
 
@@ -6098,6 +6113,10 @@ msgstr "Shape"
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Shape {0}"
 msgstr "Shape {0}"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Share"
+msgstr "Share"
 
 #: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
@@ -6215,6 +6234,10 @@ msgstr "Sign up"
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Sign-in cancelled. Try again."
 msgstr "Sign-in cancelled. Try again."
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Single-file app copied"
+msgstr "Single-file app copied"
 
 #: src/components/VaultSettings.tsx
 msgid "Site"
@@ -6971,11 +6994,6 @@ msgstr "Unprofessional"
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Unsaved changes"
 msgstr "Unsaved changes"
-
-#. placeholder {0}: pending.file.name
-#: src/pages/shell/use-composer-actions.ts
-msgid "Unsupported file type: {0}"
-msgstr "Unsupported file type: {0}"
 
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Up"

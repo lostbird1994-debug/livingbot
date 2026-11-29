@@ -6,8 +6,22 @@ import { decodeArtifactBase64 } from "../lib/artifact-open";
 import type { DocumentTab } from "../lib/document-tabs";
 import type { RpcClient } from "../lib/rpc";
 import { errorText } from "../lib/user-error";
+import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
 
-export function MarkdownDocumentView({ document, rpc }: { document: DocumentTab; rpc: RpcClient }) {
+/**
+ * A text document from the thread or an artifact, shown beside the chat.
+ * Markdown is rendered, HTML runs in the sandbox, and any other text keeps its own
+ * line breaks in a monospace block so code and logs are not reinterpreted.
+ */
+export function MarkdownDocumentView({
+  document,
+  rpc,
+  variant = "markdown",
+}: {
+  document: DocumentTab;
+  rpc: RpcClient;
+  variant?: "markdown" | "text" | "html";
+}) {
   const { t } = useLingui();
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<
@@ -75,6 +89,12 @@ export function MarkdownDocumentView({ document, rpc }: { document: DocumentTab;
             onClick={() => setRetry((value) => value + 1)}
           >{t`Retry`}</Button>
         </div>
+      ) : variant === "html" ? (
+        <SandboxedHtmlViewer html={state.text} title={document.name} />
+      ) : variant === "text" ? (
+        <pre className="mx-auto w-full max-w-3xl overflow-x-auto px-6 py-8 font-mono text-[13px] leading-6 whitespace-pre-wrap break-words text-foreground sm:px-10 sm:py-12">
+          {state.text}
+        </pre>
       ) : (
         <article className="mx-auto w-full max-w-3xl break-words px-6 py-8 text-foreground sm:px-10 sm:py-12">
           <ChatMarkdown>{state.text}</ChatMarkdown>

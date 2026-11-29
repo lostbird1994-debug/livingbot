@@ -1,4 +1,4 @@
-import { StreamPacingPolicy } from "@livingbot/chat-ui/stream-pacing";
+import { revealIntervalMs, StreamPacingPolicy } from "@livingbot/chat-ui/stream-pacing";
 import { useEffect, useRef, useState } from "react";
 
 /**
@@ -14,9 +14,6 @@ import { useEffect, useRef, useState } from "react";
  * Characters, not markdown blocks: the cursor always sits inside the text, so
  * nothing is ever hidden between what is shown and what has arrived.
  */
-
-/** Text is not animation: 30 updates a second already reads as continuous. */
-const EMIT_INTERVAL_MS = 1000 / 30;
 
 /**
  * Fired when paced text grows without a thread update, so the transcript can
@@ -76,7 +73,9 @@ export function useRevealedText(text: string, streaming: boolean, streamKey: str
       if (!streaming && cursorRef.current >= length) return;
       frame = requestAnimationFrame(step);
       const elapsed = now - lastEmit;
-      if (elapsed < EMIT_INTERVAL_MS) return;
+      // Each commit re-parses the revealed markdown from the top, so a long reply gets fewer
+      // of them; the parsed size is the cursor, not the backlog behind it.
+      if (elapsed < revealIntervalMs(cursorRef.current)) return;
       lastEmit = now;
 
       const queued = length - cursorRef.current;

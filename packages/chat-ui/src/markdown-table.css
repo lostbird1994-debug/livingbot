@@ -46,7 +46,7 @@
 
 .rk-table-scroll {
   overflow: auto;
-  max-height: 20em;
+  max-height: 26em;
 }
 
 .rk-table td {
@@ -55,11 +55,13 @@
   color: var(--foreground);
 }
 
+/* Opaque, but not tinted: the header stays legible over scrolling rows without
+   turning the table into a grey block. */
 .rk-table thead th {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--muted);
+  background: var(--background);
   font-weight: 600;
   text-align: left;
 }
@@ -144,7 +146,7 @@ button.rk-table-sort {
   min-width: 2.2em;
   text-align: center;
   color: var(--muted-foreground);
-  background: var(--muted);
+  background: transparent;
   border-inline-end: 1px solid var(--border);
   font-size: 0.85em;
   padding-left: 0.3em;
@@ -179,12 +181,13 @@ button.rk-table-sort {
   margin: 0.65em 0;
   border: 1px solid var(--border);
   border-radius: 0.75em;
-  background: var(--card);
+  background: transparent;
   overflow: hidden;
 }
 
 /* Inline card: reserved static strip so tools never overlay sortable headers.
-   Tools fade in on hover/focus; the dialog head stays always-visible. */
+   Tools rest faint so the zoom preview is discoverable, then sharpen on
+   hover/focus; the dialog head stays always-visible. */
 .rk-table-card > .rk-table-head {
   position: static;
   padding: 0.3em 0.45em;
@@ -195,7 +198,7 @@ button.rk-table-sort {
 }
 
 .rk-table-card > .rk-table-head .rk-table-tool {
-  opacity: 0;
+  opacity: 0.55;
 }
 
 .rk-table-dialog .rk-table-head {
@@ -253,9 +256,9 @@ button.rk-table-sort {
   display: flex;
   flex-direction: column;
   font-size: 1rem;
-  min-width: min(32rem, 94vw);
-  max-width: 94vw;
-  max-height: 90vh;
+  min-width: min(40rem, 94vw);
+  max-width: 96vw;
+  max-height: 92vh;
   gap: 0;
   padding: 0;
   border: 1px solid var(--border);
@@ -311,4 +314,10 @@ button.rk-table-sort {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* The card sits on the message surface; the dialog sits on --popover, so its
+   sticky header must match that surface instead. */
+.rk-table-dialog .rk-table thead th {
+  background: var(--popover);
 }

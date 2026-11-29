@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, signup } from "./helpers";
 
-test("an agent's Markdown file opens beside session tabs and preserves the chat draft", async ({
+test("an agent's Markdown file opens beside the chat without taking the composer away", async ({
   page,
 }, testInfo) => {
   await signup(page, `markdown-tab-${Date.now()}@livingbot.test`, "password12", "Document tabs");
@@ -24,14 +24,15 @@ test("an agent's Markdown file opens beside session tabs and preserves the chat 
   await expect(tab).toHaveAttribute("aria-selected", "true");
   await expect(content.getByRole("heading", { name: "Project preview" })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(composer).toBeHidden();
+  // The point of the panel: the conversation and its draft stay exactly where they were.
+  await expect(composer).toBeVisible();
+  await expect(composer).toHaveValue("An unsent draft");
   await captureScreenshot(page, testInfo, "markdown-document-tab");
 
-  await page.getByRole("tab", { name: "主会话", exact: true }).click();
-  await expect(composer).toHaveValue("An unsent draft");
   await file.click();
   await expect(tab).toHaveCount(1);
-  await page.getByRole("button", { name: "Close preview preview.md", exact: true }).click();
+  await page.getByRole("button", { name: "Close preview.md", exact: true }).click();
   await expect(tab).toHaveCount(0);
+  await expect(content).toHaveCount(0);
   await expect(composer).toHaveValue("An unsent draft");
 });

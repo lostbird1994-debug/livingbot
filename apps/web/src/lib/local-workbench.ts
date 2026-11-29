@@ -27,7 +27,12 @@ import { APPEARANCE_PREFERENCES } from "./ui-appearance";
  * components render real local data instead of a mock or an empty list.
  */
 import { useEffect, useRef, useState } from "react";
-import { createRefreshCoalescer, runThreadSubscription, truncatedPlainText } from "@livingbot/core";
+import {
+  createRefreshCoalescer,
+  previewMessageText,
+  runThreadSubscription,
+  truncatedPlainText,
+} from "@livingbot/core";
 import type {
   AppBootstrap,
   MessageBlock,
@@ -38,6 +43,7 @@ import type {
   Group,
 } from "@livingbot/contracts";
 import { AppBootstrapSchema, BotSchema, GroupSchema, CreateGroupInput, UpdateGroupInput, CreateBotInput, UpdateBotInput } from "@livingbot/contracts";
+import type { ReplyPreview } from "@livingbot/contracts";
 import type {
   Interaction,
   InteractionAnswer,
@@ -83,8 +89,24 @@ const interactions = new Map<string, Interaction>();
 type LocalHistory = { messages: LocalMessage[]; artifacts?: Artifact[]; cursor: number };
 const histories = new Map<string, { value?: LocalHistory; pending?: Promise<LocalHistory> }>();
 const productMessages = new WeakMap<LocalMessage, {
-  seq: number; botId: string; artifacts: string; value: ThreadMessage;
+  seq: number; botId: string; artifacts: string; parent?: LocalMessage; value: ThreadMessage;
 }>();
+
+/** Copy for messages that carry no text of their own; only these words are ever shown. */
+const REPLY_PREVIEW_COPY = { photo: "Photo", attachment: "Attachment", message: "Message" };
+
+/** The quoted line a reply shows: the parent's own words, without its markdown. */
+function replyPreviewOf(parent: LocalMessage, artifacts: Artifact[]): ReplyPreview {
+  const role = parent.role === "assistant" ? "bot" : parent.role;
+  return {
+    role,
+    ...(parent.botId ? { botId: parent.botId } : {}),
+    text: previewMessageText(
+      { role, blocks: toProductBlocks(parent.blocks, artifacts) },
+      REPLY_PREVIEW_COPY,
+    ),
+  };
+}
 
 /** Cursor deltas retain unchanged message objects across live updates. */
 async function threadHistory(connection: Connection, conversationId: string): Promise<LocalHistory> {
@@ -338,6 +360,11 @@ function toProductBlocks(
     if (block.kind === "widget") {
       flushSteps();
       output.push({kind:"text",text:`${block.title}（交互预览）`,preview:{blockId:block.id,title:block.title}});
+      continue;
+    }
+    if (block.kind === "figure") {
+      flushSteps();
+      output.push({ kind: "figure", title: block.title, ref: block.ref });
       continue;
     }
     if (block.kind === "text") {
@@ -699,6 +726,7 @@ function productMessage(
   seq: number,
   botId: string,
   artifacts: Artifact[],
+  parent?: LocalMessage,
 ): ThreadMessage {
   const blocks = message.blocks.flatMap((block): MessageBlock[] => {
     if (block.kind !== "approval" && block.kind !== "question")
@@ -767,6 +795,7 @@ function productMessage(
     blocks,
     ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
     ...(message.replyQuote ? { replyQuote: message.replyQuote } : {}),
+    ...(parent ? { replyPreview: replyPreviewOf(parent, artifacts) } : {}),
     ...(message.turnTitle ? { turnTitle: message.turnTitle } : {}),
     createdAt: new Date(message.createdAt).toISOString(),
   };
@@ -889,6 +918,7 @@ async function threadSnapshot(
   const group = groupId ? snapshot.conversations.find((entry) => entry.id === groupId && entry.kind === "group") : undefined;
   const artifacts = history.artifacts ?? snapshot.artifacts ?? [];
   const artifactRevision = JSON.stringify(artifacts);
+  const localById = new Map(messages.map((message) => [message.id, message]));
   return {
     threadId: conversationId,
     ...(groupId ? { groupId } : { botId }),
@@ -896,11 +926,14 @@ async function threadSnapshot(
     cursor: history.cursor,
     olderCursor: null,
     messages: messages.map((message, index) => {
+      const parent = message.replyToMessageId
+        ? localById.get(message.replyToMessageId)
+        : undefined;
       const cached = productMessages.get(message);
-      if (cached && cached.seq === index && cached.botId === botId && cached.artifacts === artifactRevision)
+      if (cached && cached.seq === index && cached.botId === botId && cached.artifacts === artifactRevision && cached.parent === parent)
         return cached.value;
-      const value = productMessage(message, index, botId, artifacts);
-      productMessages.set(message, { seq: index, botId, artifacts: artifactRevision, value });
+      const value = productMessage(message, index, botId, artifacts, parent);
+      productMessages.set(message, { seq: index, botId, artifacts: artifactRevision, parent, value });
       return value;
     }),
     run: runs.find((run) => run.status === "running" || run.status === "waiting_input") ?? runs[0] ?? null,
@@ -1803,7 +1836,9 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
           method: "POST",
           body: JSON.stringify({ submissionId, conversationId: groupId, botIds: group.botIds,
             message: body.text ?? "", attachmentIds: body.artifactIds,
-            queueMode: path === "threads.followUp" ? "steer" : body.queueMode }),
+            queueMode: path === "threads.followUp" ? "steer" : body.queueMode,
+            ...(body.replyToMessageId ? { replyToMessageId: body.replyToMessageId } : {}),
+            ...(body.replyQuote ? { replyQuote: body.replyQuote } : {}) }),
         });
       const accepted = receipt.outcomes.filter((outcome) => outcome.accepted);
       const first = accepted[0];
@@ -1835,6 +1870,8 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
           voicePlayback: body.voicePlayback,
           attachmentIds: body.artifactIds,
           queueMode: path === "threads.followUp" ? "steer" : body.queueMode,
+          ...(body.replyToMessageId ? { replyToMessageId: body.replyToMessageId } : {}),
+          ...(body.replyQuote ? { replyQuote: body.replyQuote } : {}),
         }),
       },
     );
@@ -2041,6 +2078,18 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
       size: bytes.byteLength,
     };
   }
+  if (path === "threads.retry") {
+    // Retrying answers the newest question again, so the turn is the service's to resolve:
+    // the replies leave the transcript and the same words run once more.
+    const body = (input ?? {}) as ThreadTargetInput & { messageId?: string };
+    if (body.groupId) throw new Error("群聊不支持重试这一轮");
+    if (!body.messageId) throw new Error("缺少消息标识");
+    const target = await resolveTarget(connection, body);
+    return request(connection, `/api/conversations/${encodeURIComponent(target.conversationId)}/retry`, {
+      method: "POST",
+      body: JSON.stringify({ botId: target.botId, messageId: body.messageId }),
+    });
+  }
   if (path === "threads.clear") {
     // Clearing is recoverable: the transcript leaves the view and the same
     // conversation keeps working, so nothing on disk is dropped.
@@ -2138,6 +2187,18 @@ export async function* localThreadSubscription(
           blocks: toProductBlocks(message.blocks, artifacts),
           ...(message.clientNonce ? { clientNonce: message.clientNonce } : {}),
           ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
+          ...(message.replyQuote ? { replyQuote: message.replyQuote } : {}),
+          ...(message.replyToMessageId
+            ? {
+                replyPreview: productMessage(
+                  message,
+                  0,
+                  target.botId ?? "",
+                  artifacts,
+                  history.messages.find((parent) => parent.id === message.replyToMessageId),
+                ).replyPreview,
+              }
+            : {}),
         },
       };
     }

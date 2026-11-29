@@ -1876,6 +1876,10 @@ msgstr ""
 msgid "Conversation data"
 msgstr ""
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Conversation ID copied"
+msgstr ""
+
 #: src/pages/shell/composer-usage.tsx
 msgid "Conversation usage"
 msgstr ""
@@ -1914,9 +1918,17 @@ msgstr "Copiar ejemplo de .env"
 msgid "Copy code"
 msgstr "Copiar código"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Copy conversation ID"
+msgstr ""
+
 #: src/components/markdown-copy.tsx
 msgid "Copy diagram source"
 msgstr "Copiar fuente del diagrama"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Copy failed"
+msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 msgid "Copy prompt"
@@ -5649,6 +5661,8 @@ msgstr "Restaurando tu espacio de trabajo"
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/ScratchpadSection.tsx
+#: src/pages/shell/message-hover-actions.tsx
+#: src/pages/shell/pending-message.tsx
 #: src/pages/SpaceSettingSection.tsx
 msgid "Retry"
 msgstr "Reintentar"
@@ -6004,6 +6018,7 @@ msgid "Send answer"
 msgstr "Enviar respuesta"
 
 #: src/pages/shell/composer-error.tsx
+#: src/pages/shell/pending-message.tsx
 msgid "Send as file"
 msgstr "Enviar como archivo"
 
@@ -6098,6 +6113,10 @@ msgstr "Forma"
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Shape {0}"
 msgstr "Forma {0}"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Share"
+msgstr ""
 
 #: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
@@ -6215,6 +6234,10 @@ msgstr "Registrarse"
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Sign-in cancelled. Try again."
 msgstr "Se canceló el inicio de sesión. Vuelve a intentarlo."
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Single-file app copied"
+msgstr ""
 
 #: src/components/VaultSettings.tsx
 msgid "Site"
@@ -6971,11 +6994,6 @@ msgstr ""
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Unsaved changes"
 msgstr ""
-
-#. placeholder {0}: pending.file.name
-#: src/pages/shell/use-composer-actions.ts
-msgid "Unsupported file type: {0}"
-msgstr "Tipo de archivo no compatible: {0}"
 
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Up"

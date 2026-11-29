@@ -128,6 +128,12 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     voicePlayback: VoicePlaybackReceiptSchema.optional(),
   }),
   z.object({
+    /** A drawing the tool stored; clients fetch it by reference instead of reading reply text. */
+    kind: z.literal("figure"),
+    title: z.string().min(1).max(100),
+    ref: z.string().regex(/^[0-9a-f][0-9a-f-]{7,63}$/),
+  }),
+  z.object({
     kind: z.literal("card"),
     lines: z.array(z.object({ k: z.string(), v: z.string() })),
   }),
@@ -515,6 +521,8 @@ export const ThreadMessageSchema = z.object({
   threadId: Id,
   seq: z.number().int().nonnegative(),
   role: MessageRole,
+  /** Original send identity, so a live message can replace its optimistic bubble before the receipt. */
+  clientNonce: z.string().optional(),
   blocks: z.array(MessageBlock),
   botId: Id.optional(),
   replyToMessageId: Id.optional(),

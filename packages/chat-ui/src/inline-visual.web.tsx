@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { inlineVisualSvg, visualCanvas, visualPaint } from "./inline-visual";
 import { useMarkdownCopy } from "./markdown-copy";
 import { useChatAppearance } from "./mermaid.web";
+import { FigureView } from "./figure.web";
 import { WidgetView } from "./widget.web";
 
 export function InlineVisualView({ visual, source }: { visual: InlineVisual; source: string }) {
@@ -25,6 +26,7 @@ export function InlineVisualView({ visual, source }: { visual: InlineVisual; sou
     const timer = setTimeout(() => setCopied(false), 2_000);
     return () => clearTimeout(timer);
   }, [copied]);
+  if (visual.kind === "figure") return <FigureView visual={visual} />;
   if (visual.kind === "widget") return <WidgetView visual={visual} />;
   const palette = webTokensForAppearance(appearance);
   const scheme = appearanceColorScheme(appearance);

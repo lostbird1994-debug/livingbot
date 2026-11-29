@@ -21,6 +21,17 @@ function textContent(message: unknown): string {
     .map((block) => String(object(block).text ?? "")).join("\n");
 }
 
+/** A figure the tool stored; the reply never carries its drawing. */
+function figureBlock(data: Record<string, unknown>): Extract<Block, { kind: "figure" }> | undefined {
+  if (String(data.phase ?? "") !== "result") return undefined;
+  const details = object(object(data.result).details);
+  const figure = object(details.livingbotFigure);
+  const ref = typeof figure.id === "string" ? figure.id : "";
+  const title = typeof figure.title === "string" ? figure.title.trim().slice(0, 100) : "";
+  if (!/^[0-9a-f][0-9a-f-]{7,63}$/.test(ref) || !title) return undefined;
+  return { id: `figure:${ref}`, kind: "figure", title, ref };
+}
+
 function toolBlock(data: Record<string, unknown>, id: string, existing?: Extract<Block, { kind: "tool" }>): Extract<Block, { kind: "tool" }> {
   const detail = toolDetail(data);
   return {
@@ -192,6 +203,9 @@ export class EngineProjector {
           const block = toolBlock(data, id, existing?.kind === "tool" ? existing : undefined);
           if (existing) Object.assign(existing, block);
           else message.blocks.push(block);
+          const figure = figureBlock(data);
+          if (figure && !message.blocks.some((candidate) => candidate.id === figure.id))
+            message.blocks.push(figure);
           changed = true;
         } else if (stream === "item" && data.kind === "tool") {
           const id = `tool:${String(data.toolCallId ?? data.itemId ?? sequence)}`;

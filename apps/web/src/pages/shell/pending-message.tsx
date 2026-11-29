@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { PendingSend, PendingSendAttachment } from "../../lib/pending-send";
 import { measureSend } from "../../lib/performance";
 import { MessageImage } from "./message-cards";
+import { ReplyLine } from "./chat-context";
 
 /** The picked file's own thumbnail, so the bubble needs no uploaded copy. */
 function AttachmentThumb({ attachment }: { attachment: PendingSendAttachment }) {
@@ -26,9 +27,13 @@ function AttachmentThumb({ attachment }: { attachment: PendingSendAttachment }) 
 export function PendingMessage({
   send,
   onRetry,
+  replyAuthor,
+  onJumpToMessage,
 }: {
   send: PendingSend;
   onRetry?: (nonce: string, imageHandling?: "file") => void;
+  replyAuthor?: string;
+  onJumpToMessage?: (id: string) => void;
 }) {
   const { t } = useLingui();
   useEffect(() => {
@@ -36,6 +41,22 @@ export function PendingMessage({
   }, [send.startedAt]);
   return (
     <div className="group/message relative mt-6 md:mt-8">
+      <ReplyLine
+        target={send.request.target}
+        author={send.replyPreview?.role === "user" ? t`You` : (replyAuthor ?? t`Bot`)}
+        onJump={onJumpToMessage}
+        message={{
+          id: send.nonce,
+          threadId: send.threadKey,
+          seq: 0,
+          role: "user",
+          blocks: [],
+          createdAt: send.createdAt,
+          replyToMessageId: send.request.replyToMessageId,
+          replyQuote: send.request.replyQuote,
+          replyPreview: send.replyPreview,
+        }}
+      />
       <div className="relative flex justify-end">
         <div className="relative w-fit min-w-0 max-w-[min(84%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(84%,39rem)]">
           <div

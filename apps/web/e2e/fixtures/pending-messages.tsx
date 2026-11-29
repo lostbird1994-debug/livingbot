@@ -22,6 +22,12 @@ const messages: ThreadMessage[] = [
     threadId: "thread",
     seq: 2,
     role: "user",
+    replyToMessageId: "earlier",
+    replyPreview: {
+      role: "bot",
+      botId: "bot-1",
+      text: "You can send a picture while continuing the conversation.",
+    },
     createdAt: date,
     blocks: [{ kind: "text", text: "A newer message remains below the failed picture." }],
   },
@@ -54,7 +60,12 @@ function Screen() {
         file: picture,
       },
     ],
-    request: { target: { botId: "bot-1" }, imageHandling: "confirm" },
+    request: { target: { botId: "bot-1" }, imageHandling: "confirm", replyToMessageId: "earlier" },
+    replyPreview: {
+      role: "bot",
+      botId: "bot-1",
+      text: "You can send a picture while continuing the conversation.",
+    },
   });
   return (
     <FixtureTranscript

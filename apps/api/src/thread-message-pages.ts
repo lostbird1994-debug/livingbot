@@ -290,6 +290,7 @@ function toThreadMessage(row: {
     threadId: row.threadId,
     seq: row.seq,
     role: row.role as ThreadMessage["role"],
+    clientNonce: row.clientNonce ?? undefined,
     blocks: expandToolStepNotes(row.blocks as ThreadMessage["blocks"]),
     botId: row.botId ?? undefined,
     replyToMessageId: row.replyToMessageId ?? undefined,

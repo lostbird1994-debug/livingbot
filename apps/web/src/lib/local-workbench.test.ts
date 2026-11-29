@@ -118,6 +118,41 @@ it("returns the saved read-aloud preference instead of replacing it with a fixed
   ]);
 });
 
+it("retries the newest turn on the conversation it was asked in, not the Bot main thread", async () => {
+  const requests: { path: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const path = new URL(input).pathname;
+    if (path === "/api/snapshot") return Response.json({
+      bots: [{ id: "bot-1", agentId: "example", name: "Example", spaceId: "local", createdAt: 1 }],
+      conversations: [{
+        id: "session-9", kind: "private", botIds: ["bot-1"], spaceId: "local", title: "会话", createdAt: 1,
+      }],
+      tasks: [], interactions: [], readState: [], lastMessageSeq: {}, lastMessages: {},
+    });
+    if (path.endsWith("/private-conversation")) return Response.json({ id: "main" });
+    if (path === "/api/conversations/session-9/retry") {
+      requests.push({ path, body: JSON.parse(String(init?.body)) });
+      return Response.json({ runId: "run-9", messageId: "input:turn-1", seq: 0 });
+    }
+    return Response.json({ error: "Unexpected request" }, { status: 500 });
+  }));
+  await expect(localRpc("threads.retry", {
+    botId: "bot-1", taskSessionId: "session-9", messageId: "msg-9",
+  })).resolves.toEqual({ runId: "run-9", messageId: "input:turn-1", seq: 0 });
+  expect(requests).toEqual([{
+    path: "/api/conversations/session-9/retry", body: { botId: "bot-1", messageId: "msg-9" },
+  }]);
+});
+
+it("refuses a group retry before addressing any conversation", async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(localRpc("threads.retry", { groupId: "group-1", messageId: "msg-9" }))
+    .rejects.toThrow("群聊不支持重试");
+  await expect(localRpc("threads.retry", { botId: "bot-1" })).rejects.toThrow("缺少消息标识");
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 it("connects a cold desktop renderer through the 2.0 preload without URL credentials", async () => {
   forgetConnection();
   const connect = vi.fn(async () => ({ origin: "http://127.0.0.1:1234", token: "synthetic" }));
@@ -383,6 +418,67 @@ it("preserves native waiting/run/question identities and actual file size in the
     id: prompt.id,
     runId: "run-1",
     blocks: [{ kind: "ask", actions: [{ id: "local", label: "本机文件" }], status: "pending" }],
+  });
+});
+
+it("preserves the send nonce through the local snapshot schema before a send receipt arrives", async () => {
+  const fetchMock = vi.mocked(fetch);
+  const original = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url, init) => {
+    if (new URL(url instanceof Request ? url.url : String(url)).pathname.endsWith("/messages")) {
+      return Response.json({
+        cursor: 38,
+        messages: [{
+          id: "input:early-send", role: "user", clientNonce: "early-send",
+          conversationId: "conversation-1", blocks: [{ kind: "text", text: "hello" }],
+          createdAt: 1, updatedAt: 1, final: true,
+        }],
+      });
+    }
+    return original(url, init);
+  });
+  const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", { botId: "bot-1" }));
+  expect(snapshot.messages[0]).toMatchObject({
+    id: "input:early-send", role: "user", clientNonce: "early-send",
+  });
+});
+
+it.each(["private", "group"] as const)("sends and reloads quoted %s messages with the original preview", async (kind) => {
+  const target = kind === "group" ? { groupId: "conversation-1" } : { botId: "bot-1" };
+  const sent: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const path = new URL(input).pathname;
+    if (path.endsWith("/private-conversation")) return Response.json({ id: "conversation-1" });
+    if (path === "/api/snapshot") return Response.json({
+      bots: [{ id: "bot-1", name: "Helper" }],
+      conversations: [{ id: "conversation-1", kind, botIds: ["bot-1"], title: "Example", createdAt: 1, updatedAt: 2 }],
+      tasks: [], interactions: [],
+    });
+    if (path === "/api/submissions" || path === "/api/group-submissions") {
+      sent.push(JSON.parse(String(init?.body)));
+      return Response.json(kind === "group"
+        ? { outcomes: [{ accepted: true, task: { id: "task" }, runId: "run" }], seq: 1 }
+        : { id: "task", runId: "run", seq: 1 });
+    }
+    if (path.endsWith("/messages")) return Response.json({
+      cursor: 2,
+      messages: [
+        { id: "original", conversationId: "conversation-1", role: "assistant", botId: "bot-1",
+          blocks: [{ id: "text", kind: "text", text: "**Original answer**" }], final: true, createdAt: 1, updatedAt: 1 },
+        { id: "reply", conversationId: "conversation-1", role: "user",
+          replyToMessageId: "original", replyQuote: "Original", blocks: [{ id: "text", kind: "text", text: "Explain" }],
+          final: true, createdAt: 2, updatedAt: 2 },
+      ],
+    });
+    return Response.json({});
+  }));
+  await localRpc("threads.send", { ...target, clientNonce: "quoted", text: "Explain", replyToMessageId: "original", replyQuote: "Original" });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ replyToMessageId: "original", replyQuote: "Original" });
+  const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", target));
+  expect(snapshot.messages[1]).toMatchObject({
+    replyToMessageId: "original", replyQuote: "Original",
+    replyPreview: { role: "bot", botId: "bot-1", text: "Original answer" },
   });
 });
 

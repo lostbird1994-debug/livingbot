@@ -19,7 +19,7 @@ import {
   memberName,
 } from "@livingbot/core";
 import { fetchFresh, writeSaved } from "@livingbot/core/query";
-import { BotAvatar, Button, GroupAvatar } from "@livingbot/ui-web";
+import { BotAvatar, Button, GroupAvatar, toast } from "@livingbot/ui-web";
 import { useIsMobile } from "@livingbot/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
 import { Lock, Monitor, Moon, Palette, Plug, Plus, ScrollText, Sun, Users } from "lucide-react";
@@ -39,7 +39,6 @@ import { ChatBackgroundLayer } from "../components/ChatBackgroundLayer";
 import { ComputerUpdateProgress } from "../components/ComputerUpdateProgress";
 import { CallCard, CallReturnBar } from "../components/call/CallCard";
 import { IncomingCall } from "../components/call/IncomingCall";
-import { MarkdownDocumentView } from "../components/MarkdownDocumentView";
 import { PageLoading } from "../components/PageLoading";
 import { VoiceAssistant } from "../components/voice/VoiceAssistant";
 import type { ArtifactTarget } from "../lib/artifact-open";
@@ -71,7 +70,7 @@ import { markAfterPaint, markOnce } from "../lib/performance";
 import { usePreloadRecoveryState } from "../lib/preload-recovery";
 import { lastChatKey, lastChatOf, queryClient, spaceQueries, spaceSeedKey } from "../lib/query";
 import type { Panel } from "../lib/right-panel-state";
-import { rightPanelStorageKey } from "../lib/right-panel-state";
+import { isPanelSection, rightPanelStorageKey } from "../lib/right-panel-state";
 import { createSpaceRpc, selectedSpaceId, selectSpace } from "../lib/rpc";
 import { markShellReady, useSpaceEpoch } from "../lib/space-switch";
 import { activeThreadRuns, workingThreadRunIds } from "../lib/thread-events";
@@ -85,6 +84,7 @@ import {
   setUiAppearance,
 } from "../lib/ui-appearance";
 import { useDesktopBadge } from "../lib/use-desktop-badge";
+import { errorText } from "../lib/user-error";
 import { HostComputerPrompt } from "./HostComputerPrompt";
 import { RoutineList } from "./RoutineEditor";
 import { useSettingsNavItems } from "./settings-nav";
@@ -217,8 +217,13 @@ function SpaceShell() {
   useLocalInventoryUpdates(async (types) => {
     const reset = types.has("journal.reset");
     const reads: Promise<unknown>[] = [];
-    if (reset || ["tasks.changed", "bots.changed", "botSections.changed", "conversations.changed"]
-      .some((type) => types.has(type))) reads.push(refreshBots());
+    if (
+      reset ||
+      ["tasks.changed", "bots.changed", "botSections.changed", "conversations.changed"].some(
+        (type) => types.has(type),
+      )
+    )
+      reads.push(refreshBots());
     if (reset || types.has("tasks.changed"))
       reads.push(queryClient.invalidateQueries({ queryKey: queries.runs.list.key() }));
     if (reset || types.has("artifacts.changed"))
@@ -253,9 +258,14 @@ function SpaceShell() {
   );
   const rightPanel = useRightPanel({ searchParams, setSearchParams });
   const { panel, setPanel, modelFocusRequest, setModelFocusRequest } = rightPanel;
-  const lastBotTab = useRef<Panel>("routines");
-  if (panel === "routines" || panel === "computer" || panel === "settings")
-    lastBotTab.current = panel;
+  const [panelFullscreen, setPanelFullscreen] = useState(false);
+  // Closing the panel also leaves full screen, so reopening starts as a normal column.
+  useEffect(() => {
+    if (!panel) setPanelFullscreen(false);
+  }, [panel]);
+  const lastPanelTab = useRef<Panel>("home");
+  // Reopening the panel returns to the tab the person left it on.
+  if (panel === "home" || isPanelSection(panel)) lastPanelTab.current = panel;
   const [peerConversation, setPeerConversation] = usePreloadRecoveryState<{
     peerBotId: string;
     peerBotName: string;
@@ -325,8 +335,13 @@ function SpaceShell() {
 
   const inGroup = Boolean(groupId);
   const chatPanelOpen = inGroup
-    ? panel === "group-settings"
-    : panel === "computer" || panel === "routines" || panel === "settings" || panel === "routine";
+    ? panel === "group-settings" || panel === "document"
+    : panel === "computer" ||
+      panel === "routines" ||
+      panel === "settings" ||
+      panel === "routine" ||
+      panel === "home" ||
+      panel === "document";
   // Until the route names the chat reopened from cache, that chat stands in for it.
   const routeChat = botId || groupId ? undefined : startChat;
   const active =
@@ -548,20 +563,34 @@ function SpaceShell() {
   const documentTabs = useDocumentTabs(
     `${shellSpaceId}:${userId ?? ""}:${groupId ?? active?.id ?? ""}`,
   );
+  // Open files sit beside the conversation, so switching sessions leaves them alone.
+  const openDocument = useCallback(
+    (document: Parameters<typeof documentTabs.open>[0]) => {
+      documentTabs.open(document);
+      setPanel("document");
+    },
+    [documentTabs.open, setPanel],
+  );
+  // A document tab can disappear without a click (scope change, refresh); never leave it blank.
   useEffect(() => {
-    documentTabs.select(null);
-  }, [selectedTask, documentTabs.select]);
-  const sessionTabs = {
-    ...taskTabs,
-    select: (key: string | null) => {
-      documentTabs.select(null);
-      taskTabs.select(key);
+    if (panel === "document" && !documentTabs.selected) setPanel("home");
+  }, [panel, documentTabs.selected, setPanel]);
+  // Closing a file's tab hands the panel back to the tab it came from.
+  const closeDocumentTab = useCallback(
+    (id: string) => {
+      const last = documentTabs.opened.length <= 1;
+      documentTabs.close(id);
+      if (last) setPanel("home");
     },
-    create: () => {
-      documentTabs.select(null);
-      taskTabs.create();
+    [documentTabs.close, documentTabs.opened.length, setPanel],
+  );
+  const selectDocumentTab = useCallback(
+    (id: string) => {
+      documentTabs.select(id);
+      setPanel("document");
     },
-  };
+    [documentTabs.select, setPanel],
+  );
   const activeSnapshot = inGroup
     ? snapshot?.groupId === groupId
       ? snapshot
@@ -785,6 +814,19 @@ function SpaceShell() {
     },
     [setPeerConversation],
   );
+  // A group turn belongs to several bots, so only a bot's own chat offers the retry.
+  const retryTurn = useCallback(
+    async (message: ThreadMessage) => {
+      if (inGroup) return;
+      try {
+        await rpc.threads.retry({ ...transcriptArtifactTarget, messageId: message.id });
+        await refreshActiveThread();
+      } catch (error) {
+        toast.error(errorText(error));
+      }
+    },
+    [inGroup, rpc, transcriptArtifactTarget, refreshActiveThread],
+  );
   const openImportSetup = useCallback(
     (target: ImportSetupTarget) => {
       importSetupOpen.current = true;
@@ -1000,7 +1042,7 @@ function SpaceShell() {
   // Session actions live in the header menu whether or not the tab row is showing.
   const headerShowsSessionActions = taskTabs.enabled;
   const headerSessionCount =
-    sessionTabs.tasks.filter((task) => !task.archivedAt).length + sessionTabs.drafts.length;
+    taskTabs.tasks.filter((task) => !task.archivedAt).length + taskTabs.drafts.length;
   const showChatAvatar = useSyncExternalStore(
     subscribeChatAvatar,
     getChatAvatarVisible,
@@ -1010,7 +1052,7 @@ function SpaceShell() {
     if (chatPanelOpen) setPanel(null);
     else if (inGroup) setPanel("group-settings");
     else if (active) {
-      setPanel(lastBotTab.current);
+      setPanel(lastPanelTab.current);
       // Refresh run/computer so Take control isn't stuck on a stale busyBotName.
       void refreshThread(active.id).catch(() => undefined);
     }
@@ -1228,10 +1270,8 @@ function SpaceShell() {
             activeGroup={activeGroup}
             activeSnapshot={activeSnapshot}
             panelOpen={chatPanelOpen}
-            onNewSession={headerShowsSessionActions ? sessionTabs.create : undefined}
-            onAllSessions={
-              headerShowsSessionActions ? () => sessionTabs.setHistory(true) : undefined
-            }
+            onNewSession={headerShowsSessionActions ? taskTabs.create : undefined}
+            onAllSessions={headerShowsSessionActions ? () => taskTabs.setHistory(true) : undefined}
             sessionCount={headerSessionCount}
             onFind={() =>
               selectedTask ? taskTabs.requestFind() : setPanel(panel === "find" ? null : "find")
@@ -1239,23 +1279,10 @@ function SpaceShell() {
             onOpenNavigation={() => setMobileSidebarOpen(true)}
             onTogglePanel={toggleChatPanel}
           />
-          <TaskTabs
-            state={sessionTabs}
-            documents={documentTabs.opened}
-            selectedDocument={documentTabs.selected?.id}
-            onSelectDocument={documentTabs.select}
-            onCloseDocument={documentTabs.close}
-          />
-          {documentTabs.selected ? (
-            <MarkdownDocumentView
-              key={documentTabs.selected.id}
-              document={documentTabs.selected}
-              rpc={rpc}
-            />
-          ) : null}
-          <div className={documentTabs.selected ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
+          <TaskTabs state={taskTabs} />
+          <div className="flex min-h-0 flex-1 flex-col">
             {active && taskTabs.opened.length > 0 ? (
-              <Activity mode={selectedTask && !documentTabs.selected ? "visible" : "hidden"}>
+              <Activity mode={selectedTask ? "visible" : "hidden"}>
                 <TaskConversationPanels
                   key={active.id}
                   bot={active}
@@ -1327,6 +1354,7 @@ function SpaceShell() {
                 onSpeak={speakMessage}
                 onOpenComputer={computerControls.onOpenComputer}
                 onOpenImportSetup={openImportSetup}
+                onRetryTurn={inGroup ? undefined : retryTurn}
               />
             )}
           </div>
@@ -1448,6 +1476,15 @@ function SpaceShell() {
             />
           ) : null
         }
+        openSections={rightPanel.openSections}
+        onCloseSection={rightPanel.closePanelSection}
+        documents={documentTabs.opened}
+        selectedDocument={documentTabs.selected}
+        onSelectDocument={selectDocumentTab}
+        onCloseDocument={closeDocumentTab}
+        fullscreen={panelFullscreen}
+        onToggleFullscreen={() => setPanelFullscreen((value) => !value)}
+        onCollapse={() => setPanel(null)}
         rpc={rpc}
         spaceName={spaces.find((space) => space.id === active?.spaceId)?.name}
         panel={workspaceOpen && panel !== "create-group" && panel !== "import-agent" ? null : panel}
@@ -1610,7 +1647,7 @@ function SpaceShell() {
 
   // Empty chrome until the first bot list lands would flash "Select a bot" before the chat.
   return initialBotsLoaded || initialLoadFailed ? (
-    <DocumentTabsProvider value={documentTabs.open}>{shell}</DocumentTabsProvider>
+    <DocumentTabsProvider value={openDocument}>{shell}</DocumentTabsProvider>
   ) : (
     <PageLoading />
   );

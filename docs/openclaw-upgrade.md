@@ -124,3 +124,62 @@ node --test scripts/openclaw-reasoning-patches.test.mjs
 配置上线前应对选定运行时执行隔离网关验收：本地模拟 completions 返回思考、
 工具调用和最终回复，检查最终请求参数、WS 思考帧、驱动回调以及 `off`。
 仅有模型轨迹里的 `reasoning_content` 不能证明整条展示链路已接通。
+
+## 后台任务的模型预算
+
+打包时会自动应用 `scripts/openclaw-model-budget-patches.mjs`。开发环境或已有
+安装升级后，可对选定的内核目录执行：
+
+```bash
+node scripts/openclaw-model-budget-patches.mjs --runtime <内核目录>
+node --test scripts/openclaw-model-budget-patches.test.mjs
+```
+
+技能复盘继承当前 Bot 的模型上下文和输出设置，读取历史时复用普通聊天的
+模型上下文读取器，不再使用独立的 16K/2K 和 32 KiB/64 条限制。技能精简、
+会话标题、进度摘要等内置辅助调用统一使用已解析模型的输出上限，保留原有
+提示词对成品长度的要求。对话压缩的摘要输出也使用摘要模型的配置，不再把
+触发压缩时预留的空间当成摘要输出上限。
+
+桌面轮次标题的直接请求也从同一份连接配置读取所选模型的输出上限，缺省时
+使用共享连接默认值，不再另外指定 1K。
+
+图片理解工具不再指定独立的 4K 输出预算，内置图片适配器默认使用实际解析
+模型的输出上限；PDF 分析同样使用实际模型上限，不再取其与 4K 的较小值。
+专用媒体插件自行实现的协议仍由插件负责，显式传给图片适配器的预算仍有效。
+
+插件显式指定的 completion 预算、连接探测、嵌入模型的输入限制不属于聊天
+预算覆盖，保留原协议。补丁复用内核的模型解析、历史读取和调用链，不修改
+记忆准入、长期记忆晋升门槛或现有技能。所有改动先校验、备份并验证写入，
+内核重启后加载。离线原生验收使用合成对话和本地模型端点：
+
+```bash
+node apps/workbench/src/model-budgets.integration.ts
+```
+
+## 会话记忆的检索与强化
+
+桌面打包会应用 `scripts/openclaw-memory-corpus-patches.mjs`；已有内核可单独执行：
+
+```bash
+node scripts/openclaw-memory-corpus-patches.mjs --runtime <内核目录>
+node --test scripts/openclaw-memory-corpus-patches.test.mjs
+node scripts/openclaw-memory-corpus.integration.mjs
+```
+
+复用内核现有的会话收集、SQLite 索引、记忆工具和晋升实现。适配内核的
+`read-file`、`file-watcher` 和 `short-term-promotion-record` 模块：
+日期型 `memory/.dreams/session-corpus/*.txt` 与现有 Markdown 一样可被索引、
+读取和监听，无需转换、搬移或重写已有语料。其他文本文件的准入保持原规则。
+
+会话材料的搜索片段可能包含多条原始经验，且目录来源被标记为系统产物。
+强化记录根据原候选的路径、行号和已写入内容，将命中对应回每日收集的条目；
+同一条目在一次查询中只计一次，保留原来源及会话类型，不把系统目录标签
+合并进原始经验。不匹配或未经每日收集的内容不会据此创建可信候选。
+长期记忆、dreaming 报告及不可信内容的晋升限制保持不变。
+
+离线验收仅用隔离的合成语料，通过原生写入、实际 SQLite 索引、
+`memory_get`、`memory_search`、异步强化持久化和默认晋升评分，另行检查三次
+不同查询的门槛。该验收不调用外部模型，也不代表已验收语义合并模型。
+内核 CLI 的索引刷新要求网关停止并释放资料库所有权；运行中的搜索会按
+内核原有机制刷新索引。不要绕过所有权检查或在用户资料中制造测试查询。

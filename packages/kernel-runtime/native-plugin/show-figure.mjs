@@ -1,8 +1,9 @@
 /**
- * The in-reply visual tool. Its WorkBuddy counterpart inserts the visual into the reply itself; the
- * kernel can only hand content back to the model, so this returns the fence the reply renderer
- * already understands and the model places it once.
+ * The in-reply visual tool. The drawing is stored by the workbench host and the reply carries only
+ * a short reference, so a large figure never travels through message text (which is length-capped).
  */
+import { guidelinesRead } from "./visual-guidelines.mjs";
+
 export const SHOW_FIGURE_FENCE = "livingbot-visual";
 
 const WRAPPER = /<(?:!doctype|html|head|body|base|meta|iframe|object|embed|form)\b/i;
@@ -51,35 +52,45 @@ export function loadingMessages(value) {
   return list.map((item) => String(item).trim()).filter(Boolean);
 }
 
-export function figureFence({ title, code, messages }) {
-  const format = code.trim().startsWith("<svg") ? "svg" : "html";
-  const visual = {
-    version: 1, kind: "widget", title, description: title, format, code,
-    ...(messages.length ? { loadingMessages: messages.slice(0, 4) } : {}),
-  };
-  return "```" + SHOW_FIGURE_FENCE + "\n" + JSON.stringify(visual).replace(/`/g, "\\u0060") + "\n```";
-}
-
+/** Validates one tool call before anything is stored. */
 export function prepareFigure(args) {
   const title = typeof args?.title === "string" ? args.title.trim() : "";
   const code = typeof args?.code === "string" ? args.code : "";
   if (!title || title.length > 100) return { error: "Provide a title of at most 100 characters." };
   if (!code.trim()) return { error: "Provide the SVG or HTML source." };
   if (code.length > 64_000) return { error: "Keep the source under 64,000 characters; split the idea." };
-  const issue = markupIssue(code, code.trim().startsWith("<svg") ? "svg" : "html");
+  const format = code.trim().startsWith("<svg") ? "svg" : "html";
+  const issue = markupIssue(code, format);
   if (issue) return { error: `Provide ${issue}.` };
-  const markdown = figureFence({ title, code, messages: loadingMessages(args.loadingMessages) });
-  if (markdown.length > 96_000) return { error: "The figure is too large; split it into two." };
-  return { markdown };
+  return {
+    figure: {
+      title, description: title, code, format,
+      loadingMessages: loadingMessages(args.loadingMessages),
+    },
+  };
 }
 
-export function registerShowFigure(api) {
-  api.registerTool(
-    {
+/** The reply only needs this: a reference the renderer resolves against the workbench host. */
+export function figureFence({ title, description, ref, messages = [] }) {
+  const visual = {
+    version: 1, kind: "figure", title, description, ref,
+    ...(messages.length ? { loadingMessages: messages.slice(0, 4) } : {}),
+  };
+  return "```" + SHOW_FIGURE_FENCE + "\n" + JSON.stringify(visual) + "\n```";
+}
+
+export function registerShowFigure(api, endpoint, token) {
+  api.registerTool({
+    contextVersion: 2,
+    create(context) {
+      return {
       name: "show_figure",
       label: "插入图示",
       description:
-        "Render an explanatory SVG or interactive HTML inside the current reply. Use it for flowcharts, structure, comparisons and step-by-step explanations. It returns a fenced block you must paste into your reply exactly once, where the figure belongs; keep the surrounding prose outside it. Use the canvas show_widget only when the user asks for a persistent dashboard.",
+        "Show visual content — SVG graphics, diagrams, charts or interactive HTML — that renders inline alongside your text response. " +
+        "Call widget_guidelines (modules: diagram|mockup|interactive|chart|art) before your first show_figure call to load required design guidance. " +
+        "code MUST be a raw SVG/HTML fragment (no <html>/<head>/<body>/<!DOCTYPE>); for SVG use a viewBox starting with \"0 0 680 \". " +
+        "Call it directly rather than through dispatch_action.",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -94,17 +105,42 @@ export function registerShowFigure(api) {
         },
       },
       async execute(_id, args) {
+        if (!guidelinesRead(context.runId))
+          return {
+            content: [{
+              type: "text",
+              text: "先调用 widget_guidelines（modules: [\"diagram\"]）读取设计规则，再画这张图。",
+            }],
+            isError: true,
+          };
         const prepared = prepareFigure(args);
-        if (prepared.error)
-          return { content: [{ type: "text", text: prepared.error }], isError: true };
+        if (prepared.error) return { content: [{ type: "text", text: prepared.error }], isError: true };
+        let ref;
+        try {
+          const response = await fetch(new URL("/api/kernel/figures", endpoint), {
+            method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
+            headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+            body: JSON.stringify(prepared.figure),
+          });
+          if (!response.ok) throw new Error(String(response.status));
+          ref = String((await response.json()).id ?? "");
+        } catch (error) {
+          return {
+            content: [{
+              type: "text",
+              text: `无法保存这张图（${error instanceof Error ? error.message : error}）。请重试一次。`,
+            }],
+            isError: true,
+          };
+        }
+        if (!ref) return { content: [{ type: "text", text: "无法保存这张图。请重试一次。" }], isError: true };
+        // The figure reaches the reply through this result, so the model never copies a drawing.
         return {
-          content: [{
-            type: "text",
-            text: "把下面整段原样放进本次回复（只放一次，放在对应说明之后；不要改写、不要另附源码）：\n\n" + prepared.markdown,
-          }],
+          content: [{ type: "text", text: `图已插入这条回复：${prepared.figure.title}。不要重复源码或围栏，继续写正文。` }],
+          details: { livingbotFigure: { id: ref, title: prepared.figure.title } },
         };
       },
+      };
     },
-    { name: "show_figure", workspaceAccess: false },
-  );
+  }, { name: "show_figure", workspaceAccess: false });
 }

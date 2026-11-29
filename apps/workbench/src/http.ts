@@ -465,6 +465,28 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, { context });
       return;
     }
+    if (url.pathname === "/api/kernel/figures" && method === "POST") {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Figure tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      const title = string(input.title, "title").trim();
+      const code = string(input.code, "code");
+      const format = string(input.format, "format");
+      if (!title || title.length > 100 || !code.trim() || code.length > 64_000)
+        throw new HttpFailure(400, "Invalid figure");
+      if (format !== "svg" && format !== "html") throw new HttpFailure(400, "Invalid format");
+      const id = randomUUID();
+      store.put<{ id: string }>("figures", {
+        id,
+        title,
+        code,
+        format,
+        ...(Array.isArray(input.loadingMessages) ? { loadingMessages: input.loadingMessages } : {}),
+        createdAt: Date.now(),
+      });
+      json(response, 201, { id });
+      return;
+    }
     if (url.pathname === "/api/kernel/scratchpad" && method === "POST") {
       if (!options.nativeToolToken) throw new HttpFailure(404, "Scratchpad tools are unavailable");
       authenticate(request, options.nativeToolToken);
@@ -2430,6 +2452,19 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, { ok: true });
       return;
     }
+    const retryTurn = /^\/api\/conversations\/([^/]+)\/retry$/.exec(url.pathname);
+    if (method === "POST" && retryTurn) {
+      const id = decodeURIComponent(retryTurn[1]!);
+      if (!store.get<Conversation>("conversations", id))
+        throw new HttpFailure(404, "Unknown conversation");
+      const input = await body(request);
+      json(response, 202, await options.service.retryTurn({
+        conversationId: id,
+        botId: string(input.botId, "botId"),
+        messageId: string(input.messageId, "messageId"),
+      }));
+      return;
+    }
     const turnTitlesRoute = /^\/api\/conversations\/([^/]+)\/turn-titles$/.exec(url.pathname);
     if (method === "POST" && turnTitlesRoute) {
       const id = decodeURIComponent(turnTitlesRoute[1]!);
@@ -2827,6 +2862,20 @@ export function createWorkbenchApi(options: ApiOptions) {
       );
       return;
     }
+    const figure = /^\/api\/figures\/([0-9a-f][0-9a-f-]{7,63})$/.exec(url.pathname);
+    if (method === "GET" && figure) {
+      const stored = store.get<{
+        id: string; title: string; code: string; format: string; loadingMessages?: string[];
+      }>("figures", figure[1]!);
+      if (!stored) throw new HttpFailure(404, "Unknown figure");
+      json(response, 200, {
+        title: stored.title,
+        code: stored.code,
+        format: stored.format,
+        ...(stored.loadingMessages ? { loadingMessages: stored.loadingMessages } : {}),
+      });
+      return;
+    }
     const widget = /^\/api\/messages\/([^/]+)\/widgets\/([^/]+)$/.exec(url.pathname);
     if (method === "GET" && widget) {
       const message = store.get<Message>("messages", decodeURIComponent(widget[1]));
@@ -2922,6 +2971,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       const submissionId = string(input.submissionId, "submissionId");
       const task = await options.service.submit({
         submissionId,
+        ...(input.replyToMessageId !== undefined ? { replyToMessageId: string(input.replyToMessageId, "replyToMessageId") } : {}),
+        ...(input.replyQuote !== undefined ? { replyQuote: string(input.replyQuote, "replyQuote") } : {}),
         conversationId: string(input.conversationId, "conversationId"),
         botId: string(input.botId, "botId"),
         message:
@@ -2965,6 +3016,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       const conversationId = string(input.conversationId, "conversationId");
       const receipt = await options.service.submitGroup({
         submissionId,
+        ...(input.replyToMessageId !== undefined ? { replyToMessageId: string(input.replyToMessageId, "replyToMessageId") } : {}),
+        ...(input.replyQuote !== undefined ? { replyQuote: string(input.replyQuote, "replyQuote") } : {}),
         conversationId,
         botIds: input.botIds,
         ...(input.queueMode ? { queueMode: input.queueMode as "followup" | "steer" } : {}),

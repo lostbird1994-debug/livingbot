@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { applyCronResultPatches } from "../../../scripts/patch-openclaw-cron-results.mjs";
 import { applySilentSkillNoticePatch } from "../../../scripts/openclaw-silent-skill-notice.mjs";
+import { applyModelBudgetPatches } from "../../../scripts/openclaw-model-budget-patches.mjs";
+import { applyMemoryCorpusPatches } from "../../../scripts/openclaw-memory-corpus-patches.mjs";
 
 // Fresh staging only: repeated packaging never removes or replaces a previous build.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -90,6 +92,8 @@ await walkBundle(resources);
 if (escaping.length) throw new Error(`Bundle contains ${escaping.length} escaping links, e.g. ${escaping[0]}`);
 await applyCronResultPatches(join(runtime, "node_modules/openclaw"), join(stage, "kernel-patch-backups"));
 await applySilentSkillNoticePatch(join(runtime, "node_modules/openclaw"), join(stage, "kernel-patch-backups"));
+await applyModelBudgetPatches(join(runtime, "node_modules/openclaw"), join(stage, "kernel-patch-backups"));
+await applyMemoryCorpusPatches(join(runtime, "node_modules/openclaw"), join(stage, "kernel-patch-backups"));
 // The selected product frontend (the upgraded 1.0 shell), not the replacement UI.
 await cp(join(root, "apps/web/dist"), join(resources, "web"), { recursive: true,
   filter: (path) => !path.endsWith(".map") });

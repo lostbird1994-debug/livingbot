@@ -1,6 +1,6 @@
+import { signupRequiresEmailVerification } from "@livingbot/core";
 import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { signupRequiresEmailVerification } from "@livingbot/core";
 
 export function isRealSandboxProvider(provider = process.env.SANDBOX_PROVIDER) {
   return (
@@ -106,17 +106,26 @@ export async function openIntegrationsAdd(page: Page, item: string) {
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
-/** Opens the bot panel from the header pill and shows one tab, leaving an open routine editor. */
+/** The panel's home grid opens each section as its own tab. */
+const PANEL_SECTIONS = {
+  Computer: { section: "computer", tab: "文件" },
+  Routines: { section: "routines", tab: "任务" },
+  Advanced: { section: "settings", tab: "设置" },
+} as const;
+
+/** Opens the bot panel from the header pill and shows one section's tab. */
 export async function openBotPanelTab(page: Page, name: "Computer" | "Routines" | "Advanced") {
+  const { section, tab: label } = PANEL_SECTIONS[name];
   const pill = page.getByTestId("bot-settings-trigger");
-  const tab = page.getByTestId("bot-settings").getByRole("tab", { name, exact: true });
-  if (!(await tab.isVisible())) {
+  const panel = page.getByTestId("side-panel");
+  if ((await pill.getAttribute("aria-expanded")) === "false") {
     // The pill closes whatever else the sidebar shows, such as a restored routine editor.
-    if ((await pill.getAttribute("aria-expanded")) === "true") await pill.click();
-    await expect(pill).toHaveAttribute("aria-expanded", "false");
     await pill.click();
   }
-  await tab.click();
+  // Home always leads the strip, so the grid is one click away from any open tab.
+  await panel.getByRole("tab", { name: "首页", exact: true }).click();
+  await panel.getByTestId(`panel-home-${section}`).click();
+  const tab = panel.getByRole("tab", { name: label, exact: true });
   await expect(tab).toHaveAttribute("aria-selected", "true");
 }
 

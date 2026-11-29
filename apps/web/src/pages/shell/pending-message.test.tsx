@@ -60,9 +60,54 @@ function pending(overrides: Partial<PendingSend> = {}): PendingSend {
   };
 }
 
-function render(send: PendingSend, onRetry?: (nonce: string, imageHandling?: "file") => void) {
-  act(() => root.render(<PendingMessage send={send} onRetry={onRetry} />));
+function render(
+  send: PendingSend,
+  onRetry?: (nonce: string, imageHandling?: "file") => void,
+  onJumpToMessage?: (id: string) => void,
+) {
+  act(() =>
+    root.render(
+      <PendingMessage
+        send={send}
+        onRetry={onRetry}
+        replyAuthor="Helper"
+        onJumpToMessage={onJumpToMessage}
+      />,
+    ),
+  );
 }
+
+it.each(["sending", "failed", "accepted"] as const)(
+  "keeps a clickable quote above a %s message",
+  (status) => {
+    const onJump = vi.fn();
+    render(
+      pending({
+        status,
+        request: {
+          target: { botId: "bot-1" },
+          imageHandling: "confirm",
+          replyToMessageId: "original",
+          replyQuote: "Selected part",
+        },
+        replyPreview: { role: "bot", botId: "bot-1", text: "The full original message" },
+      }),
+      undefined,
+      onJump,
+    );
+    const quote = container.querySelector<HTMLButtonElement>(
+      "[data-testid='reply-parent-preview']",
+    )!;
+    expect(quote.textContent).toContain("Helper: Selected part");
+    expect(
+      quote.compareDocumentPosition(
+        container.querySelector("[data-testid='pending-message-bubble']")!,
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    act(() => quote.click());
+    expect(onJump).toHaveBeenCalledWith("original");
+  },
+);
 
 it("shows the text and both files with an image preview trigger", () => {
   render(pending());

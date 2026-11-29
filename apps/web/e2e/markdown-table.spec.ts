@@ -24,7 +24,7 @@ test("markdown tables render as an interactive card", async ({ page }, testInfo)
 
   const card = page.getByTestId("table-card");
   await expect(card).toBeVisible();
-  await expect(card.locator("tbody tr")).toHaveCount(10);
+  await expect(card.locator("tbody tr")).toHaveCount(12);
   await expect(card.getByRole("button", { name: "Copy rows" })).toBeVisible();
   await expect(card.getByRole("button", { name: "Download CSV" })).toBeVisible();
   await expect(card.getByRole("button", { name: "Expand table" })).toBeVisible();
@@ -51,12 +51,9 @@ test("markdown tables render as an interactive card", async ({ page }, testInfo)
   await expect(qtyHeader).not.toHaveAttribute("aria-sort", /./);
   await expect(card.locator("tbody tr").first()).toContainText("item-01");
 
-  await expect(card.getByText("1–10 of 12 rows")).toBeVisible();
-  await card.getByRole("button", { name: "Next page" }).click();
-  await expect(card.getByText("11–12 of 12 rows")).toBeVisible();
-  await expect(card.locator("tbody tr")).toHaveCount(2);
-  await card.getByRole("button", { name: "Previous page" }).click();
-  await expect(card.locator("tbody tr")).toHaveCount(10);
+  // No paging: the whole table is present and the footer reports the total.
+  await expect(card.getByText("12 rows")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Next page" })).toHaveCount(0);
 
   // Copy and download the complete sorted data, not only the visible page.
   await card.getByRole("button", { name: "Sort by Qty" }).click();
@@ -83,7 +80,8 @@ test("markdown tables render as an interactive card", async ({ page }, testInfo)
 
   await card.getByRole("button", { name: "Expand table" }).click();
   const dialog = page.getByRole("dialog", { name: "Table" });
-  await expect(dialog.locator("tbody tr")).toHaveCount(10);
+  // The zoomed preview shows the complete table, not a page of it.
+  await expect(dialog.locator("tbody tr")).toHaveCount(12);
   // Focus moves to the close control, and cells keep their card styling even
   // though the Base UI dialog portal sits outside .rk-chat-markdown.
   await expect(dialog.getByRole("button", { name: "Close table" })).toBeFocused();
@@ -137,7 +135,7 @@ test("rich table links participate in dialog keyboard navigation", async ({ page
   await expect(dialogLink).toBeFocused();
 });
 
-test("rich table cells stay associated through sorting and pagination", async ({ page }) => {
+test("rich table cells stay associated through sorting", async ({ page }) => {
   await page.goto(`${fixture}?rich-many=1&stream=1`);
   const card = page.getByTestId("table-card");
   await card.getByRole("button", { name: "Sort by Qty" }).click();
@@ -162,8 +160,6 @@ test("rich table cells stay associated through sorting and pagination", async ({
   await expect(
     card.locator("tbody tr").first().getByRole("link", { name: "Docs 12" }),
   ).toHaveAttribute("href", "https://example.test/docs/12");
-
-  await card.getByRole("button", { name: "Next page" }).click();
   await expect(card.getByRole("link", { name: "Docs 03" })).toHaveAttribute(
     "href",
     "https://example.test/docs/3",
@@ -256,7 +252,6 @@ test("streaming rows preserve state while schema changes reset it", async ({ pag
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const card = page.getByTestId("table-card");
   await card.getByRole("button", { name: "Sort by Qty" }).click();
-  await card.getByRole("button", { name: "Next page" }).click();
   await card.getByRole("button", { name: "Copy rows" }).click();
   await expect(card.getByRole("button", { name: "Copied" })).toBeVisible();
   await card.getByRole("button", { name: "Expand table" }).click();
@@ -274,7 +269,7 @@ test("streaming rows preserve state while schema changes reset it", async ({ pag
     "aria-sort",
     "ascending",
   );
-  await expect(dialog.getByText("11–13 of 13 rows")).toBeVisible();
+  await expect(dialog.getByText("13 rows")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Copy rows" })).toBeVisible();
   await expect(dialog).toContainText("item-updated");
 
@@ -291,10 +286,10 @@ test("streaming rows preserve state while schema changes reset it", async ({ pag
     "aria-sort",
     /./,
   );
-  await expect(card.getByText("1–10 of 13 rows")).toBeVisible();
+  await expect(card.getByText("13 rows")).toBeVisible();
 });
 
-test("small tables skip pagination", async ({ page }) => {
+test("every row renders without paging", async ({ page }) => {
   await page.goto(`${fixture}?rows=3`);
   const card = page.getByTestId("table-card");
   await expect(card).toBeVisible();
@@ -367,11 +362,43 @@ test("sorting announces the new order and disambiguates header labels", async ({
   await expect(card.getByRole("status")).toHaveText("Sorted by Qty, column 2, ascending");
 });
 
-test("paging announces the visible range", async ({ page }) => {
+test("zoom preview opens the complete table in a larger stage", async ({ page }) => {
   await page.goto(`${fixture}?rows=25`);
   const card = page.getByTestId("table-card");
-  await card.getByRole("button", { name: "Next page" }).click();
-  await expect(card.getByRole("status")).toHaveText("Page 2 of 3");
+  await expect(card.locator("tbody tr")).toHaveCount(25);
+
+  await card.getByRole("button", { name: "Expand table" }).click();
+  const dialog = page.getByRole("dialog", { name: "Table" });
+  await expect(dialog.locator("tbody tr")).toHaveCount(25);
+
+  const box = await dialog.boundingBox();
+  const viewport = page.viewportSize();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeLessThanOrEqual(viewport!.height);
+  // The stage opens at its 40rem floor once the entry animation settles.
+  await expect
+    .poll(async () => (await dialog.boundingBox())?.width ?? 0)
+    .toBeGreaterThanOrEqual(639);
+
+  const scroll = dialog.locator(".rk-table-dialog-scroll");
+  expect(await scroll.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+
+  // The card's own chrome rests without a tint, so the zoomed view can grow.
+  expect(await card.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+    "rgba(0, 0, 0, 0)",
+  );
+  expect(
+    await card
+      .locator("thead th")
+      .nth(1)
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+  ).toMatch(/^rgb/);
+});
+
+test("the zoom control is reachable without hovering the card", async ({ page }) => {
+  await page.goto(fixture);
+  const expand = page.getByTestId("table-card").getByRole("button", { name: "Expand table" });
+  expect(await expand.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeGreaterThan(0.2);
 });
 
 test.describe("touch table controls", () => {

@@ -23,7 +23,6 @@ import {
   extractTable,
   nextSort,
   sortRows,
-  TABLE_PAGE_SIZE,
   tableToCsv,
   tableToTsv,
 } from "./table-utils";
@@ -80,7 +79,6 @@ export const TableCard = memo(function TableCard({
   const palette = webTokensForAppearance(useChatAppearance());
   const cardRef = useRef<HTMLDivElement>(null);
   const [sort, setSort] = useState<SortState>(null);
-  const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [copiedSignature, setCopiedSignature] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -100,19 +98,8 @@ export const TableCard = memo(function TableCard({
     [rows, sort],
   );
 
-  const pageCount = Math.max(1, Math.ceil(sortedRows.length / TABLE_PAGE_SIZE));
-  const showPagination = sortedRows.length > TABLE_PAGE_SIZE;
-  const safePage = Math.min(page, pageCount - 1);
-  const pageRows = showPagination
-    ? sortedRows.slice(safePage * TABLE_PAGE_SIZE, (safePage + 1) * TABLE_PAGE_SIZE)
-    : sortedRows;
-
-  // Data and sort changes only clamp the page; an explicit sort click resets
-  // to page 0 in the handler so the two coalesce into one commit.
-  useEffect(() => setPage((p) => Math.min(p, pageCount - 1)), [pageCount]);
   useEffect(() => {
     setSort(null);
-    setPage(0);
     setExpanded(false);
   }, [schemaKey]);
   useEffect(
@@ -133,7 +120,6 @@ export const TableCard = memo(function TableCard({
   const toggleSort = (column: number) => {
     const next = nextSort(sort, column);
     setSort(next);
-    setPage(0);
     announce(
       next
         ? copy.sortedBy(columnSortLabel(columns, column, copy), next.direction)
@@ -197,7 +183,7 @@ export const TableCard = memo(function TableCard({
       lines.push(line);
       return lines;
     };
-    const cells = [columns, ...pageRows].map((row) => row.map(wrap));
+    const cells = [columns, ...sortedRows].map((row) => row.map(wrap));
     const heights = cells.map((row) => Math.max(1, ...row.map((cell) => cell.length)) * 22 + 24);
     const height = heights.reduce((sum, value) => sum + value, 0);
     if (height > 8000) {
@@ -242,8 +228,7 @@ export const TableCard = memo(function TableCard({
     <TableView
       columns={columns}
       aligns={aligns}
-      rows={pageRows}
-      rowOffset={safePage * TABLE_PAGE_SIZE}
+      rows={sortedRows}
       numericColumns={numericColumns}
       minWidths={minWidths}
       renderedHeaders={renderedHeaders}
@@ -255,41 +240,8 @@ export const TableCard = memo(function TableCard({
     />
   );
 
-  const pager = showPagination ? (
-    <div className="rk-table-footer">
-      <span className="rk-table-range">
-        {copy.rowRange(
-          safePage * TABLE_PAGE_SIZE + 1,
-          Math.min((safePage + 1) * TABLE_PAGE_SIZE, sortedRows.length),
-          sortedRows.length,
-        )}
-      </span>
-      <button
-        type="button"
-        className="rk-table-tool"
-        aria-label={copy.previousPage}
-        disabled={safePage === 0}
-        onClick={() => {
-          setPage(safePage - 1);
-          announce(copy.pageOf(safePage, pageCount));
-        }}
-      >
-        <ChevronLeftIcon />
-      </button>
-      <button
-        type="button"
-        className="rk-table-tool"
-        aria-label={copy.nextPage}
-        disabled={safePage >= pageCount - 1}
-        onClick={() => {
-          setPage(safePage + 1);
-          announce(copy.pageOf(safePage + 2, pageCount));
-        }}
-      >
-        <ChevronRightIcon />
-      </button>
-    </div>
-  ) : (
+  // Every row stays visible: the footer reports the total instead of paging.
+  const footer = (
     <div className="rk-table-footer">
       <span className="rk-table-range">{copy.rowCount(sortedRows.length)}</span>
     </div>
@@ -368,7 +320,7 @@ export const TableCard = memo(function TableCard({
         <section className="rk-table-scroll" aria-label={copy.table} tabIndex={0}>
           {tableView("card")}
         </section>
-        {pager}
+        {footer}
       </div>
       <DialogContent
         showCloseButton={false}
@@ -389,7 +341,7 @@ export const TableCard = memo(function TableCard({
           {tableView("dialog")}
         </section>
         {/* biome-ignore-end lint/a11y/noNoninteractiveTabindex: end of scrollable region. */}
-        {pager}
+        {footer}
       </DialogContent>
     </Dialog>
   );
@@ -399,7 +351,6 @@ function TableView({
   columns,
   aligns,
   rows,
-  rowOffset,
   numericColumns,
   minWidths,
   renderedHeaders,
@@ -412,7 +363,6 @@ function TableView({
   columns: string[];
   aligns: TableAlign[];
   rows: string[][];
-  rowOffset: number;
   numericColumns: ReadonlySet<number>;
   minWidths: Record<number, string>;
   renderedHeaders?: ReactNode[];
@@ -458,7 +408,7 @@ function TableView({
         ) : (
           rows.map((row, rowIndex) => (
             <tr key={rowKeys.get(row)}>
-              <td className="rk-table-gutter">{rowOffset + rowIndex + 1}</td>
+              <td className="rk-table-gutter">{rowIndex + 1}</td>
               {columns.map((_, columnIndex) => {
                 const value = row[columnIndex] ?? "";
                 return (
@@ -659,34 +609,6 @@ function ChevronDownIcon({ active = false }: { active?: boolean }) {
         d="m6 9 6 6 6-6"
         stroke="currentColor"
         strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function ChevronLeftIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="m14 7-5 5 5 5"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function ChevronRightIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="m10 7 5 5-5 5"
-        stroke="currentColor"
-        strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
       />

@@ -166,6 +166,7 @@ export type Block = (
       durationSeconds?: number;
     }
   | { id: string; kind: "widget"; title: string; docId: string; sessionKey: string }
+  | { id: string; kind: "figure"; title: string; ref: string }
   | { id: string; kind: "health_check"; reportId: string; botId: string; summary: string }
 ) & { native?: { messageId: string; seq?: number } };
 
@@ -192,6 +193,8 @@ export type Message = {
   interruptions?: { afterMessageId: string; createdAt: number; blocks: Block[] }[];
   /** Exact durable final model-message receipt, distinct from the delivery summary. */
   nativeFinalMessageId?: string;
+  /** A retried turn's replies leave the transcript while the native evidence stays stored. */
+  removedAt?: number;
 };
 
 export type Ability = {
@@ -272,6 +275,8 @@ export type SubmissionRecord = {
   taskId: string;
   sessionKey: string;
   message: string;
+  replyToMessageId?: string;
+  replyQuote?: string;
   /** Creation/onboarding prompt, retained for recovery but never a user utterance. */
   hiddenInput?: boolean;
   voicePlayback?: VoicePlaybackReceipt;
@@ -295,6 +300,8 @@ export type GroupInput = {
   conversationId: string;
   botIds: string[];
   message: string;
+  replyToMessageId?: string;
+  replyQuote?: string;
   attachmentIds?: string[];
   queueMode?: "followup" | "steer";
 };

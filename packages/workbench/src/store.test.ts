@@ -25,10 +25,42 @@ test("submission identity is durable, conflicts are refused and user input appea
   assert.equal(repeated.duplicate, true);
   assert.equal(repeated.task.id, task.id);
   assert.equal(store.messages(conversation.id).length, 1);
+  assert.equal(store.messages(conversation.id)[0]?.clientNonce, "submission-1");
   assert.throws(() => store.beginSubmission({
     submissionId: "submission-1", conversationId: conversation.id, botId: bot.id, message: "Changed",
   }), /conflicts/);
   store.close();
+});
+
+test("quoted sends retain the original message across retries in private and group conversations", () => {
+  for (const kind of ["private", "group"] as const) {
+    const store = new WorkbenchStore(":memory:");
+    try {
+      const bot = store.createBot({ name: "Helper" });
+      const conversation = store.createConversation(kind, [bot.id], "Example");
+      store.put<Message>("messages", {
+        id: "original", conversationId: conversation.id, role: "assistant", botId: bot.id,
+        blocks: [{ id: "text", kind: "text", text: "Original answer" }],
+        final: true, createdAt: 1, updatedAt: 1,
+      });
+      const input = {
+        submissionId: "reply", conversationId: conversation.id, message: "Please explain",
+        replyToMessageId: "original", replyQuote: "Original",
+      };
+      if (kind === "group") {
+        store.beginGroup({ ...input, botIds: [bot.id] });
+        store.beginGroup({ ...input, botIds: [bot.id] });
+      } else {
+        store.beginSubmission({ ...input, botId: bot.id });
+        store.beginSubmission({ ...input, botId: bot.id });
+        assert.throws(() => store.beginSubmission({ ...input, botId: bot.id, replyQuote: "Changed" }), /reply/);
+      }
+      const messages = store.visibleMessages(conversation.id);
+      assert.equal(messages.length, 2);
+      assert.equal(messages[1]?.replyToMessageId, "original");
+      assert.equal(messages[1]?.replyQuote, "Original");
+    } finally { store.close(); }
+  }
 });
 
 test("product transactions publish only after commit and rollback records with their events", () => {

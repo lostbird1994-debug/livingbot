@@ -355,9 +355,9 @@ it("shows the profile and the settings tab's controls", async () => {
   );
   expect(container.querySelector('input[aria-label="Name"]')).toBeNull();
   expect([...container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual([
-    "Workspace files",
-    "Context",
-    "Task list",
+    "文件",
+    "上下文",
+    "任务",
     "设置",
   ]);
   expect(
@@ -931,7 +931,7 @@ describe("bili-whale tab", () => {
   it("appears to the right of settings when the bot carries the project", async () => {
     await render("Billing", { spawnKey: "bili-whale" });
     const tabs = [...container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
-    expect(tabs).toEqual(["Workspace files", "Context", "Task list", "设置", "养鱼"]);
+    expect(tabs).toEqual(["文件", "上下文", "任务", "设置", "养鱼"]);
     expect(container.querySelector('[data-testid="bot-settings-whale"]')).not.toBeNull();
   });
 });

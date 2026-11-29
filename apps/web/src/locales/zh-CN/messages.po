@@ -1876,6 +1876,10 @@ msgstr "会话累计"
 msgid "Conversation data"
 msgstr "会话数据"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Conversation ID copied"
+msgstr "已复制对话 ID"
+
 #: src/pages/shell/composer-usage.tsx
 msgid "Conversation usage"
 msgstr "会话用量"
@@ -1914,9 +1918,17 @@ msgstr "复制 .env 示例"
 msgid "Copy code"
 msgstr "复制代码"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Copy conversation ID"
+msgstr "复制对话 ID"
+
 #: src/components/markdown-copy.tsx
 msgid "Copy diagram source"
 msgstr "复制图表源代码"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Copy failed"
+msgstr "复制失败"
 
 #: src/pages/shell/agent-import.tsx
 msgid "Copy prompt"
@@ -5649,6 +5661,8 @@ msgstr "正在恢复工作区"
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/ScratchpadSection.tsx
+#: src/pages/shell/message-hover-actions.tsx
+#: src/pages/shell/pending-message.tsx
 #: src/pages/SpaceSettingSection.tsx
 msgid "Retry"
 msgstr "重试"
@@ -6004,6 +6018,7 @@ msgid "Send answer"
 msgstr "发送回答"
 
 #: src/pages/shell/composer-error.tsx
+#: src/pages/shell/pending-message.tsx
 msgid "Send as file"
 msgstr "作为文件发送"
 
@@ -6098,6 +6113,10 @@ msgstr "形状"
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Shape {0}"
 msgstr "形状 {0}"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Share"
+msgstr "分享"
 
 #: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
@@ -6215,6 +6234,10 @@ msgstr "注册"
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Sign-in cancelled. Try again."
 msgstr "登录已取消。请重试。"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Single-file app copied"
+msgstr "已复制单文件应用"
 
 #: src/components/VaultSettings.tsx
 msgid "Site"
@@ -6971,11 +6994,6 @@ msgstr "回答不专业"
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Unsaved changes"
 msgstr "有未保存的修改"
-
-#. placeholder {0}: pending.file.name
-#: src/pages/shell/use-composer-actions.ts
-msgid "Unsupported file type: {0}"
-msgstr "不支持的文件类型：{0}"
 
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Up"

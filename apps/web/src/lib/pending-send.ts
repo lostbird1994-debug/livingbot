@@ -1,4 +1,4 @@
-import type { ThreadMessage } from "@livingbot/contracts";
+import type { ReplyPreview, ThreadMessage } from "@livingbot/contracts";
 import type { ThreadItem } from "@livingbot/core";
 
 /** An attachment the bubble shows while its upload is still in flight. */
@@ -47,30 +47,48 @@ export type PendingSend = {
   error?: string;
   imageConfirmation?: boolean;
   request: PendingSendRequest;
+  /** Captured before the composer clears or the original message leaves the loaded window. */
+  replyPreview?: ReplyPreview;
 };
 
-function deliveredBy(send: PendingSend, shown: ReadonlySet<string>): boolean {
-  return send.messageId !== undefined && shown.has(send.messageId);
+type DeliveredMessage = { id: string; role?: string; clientNonce?: string };
+
+function deliveredBy(
+  send: PendingSend,
+  shown: ReadonlySet<string>,
+  nonces: ReadonlySet<string>,
+): boolean {
+  return (send.messageId !== undefined && shown.has(send.messageId)) || nonces.has(send.nonce);
+}
+
+function userNonces(messages: readonly DeliveredMessage[]): Set<string> {
+  return new Set(
+    messages.flatMap((message) =>
+      message.role === "user" && message.clientNonce ? [message.clientNonce] : [],
+    ),
+  );
 }
 
 /** The sends this chat still shows, because its transcript has not shown them yet. */
 export function pendingSendsIn(
   sends: readonly PendingSend[],
   threadKey: string | undefined,
-  messages: readonly { id: string }[],
+  messages: readonly DeliveredMessage[],
 ): PendingSend[] {
   if (!threadKey || !sends.length) return [];
   const shown = new Set(messages.map((message) => message.id));
-  return sends.filter((send) => send.threadKey === threadKey && !deliveredBy(send, shown));
+  const nonces = userNonces(messages);
+  return sends.filter((send) => send.threadKey === threadKey && !deliveredBy(send, shown, nonces));
 }
 
 /** The records the transcript now shows itself, so the shell can stop holding them. */
 export function shownSends(
   sends: readonly PendingSend[],
-  messages: readonly { id: string }[],
+  messages: readonly DeliveredMessage[],
 ): PendingSend[] {
   const shown = new Set(messages.map((message) => message.id));
-  return sends.filter((send) => deliveredBy(send, shown));
+  const nonces = userNonces(messages);
+  return sends.filter((send) => deliveredBy(send, shown, nonces));
 }
 
 /** Insert local sends without reordering authoritative messages or splitting call cards. */

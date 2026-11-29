@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import type { MarkdownDocument } from "./document-tabs";
+import type { OpenDocument } from "./document-tabs";
 import { useDocumentTabs } from "./document-tabs";
 
 it("deduplicates files, closes only the requested tab, and isolates chats", async () => {
@@ -13,7 +13,7 @@ it("deduplicates files, closes only the requested tab, and isolates chats", asyn
     return null;
   }
   const root = createRoot(document.createElement("div"));
-  const file: MarkdownDocument = {
+  const file: OpenDocument = {
     kind: "artifact",
     artifactId: "a",
     name: "report.md",
@@ -40,6 +40,30 @@ it("deduplicates files, closes only the requested tab, and isolates chats", asyn
     expect(tabs.selected).toBeUndefined();
     await act(async () => tabs.open({ ...file, target: { botId: "other" } }));
     await act(async () => tabs.close(tabs.selected!.id));
+    expect(tabs.opened).toEqual([]);
+    expect(tabs.selected).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("closes every tab at once when the panel is hidden", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let tabs!: ReturnType<typeof useDocumentTabs>;
+  function Harness() {
+    tabs = useDocumentTabs("chat");
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<Harness />));
+    await act(async () => {
+      tabs.open({ kind: "artifact", artifactId: "a", name: "a.csv", target: { botId: "b" } });
+      tabs.open({ kind: "artifact", artifactId: "b", name: "b.pdf", target: { botId: "b" } });
+    });
+    expect(tabs.opened).toHaveLength(2);
+    await act(async () => tabs.closeAll());
     expect(tabs.opened).toEqual([]);
     expect(tabs.selected).toBeUndefined();
   } finally {

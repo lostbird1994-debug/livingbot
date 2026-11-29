@@ -3,7 +3,8 @@ import type { ColorTokens } from "@livingbot/ui-tokens";
 import { visualColorTokens } from "@livingbot/ui-tokens";
 
 export function visualCanvas(visual: InlineVisual, index: number): VisualCanvas {
-  if (visual.kind === "comparison" || visual.kind === "widget") throw new Error("This visual has no primitive canvas");
+  if (visual.kind === "comparison" || visual.kind === "widget" || visual.kind === "figure")
+    throw new Error("This visual has no primitive canvas");
   return visual.kind === "diagram"
     ? visual.canvas
     : (visual.steps[index]?.canvas ?? visual.steps[0]!.canvas);

@@ -2,14 +2,9 @@
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getChatWidth } from "../lib/reading-prefs";
 import { ResizableSidePanel } from "./ResizableSidePanel";
 
 vi.mock("./shell/sidebar-layout", () => ({ useBotsSidebarWidth: () => 316 }));
-vi.mock("../lib/reading-prefs", () => ({
-  getChatWidth: vi.fn(() => "default"),
-  subscribeReadingPrefs: () => () => {},
-}));
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -37,12 +32,20 @@ function render(open: boolean) {
   );
 }
 
+/** The dock only follows the surface once the slide has been committed two frames ahead. */
+function frames() {
+  act(() => vi.advanceTimersByTime(40));
+}
+
+function slotWidth() {
+  return (host.firstElementChild as HTMLElement).style.width;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("innerWidth", 1500);
   layoutWidth = 1500;
-  vi.mocked(getChatWidth).mockReturnValue("default");
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -81,7 +84,7 @@ it("retains content during exit and resumes the same draft when reopened mid-exi
   expect(unmounted).not.toHaveBeenCalled();
   act(() => vi.advanceTimersByTime(80));
   render(true);
-  act(() => vi.advanceTimersByTime(200));
+  frames();
   expect(host.textContent).toBe("Draft 1");
   expect(unmounted).not.toHaveBeenCalled();
   expect(host.querySelector("aside")!.hasAttribute("inert")).toBe(false);
@@ -103,10 +106,10 @@ it("unmounts immediately with reduced motion", () => {
   expect(unmounted).toHaveBeenCalledOnce();
 });
 
-it("keeps the dock through exit and preserves keyboard resizing", () => {
+it("hands the dock back as soon as the surface starts leaving", () => {
   render(true);
-  const slot = host.firstElementChild as HTMLDivElement;
-  expect(slot.style.width).toBe("384px");
+  frames();
+  expect(slotWidth()).toBe("384px");
   act(() =>
     host.querySelector("hr")!.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -115,61 +118,59 @@ it("keeps the dock through exit and preserves keyboard resizing", () => {
       }),
     ),
   );
-  expect(slot.style.width).toBe("416px");
+  expect(slotWidth()).toBe("416px");
   expect(localStorage.getItem("rakazo:right-panel-width")).toBe("416");
+  // One motion: the chat widens while the surface slides out, not after it.
   render(false);
-  expect(slot.style.width).toBe("416px");
+  expect(slotWidth()).toBe("0px");
   act(() => vi.advanceTimersByTime(160));
-  expect(slot.style.width).toBe("0px");
+  expect(host.textContent).toBe("");
   expect(host.querySelector("aside")!.style.getPropertyValue("--panel-width")).toBe("416px");
+});
+
+it("narrows the chat rather than floating over it", () => {
   render(true);
+  frames();
+  const aside = host.querySelector("aside")!;
+  expect(aside.dataset.overlay).toBeUndefined();
+  expect(slotWidth()).toBe("384px");
+
+  // Still docked when the window narrows: the panel gives up width to keep the chat readable.
+  layoutWidth = 1000;
+  act(() => resize());
+  expect(aside.dataset.overlay).toBeUndefined();
+  expect(slotWidth()).toBe("364px");
+
+  // Only a window that cannot fit both minimums falls back to floating.
   layoutWidth = 800;
   act(() => resize());
-  expect(host.querySelector("aside")!.dataset.overlay).toBe("true");
-  expect(slot.style.width).toBe("0px");
-});
-
-it("overlays before docking would rewrap the selected reading width", () => {
-  vi.mocked(getChatWidth).mockReturnValue("wide");
-  render(true);
-  expect(host.querySelector("aside")!.dataset.overlay).toBe("true");
-  expect((host.firstElementChild as HTMLElement).style.width).toBe("0px");
-  layoutWidth = 1800;
-  act(() => resize());
-  expect(host.querySelector("aside")!.dataset.overlay).toBeUndefined();
-  expect((host.firstElementChild as HTMLElement).style.width).toBe("384px");
-});
-
-it("uses the scaled layout width rather than the unscaled window width", () => {
-  layoutWidth = 1100;
-  render(true);
-  expect(host.querySelector("aside")!.dataset.overlay).toBe("true");
-  expect((host.firstElementChild as HTMLElement).style.width).toBe("0px");
+  expect(aside.dataset.overlay).toBe("true");
+  expect(slotWidth()).toBe("0px");
 });
 
 it("releases the dock when the surface's translate transition finishes", () => {
   render(true);
+  frames();
   render(false);
-  const slot = host.firstElementChild as HTMLElement;
-  expect(slot.style.width).toBe("384px");
+  expect(slotWidth()).toBe("0px");
   const event = new Event("transitionend", { bubbles: true });
   Object.defineProperty(event, "propertyName", { value: "translate" });
   act(() => host.querySelector("aside")!.dispatchEvent(event));
-  expect(slot.style.width).toBe("0px");
   expect(host.textContent).toBe("");
 });
 
-it("commits the hidden surface before opening and cancels a pending open on close", () => {
+it("commits the hidden surface before sliding it in and its dock at the same time", () => {
   render(false);
   render(true);
   expect(host.querySelector("aside")!.className).toContain("translate-x-full");
-  expect((host.firstElementChild as HTMLElement).style.width).toBe("384px");
-  act(() => vi.advanceTimersByTime(40));
+  expect(slotWidth()).toBe("0px");
+  frames();
   expect(host.querySelector("aside")!.className).toContain("translate-x-0");
+  expect(slotWidth()).toBe("384px");
   render(false);
   render(true);
   render(false);
   act(() => vi.advanceTimersByTime(200));
   expect(host.querySelector("aside")!.className).toContain("translate-x-full");
-  expect((host.firstElementChild as HTMLElement).style.width).toBe("0px");
+  expect(slotWidth()).toBe("0px");
 });

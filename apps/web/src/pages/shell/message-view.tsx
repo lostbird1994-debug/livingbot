@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@livingbot/chat-ui/web";
+import { ChatMarkdown, FigureView, LinkifiedText, withBlockMentions } from "@livingbot/chat-ui/web";
 import type { BotAvatarSet, LoginFieldInput, ThreadMessage } from "@livingbot/contracts";
 import type { ChildBotBlock, PeerExchange } from "@livingbot/core";
 import { isPeerReceiptBlocks, isSecretAskBlock, isToolActivityBlock } from "@livingbot/core";
@@ -93,6 +93,9 @@ export const MessageView = memo(function MessageView({
   onMarkUnread,
   markedUnread = false,
   onFeedback,
+  turnId,
+  canRetry = false,
+  onRetryTurn,
 }: {
   artifactTarget: ArtifactTarget;
   canAnswer: boolean;
@@ -134,6 +137,11 @@ export const MessageView = memo(function MessageView({
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   onFeedback: MessageFeedbackHandler;
+  /** The question that opened this turn; a shared snapshot covers it and everything after. */
+  turnId?: string;
+  /** Only the newest turn can be run again; history shows no retry button. */
+  canRetry?: boolean;
+  onRetryTurn?: (message: ThreadMessage) => void | Promise<void>;
 }) {
   const { t } = useLingui();
   const renderLocalFile = useCallback(
@@ -250,6 +258,9 @@ export const MessageView = memo(function MessageView({
       onMarkUnread={onMarkUnread}
       markedUnread={markedUnread}
       onFeedback={onFeedback}
+      turnId={turnId}
+      canRetry={canRetry}
+      onRetry={onRetryTurn}
     />
   );
   if (message.taskResult && message.botId) {
@@ -354,6 +365,15 @@ export const MessageView = memo(function MessageView({
                       key={i}
                       text={block.text}
                       live={isLive && block === visibleNarrationBlocks.at(-1)}
+                    />
+                  );
+                if (block.kind === "figure")
+                  return (
+                    <FigureView
+                      key={i}
+                      visual={{
+                        version: 1, kind: "figure", title: block.title, description: block.title, ref: block.ref,
+                      }}
                     />
                   );
                 if (block.kind === "steps") {
@@ -477,6 +497,15 @@ export const MessageView = memo(function MessageView({
                 key={i}
                 text={block.text}
                 live={isLive && block === visibleNarrationBlocks.at(-1)}
+              />
+            );
+          if (block.kind === "figure")
+            return (
+              <FigureView
+                key={i}
+                visual={{
+                  version: 1, kind: "figure", title: block.title, description: block.title, ref: block.ref,
+                }}
               />
             );
           if (block.kind === "steps" && shouldRenderToolCard(block, showToolActivity)) {

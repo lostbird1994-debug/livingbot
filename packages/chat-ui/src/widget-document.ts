@@ -8,6 +8,34 @@ export const WIDGET_CDNS = [
   "https://unpkg.com",
   "https://esm.sh",
 ] as const;
+/** The documented diagram ramps (9 hues x 7 levels) from the shared design guide. */
+const DIAGRAM_RAMPS = [
+  { name: "purple", levels: ["#EEEDFE", "#CECBF6", "#AFA9EC", "#7F77DD", "#534AB7", "#3C3489", "#26215C"] },
+  { name: "teal", levels: ["#E1F5EE", "#9FE1CB", "#5DCAA5", "#1D9E75", "#0F6E56", "#085041", "#04342C"] },
+  { name: "coral", levels: ["#FAECE7", "#F5C4B3", "#F0997B", "#D85A30", "#993C1D", "#712B13", "#4A1B0C"] },
+  { name: "pink", levels: ["#FBEAF0", "#F4C0D1", "#ED93B1", "#D4537E", "#993556", "#72243E", "#4B1528"] },
+  { name: "gray", levels: ["#F1EFE8", "#D3D1C7", "#B4B2A9", "#888780", "#5F5E5A", "#444441", "#2C2C2A"] },
+  { name: "blue", levels: ["#E6F1FB", "#B5D4F4", "#85B7EB", "#378ADD", "#185FA5", "#0C447C", "#042C53"] },
+  { name: "green", levels: ["#EAF3DE", "#C0DD97", "#97C459", "#639922", "#3B6D11", "#27500A", "#173404"] },
+  { name: "amber", levels: ["#FAEEDA", "#FAC775", "#EF9F27", "#BA7517", "#854F0B", "#633806", "#412402"] },
+  { name: "red", levels: ["#FCEBEB", "#F7C1C1", "#F09595", "#E24B4A", "#A32D2D", "#791F1F", "#501313"] },
+] as const;
+
+/**
+ * `class="node c-blue"` is how the shared guide writes a coloured node: 50 fill, 600 stroke and an
+ * 800 title on light, 800/200/100 on dark. Without these rules the shape keeps SVG's black default.
+ */
+function diagramClasses(scheme: "light" | "dark") {
+  return DIAGRAM_RAMPS.map(({ name, levels }) => {
+    const [fill, stroke, title] = scheme === "light"
+      ? [levels[0], levels[4], levels[5]]
+      : [levels[5], levels[1], levels[0]];
+    const subtitle = scheme === "light" ? levels[4] : levels[1];
+    return `.c-${name}{fill:${fill};stroke:${stroke}}.c-${name} .th,.c-${name} .t{fill:${title}}` +
+      `.c-${name} .ts{fill:${subtitle}}`;
+  }).join("");
+}
+
 export const WIDGET_CSP = `default-src 'none'; script-src 'unsafe-inline' ${WIDGET_CDNS.join(" ")}; style-src 'unsafe-inline' ${WIDGET_CDNS.join(" ")}; connect-src ${WIDGET_CDNS.join(" ")}; img-src data: blob:; font-src data: ${WIDGET_CDNS.join(" ")}; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
 const attr = (s: string) =>
   s.replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c]!);
@@ -191,7 +219,7 @@ export function widgetDocument(
     .map(([k, v]) => `--${k}:${v}`)
     .join(
       ";",
-    )}}*{box-sizing:border-box}html,body{margin:0;background:transparent;color:var(--color-text-primary);font:14px/1.6 var(--font-sans)}body{padding:8px}svg{max-width:100%;height:auto}button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--color-border-secondary);border-radius:8px;background:var(--color-background-primary);padding:.4rem .7rem}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--color-text-info);outline-offset:2px}.t,.th{font:14px var(--font-sans);fill:var(--color-text-primary)}.th{font-weight:500}.ts{font:12px var(--font-sans);fill:var(--color-text-secondary)}.box{fill:var(--color-background-secondary);stroke:var(--color-border-tertiary)}.arr{fill:none;stroke:var(--color-text-secondary);stroke-width:1.5}.leader{fill:none;stroke:var(--color-border-secondary);stroke-dasharray:4 4}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}`;
+    )}}*{box-sizing:border-box}html,body{margin:0;background:transparent;color:var(--color-text-primary);font:14px/1.6 var(--font-sans)}body{padding:8px}svg{max-width:100%;height:auto}button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--color-border-secondary);border-radius:8px;background:var(--color-background-primary);padding:.4rem .7rem}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--color-text-info);outline-offset:2px}.t,.th{font:14px var(--font-sans);fill:var(--color-text-primary)}.th{font-weight:500}.ts{font:12px var(--font-sans);fill:var(--color-text-secondary)}.box{fill:var(--color-background-secondary);stroke:var(--color-border-tertiary)}.arr{fill:none;stroke:var(--color-text-secondary);stroke-width:1.5}.leader{fill:none;stroke:var(--color-border-secondary);stroke-dasharray:4 4}.node{cursor:pointer}.node:hover>rect,.node:hover>circle,.node:hover>ellipse{stroke:var(--color-border-primary)}${diagramClasses(scheme)}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}`;
   // Scripts and event attributes do not run at all in streaming frames (sandbox has no allow-scripts).
   const bootstrap = `(${widgetBootstrap.toString()})(${JSON.stringify(channel)},${complete});`;
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="${attr(WIDGET_CSP)}"><style>${css}</style><script>${bootstrap}</script>${visual.code}`;

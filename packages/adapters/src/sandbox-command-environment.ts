@@ -1,4 +1,5 @@
 import type { CommandRequest } from "@livingbot/adapter-kit";
+import { macosSystemProxyEnv } from "./macos-system-proxy.js";
 
 /** Unsets win over both inherited and explicitly supplied values. */
 export function sandboxCommandEnvironment(
@@ -23,6 +24,9 @@ export function sandboxCommandArgv(request: CommandRequest): string[] {
   if (!request.unsetEnv?.length) return request.argv;
   return ["env", ...request.unsetEnv.flatMap((name) => ["-u", name]), "--", ...request.argv];
 }
+
+/** Proxy variable names that hostCommandEnvironment passes through, in uppercase. */
+const HOST_PROXY_ENV = new Set(["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY"]);
 
 /** What a shell, tools, and app launchers need. Case-insensitive for Windows and lowercase proxies. */
 const HOST_COMMAND_ENV = new Set(
@@ -91,6 +95,17 @@ export function hostCommandEnvironment(
   for (const [name, value] of Object.entries(inherited)) {
     const key = name.toUpperCase();
     if (HOST_COMMAND_ENV.has(key) || key.startsWith("LC_")) allowed[name] = value;
+  }
+  // When no proxy vars reached the process env (common when the desktop app is launched from the
+  // Dock rather than a terminal), fall back to the macOS system proxy configuration. This ensures
+  // bot shell commands can reach the internet even when the user's ~/.zshrc proxy settings were
+  // never loaded into this process.
+  const hasProxy = Object.keys(allowed).some((k) => HOST_PROXY_ENV.has(k.toUpperCase()));
+  if (!hasProxy) {
+    const systemProxy = macosSystemProxyEnv();
+    for (const [name, value] of Object.entries(systemProxy)) {
+      allowed[name] = value;
+    }
   }
   return sandboxCommandEnvironment(request, allowed);
 }

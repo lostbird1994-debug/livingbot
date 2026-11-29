@@ -317,6 +317,7 @@ it.each([true, false])(
     expect(openDocument).toHaveBeenCalledWith({
       kind: "artifact",
       artifactId: "md",
+      mimeType: "text/markdown",
       name: "report.md",
       target,
     });

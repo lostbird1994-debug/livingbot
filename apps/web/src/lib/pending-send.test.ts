@@ -36,6 +36,26 @@ describe("pendingSendsIn", () => {
     expect(pendingSendsIn([send({ status: "accepted" })], "bot-1", [])).toHaveLength(1);
   });
 
+  it.each(["sending", "failed", "accepted"] as const)(
+    "steps aside before the receipt when the authoritative user message arrives (%s)",
+    (status) => {
+      const pending = send({ status });
+      const messages = [{ id: "server-generated-id", role: "user", clientNonce: pending.nonce }];
+      expect(pendingSendsIn([pending], "bot-1", messages)).toEqual([]);
+      expect(shownSends([pending], messages)).toEqual([pending]);
+    },
+  );
+
+  it("does not merge identical text, another nonce, or a Bot reply with the same nonce", () => {
+    const pending = send();
+    const messages = [
+      { id: "other-send", role: "user", clientNonce: "nonce-2", text: pending.text },
+      { id: "bot-reply", role: "bot", clientNonce: pending.nonce },
+    ];
+    expect(pendingSendsIn([pending], "bot-1", messages)).toEqual([pending]);
+    expect(shownSends([pending], messages)).toEqual([]);
+  });
+
   it("keeps a failed send so it can be retried in place", () => {
     const failed = send({ status: "failed", error: "offline" });
     expect(pendingSendsIn([failed], "bot-1", [])).toEqual([failed]);

@@ -293,7 +293,12 @@ describe("projectMessages", () => {
         threadId: "t1",
         seq: 0,
         type: "thread.message.created",
-        payload: { messageId: "m1", role: "user", blocks: [{ kind: "text", text: "hi" }] },
+        payload: {
+          messageId: "m1",
+          role: "user",
+          clientNonce: "send-1",
+          blocks: [{ kind: "text", text: "hi" }],
+        },
         createdAt: "2026-01-01T00:00:00.000Z",
       },
       {
@@ -317,6 +322,7 @@ describe("projectMessages", () => {
     ]);
     expect(messages).toHaveLength(2);
     expect(messages[0]?.blocks[0]).toEqual({ kind: "text", text: "hi" });
+    expect(messages[0]?.clientNonce).toBe("send-1");
     expect(messages[1]?.blocks[0]).toEqual({ kind: "progress", text: "Lisbon" });
   });
 

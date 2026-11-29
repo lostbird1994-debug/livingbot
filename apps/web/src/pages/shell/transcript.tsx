@@ -99,6 +99,7 @@ export const Transcript = memo(function Transcript({
   onSpeak,
   onOpenComputer,
   onOpenImportSetup,
+  onRetryTurn,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   scrollRequest: { messageId: string; nonce: number; alignment?: "start" | "center" } | null;
@@ -153,6 +154,8 @@ export const Transcript = memo(function Transcript({
   onSpeak: (message: ThreadMessage) => void;
   onOpenComputer: (botId?: string) => void;
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
+  /** Runs the newest turn again; without it the newest reply offers no retry button. */
+  onRetryTurn?: (message: ThreadMessage) => void | Promise<void>;
 }) {
   const { t } = useLingui();
   const [atEnd, setAtEnd] = useState(true);
@@ -183,6 +186,27 @@ export const Transcript = memo(function Transcript({
     [messages],
   );
   const turns = useMemo(() => chatTurns(messages, previewMessageText), [messages]);
+  // A turn is the question that opened it plus every message until the next question.
+  const turnOf = useMemo(() => {
+    const map = new Map<string, string>();
+    let current: string | undefined;
+    for (const message of messages) {
+      if (message.role === "user") current = message.id;
+      if (current) map.set(message.id, current);
+    }
+    return map;
+  }, [messages]);
+  // Only the newest reply can be run again; an older one is history behind a newer question.
+  const retryableMessageId = useMemo(() => {
+    const lastReply = [...messages]
+      .reverse()
+      .find((message) => message.role === "bot" && !message.id.startsWith("progress:"));
+    if (!lastReply) return undefined;
+    const answeredLater = messages.some(
+      (message) => message.role === "user" && message.seq > lastReply.seq,
+    );
+    return answeredLater ? undefined : lastReply.id;
+  }, [messages]);
   const turnRail = useTurnRailPreference();
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const committedMentions = useRef(new Map<string, ChildBotBlock[]>());
@@ -608,7 +632,13 @@ export const Transcript = memo(function Transcript({
         ).map((item, index) => {
           if (item.kind === "pending") {
             return (
-              <PendingMessage key={item.send.nonce} send={item.send} onRetry={onRetryPendingSend} />
+              <PendingMessage
+                key={item.send.nonce}
+                send={item.send}
+                onRetry={onRetryPendingSend}
+                replyAuthor={item.send.replyPreview?.botId ? peerBot(item.send.replyPreview.botId)?.name ?? memberName?.(item.send.replyPreview.botId) : undefined}
+                onJumpToMessage={jumpToMessage}
+              />
             );
           }
           if (item.kind === "voiceChat") {
@@ -649,6 +679,7 @@ export const Transcript = memo(function Transcript({
               <div
                 data-message-id={message.id}
                 data-turn-anchor={message.role === "user" && !peerReceipt ? message.id : undefined}
+                data-turn-of={turnOf.get(message.id)}
                 className={
                   peerReceipt
                     ? "relative py-0.5"
@@ -718,6 +749,9 @@ export const Transcript = memo(function Transcript({
                       onReply={onReply}
                       onMarkUnread={onMarkUnread}
                       onFeedback={onFeedback}
+                      turnId={turnOf.get(message.id)}
+                      canRetry={message.id === retryableMessageId && Boolean(onRetryTurn)}
+                      onRetryTurn={onRetryTurn}
                     />
                   </div>
                 </div>

@@ -20,12 +20,18 @@ export function useTranscriptResize(
     };
     let measure = contentWidth();
     let height = element.clientHeight;
-    let anchor: { row: HTMLElement; top: number } | undefined;
+    let anchor: { row: HTMLElement; offset: number } | undefined;
+    // New text can land in a second layout pass at this width, so the row is held over a
+    // few frames. While it is held, the anchor is fixed: a scroll we caused is not the
+    // reader moving, and a real gesture cancels the hold instead.
+    let settling = false;
+    let frame = 0;
 
     const remember = () => {
       // Layout can emit a scroll before ResizeObserver runs. Keep the old anchor
       // until the new width has been compensated.
       if (element.clientWidth !== width || contentWidth() !== measure) return;
+      if (settling) return;
       const top = element.getBoundingClientRect().top;
       const rows = element.querySelectorAll<HTMLElement>(
         "[data-message-id], [data-testid=time-separator]",
@@ -39,7 +45,42 @@ export function useTranscriptResize(
         else end = middle;
       }
       const row = rows[start];
-      anchor = row ? { row, top: row.getBoundingClientRect().top - top } : undefined;
+      // The row's offset inside the viewport, which the compensation restores.
+      anchor = row ? { row, offset: row.getBoundingClientRect().top - top } : undefined;
+    };
+
+    const correct = () => {
+      if (jumpScrolling.current || !anchor || !element.contains(anchor.row)) return;
+      const drift =
+        anchor.row.getBoundingClientRect().top -
+        element.getBoundingClientRect().top -
+        anchor.offset;
+      if (Math.abs(drift) >= 0.5) element.scrollTop += drift;
+    };
+
+    // A gesture means the reader has taken the viewport back; stop holding the old row.
+    const release = () => {
+      if (!settling) return;
+      settling = false;
+      cancelAnimationFrame(frame);
+      frame = 0;
+    };
+
+    const hold = (passes: number) => {
+      settling = true;
+      cancelAnimationFrame(frame);
+      let left = passes;
+      const step = () => {
+        correct();
+        if (left-- > 0) {
+          frame = requestAnimationFrame(step);
+          return;
+        }
+        settling = false;
+        frame = 0;
+        remember();
+      };
+      frame = requestAnimationFrame(step);
     };
 
     const observer = new ResizeObserver(() => {
@@ -48,16 +89,20 @@ export function useTranscriptResize(
         measure = contentWidth();
         height = element.clientHeight;
         if (!jumpScrolling.current) {
-          if (anchor && element.contains(anchor.row)) {
-            element.scrollTop +=
-              anchor.row.getBoundingClientRect().top -
-              element.getBoundingClientRect().top -
-              anchor.top;
-          }
           // Reflow is not a new reply. Keep the visible content still even if
           // the reader was at the tail before the width changed.
           if (element.scrollHeight - element.scrollTop - element.clientHeight > 1)
             following.current = false;
+          if (anchor) {
+            // Correct before this frame paints, then keep holding while later layout
+            // passes land at the new width.
+            correct();
+            hold(3);
+          } else {
+            // The first observation only learns where the reader is.
+            remember();
+          }
+          return;
         }
       } else if (element.clientHeight !== height) {
         height = element.clientHeight;
@@ -73,12 +118,17 @@ export function useTranscriptResize(
     });
     remember();
     element.addEventListener("scroll", remember, { passive: true });
+    for (const gesture of ["pointerdown", "wheel", "touchstart", "keydown"])
+      element.addEventListener(gesture, release, { passive: true });
     // The turn margin changes padding from its parent's ResizeObserver. Watch
     // the content box too, including a second reflow at the same viewport width.
     observer.observe(element, { box: "content-box" });
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       element.removeEventListener("scroll", remember);
+      for (const gesture of ["pointerdown", "wheel", "touchstart", "keydown"])
+        element.removeEventListener(gesture, release);
     };
   }, [scrollRef, following, jumpScrolling]);
 }

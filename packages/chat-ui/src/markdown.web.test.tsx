@@ -810,7 +810,7 @@ describe("web markdown code copy", () => {
           ...defaultMarkdownCopy,
           copyCode: "Copiar código",
           copyRows: "Copiar filas",
-          rowRange: (from, to, total) => `${from} a ${to} de ${total} filas`,
+          rowCount: (count) => `${count} filas`,
         }}
       >
         <ChatMarkdown>{markdown}</ChatMarkdown>
@@ -818,7 +818,9 @@ describe("web markdown code copy", () => {
     );
     expect(html).toContain('aria-label="Copiar código"');
     expect(html).toContain('aria-label="Copiar filas"');
-    expect(html).toContain("1 a 10 de 12 filas");
+    // Every row renders at once; the footer only reports the total.
+    expect(html.match(/<tr/g)).toHaveLength(13);
+    expect(html).toContain("12 filas");
   });
 });
 

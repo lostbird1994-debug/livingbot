@@ -1,8 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
-import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { getChatWidth, subscribeReadingPrefs } from "../lib/reading-prefs";
-import { CHAT_WIDTH_MEASURE } from "../lib/transcript-layout";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBotsSidebarWidth } from "./shell/sidebar-layout";
 
 const STORAGE_KEY = "rakazo:right-panel-width";
@@ -41,25 +39,25 @@ function readPreferredWidth() {
 export function ResizableSidePanel({
   open,
   panel,
+  fullscreen = false,
   children,
 }: {
   open: boolean;
   panel: string;
+  /** Takes the whole workspace beside the leading rail, leaving the chat behind it. */
+  fullscreen?: boolean;
   children: ReactNode;
 }) {
   const reservedLeadingPx = useBotsSidebarWidth();
-  const chatWidth = useSyncExternalStore(subscribeReadingPrefs, getChatWidth, getChatWidth);
   const [preferredWidth, setPreferredWidth] = useState(readPreferredWidth);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const slotRef = useRef<HTMLDivElement>(null);
   const maxWidth = maximumWidth(reservedLeadingPx, viewportWidth);
   const drag = useRef<{ x: number; width: number; direction: number } | null>(null);
   const width = Math.max(MIN_WIDTH, Math.min(maxWidth, preferredWidth));
-  // Keep the selected reading measure, both gutters, and the turn strip beside it.
-  // On smaller windows the panel slides over the chat instead of rewrapping it.
-  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  const readingWidth = Number.parseFloat(CHAT_WIDTH_MEASURE[chatWidth]) * rem + 2 * rem + 25;
-  const overlay = viewportWidth - reservedLeadingPx - width < readingWidth;
+  // The panel docks beside the chat and narrows it. Only a window too small to keep
+  // the chat at its minimum width lets the surface float over the conversation.
+  const floats = !fullscreen && viewportWidth - reservedLeadingPx - MIN_WIDTH < MIN_CHAT_WIDTH;
   const resizable = viewportWidth - reservedLeadingPx >= MIN_CHAT_WIDTH + MIN_WIDTH;
   const [present, setPresent] = useState(open);
   const [shown, setShown] = useState(open);
@@ -119,17 +117,19 @@ export function ResizableSidePanel({
 
   return (
     <>
-      {/* Keep the dock until its surface has finished sliding out. */}
+      {/* The dock takes its width in the same frame the surface starts sliding: the chat is
+          re-wrapped once, and the space it gives up is exactly the space being filled. */}
       <div
         ref={slotRef}
         aria-hidden="true"
         className="hidden shrink-0 md:block"
-        style={{ width: present && !overlay ? width : 0 }}
+        style={{ width: shown && !fullscreen && !floats ? width : 0 }}
       />
       <aside
         data-testid="side-panel"
         data-panel={panel}
-        data-overlay={overlay || undefined}
+        data-overlay={floats || undefined}
+        data-fullscreen={fullscreen || undefined}
         aria-hidden={!open}
         inert={!open}
         onTransitionEnd={(event) => {
@@ -140,8 +140,12 @@ export function ResizableSidePanel({
           )
             setPresent(false);
         }}
-        style={{ "--panel-width": `${width}px` } as CSSProperties}
-        className={`absolute inset-y-0 end-0 z-20 flex min-h-0 w-full max-w-[384px] flex-col overflow-hidden border-s border-sidebar-border bg-background transition-transform ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none md:w-(--panel-width) md:max-w-none ${shown ? "translate-x-0 duration-200" : "pointer-events-none translate-x-full duration-160 rtl:-translate-x-full"}`}
+        style={
+          {
+            "--panel-width": fullscreen ? `calc(100% - ${reservedLeadingPx}px)` : `${width}px`,
+          } as CSSProperties
+        }
+        className={`app-no-drag absolute inset-y-0 end-0 z-20 flex min-h-0 w-full max-w-[384px] flex-col overflow-hidden border-s border-sidebar-border bg-background transition-transform ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none md:w-(--panel-width) md:max-w-none ${shown ? "translate-x-0 duration-200" : "pointer-events-none translate-x-full duration-160 rtl:-translate-x-full"}`}
       >
         {open ? (
           <hr
@@ -151,7 +155,7 @@ export function ResizableSidePanel({
             aria-valuemin={MIN_WIDTH}
             aria-valuemax={maxWidth}
             aria-valuenow={Math.round(width)}
-            className={`absolute inset-y-0 start-0 z-30 m-0 hidden h-full w-2 touch-none cursor-col-resize border-0 bg-transparent hover:bg-border focus-visible:bg-border focus-visible:outline-none ${resizable ? "md:block" : ""}`}
+            className={`absolute inset-y-0 start-0 z-30 m-0 hidden h-full w-2 touch-none cursor-col-resize border-0 bg-transparent hover:bg-border focus-visible:bg-border focus-visible:outline-none ${resizable && !fullscreen ? "md:block" : ""}`}
             onPointerDown={(event) => {
               if (event.button !== 0) return;
               event.preventDefault();

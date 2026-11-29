@@ -1045,6 +1045,7 @@ export async function sendThreadMessage(
               messageId: message.id,
               seq: message.seq,
               role: "user",
+              clientNonce: input.clientNonce,
               blocks,
               callId,
               runIds: answered.map((run) => run.id),
@@ -1082,6 +1083,7 @@ export async function sendThreadMessage(
               messageId: message.id,
               seq: message.seq,
               role: "user",
+              clientNonce: input.clientNonce,
               blocks,
               callId,
               replyToMessageId,
@@ -1144,6 +1146,7 @@ export async function sendThreadMessage(
             messageId: message.id,
             seq: message.seq,
             role: "user",
+            clientNonce: input.clientNonce,
             blocks,
             callId,
             runIds: [run.id],
@@ -1341,6 +1344,7 @@ export async function sendThreadMessage(
           messageId: message.id,
           seq: message.seq,
           role: "user",
+          clientNonce: input.clientNonce,
           blocks,
           callId,
           runIds: runs.map((run) => run.id),
@@ -1379,6 +1383,143 @@ export async function sendThreadMessage(
   }
   await enqueueRunsNeedingContinue(deps.jobs, [...committed.routineRuns, ...committed.runs]);
   return sendResult(committed.message, committed.runs);
+}
+
+/**
+ * Runs the newest turn again: the bot messages it produced are removed and the question that
+ * opened it runs once more with the model and connections the first attempt used. Any turn but
+ * the latest, and any turn still working, is refused so nothing a reader already sees shifts.
+ */
+export async function retryThreadTurn(
+  deps: {
+    prisma: PrismaClient;
+    events: ThreadEvents;
+    jobs: JobPublisher;
+  },
+  actor: Actor,
+  target: Extract<ThreadTarget, { kind: "bot" }>,
+  input: { messageId: string },
+) {
+  const committed = await withSerializableRetry(() =>
+    deps.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+      const source = await tx.message.findFirst({
+        where: { id: input.messageId, threadId: target.threadId },
+        select: { id: true, seq: true, role: true, blocks: true },
+      });
+      if (!source) throw new ORPCError("NOT_FOUND", { message: "找不到这条消息" });
+      // The button sits on a reply, but a turn is defined by the question that opened it.
+      const question =
+        source.role === "user"
+          ? source
+          : await tx.message.findFirst({
+              where: { threadId: target.threadId, role: "user", seq: { lte: source.seq } },
+              orderBy: { seq: "desc" },
+              select: { id: true, seq: true, role: true, blocks: true },
+            });
+      if (!question || question.role !== "user")
+        throw new ORPCError("BAD_REQUEST", { message: "这一轮没有可以重试的提问" });
+      const newer = await tx.message.findFirst({
+        where: { threadId: target.threadId, role: "user", seq: { gt: question.seq } },
+        select: { id: true },
+      });
+      if (newer) throw new ORPCError("CONFLICT", { message: "只能重试最新一轮对话" });
+      const active = await tx.run.findFirst({
+        where: { threadId: target.threadId, status: { in: [...ACTIVE_RUN_STATUSES] } },
+        select: { id: true },
+      });
+      if (active) throw new ORPCError("CONFLICT", { message: "本轮还在生成，请先停止再重试" });
+      const previous = await tx.run.findFirst({
+        where: { threadId: target.threadId, botId: target.botId, sourceMessageId: question.id },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: {
+          id: true,
+          taskId: true,
+          modelProvider: true,
+          modelId: true,
+          thinkingLevel: true,
+          modelPinned: true,
+          connectorScope: true,
+        },
+      });
+      if (!previous) throw new ORPCError("BAD_REQUEST", { message: "这一轮没有可以重试的回答" });
+      const previousTask = await tx.task.findUnique({
+        where: { id: previous.taskId },
+        select: { prompt: true },
+      });
+      if (!previousTask) throw new ORPCError("BAD_REQUEST", { message: "这一轮没有可以重试的回答" });
+
+      // Everything the turn already said goes away; the question itself stays as it was sent.
+      await tx.message.deleteMany({
+        where: { threadId: target.threadId, role: "bot", seq: { gt: question.seq } },
+      });
+      const task = await tx.task.create({
+        data: {
+          spaceId: actor.spaceId,
+          botId: target.botId,
+          threadId: target.threadId,
+          userId: actor.userId,
+          prompt: previousTask.prompt,
+          status: "queued",
+        },
+      });
+      const run = await tx.run.create({
+        data: {
+          spaceId: actor.spaceId,
+          botId: target.botId,
+          threadId: target.threadId,
+          taskId: task.id,
+          userId: actor.userId,
+          status: "queued",
+          trigger: "user",
+          clientNonce: `retry:${question.id}:${crypto.randomUUID()}`,
+          sourceMessageId: question.id,
+          connectorScope: previous.connectorScope,
+          modelProvider: previous.modelProvider,
+          modelId: previous.modelId,
+          thinkingLevel: previous.thinkingLevel,
+          modelPinned: previous.modelPinned,
+        },
+      });
+      await tx.message.update({ where: { id: question.id }, data: { runId: run.id } });
+      if (target.taskSessionId)
+        await tx.botTaskSession.update({
+          where: { id: target.taskSessionId },
+          data: { updatedAt: new Date() },
+        });
+      await cancelSupersededQueuedRuns(tx, {
+        threadId: target.threadId,
+        botIds: [target.botId],
+        keepRunIds: [run.id],
+      });
+      // Readers drop everything after the question, then keep the question as it is.
+      const event = await appendEventInTransaction(tx, {
+        spaceId: actor.spaceId,
+        threadId: target.threadId,
+        botId: target.botId,
+        type: "thread.message.updated",
+        runId: run.id,
+        payload: {
+          messageId: question.id,
+          role: "user",
+          blocks: question.blocks,
+          retryFromSeq: question.seq,
+        },
+      });
+      return {
+        run: { id: run.id, status: run.status },
+        messageId: question.id,
+        seq: question.seq,
+        eventSeq: event.seq,
+      };
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
+  await deps.events.notify(target.threadId, committed.eventSeq).catch((error) => {
+    // Subscribers catch up from the durable event cursor after a missed realtime wake.
+    getLogger().error("thread retry realtime notification", error);
+  });
+  await enqueueRunsNeedingContinue(deps.jobs, [committed.run]);
+  return { runId: committed.run.id, messageId: committed.messageId, seq: committed.seq };
 }
 
 export async function stopThreadRuns(

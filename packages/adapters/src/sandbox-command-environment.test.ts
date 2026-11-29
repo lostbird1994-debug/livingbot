@@ -1,6 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it, vi } from "vitest";
-import { sandboxCommandArgv, sandboxCommandEnvironment } from "./sandbox-command-environment.js";
+import { resetMacosSystemProxyCache } from "./macos-system-proxy.js";
+import {
+  hostCommandEnvironment,
+  sandboxCommandArgv,
+  sandboxCommandEnvironment,
+} from "./sandbox-command-environment.js";
 
 describe("sandbox command environment", () => {
   it("removes inherited and request values without mutating either input", () => {
@@ -47,5 +52,49 @@ describe("sandbox command environment", () => {
     expect(result.status).toBe(0);
     expect(result.stdout.length + result.stderr.length).toBe(0);
     expect(sandboxCommandArgv({ argv: ["ls"], unsetEnv: [] })).toEqual(["ls"]);
+  });
+});
+
+describe("hostCommandEnvironment", () => {
+  it("passes through proxy vars from inherited env", () => {
+    const env = hostCommandEnvironment(
+      { env: {}, unsetEnv: [] },
+      { HTTPS_PROXY: "http://proxy.example.com:8080", PATH: "/usr/bin" },
+    );
+    expect(env["HTTPS_PROXY"]).toBe("http://proxy.example.com:8080");
+  });
+
+  it("strips backend-internal vars from inherited env", () => {
+    const env = hostCommandEnvironment(
+      { env: {}, unsetEnv: [] },
+      {
+        PATH: "/usr/bin",
+        NODE_ENV: "production",
+        OPENROUTER_API_KEY: "sk-secret",
+        DATABASE_URL: "postgres://...",
+      },
+    );
+    expect(env["PATH"]).toBe("/usr/bin");
+    expect(env["NODE_ENV"]).toBeUndefined();
+    expect(env["OPENROUTER_API_KEY"]).toBeUndefined();
+    expect(env["DATABASE_URL"]).toBeUndefined();
+  });
+
+  it("does not call system proxy when inherited env already has a proxy var", () => {
+    resetMacosSystemProxyCache();
+    // Providing HTTPS_PROXY means the fallback should be skipped entirely.
+    const env = hostCommandEnvironment(
+      { env: {}, unsetEnv: [] },
+      { HTTPS_PROXY: "http://inherited.example.com:3128", PATH: "/usr/bin" },
+    );
+    expect(env["HTTPS_PROXY"]).toBe("http://inherited.example.com:3128");
+  });
+
+  it("does not throw on non-macOS (system proxy returns empty)", () => {
+    resetMacosSystemProxyCache();
+    // On Linux the system proxy helper returns {}; hostCommandEnvironment must still work.
+    expect(() =>
+      hostCommandEnvironment({ env: {}, unsetEnv: [] }, { PATH: "/usr/bin" }),
+    ).not.toThrow();
   });
 });

@@ -44,6 +44,7 @@ import {
   markThreadRead,
   markThreadUnreadFrom,
   resolveThreadTarget,
+  retryThreadTurn,
   sendTargetBotIds,
   sendThreadMessage,
   setThreadUnreadState,
@@ -422,6 +423,12 @@ export function threadsRoutes(ctx: RouterContext) {
         // before the thread is released.
         const stopped = await stopThreadRuns(deps, context.actor, target);
         return { ok: true as const, ...stopped };
+      }),
+      retry: authed.threads.retry.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        if (target.kind !== "bot")
+          throw new ORPCError("BAD_REQUEST", { message: "Only a bot conversation can retry a turn." });
+        return retryThreadTurn(deps, context.actor, target, input);
       }),
       clear: authed.threads.clear.handler(async ({ context, input }) => {
         if (input.taskSessionId)

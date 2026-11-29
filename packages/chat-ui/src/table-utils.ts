@@ -31,8 +31,6 @@ export type ExtractedTable = {
 
 export type TableSortDirection = "asc" | "desc";
 
-export const TABLE_PAGE_SIZE = 10;
-
 /** First tr's header cells become columns; later trs become rows. */
 export function extractTable(node: HastNode | undefined): ExtractedTable | null {
   if (!node) return null;

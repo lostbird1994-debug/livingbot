@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isSevereBacklog,
+  revealIntervalMs,
   STREAM_PACING,
   StreamPacingPolicy,
   shouldEnterCatchUp,
@@ -105,5 +106,24 @@ describe("StreamPacingPolicy", () => {
 
     expect(subject.currentMode).toBe("smooth");
     expect(subject.decide({ queued: 200, oldestAgeMs: 10 }, now + 10).mode).toBe("catchup");
+  });
+});
+
+describe("revealIntervalMs", () => {
+  it("keeps the full cadence only while a commit still fits a frame", () => {
+    expect(revealIntervalMs(0)).toBeCloseTo(1000 / 30);
+    expect(revealIntervalMs(STREAM_PACING.fullCadenceBelowChars)).toBeCloseTo(1000 / 30);
+    expect(revealIntervalMs(STREAM_PACING.fullCadenceBelowChars + 1)).toBeCloseTo(1000 / 20);
+  });
+
+  it("gives a longer reply fewer commits, never more", () => {
+    const intervals = [0, 3_000, 10_000, 20_000, 60_000].map((length) =>
+      revealIntervalMs(length),
+    );
+    for (let i = 1; i < intervals.length; i++) {
+      expect(intervals[i]!).toBeGreaterThanOrEqual(intervals[i - 1]!);
+    }
+    // A 12 KB reply parses in about 24 ms: more than 20 commits a second cannot fit.
+    expect(revealIntervalMs(12_000)).toBeGreaterThanOrEqual(24);
   });
 });

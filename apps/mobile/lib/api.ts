@@ -1760,9 +1760,18 @@ export function applyMobileThreadEvent(
     };
   }
   if (event.type === "thread.message.created" || event.type === "thread.message.updated") {
-    const { remaining } = takeLiveMessage(prev.messages, progressMessageId(event));
+    // A retried turn dropped everything it said before this event; only its question remains.
+    const retryFromSeq =
+      typeof event.payload?.retryFromSeq === "number" ? event.payload.retryFromSeq : undefined;
+    const visible =
+      retryFromSeq === undefined
+        ? prev.messages
+        : prev.messages.filter(
+            (message) => typeof message.seq !== "number" || message.seq <= retryFromSeq,
+          );
+    const { remaining } = takeLiveMessage(visible, progressMessageId(event));
     const id = String(event.payload?.messageId ?? event.id ?? `msg:${event.seq ?? 0}`);
-    const known = prev.messages.find((message) => message.id === id);
+    const known = visible.find((message) => message.id === id);
     const seq = typeof event.payload?.seq === "number" ? event.payload.seq : known?.seq;
     const next: MobileMessage = {
       id,

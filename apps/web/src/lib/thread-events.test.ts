@@ -31,6 +31,25 @@ import {
 } from "./thread-events.js";
 
 describe("thread event reduction", () => {
+  it("keeps the send nonce on a live user message and its later updates", () => {
+    const created = reduceThreadSnapshot(snapshot([]), event({
+      type: "thread.message.created",
+      seq: 4,
+      payload: {
+        messageId: "server-id", role: "user", clientNonce: "early-send",
+        blocks: [{ kind: "text", text: "hello" }],
+      },
+    }));
+    expect(created?.messages[0]?.clientNonce).toBe("early-send");
+    const updated = reduceThreadSnapshot(created, event({
+      type: "thread.message.updated",
+      seq: 5,
+      payload: {
+        messageId: "server-id", role: "user", blocks: [{ kind: "text", text: "hello" }],
+      },
+    }));
+    expect(updated?.messages[0]?.clientNonce).toBe("early-send");
+  });
   it("places a restored local reply fragment by transcript time after its interruption", () => {
     const initial = snapshot([
       { ...message("before", [{ kind: "text", text: "Before" }], 1), createdAt: "2026-01-01T00:00:01.000Z" },
@@ -121,6 +140,32 @@ describe("thread event reduction", () => {
       replyToMessageId: "message-1",
     });
     expect(next?.cursor).toBe(4);
+  });
+
+  it("drops a retried turn's replies and keeps its question", () => {
+    const initial = snapshot([
+      { ...message("question", [{ kind: "text", text: "第一轮的问题" }], 2), role: "user" },
+      message("reply-1", [{ kind: "text", text: "旧回答" }], 3),
+      message("reply-2", [{ kind: "text", text: "旧结论" }], 4),
+    ]);
+
+    const next = reduceThreadSnapshot(
+      initial,
+      event({
+        type: "thread.message.updated",
+        seq: 6,
+        payload: {
+          messageId: "question",
+          role: "user",
+          blocks: [{ kind: "text", text: "第一轮的问题" }],
+          retryFromSeq: 2,
+        },
+      }),
+    );
+
+    expect(next?.messages.map((entry) => entry.id)).toEqual(["question"]);
+    expect(next?.messages[0]).toMatchObject({ seq: 2, role: "user" });
+    expect(next?.cursor).toBe(6);
   });
 
   it("appends a quoted reply carrying its excerpt", () => {

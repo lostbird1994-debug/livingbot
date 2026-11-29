@@ -50,6 +50,8 @@ export function InlineVisualNativeView({
   const Widget = useContext(InlineWidgetContext);
   const [step, setStep] = useState(0);
   const scheme = appearanceColorScheme(colorScheme);
+  // A referenced figure is stored on the desktop/workbench host; mobile shows the portable text.
+  if (visual.kind === "figure") return fallback;
   if (visual.kind === "widget")
     return Widget ? (
       <Widget

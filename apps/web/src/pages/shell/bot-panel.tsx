@@ -1,5 +1,3 @@
-import { ExclusiveSkills } from "./skill-document";
-import { NativeAdvancedSettings } from "../NativeSystemSettings";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   AgentSkillCatalogEntry,
@@ -54,9 +52,12 @@ import { thinkingLevelLabel } from "../../lib/model-catalog";
 import { lazyComponent } from "../../lib/preload-recovery";
 import { useSpaceQueries } from "../../lib/query";
 import { errorText } from "../../lib/user-error";
+import { NativeAdvancedSettings } from "../NativeSystemSettings";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BiliWhaleSection } from "./bili-whale-panel";
 import { ChatModelPicker } from "./chat-model-picker";
+import { panelBar } from "./panel-bar";
+import { ExclusiveSkills } from "./skill-document";
 
 const ScratchpadSection = lazyComponent(() =>
   import("../ScratchpadSection").then((module) => module.ScratchpadSection),
@@ -130,6 +131,7 @@ export function BotSettings({
   onClose,
   page,
   onOpenSettings,
+  showTabs = true,
 }: {
   bot: Bot;
   spaceName?: string;
@@ -144,6 +146,8 @@ export function BotSettings({
   page?: BotSettingsPage;
   /** Puts the dialog one click away at the top of Advanced. */
   onOpenSettings?: () => void;
+  /** False when the panel's own tab strip already names this section. */
+  showTabs?: boolean;
   /** Unused: the skill sections read and save the shared cached skill list. */
   onSkillsChange?: (skills: AgentSkillCatalogEntry[]) => void;
   memoryProviderConfigured: boolean;
@@ -585,24 +589,32 @@ export function BotSettings({
   );
 
   const descriptionInput = (
-      <Textarea
-        id={`${ids}-description`}
-        aria-label={t`How other bots see it`}
-        value={description}
-        maxLength={BOT_DESCRIPTION_MAX_LENGTH}
-        onChange={(event) => setDescription(event.target.value)}
-        onBlur={() => void enqueueSave()}
-        placeholder={t`What this bot is for`}
-        rows={2}
-        className="min-h-16 resize-none field-sizing-content"
-      />
+    <Textarea
+      id={`${ids}-description`}
+      aria-label={t`How other bots see it`}
+      value={description}
+      maxLength={BOT_DESCRIPTION_MAX_LENGTH}
+      onChange={(event) => setDescription(event.target.value)}
+      onBlur={() => void enqueueSave()}
+      placeholder={t`What this bot is for`}
+      rows={2}
+      className="min-h-16 resize-none field-sizing-content"
+    />
   );
-  const descriptionField = <SettingsGroup label={t`How other bots see it`} plain>{descriptionInput}</SettingsGroup>;
+  const descriptionField = (
+    <SettingsGroup label={t`How other bots see it`} plain>
+      {descriptionInput}
+    </SettingsGroup>
+  );
 
   const modelSection = localConnected() ? (
     <SettingsGroup label={t`Model`} plain>
       <p className="text-sm text-muted-foreground">使用全局模型与思考设置。</p>
-      {onOpenConnections && <Button variant="outline" onClick={onOpenConnections}>修改全局模型</Button>}
+      {onOpenConnections && (
+        <Button variant="outline" onClick={onOpenConnections}>
+          修改全局模型
+        </Button>
+      )}
     </SettingsGroup>
   ) : (
     <div ref={modelRef}>
@@ -690,7 +702,6 @@ export function BotSettings({
       </div>
     </div>
   ) : null;
-
 
   const notifyRow = (
     <label
@@ -950,30 +961,38 @@ export function BotSettings({
   return (
     <div data-testid="bot-settings">
       <Tabs value={tab} onValueChange={(next) => onTabChange?.(next as BotPanelTab)}>
-        <div className="sticky top-0 z-10 -mx-5 border-b border-border/60 bg-background px-5 pb-3 pt-2">
-          <span aria-hidden="true" className="absolute inset-x-0 bottom-full h-5 bg-background" />
-          {profileHeader}
-          <TabsList className="w-full flex-wrap rounded-xl bg-muted/60 p-1 [&>button]:transition-none">
-            <TabsTrigger value="computer" data-testid="bot-panel-tab-computer">
-              <Trans>Workspace files</Trans>
-            </TabsTrigger>
-            <TabsTrigger value="loaded" data-testid="bot-panel-tab-loaded">
-              <Trans>Context</Trans>
-            </TabsTrigger>
-            {localConnected() && <TabsTrigger value="skills" data-testid="bot-panel-tab-skills">专属技能</TabsTrigger>}
-            <TabsTrigger value="routines" data-testid="bot-panel-tab-routines">
-              <Trans>Task list</Trans>
-            </TabsTrigger>
-            <TabsTrigger value="settings" data-testid="bot-panel-tab-settings">
-              设置
-            </TabsTrigger>
-            {hasWhale ? (
-              <TabsTrigger value="whale" data-testid="bot-panel-tab-whale">
-                <Trans>养鱼</Trans>
+        {showTabs ? (
+          <div
+            className={`sticky top-0 z-10 -mx-5 border-b border-border/60 bg-background px-4 ${panelBar}`}
+          >
+            <span aria-hidden="true" className="absolute inset-x-0 bottom-full h-5 bg-background" />
+            {/* Six short labels and two controls share one row, so the row never scrolls sideways. */}
+            <TabsList className="min-w-0 flex-1 flex-nowrap justify-start gap-0.5 overflow-x-auto rounded-lg bg-muted/60 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:flex-none [&>button]:px-1.5 [&>button]:text-[13px] [&>button]:transition-none">
+              <TabsTrigger value="computer" data-testid="bot-panel-tab-computer">
+                文件
               </TabsTrigger>
-            ) : null}
-          </TabsList>
-        </div>
+              <TabsTrigger value="loaded" data-testid="bot-panel-tab-loaded">
+                上下文
+              </TabsTrigger>
+              {localConnected() && (
+                <TabsTrigger value="skills" data-testid="bot-panel-tab-skills">
+                  技能
+                </TabsTrigger>
+              )}
+              <TabsTrigger value="routines" data-testid="bot-panel-tab-routines">
+                任务
+              </TabsTrigger>
+              <TabsTrigger value="settings" data-testid="bot-panel-tab-settings">
+                设置
+              </TabsTrigger>
+              {hasWhale ? (
+                <TabsTrigger value="whale" data-testid="bot-panel-tab-whale">
+                  养鱼
+                </TabsTrigger>
+              ) : null}
+            </TabsList>
+          </div>
+        ) : null}
         <TabsContent value="computer" className="pt-4">
           {computer}
         </TabsContent>
@@ -989,7 +1008,11 @@ export function BotSettings({
             </div>
           ) : null}
         </TabsContent>
-        {localConnected() && tab === "skills" && <TabsContent value="skills" className="pt-4"><ExclusiveSkills key={bot.id} botId={bot.id} /></TabsContent>}
+        {localConnected() && tab === "skills" && (
+          <TabsContent value="skills" className="pt-4">
+            <ExclusiveSkills key={bot.id} botId={bot.id} />
+          </TabsContent>
+        )}
         <TabsContent value="loaded" className="pt-4" keepMounted>
           {loadedOpened ? (
             <ErrorBoundary fallback={<SectionLoadFailed />}>
@@ -1014,6 +1037,7 @@ export function BotSettings({
         {/* Keep editable drafts when switching between the bot's tabs. */}
         <TabsContent value="settings" keepMounted data-testid="bot-settings-advanced">
           <div className="space-y-5 pt-5 [&>[data-slot=disclosure]]:border-t [&>[data-slot=disclosure]]:border-border/60 [&>[data-slot=disclosure]]:pt-4">
+            {profileHeader}
             {onOpenSettings ? (
               <Button
                 variant="ghost"
@@ -1033,7 +1057,9 @@ export function BotSettings({
             {permissionsSection}
             {appearanceSection}
             {dataSection}
-            {localConnected() && tab === "settings" && <NativeAdvancedSettings key={bot.id} botId={bot.id} />}
+            {localConnected() && tab === "settings" && (
+              <NativeAdvancedSettings key={bot.id} botId={bot.id} />
+            )}
           </div>
           {saveButton}
         </TabsContent>

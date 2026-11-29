@@ -333,6 +333,89 @@ it("stops showing the bubble once the accepted message is in the transcript", as
   expect(latest.pendingSends).toEqual([]);
 });
 
+it("captures the quoted parent before the draft is cleared and retains it on failure", async () => {
+  const parent = {
+    id: "original",
+    threadId: "thread-1",
+    seq: 1,
+    role: "bot" as const,
+    botId: "bot-1",
+    blocks: [{ kind: "text" as const, text: "**Original answer**" }],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  act(() => {
+    latest.setReplyTarget(parent);
+    latest.setReplyQuote("Original");
+  });
+  rpc.threads.send.mockRejectedValue(new Error("offline"));
+  await act(async () => {
+    await latest.sendMessage("follow up", [], "quoted-send");
+    latest.settleSendOutcome("quoted-send", "kept");
+    latest.clearReply();
+  });
+  expect(latest.pendingSends[0]).toMatchObject({
+    status: "failed",
+    replyPreview: { role: "bot", botId: "bot-1", text: "Original answer" },
+    request: { replyToMessageId: parent.id, replyQuote: "Original" },
+  });
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      replyToMessageId: parent.id,
+      replyQuote: "Original",
+    }),
+  );
+});
+
+it.each([false, true])(
+  "reconciles a live message before its receipt arrives (with image: %s)",
+  async (withImage) => {
+    let finishSend!: () => void;
+    rpc.threads.send.mockReturnValue(
+      new Promise((resolve) => {
+        finishSend = () => resolve({ runId: "run-1", taskId: "task-1", messageId: "server-id" });
+      }),
+    );
+    if (withImage) {
+      URL.createObjectURL = vi.fn(() => "blob:photo");
+      URL.revokeObjectURL = vi.fn();
+      rpc.artifacts.create.mockResolvedValue({ id: "uploaded-photo" });
+      act(() => latest.onAttachmentPick([new File(["photo"], "photo.png", { type: "image/png" })]));
+    }
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = latest.sendMessage("hello", [], "early-message");
+    });
+    await flush();
+    expect(latest.pendingSends).toHaveLength(1);
+    snapshot = {
+      threadId: "thread-1",
+      botId: "bot-1",
+      cursor: 1,
+      run: null,
+      olderCursor: null,
+      messages: [
+        {
+          id: "server-id",
+          threadId: "thread-1",
+          seq: 1,
+          role: "user",
+          clientNonce: "early-message",
+          blocks: [{ kind: "text", text: "hello" }],
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    };
+    act(() => root.render(<Harness />));
+    expect(latest.pendingSends).toEqual([]);
+    await act(async () => {
+      finishSend();
+      await sent;
+    });
+    expect(latest.pendingSends).toEqual([]);
+    expect(rpc.threads.send).toHaveBeenCalledTimes(1);
+  },
+);
+
 it("anchors a send to durable messages instead of a temporary progress sequence", async () => {
   snapshot = {
     threadId: "thread-1",

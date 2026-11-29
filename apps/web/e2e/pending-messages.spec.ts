@@ -9,6 +9,8 @@ test("failed picture keeps its position, previews before upload, and can send as
   const pending = page.getByTestId("pending-message-bubble");
   const newer = page.locator('[data-message-id="newer"]');
   await expect(pending).toContainText("Here is the original picture.");
+  await expect(page.getByTestId("reply-parent-preview")).toHaveCount(2);
+  await expect(page.getByTestId("reply-parent-preview").first()).toContainText("Chief:");
   expect((await pending.boundingBox())!.y).toBeLessThan((await newer.boundingBox())!.y);
   const image = page.getByRole("button", { name: "picture.svg", exact: true });
   await image.hover();

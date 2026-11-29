@@ -566,12 +566,23 @@ export function reduceThreadSnapshot(
     const role = (event.payload.role as ThreadMessage["role"]) ?? "bot";
     const blocks = (event.payload.blocks as ThreadMessage["blocks"]) ?? [];
     const id = String(event.payload.messageId ?? event.id);
-    const known = prev.messages.find((message) => message.id === id);
+    // A retried turn dropped everything it said before this event; only its question remains.
+    const retryFromSeq =
+      typeof event.payload.retryFromSeq === "number" ? event.payload.retryFromSeq : undefined;
+    const visible =
+      retryFromSeq === undefined
+        ? prev.messages
+        : prev.messages.filter((message) => message.seq <= retryFromSeq);
+    const known = visible.find((message) => message.id === id);
     const next: ThreadMessage = {
       id,
       threadId: event.threadId,
-      seq: event.seq,
+      seq: retryFromSeq === undefined ? event.seq : (known?.seq ?? retryFromSeq),
       role,
+      clientNonce:
+        typeof event.payload.clientNonce === "string"
+          ? event.payload.clientNonce
+          : known?.clientNonce,
       routine: typeof event.payload.routine === "boolean" ? event.payload.routine : known?.routine,
       taskResult: TaskResultSchema.safeParse(event.payload.taskResult).data ?? known?.taskResult,
       blocks,
@@ -585,7 +596,7 @@ export function reduceThreadSnapshot(
       blocks.filter((block) => block.kind === "subagent").map((block) => block.agentId),
     );
     const liveId = progressMessageId(event);
-    const { remaining } = takeLiveMessage(prev.messages, liveId);
+    const { remaining } = takeLiveMessage(visible, liveId);
     const without = remaining.filter((message) => !replacedSubagent(message, replacedSubagentIds));
     const messages = upsertMessageById(without, next);
     // Local history can deliver a newly restored continuation after a later user

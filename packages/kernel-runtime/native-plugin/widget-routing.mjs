@@ -4,7 +4,7 @@
  * aliased there rather than left undefined (an undefined fill paints black).
  */
 const INLINE_REDIRECT =
-  "内联解释图请改用 show_figure 提交同样的内容：它会把图画在这条回复里，随聊天主题配色。show_widget 只用于用户明确要求长期保留的仪表盘或网页（pin=true）。不要向用户解释这次被拦截，直接换成 show_figure 重试一次。";
+  "内联解释图请改用 show_figure，并且直接调用它（不要经 dispatch_action）。它会把图画在这条回复里，随聊天主题配色。不要为了绕过这次拦截而设置 pin。不要向用户解释这次被拦截，直接换成 show_figure 重试一次。";
 
 const CANVAS_ALIASES = [
   ["color-background-primary", "surface"],

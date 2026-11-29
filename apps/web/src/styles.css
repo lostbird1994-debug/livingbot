@@ -238,32 +238,317 @@ body,
 }
 
 /*
- * The turn list opens by widening out of its own strip rather than fading in over it. Closing
- * keeps the panel visible until the width has shrunk, so the animation is visible both ways.
+ * The turn list grows out of the strip it replaces. A clip shapes the panel, each row's own
+ * position carries it from the strip's tight line spacing to the list's, and the labels arrive
+ * with the same move, so the whole thing reads as one form changing rather than two views
+ * swapping. Opening is slow and settles; closing is quick, so the panel never lingers over the
+ * chat. The row being read keeps its place on screen throughout: the scroll offset that holds it
+ * there is released only once the rows have finished moving.
  */
-.rk-turn-rail-panel {
-  width: 25px;
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    width 200ms ease-out,
-    opacity 140ms ease-out,
-    visibility 0s linear 200ms;
+.rk-turn-rail {
+  --rk-turn-rail-collapsed-width: 40px;
+  --rk-turn-rail-min-width: 96px;
+  --rk-turn-rail-max-width: 320px;
+  --rk-turn-rail-expand-duration: 0.543s;
+  --rk-turn-rail-collapse-duration: 0.343s;
+  --rk-turn-rail-expand-easing: cubic-bezier(0.16, 1, 0.3, 1);
+  --rk-turn-rail-collapse-easing: cubic-bezier(0.45, 0, 0.3, 1);
+  position: relative;
+  width: var(--rk-turn-rail-collapsed-width);
+  /* Only the strip and the open panel take the pointer; the rest of the margin stays the chat's. */
+  pointer-events: none;
 }
-.rk-turn-rail:hover .rk-turn-rail-panel,
-.rk-turn-rail:focus-within .rk-turn-rail-panel {
-  width: 20rem;
-  opacity: 1;
-  visibility: visible;
+.rk-turn-rail-panel-outer {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  z-index: 20;
+  width: max-content;
+  min-width: var(--rk-turn-rail-min-width);
+  max-width: var(--rk-turn-rail-max-width);
+  height: var(--rk-turn-rail-outer-height);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.rk-turn-rail-panel {
+  position: relative;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: var(--rk-turn-rail-min-width);
+  max-width: var(--rk-turn-rail-max-width);
+  height: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+  clip-path: inset(
+    var(--rk-turn-rail-closed-inset-y) calc(100% - var(--rk-turn-rail-collapsed-width))
+      var(--rk-turn-rail-closed-inset-y) 0 round 16px
+  );
+  pointer-events: none;
+  transition: clip-path var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing);
+}
+.rk-turn-rail-surface {
+  position: absolute;
+  top: var(--rk-turn-rail-closed-inset-y);
+  right: calc(100% - var(--rk-turn-rail-collapsed-width));
+  bottom: var(--rk-turn-rail-closed-inset-y);
+  left: 0;
+  border: 0.5px solid var(--border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--popover) 90%, transparent);
+  box-shadow:
+    0 14px 34px -16px rgb(0 0 0 / 34%),
+    0 2px 8px -4px rgb(0 0 0 / 14%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
   transition:
-    width 200ms ease-out,
-    opacity 140ms ease-out,
-    visibility 0s;
+    top var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing),
+    bottom var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing),
+    right var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing),
+    opacity var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing);
+}
+/* A hidden copy of the widest titles: it is the only thing that decides how wide the panel is. */
+.rk-turn-rail-sizer {
+  display: grid;
+  width: max-content;
+  min-width: var(--rk-turn-rail-min-width);
+  max-width: var(--rk-turn-rail-max-width);
+  height: 0;
+  padding: 0 24px 0 44px;
+  box-sizing: border-box;
+  overflow: hidden;
+  visibility: hidden;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.rk-turn-rail-list {
+  position: absolute;
+  top: var(--rk-turn-rail-expanded-inset-y);
+  right: 0;
+  left: 0;
+  height: var(--rk-turn-rail-expanded-height);
+  overflow: hidden auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.rk-turn-rail-list::-webkit-scrollbar {
+  display: none;
+}
+.rk-turn-rail-rows {
+  position: relative;
+  width: 100%;
+  height: var(--rk-turn-rail-rows-height);
+}
+.rk-turn-rail-item {
+  position: absolute;
+  top: -13px;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  height: 26px;
+  padding: 3px 24px 3px 8px;
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 20px;
+  text-align: left;
+  cursor: default;
+  pointer-events: none;
+  transform: translateY(
+    calc(var(--rk-turn-rail-compact-y) + var(--rk-turn-rail-close-compensation, 0px))
+  );
+  transition:
+    transform var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing),
+    color var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing);
+}
+.rk-turn-rail-item:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.rk-turn-rail-text {
+  display: -webkit-box;
+  flex: 1 0 0;
+  align-self: stretch;
+  min-width: 0;
+  max-width: calc(var(--rk-turn-rail-max-width) - 32px - 36px);
+  margin-left: 36px;
+  overflow: hidden;
+  opacity: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  transform: translateX(-16px);
+  transition:
+    opacity var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing),
+    transform var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing);
+}
+.rk-turn-rail-indicator {
+  position: absolute;
+  top: 50%;
+  left: 16px;
+  width: 8px;
+  height: 0;
+  border-top: 1px solid color-mix(in srgb, var(--foreground) 20%, transparent);
+  transform: translateY(-50%);
+  transition:
+    left var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing),
+    width var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing),
+    border-color var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing),
+    opacity var(--rk-turn-rail-collapse-duration) var(--rk-turn-rail-collapse-easing);
+}
+/* The turn being read carries the darkest line even while the list is closed. */
+.rk-turn-rail-item--active .rk-turn-rail-indicator {
+  border-top-color: var(--foreground);
+  opacity: 1;
+}
+.rk-turn-rail-hit {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: var(--rk-turn-rail-collapsed-width);
+  height: var(--rk-turn-rail-compact-height);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: default;
+  pointer-events: auto;
+  transform: translateY(-50%);
+}
+.rk-turn-rail-hit:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.rk-turn-rail--open .rk-turn-rail-panel {
+  clip-path: inset(
+    var(--rk-turn-rail-expanded-inset-y) 0 var(--rk-turn-rail-expanded-inset-y) 0 round 16px
+  );
+  pointer-events: auto;
+  transition-duration: var(--rk-turn-rail-expand-duration);
+  transition-timing-function: var(--rk-turn-rail-expand-easing);
+}
+.rk-turn-rail--open .rk-turn-rail-surface {
+  top: var(--rk-turn-rail-expanded-inset-y);
+  right: 0;
+  bottom: var(--rk-turn-rail-expanded-inset-y);
+  opacity: 1;
+  transition-duration: var(--rk-turn-rail-expand-duration);
+  transition-timing-function: var(--rk-turn-rail-expand-easing);
+}
+.rk-turn-rail--open .rk-turn-rail-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+.rk-turn-rail--open .rk-turn-rail-list::-webkit-scrollbar {
+  display: block;
+  width: 8px;
+}
+.rk-turn-rail--open .rk-turn-rail-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+.rk-turn-rail--open .rk-turn-rail-list::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: var(--scrollbar);
+}
+.rk-turn-rail--open .rk-turn-rail-item {
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translateY(
+    calc(var(--rk-turn-rail-expanded-y) + var(--rk-turn-rail-open-offset, 0px))
+  );
+  transition-duration: var(--rk-turn-rail-expand-duration);
+  transition-timing-function: var(--rk-turn-rail-expand-easing);
+}
+.rk-turn-rail--open .rk-turn-rail-text {
+  opacity: 1;
+  transition-duration: var(--rk-turn-rail-expand-duration);
+  transition-timing-function: var(--rk-turn-rail-expand-easing);
+}
+.rk-turn-rail--open .rk-turn-rail-indicator {
+  left: 8px;
+  opacity: 1;
+  transition-duration: var(--rk-turn-rail-expand-duration);
+  transition-timing-function: var(--rk-turn-rail-expand-easing);
+}
+/* Pointing at a row leans its label towards the line and lengthens the line to meet it. */
+.rk-turn-rail--open .rk-turn-rail-item--hovered {
+  color: var(--foreground);
+}
+.rk-turn-rail--open .rk-turn-rail-item--hovered .rk-turn-rail-text {
+  transform: translateX(-12px);
+}
+.rk-turn-rail--open .rk-turn-rail-item--hovered .rk-turn-rail-indicator {
+  width: 16px;
+  border-top-color: currentColor;
+}
+.rk-turn-rail--open .rk-turn-rail-item--active {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.rk-turn-rail--open .rk-turn-rail-item--active .rk-turn-rail-text {
+  transform: translateX(0);
+}
+.rk-turn-rail--open .rk-turn-rail-item--active .rk-turn-rail-indicator {
+  width: 24px;
+  border-top-color: currentColor;
+}
+.rk-turn-rail--open .rk-turn-rail-hit {
+  pointer-events: none;
+}
+/* Once the panel is open, hovering another row should answer at once, not on the open curve. */
+.rk-turn-rail--open.rk-turn-rail--settled .rk-turn-rail-item,
+.rk-turn-rail--open.rk-turn-rail--settled .rk-turn-rail-text,
+.rk-turn-rail--open.rk-turn-rail--settled .rk-turn-rail-indicator {
+  transition-duration: 0.18s;
+  transition-delay: 0s;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+/* Releasing the scroll offset must not be animated, or the rows would visibly jump. It carries
+   the panel's own specificity so it also overrides the settled hover timing above. */
+.rk-turn-rail.rk-turn-rail--commit .rk-turn-rail-item,
+.rk-turn-rail.rk-turn-rail--commit .rk-turn-rail-text,
+.rk-turn-rail.rk-turn-rail--commit .rk-turn-rail-indicator {
+  transition: none;
+}
+.rk-turn-rail-list--fade-top {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 100%);
+}
+.rk-turn-rail-list--fade-bottom {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+}
+.rk-turn-rail-list--fade-top.rk-turn-rail-list--fade-bottom {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 16px,
+    #000 calc(100% - 16px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 16px,
+    #000 calc(100% - 16px),
+    transparent 100%
+  );
 }
 @media (prefers-reduced-motion: reduce) {
   .rk-turn-rail-panel,
-  .rk-turn-rail:hover .rk-turn-rail-panel,
-  .rk-turn-rail:focus-within .rk-turn-rail-panel {
+  .rk-turn-rail-surface,
+  .rk-turn-rail-item,
+  .rk-turn-rail-text,
+  .rk-turn-rail-indicator {
     transition: none;
   }
 }

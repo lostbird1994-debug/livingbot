@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { Bot, TaskSession } from "@livingbot/contracts";
 import {
   Button,
@@ -16,13 +15,16 @@ import {
   DropdownMenuTrigger,
   Input,
 } from "@livingbot/ui-web";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { MoreHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { replaceEqualDeep } from "@tanstack/react-query";
 import { composerDraftBindingsKey, composerDraftStorageKey } from "../../lib/composer-draft";
-import type { DocumentTab } from "../../lib/document-tabs";
-import { localBotEventMatches, localConnected, useLocalJournalRefresh } from "../../lib/local-workbench";
+import {
+  localBotEventMatches,
+  localConnected,
+  useLocalJournalRefresh,
+} from "../../lib/local-workbench";
 import type { RpcClient } from "../../lib/rpc";
 import { clearTaskDraftFiles } from "../../lib/task-draft-files";
 
@@ -189,9 +191,13 @@ export function useBotTaskTabs(
     };
   }, [botId, enabled, refresh]);
   // Native sessions use the durable journal, including its reconnect replay.
-  useLocalJournalRefresh(["tasks.changed", "conversations.changed", "runs.changed"], () => {
-    if (botId && enabled) return refresh().catch(() => undefined);
-  }, (event) => localBotEventMatches(event, botId));
+  useLocalJournalRefresh(
+    ["tasks.changed", "conversations.changed", "runs.changed"],
+    () => {
+      if (botId && enabled) return refresh().catch(() => undefined);
+    },
+    (event) => localBotEventMatches(event, botId),
+  );
   const change = useCallback(
     (next: Layout) => {
       setLayout(next);
@@ -404,23 +410,10 @@ export function useBotTaskTabs(
 }
 export type BotTaskTabs = ReturnType<typeof useBotTaskTabs>;
 
-export function TaskTabs({
-  state,
-  documents = [],
-  selectedDocument,
-  onSelectDocument,
-  onCloseDocument,
-}: {
-  state: BotTaskTabs;
-  documents?: DocumentTab[];
-  selectedDocument?: string;
-  onSelectDocument?: (id: string) => void;
-  onCloseDocument?: (id: string) => void;
-}) {
-  const { t } = useLingui();
+export function TaskTabs({ state }: { state: BotTaskTabs }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
-  if (!state.enabled && !documents.length) return null;
+  if (!state.enabled) return null;
   const opened = (state.enabled ? state.opened : []).map((id) => ({
     id,
     task: state.tasks.find((t) => t.id === id),
@@ -441,7 +434,7 @@ export function TaskTabs({
   // actions live in the chat header menu at every size.
   return (
     <>
-      {opened.length || documents.length ? (
+      {opened.length ? (
         <nav
           className="relative z-10 flex items-center gap-1 border-b border-border/60 px-3 py-1.5"
           aria-label="会话导航"
@@ -453,14 +446,14 @@ export function TaskTabs({
           >
             <div
               className={`flex min-w-24 flex-1 basis-0 items-center rounded-t-lg ${
-                !selectedDocument && state.selected === null ? "bg-muted" : "hover:bg-muted/50"
+                state.selected === null ? "bg-muted" : "hover:bg-muted/50"
               }`}
             >
               <Button
                 size="sm"
                 variant="ghost"
                 role="tab"
-                aria-selected={!selectedDocument && state.selected === null}
+                aria-selected={state.selected === null}
                 onClick={() => state.select(null)}
                 className="min-w-0 flex-1 justify-start rounded-t-lg px-2.5 text-muted-foreground hover:bg-transparent aria-selected:text-foreground"
               >
@@ -468,7 +461,7 @@ export function TaskTabs({
               </Button>
             </div>
             {opened.map(({ id, task }) => {
-              const selected = !selectedDocument && state.selected === id;
+              const selected = state.selected === id;
               const title =
                 task?.title ??
                 (id.startsWith("draft:") ? (state.draftTitle?.(id) ?? "新会话") : "读取会话…");
@@ -532,45 +525,14 @@ export function TaskTabs({
                 </ContextMenu>
               );
             })}
-            {documents.map((document) => (
-              <div
-                key={document.id}
-                className={`group/tab flex min-w-24 flex-1 basis-0 items-center rounded-t-lg ${
-                  selectedDocument === document.id ? "bg-muted" : "hover:bg-muted/50"
-                }`}
-              >
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={`${t`Close preview`} ${document.name}`}
-                  onClick={() => onCloseDocument?.(document.id)}
-                  className="pointer-events-none order-first ms-1 size-5 shrink-0 rounded-full text-muted-foreground opacity-0 transition-opacity group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 motion-reduce:transition-none"
-                >
-                  <X size={12} />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  role="tab"
-                  aria-selected={selectedDocument === document.id}
-                  title={document.name}
-                  onClick={() => onSelectDocument?.(document.id)}
-                  className="min-w-0 flex-1 justify-start rounded-t-lg px-1 text-muted-foreground hover:bg-transparent aria-selected:text-foreground"
-                >
-                  <span className="min-w-0 truncate">{document.name}</span>
-                </Button>
-              </div>
-            ))}
           </div>
           <select
             aria-label="当前会话"
             className="min-w-0 flex-1 bg-background text-sm md:hidden"
-            value={selectedDocument ? `document:${selectedDocument}` : (state.selected ?? "main")}
-            onChange={(event) => {
-              if (event.target.value.startsWith("document:"))
-                onSelectDocument?.(event.target.value.slice("document:".length));
-              else state.select(event.target.value === "main" ? null : event.target.value);
-            }}
+            value={state.selected ?? "main"}
+            onChange={(event) =>
+              state.select(event.target.value === "main" ? null : event.target.value)
+            }
           >
             <option value="main">主会话</option>
             {opened.map(({ id, task }) => (
@@ -580,23 +542,8 @@ export function TaskTabs({
                   : (state.draftTitle?.(id) ?? "新会话")}
               </option>
             ))}
-            {documents.map((document) => (
-              <option key={document.id} value={`document:${document.id}`}>
-                {document.name}
-              </option>
-            ))}
           </select>
-          {selectedDocument ? (
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              className="md:hidden"
-              aria-label={t`Close preview`}
-              onClick={() => onCloseDocument?.(selectedDocument)}
-            >
-              <X size={14} />
-            </Button>
-          ) : state.selected ? (
+          {state.selected ? (
             <Button
               size="icon-sm"
               variant="ghost"

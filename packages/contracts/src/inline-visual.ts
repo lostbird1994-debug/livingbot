@@ -127,7 +127,21 @@ export const VisualCanvasSchema = z
   })
   .strict();
 
+/** A figure the tool already stored; the reply only carries this short reference. */
+export const FigureVisualSchema = z
+  .object({
+    version: z.literal(1),
+    kind: z.literal("figure"),
+    title: z.string().trim().min(1).max(100),
+    description: z.string().trim().min(1).max(500),
+    ref: z.string().regex(/^[0-9a-f][0-9a-f-]{7,63}$/),
+    loadingMessages: z.array(z.string().trim().min(1).max(100)).min(1).max(4).optional(),
+  })
+  .strict();
+export type FigureVisual = z.infer<typeof FigureVisualSchema>;
+
 export const InlineVisualSchema = z.discriminatedUnion("kind", [
+  FigureVisualSchema,
   WidgetVisualSchema,
   z
     .object({

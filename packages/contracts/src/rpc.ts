@@ -665,6 +665,14 @@ export const appContract = {
         cancelledPendingMessageCount: z.number().int().nonnegative().optional(),
       }),
     ),
+    /**
+     * Runs the newest turn again: its bot messages are removed and the same question runs once
+     * more with the model the first attempt used. Refused while the turn is still working, and
+     * for any turn but the latest one.
+     */
+    retry: oc
+      .input(threadTarget.safeExtend({ messageId: Id }))
+      .output(z.object({ runId: Id, messageId: Id, seq: z.number().int() })),
     followUp: oc
       .input(
         threadTarget.safeExtend({

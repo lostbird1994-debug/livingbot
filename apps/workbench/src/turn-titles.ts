@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { DEFAULT_MODEL_MAX_TOKENS } from "../../../packages/contracts/src/model-defaults.ts";
 import {
   cleanTurnTitle,
   TURN_TITLE_INSTRUCTIONS,
@@ -13,14 +14,12 @@ const COMPLETION_TIMEOUT_MS = 25_000;
 /** Turns one request names, in parallel. The rest follow on the next call. */
 export const MAX_TURNS_PER_REQUEST = 3;
 
-// A reasoning model spends its output budget thinking first; a small cap returns no title at all.
-const MAX_OUTPUT_TOKENS = 1_024;
-
 type Connection = {
   baseUrl: string;
   api: string;
   apiKey: string;
   model: string;
+  maxTokens: number;
   headers?: Record<string, string>;
 };
 
@@ -47,6 +46,8 @@ export function defaultConnection(config: Record<string, unknown>): Connection |
         api?: unknown;
         apiKey?: unknown;
         headers?: unknown;
+        maxTokens?: number;
+        models?: Array<{ id: string; maxTokens?: number }>;
       }
     | undefined;
   if (!provider || typeof provider.baseUrl !== "string" || !provider.baseUrl) return null;
@@ -65,6 +66,8 @@ export function defaultConnection(config: Record<string, unknown>): Connection |
     api: provider.api,
     apiKey: provider.apiKey,
     model: modelId,
+    maxTokens: provider.models?.find((model) => model.id === modelId)?.maxTokens
+      ?? provider.maxTokens ?? DEFAULT_MODEL_MAX_TOKENS,
     ...(headers && Object.keys(headers).length ? { headers } : {}),
   };
 }
@@ -90,7 +93,7 @@ async function completeOnce(
         { role: "system", content: TURN_TITLE_INSTRUCTIONS },
         { role: "user", content: prompt },
       ],
-      max_tokens: MAX_OUTPUT_TOKENS,
+      max_tokens: connection.maxTokens,
       temperature: 0.2,
     }),
     signal: AbortSignal.timeout(COMPLETION_TIMEOUT_MS),

@@ -7,7 +7,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@livingbot/ui-web";
-import { History, Menu, MoreHorizontal, Plus, Search } from "lucide-react";
+import {
+  History,
+  Menu,
+  MoreHorizontal,
+  PanelRightClose,
+  PanelRightOpen,
+  Plus,
+  Search,
+} from "lucide-react";
 
 /** The chat's title bar: a bare title and its rarer actions on the page background, with no rule under it. */
 export function ChatHeader({
@@ -63,6 +71,21 @@ export function ChatHeader({
         </span>
       </Button>
       <div className="ms-auto flex shrink-0 items-center gap-1">
+        {/* The panel owns its own collapse button; this is the way back once it is closed. */}
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          aria-label={panelOpen ? t`Hide panel` : t`Show panel`}
+          aria-pressed={panelOpen}
+          onClick={onTogglePanel}
+          className="app-no-drag hidden rounded-full text-muted-foreground hover:text-foreground md:inline-flex"
+        >
+          {panelOpen ? (
+            <PanelRightClose strokeWidth={1.7} className="size-[19px]" />
+          ) : (
+            <PanelRightOpen strokeWidth={1.7} className="size-[19px]" />
+          )}
+        </Button>
         {hasMenu ? (
           <DropdownMenu>
             <DropdownMenuTrigger

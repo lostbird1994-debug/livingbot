@@ -3,7 +3,8 @@ import { Button } from "@livingbot/ui-web";
 import { FolderOpen } from "lucide-react";
 import { useState } from "react";
 import type { ArtifactTarget } from "../lib/artifact-open";
-import { isMarkdownFile, useOpenDocument } from "../lib/document-tabs";
+import { documentFormat, formatReadsText } from "../lib/document-format";
+import { useOpenDocument } from "../lib/document-tabs";
 import { getFileOpenMode } from "../lib/opening-prefs";
 import { rpc } from "../lib/rpc";
 import { errorText } from "../lib/user-error";
@@ -48,7 +49,8 @@ export function LocalMessageFileLink({
           event.preventDefault();
           // The setting decides whether a click previews here or hands the file to the system.
           if (getFileOpenMode() === "system") void act("open");
-          else if (openDocument && isMarkdownFile(path)) {
+          // Only text is readable from a message; other formats keep the system app.
+          else if (openDocument && formatReadsText(documentFormat(path))) {
             openDocument({
               kind: "message",
               name: path.split("/").at(-1) || path,

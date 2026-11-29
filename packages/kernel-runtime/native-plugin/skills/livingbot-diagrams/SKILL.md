@@ -34,8 +34,9 @@ description: 在会话中解释流程、决策、系统结构和因果关系；�
 
 ## SVG 与 HTML
 
-普通回复需要图示时调用 show_figure，按工具实际参数提供标题、源码片段和加载文案；
-它返回一段 livingbot-visual 围栏，把那段原样放进回复一次，不要改写或另附源码。
+普通回复需要图示时调用 show_figure，按工具实际参数提供标题、源码片段和加载文案。
+宿主会把图直接插进这条回复，你不要复述源码、不要加围栏、不要贴 JSON。
+
 只有用户明确要求长期保留的仪表盘或网页时，才用内核 show_widget（pin=true）。
 工具未提供时遵守本方法，不捏造一次工具调用。体检报告中的图写入
 plan.illustration，由报告卡片统一展示；体检仍可使用正常工具。
@@ -43,6 +44,7 @@ plan.illustration，由报告卡片统一展示；体检仍可使用正常工具
 SVG 采用一个根元素、viewBox="0 0 680 H"；宽度固定 680，不要改；
 H = 最底部元素下沿 + 20，不设高度上限，但不要靠拉高来塞内容。
 同色块每行最多四个；装不下就拆成第二张图，而不是把字缩小或把图拉长。
+单张图的源码尽量控制在 4000 字符以内：图会存在本地，正文里不会出现源码，但太大的图没人看得下。
 先提供 title 和 desc，再提供 defs 和实际图形。文字、形状和箭头必须都落在画布内。
 主体距离左右边缘至少 32，容器内留白至少 20；相同类型节点保持相同尺寸，
 节点内留白至少 12，节点间给箭头及条件标签留足空间。水平一排不超过四个框；
@@ -50,10 +52,12 @@ H = 最底部元素下沿 + 20，不设高度上限，但不要靠拉高来塞�
 
 使用两类以内的主色表达角色；同时保留文字标签，不能只靠颜色区分。
 颜色只从宿主真有的名字里选，写错名字会让 fill／stroke 失效、整块变黑。
-画布可用 --surface、--card、--elevated、--text、--text-strong、--muted、--border、
---border-strong、--accent、--ok、--warn、--danger、--info，也可直接用 .card、.muted、
-.badge 类，字体用 --font-body。共享指南里用 --color-* 命名同一批颜色，宿主会映射过去；
-但两套之外的自造名字没有兜底，永远不要用。
+回复内图只能用下面这批名字（宿主文档里真实存在）：--color-background-primary/secondary/tertiary、
+--color-text-primary/secondary/tertiary、--color-border-primary/secondary/tertiary、
+--color-background-info/success/warning/danger、--color-border-info/success/warning/danger、
+--color-text-info/success/warning/danger、--font-sans/serif/mono、--border-radius-md/lg/xl。
+形状颜色优先用预置类 .c-blue .c-teal .c-coral .c-pink .c-gray .c-green .c-amber .c-red .c-purple
+（配 .node、.t/.th/.ts、.box、.arr），不要自己写十六进制。
 保持外层透明，适应明暗主题。正文约 14px，辅助文字不小于 12px，
 重要标题约 15px，使用 400／500 两档字重。长标签分行，不缩成难读小字。
 

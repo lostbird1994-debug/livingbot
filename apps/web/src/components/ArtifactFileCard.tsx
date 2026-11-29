@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../lib/artifact-open";
 import { downloadArtifact, downloadArtifactBytes, fetchArtifactBytes } from "../lib/artifact-open";
 import { copyText } from "../lib/copy-text";
+import { documentFormat, formatReadsText } from "../lib/document-format";
 import { isMarkdownFile, useOpenDocument } from "../lib/document-tabs";
 import { getFileOpenMode } from "../lib/opening-prefs";
 import { rpc } from "../lib/rpc";
@@ -43,22 +44,12 @@ type ArtifactFileCardProps = {
   wrapName?: boolean;
 };
 
-const PREVIEWABLE_MIME_TYPES = new Set([
-  "text/markdown",
-  "text/html",
-  "application/pdf",
-  "video/mp4",
-]);
-const TEXT_MIME_TYPES = new Set(["text/markdown", "text/html"]);
-
 export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const { t } = useLingui();
   const openDocument = useOpenDocument();
   const fileName = attachmentFileName(props.name, props.mimeType);
-  const previewable =
-    PREVIEWABLE_MIME_TYPES.has(props.mimeType) ||
-    props.mimeType.startsWith("image/") ||
-    (openDocument !== null && isMarkdownFile(fileName, props.mimeType));
+  // One answer to "can this be shown here" for the card, the dialog and the panel.
+  const previewable = documentFormat(fileName, props.mimeType) !== "unsupported";
   const previewButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -69,12 +60,14 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const [fileError, setFileError] = useState("");
 
   function preview() {
-    if (openDocument && isMarkdownFile(fileName, props.mimeType)) {
+    // The panel keeps the conversation visible, so a preview opens there whenever one is available.
+    if (openDocument && previewable) {
       openDocument({
         kind: "artifact",
         name: fileName,
         target: props.target,
         artifactId: props.artifactId,
+        mimeType: props.mimeType,
       });
     } else setPreviewOpen(true);
   }
@@ -117,8 +110,11 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
           onOpen={async () => {
             // The setting decides whether a click previews here or hands the file to the system.
             if (getFileOpenMode() === "system") await openOnThisMac("open");
-            else if (openDocument && isMarkdownFile(fileName, props.mimeType)) preview();
-            else if (props.preferPreview && previewable) preview();
+            else if (
+              previewable &&
+              (props.preferPreview || isMarkdownFile(fileName, props.mimeType))
+            )
+              preview();
             else await openOnThisMac("open");
           }}
           onReveal={props.sourceAvailable === false ? undefined : () => openOnThisMac("reveal")}
@@ -279,7 +275,7 @@ function FilePreview({
     void fetchArtifactBytes(artifactTarget, artifactId)
       .then((bytes) => {
         if (cancelled) return;
-        if (!TEXT_MIME_TYPES.has(mimeType)) {
+        if (!formatReadsText(documentFormat(name, mimeType))) {
           setState({ status: "ready", bytes });
           return;
         }
@@ -462,7 +458,7 @@ function AudioArtifactPreview({
   );
 }
 
-function VideoPreview({ bytes, name }: { bytes: Uint8Array; name: string }) {
+export function VideoPreview({ bytes, name }: { bytes: Uint8Array; name: string }) {
   const [src, setSrc] = useState<string>();
   useEffect(() => {
     const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "video/mp4" }));
@@ -509,7 +505,7 @@ function formatSize(bytes: number | undefined): string {
   }
 }
 
-function ImagePreview({
+export function ImagePreview({
   bytes,
   name,
   mimeType,

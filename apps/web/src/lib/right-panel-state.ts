@@ -1,21 +1,41 @@
+/** The bot sections the panel can show as tabs. */
+export type PanelSection = "computer" | "loaded" | "skills" | "routines" | "settings" | "whale";
+
+export const PANEL_SECTIONS: readonly PanelSection[] = [
+  "computer",
+  "loaded",
+  "skills",
+  "routines",
+  "settings",
+  "whale",
+];
+
+export function isPanelSection(panel: Panel | null | undefined): panel is PanelSection {
+  return panel !== null && PANEL_SECTIONS.includes(panel as PanelSection);
+}
+
 export type Panel =
   | "find"
-  | "computer"
-  | "routines"
-  | "skills"
-  | "loaded"
-  | "settings"
-  | "whale"
+  | "home"
+  | "document"
+  | PanelSection
   | "routine"
   | "create-group"
   | "group-settings"
   | "import-agent"
   | null;
-export type RightPanelState = { panel: Panel; routineId?: string };
+
+/** The open tab set travels with the panel: which sections are open, and which tab is shown. */
+export type RightPanelState = {
+  panel: Panel;
+  routineId?: string;
+  openSections?: PanelSection[];
+};
 
 /** Panels that are safe to remember across reloads. */
 const durablePanels: readonly Panel[] = [
   "find",
+  "home",
   "computer",
   "routines",
   "loaded",
@@ -36,6 +56,13 @@ export function rightPanelStorageKey(
   return `rakazo:right-panel-state:${userId}:${spaceId}:${kind}:${targetId}`;
 }
 
+function readOpenSections(value: Record<string, unknown>): PanelSection[] {
+  if (!Array.isArray(value.openSections)) return [];
+  return value.openSections.filter((entry): entry is PanelSection =>
+    PANEL_SECTIONS.includes(entry as PanelSection),
+  );
+}
+
 export function readRightPanelState(key: string): RightPanelState {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
@@ -48,6 +75,7 @@ export function readRightPanelState(key: string): RightPanelState {
       return { panel: null };
     return {
       panel: value.panel as Panel,
+      openSections: readOpenSections(value as Record<string, unknown>),
       ...(value.panel === "routine" &&
       "routineId" in value &&
       typeof value.routineId === "string" &&
@@ -60,13 +88,23 @@ export function readRightPanelState(key: string): RightPanelState {
   }
 }
 
-export function writeRightPanelState(key: string, panel: Panel, routineId?: string) {
-  // Keep the last durable preference while create-group or an import is open.
-  if (panel === "create-group" || panel === "import-agent") return;
+export function writeRightPanelState(
+  key: string,
+  panel: Panel,
+  routineId?: string,
+  openSections: PanelSection[] = [],
+) {
+  // Keep the last durable preference while a transient panel is open. Open files belong to
+  // this visit only, so restoring them after a reload would show an empty panel.
+  if (panel === "create-group" || panel === "import-agent" || panel === "document") return;
   try {
     localStorage.setItem(
       key,
-      JSON.stringify({ panel, ...(panel === "routine" && routineId ? { routineId } : {}) }),
+      JSON.stringify({
+        panel,
+        openSections,
+        ...(panel === "routine" && routineId ? { routineId } : {}),
+      }),
     );
   } catch {
     // Restricted storage must not prevent opening or closing the panel.

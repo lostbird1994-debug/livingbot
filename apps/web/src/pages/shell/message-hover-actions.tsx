@@ -10,12 +10,23 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  toast,
 } from "@livingbot/ui-web";
-import { Copy, MessageSquareDot, MoreHorizontal, Reply, ThumbsDown, ThumbsUp } from "lucide-react";
+import {
+  Copy,
+  MessageSquareDot,
+  MoreHorizontal,
+  Reply,
+  RotateCcw,
+  Share,
+  ThumbsDown,
+  ThumbsUp,
+} from "lucide-react";
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../components/MessageHoverMetadata";
 import type { MessageFeedbackHandler } from "../../lib/message-feedback";
 import { copyableMessageText } from "../../lib/message-text";
+import { copyTurnSnapshot, turnSnapshotTitle } from "../../lib/turn-export";
 import { MessageFeedbackPanel } from "./message-feedback-panel";
 
 export function MessageHoverActions({
@@ -26,6 +37,9 @@ export function MessageHoverActions({
   onMarkUnread,
   markedUnread = false,
   onFeedback,
+  turnId,
+  canRetry = false,
+  onRetry,
 }: {
   message: ThreadMessage;
   active?: boolean;
@@ -34,11 +48,17 @@ export function MessageHoverActions({
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   onFeedback: MessageFeedbackHandler;
+  /** The question that opened this turn, which is what a shared snapshot covers. */
+  turnId?: string;
+  /** Only the newest turn offers a retry; history keeps no button at all. */
+  canRetry?: boolean;
+  onRetry?: (message: ThreadMessage) => void | Promise<void>;
 }) {
   const { t } = useLingui();
   const [moreOpen, setMoreOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [verdict, setVerdict] = useState<FeedbackSentiment | null>(null);
 
   // A live reply is incomplete; keep its action rail off the changing message.
@@ -63,6 +83,27 @@ export function MessageHoverActions({
     void navigator.clipboard.writeText(text).catch(() => undefined);
   }
 
+  function copyTurnId() {
+    const lines = [`thread: ${message.threadId}`, `message: ${message.id}`];
+    if (message.runId) lines.push(`run: ${message.runId}`);
+    setMoreOpen(false);
+    if (!navigator.clipboard) return;
+    void navigator.clipboard.writeText(lines.join("\n")).then(
+      () => toast.success(t`Conversation ID copied`),
+      () => undefined,
+    );
+  }
+
+  async function shareTurn() {
+    setMoreOpen(false);
+    const copied = await copyTurnSnapshot({
+      turnId: turnId ?? message.id,
+      title: turnSnapshotTitle(message),
+    });
+    if (copied) toast.success(t`Single-file app copied`);
+    else toast.error(t`Copy failed`);
+  }
+
   const iconButtonClass =
     "grid h-11 w-11 place-items-center text-muted-foreground transition-colors hover:text-foreground [@media(hover:hover)_and_(pointer:fine)]:h-7 [@media(hover:hover)_and_(pointer:fine)]:w-7";
 
@@ -73,6 +114,14 @@ export function MessageHoverActions({
       inline={message.role === "bot"}
     >
       <div data-testid="message-hover-actions" className="flex items-center gap-0.5">
+        <button
+          type="button"
+          aria-label={t`Copy`}
+          onClick={copyMessage}
+          className={iconButtonClass}
+        >
+          <Copy size={15} strokeWidth={1.7} />
+        </button>
         {canRateThreadMessage(message) ? (
           <>
             <button
@@ -106,6 +155,28 @@ export function MessageHoverActions({
             </Popover>
           </>
         ) : null}
+        {canRetry && onRetry ? (
+          <button
+            type="button"
+            aria-label={t`Retry`}
+            disabled={retrying}
+            onClick={() => {
+              setRetrying(true);
+              Promise.resolve(onRetry(message)).finally(() => setRetrying(false));
+            }}
+            className={iconButtonClass}
+          >
+            <RotateCcw size={15} strokeWidth={1.7} className={retrying ? "animate-spin" : ""} />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          aria-label={t`Share`}
+          onClick={() => void shareTurn()}
+          className={iconButtonClass}
+        >
+          <Share size={15} strokeWidth={1.7} />
+        </button>
         <button
           type="button"
           aria-label={t`Reply`}
@@ -139,9 +210,9 @@ export function MessageHoverActions({
                 <Trans>Mark as unread</Trans>
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem onClick={copyMessage}>
+            <DropdownMenuItem onClick={copyTurnId}>
               <Copy size={14} strokeWidth={1.7} />
-              <Trans>Copy</Trans>
+              <Trans>Copy conversation ID</Trans>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

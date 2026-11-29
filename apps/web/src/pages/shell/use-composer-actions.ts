@@ -17,6 +17,7 @@ import {
   isImageInputConfirmation,
   resolveComposerSendPlan,
 } from "@livingbot/core";
+import { messageReplyPreview } from "@livingbot/core/message-quote";
 import { toast } from "@livingbot/ui-web";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -460,6 +461,15 @@ export function useComposerActions({
             status: "sending",
             createdAt: new Date().toISOString(),
             startedAt: performance.now(),
+            ...(!reroutedToGroup && activeReplyTarget
+              ? {
+                  replyPreview: messageReplyPreview(
+                    activeReplyTarget.blocks,
+                    activeReplyTarget.role,
+                    activeReplyTarget.botId,
+                  ),
+                }
+              : {}),
             afterSeq:
               (groupTarget ?? botTarget) === (snapshotAtSend?.groupId ?? snapshotAtSend?.botId)
                 ? Math.max(

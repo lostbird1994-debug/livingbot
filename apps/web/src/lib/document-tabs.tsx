@@ -1,13 +1,14 @@
 import { createContext, useCallback, useContext, useState } from "react";
 import type { ArtifactTarget } from "./artifact-open";
 
-export type MarkdownDocument = { name: string; target: ArtifactTarget } & (
+/** A file the shell shows beside the chat. `mimeType` decides how the panel renders it. */
+export type OpenDocument = { name: string; target: ArtifactTarget; mimeType?: string } & (
   | { kind: "artifact"; artifactId: string }
   | { kind: "message"; messageId: string; path: string }
 );
-export type DocumentTab = MarkdownDocument & { id: string };
+export type DocumentTab = OpenDocument & { id: string };
 
-const OpenDocumentContext = createContext<((document: MarkdownDocument) => void) | null>(null);
+const OpenDocumentContext = createContext<((document: OpenDocument) => void) | null>(null);
 export const DocumentTabsProvider = OpenDocumentContext.Provider;
 export const useOpenDocument = () => useContext(OpenDocumentContext);
 
@@ -24,7 +25,7 @@ export function useDocumentTabs(scope: string) {
   }>({ scope, opened: [], selected: null });
   const current = state.scope === scope ? state : { scope, opened: [], selected: null };
   const open = useCallback(
-    (document: MarkdownDocument) => {
+    (document: OpenDocument) => {
       const id = JSON.stringify([
         document.target,
         document.kind,
@@ -53,23 +54,30 @@ export function useDocumentTabs(scope: string) {
   );
   const close = useCallback(
     (id: string) => {
-      setState((previous) =>
-        previous.scope === scope
-          ? {
-              ...previous,
-              opened: previous.opened.filter((tab) => tab.id !== id),
-              selected: previous.selected === id ? null : previous.selected,
-            }
-          : previous,
-      );
+      setState((previous) => {
+        if (previous.scope !== scope) return previous;
+        const opened = previous.opened.filter((tab) => tab.id !== id);
+        return {
+          ...previous,
+          opened,
+          // Closing the shown tab leaves its neighbour showing, so the panel never sits empty.
+          selected: previous.selected === id ? (opened.at(-1)?.id ?? null) : previous.selected,
+        };
+      });
     },
     [scope],
   );
+  const closeAll = useCallback(() => {
+    setState((previous) =>
+      previous.scope === scope ? { ...previous, opened: [], selected: null } : previous,
+    );
+  }, [scope]);
   return {
     opened: current.opened,
     selected: current.opened.find((tab) => tab.id === current.selected),
     open,
     select,
     close,
+    closeAll,
   };
 }

@@ -45,6 +45,7 @@ test("group dispatch persists all recipients before concurrent execution and ret
     f.kernel.handler = (input) => {
       assert.equal(f.store.list("tasks").length, 2);
       assert.equal(f.store.messages(f.group.id).length, 1);
+      assert.equal(f.store.messages(f.group.id)[0]?.clientNonce, f.input.submissionId);
       if (++calls === 1) return new Promise((resolve) => { release = resolve; });
       return Promise.reject(new Error("Lost receipt"));
     };

@@ -59,7 +59,7 @@ test("agent-attached files appear as cards with previews and downloads", async (
   );
   await captureScreenshot(page, testInfo, "markdown-preview-open");
 
-  await page.getByRole("button", { name: "Close preview preview.md", exact: true }).click();
+  await page.getByRole("button", { name: "Close preview.md", exact: true }).click();
   await expect(document).toHaveCount(0);
   await expect(previewButton).toBeVisible();
 
@@ -84,10 +84,11 @@ test("agent-attached files appear as cards with previews and downloads", async (
   await expect(htmlPreviewButton).toBeVisible({ timeout: 30_000 });
   await htmlPreviewButton.click();
 
-  const htmlDialog = page.getByRole("dialog", { name: "page.html" });
-  await expect(htmlDialog).toBeVisible();
+  // HTML renders in the panel beside the chat, not in a dialog.
+  const htmlPanel = page.getByRole("tabpanel", { name: "page.html" });
+  await expect(htmlPanel).toBeVisible();
   // The viewer loads the network shell, which renders the document in a nested sandboxed frame.
-  const shell = htmlDialog.locator('iframe[title="page.html"]');
+  const shell = htmlPanel.locator('iframe[title="page.html"]');
   await expect(shell).toHaveAttribute("src", "/html-viewer.html");
   const preview = shell.contentFrame().locator("iframe#preview").contentFrame();
   await expect(preview.getByRole("heading", { name: "Rendered page" })).toBeVisible();

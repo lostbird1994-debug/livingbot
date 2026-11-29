@@ -1,4 +1,4 @@
-export const DEFAULT_SANDBOX_COMMAND_TIMEOUT_MS = 5 * 60_000;
+export const DEFAULT_SANDBOX_COMMAND_TIMEOUT_MS = 2 * 60_000;
 export const MAX_SANDBOX_COMMAND_TIMEOUT_MS = 60 * 60_000;
 
 export function sandboxCommandTimeoutMs(

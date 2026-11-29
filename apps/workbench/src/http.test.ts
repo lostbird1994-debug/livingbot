@@ -275,6 +275,41 @@ test("interrupted reply history, search and a verdict address the displayed cont
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
+test("retry answers the newest question again and delta readers drop the reply it replaced", async () => {
+  const f = await fixture();
+  try {
+    const input = { botId: f.bot.id, conversationId: f.conversation.id };
+    await f.service.submit({ ...input, submissionId: "retry-base", message: "QUESTION" });
+    const sessionKey = f.store.engineSessionKey(f.conversation.id, f.bot.id);
+    f.kernel.emit("observation", { type: "frame", generation: 1, frame: { event: "chat", payload: {
+      runId: "retry-base", sessionKey, seq: 1, state: "final", message: { content: "FIRST ANSWER" },
+    } } });
+    const path = `${f.url}/api/conversations/${f.conversation.id}/messages`;
+    const first = await (await fetch(path, { headers: f.headers })).json();
+    assert.deepEqual(first.messages.map((message: Message) => message.role), ["user", "assistant"]);
+    const reply = f.store.messages(f.conversation.id).find((message) => message.role === "assistant")!;
+    const response = await fetch(`${f.url}/api/conversations/${f.conversation.id}/retry`, {
+      method: "POST", headers: f.headers,
+      body: JSON.stringify({ botId: f.bot.id, messageId: reply.id }),
+    });
+    assert.equal(response.status, 202);
+    const receipt = await response.json() as { runId: string; messageId: string; seq: number };
+    assert.equal(receipt.messageId, "input:retry-base");
+    assert.equal(receipt.seq, 0);
+    assert.equal(typeof receipt.runId, "string");
+    const delta = await (await fetch(`${path}?after=${first.cursor}`, { headers: f.headers })).json();
+    assert.equal(delta.reset, false);
+    assert.deepEqual(delta.removedMessageIds, [reply.id]);
+    assert.deepEqual((await (await fetch(path, { headers: f.headers })).json()).messages.map((message: Message) => message.id),
+      ["input:retry-base"]);
+    const refused = await fetch(`${f.url}/api/conversations/${f.conversation.id}/retry`, {
+      method: "POST", headers: f.headers, body: JSON.stringify({ botId: f.bot.id, messageId: reply.id }),
+    });
+    assert.equal(refused.status, 400);
+    assert.match((await refused.json() as { error: string }).error, /找不到这条消息/);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
 test("approval settings require user credentials and reject invalid modes and scopes before native writes", async () => {
   const f = await fixture();
   const writes: string[] = [];
@@ -547,6 +582,32 @@ test("native product guidance injects private to-dos and the scratchpad tool sta
       body: JSON.stringify({ agentId: f.bot.agentId, sessionKey: groupSessionKey, runId: "run-group" }),
     });
     assert.doesNotMatch((await groupCall.json()).context, /Finish the report/);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("a stored figure returns to the reply renderer by reference", async () => {
+  const f = await fixture(undefined, "native-tool-token-with-at-least-32-characters");
+  try {
+    const body = {
+      title: "Synthetic flow", code: '<svg viewBox="0 0 680 120"><rect width="10" height="10"/></svg>',
+      format: "svg", loadingMessages: ["drafting"],
+    };
+    const denied = await fetch(`${f.url}/api/kernel/figures`, {
+      method: "POST", headers: { ...f.headers, "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    assert.equal(denied.status, 401);
+    const stored = await fetch(`${f.url}/api/kernel/figures`, {
+      method: "POST",
+      headers: { authorization: "Bearer native-tool-token-with-at-least-32-characters", "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const storedText = await stored.text();
+    assert.equal(stored.status, 201, storedText);
+    const { id } = JSON.parse(storedText) as { id: string };
+    const fetched = await fetch(`${f.url}/api/figures/${id}`, { headers: f.headers });
+    assert.equal(fetched.status, 200);
+    assert.deepEqual(await fetched.json(), { title: body.title, code: body.code, format: "svg", loadingMessages: ["drafting"] });
+    assert.equal((await fetch(`${f.url}/api/figures/00000000-0000-0000-0000-000000000000`, { headers: f.headers })).status, 404);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -975,6 +1036,31 @@ test("the acceptance receipt carries the run and the message's place", async () 
     assert.equal(receipt.runId, submission.engineRunId);
     assert.ok(receipt.runId, "A sender needs the run it started without reading the task again");
     assert.equal(receipt.seq, f.store.visibleMessages(f.conversation.id).findIndex((message) => message.id === `input:${input.submissionId}`));
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("submission endpoints retain quoted messages for private and group transcripts", async () => {
+  const f = await fixture();
+  try {
+    const group = f.store.createConversation("group", [f.bot.id], "Example group");
+    for (const conversation of [f.conversation, group]) {
+      f.store.put<Message>("messages", {
+        id: `original-${conversation.id}`, conversationId: conversation.id, role: "assistant",
+        botId: f.bot.id, blocks: [{ id: "text", kind: "text", text: "Original" }],
+        final: true, createdAt: 1, updatedAt: 1,
+      });
+      const response = await fetch(`${f.url}/api/${conversation.kind === "group" ? "group-submissions" : "submissions"}`, {
+        method: "POST", headers: f.headers, body: JSON.stringify({
+          submissionId: `reply-${conversation.id}`, conversationId: conversation.id,
+          botId: f.bot.id, botIds: [f.bot.id], message: "Explain",
+          replyToMessageId: `original-${conversation.id}`, replyQuote: "Original",
+        }),
+      });
+      assert.equal(response.status, 202);
+      const reply = f.store.visibleMessages(conversation.id).at(-1)!;
+      assert.equal(reply.replyToMessageId, `original-${conversation.id}`);
+      assert.equal(reply.replyQuote, "Original");
+    }
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 

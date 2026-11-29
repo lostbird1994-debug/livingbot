@@ -845,6 +845,10 @@ describe("thread message pages", () => {
     const page = await loadMessagePage(prisma, "thread-1", undefined, 2);
 
     expect(page.messages.map((message) => message.callId)).toEqual([undefined, "call-1"]);
+    expect(page.messages.map((message) => message.clientNonce)).toEqual([
+      "plain-nonce",
+      "call:call-1:abc",
+    ]);
   });
 });
 

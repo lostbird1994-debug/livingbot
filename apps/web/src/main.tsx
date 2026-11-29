@@ -5,11 +5,13 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useEffect, useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, useLocation } from "react-router-dom";
+import { setFigureFetcher } from "@livingbot/chat-ui/web";
 import { App } from "./App";
 import { DesktopUpdatesProvider } from "./components/DesktopUpdates";
 import { I18nBootstrap } from "./components/I18nBootstrap";
 import { applyUiDirection } from "./lib/apply-ui-direction";
 import { clientUpdates } from "./lib/client-update";
+import { localVoiceFetch } from "./lib/local-workbench";
 import { webLogoAvatarActivity } from "./lib/logo-avatar-activity";
 import { reportCaughtReactError } from "./lib/monitoring";
 import { markAfterPaint, markOnce } from "./lib/performance";
@@ -62,6 +64,9 @@ function AppearanceSync() {
   return null;
 }
 
+setFigureFetcher((ref) =>
+  localVoiceFetch(`/api/figures/${encodeURIComponent(ref)}`, { headers: { accept: "application/json" } }),
+);
 createRoot(document.getElementById("root")!, { onCaughtError: reportCaughtReactError }).render(
   <StrictMode>
     <PerformanceProbe />

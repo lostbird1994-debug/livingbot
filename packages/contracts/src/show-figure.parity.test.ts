@@ -26,9 +26,13 @@ describe("desktop show_figure tool", () => {
     expect([...THEME_VARIABLES].sort()).toEqual([...WIDGET_THEME_VARIABLES].sort());
   });
 
-  it("hands the model a fence the reply renderer parses", () => {
-    const markdown = figureFence({ title: "流程", code: svg, messages: ["绘制中"] });
+  it("hands the model a reference the reply renderer resolves", () => {
+    const markdown = figureFence({
+      title: "流程", description: "流程", ref: "8f0c1d2e-aaaa-bbbb-cccc-1234567890ab", messages: ["绘制中"],
+    });
     const body = markdown.split("\n").slice(1, -1).join("\n");
-    expect(parseInlineVisual(body)?.code).toBe(svg);
+    const parsed = parseInlineVisual(body);
+    expect(parsed?.kind).toBe("figure");
+    expect(markdown).not.toContain(svg);
   });
 });

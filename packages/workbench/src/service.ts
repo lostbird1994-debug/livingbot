@@ -1,5 +1,5 @@
 import { nativeMessageBlocks, mergeNativeMessage } from "./native-message-blocks.ts";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Acceptance, GatewayRequests, HistoryPage, RuntimeObservation, Submission } from "../../kernel-runtime/src/contracts.ts";
 import { fileLimits } from "./contracts.ts";
 import type { Bot, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, Run, SubmissionRecord, Task } from "./contracts.ts";
@@ -38,6 +38,8 @@ type SubmissionInput = {
   conversationId: string;
   botId: string;
   message: string;
+  replyToMessageId?: string;
+  replyQuote?: string;
   hiddenInput?: boolean;
   voicePlayback?: SubmissionRecord["voicePlayback"];
   reportConversationId?: string;
@@ -199,6 +201,44 @@ export class WorkbenchService {
       throw new Error("Native task state is not ready for continuation");
     }
     return this.sendSubmission(this.store.beginContinuation(taskId, submissionId, session.sessionId, session.activeLeafEntryId));
+  }
+
+  /**
+   * Runs the newest turn again: the replies it produced leave the transcript and the same
+   * question is answered once more by the session the first attempt used. Refused while the
+   * turn is still working, and for any turn but the latest one.
+   */
+  async retryTurn(input: {
+    conversationId: string;
+    botId: string;
+    messageId: string;
+  }): Promise<{ runId: string; messageId: string; seq: number }> {
+    if (this.kernel.maintenance) throw new Error("Kernel memory maintenance is in progress");
+    const started = this.store.beginTurnRetry({
+      ...input,
+      submissionId: `retry:${input.messageId}:${randomUUID()}`,
+    });
+    const task = await this.sendSubmission(started.submission).catch((error: unknown) => {
+      // The previous reply is already out of view, so a turn that never started must not
+      // keep reporting itself as queued work.
+      this.store.updateTask(
+        started.task.id,
+        "failed",
+        error instanceof Error ? error.message : String(error),
+      );
+      throw error;
+    });
+    const run = this.store.find<Run>("runs", "taskId", task.id)[0];
+    return {
+      runId: run?.id ?? task.id,
+      messageId: started.messageId,
+      seq: Math.max(
+        0,
+        this.store
+          .visibleMessages(input.conversationId)
+          .findIndex((message) => message.id === started.messageId),
+      ),
+    };
   }
 
   async submitGroup(input: GroupInput): Promise<GroupReceipt> {
@@ -788,7 +828,8 @@ export class WorkbenchService {
       });
     }
     const projected = runId ? this.store.get<Message>("messages", `engine:${runId}`) : undefined;
-    if (projected?.final) return;
+    // A reply a retry took out of the transcript stays out when history reaches it again.
+    if (projected?.final || projected?.removedAt !== undefined) return;
     const now = Date.now();
     this.store.put<Message>("messages", {
       id: projected?.id ?? `history:${sessionKey}:${sourceId}`,

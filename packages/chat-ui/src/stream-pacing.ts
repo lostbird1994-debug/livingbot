@@ -50,6 +50,8 @@ export const STREAM_PACING = {
   reenterHoldMs: 250,
   severeQueuedChars: 480,
   severeOldestMs: 300,
+  /** Below this, one commit per frame still fits the time a reply takes to parse. */
+  fullCadenceBelowChars: 3_000,
 } as const;
 
 export type PacingPressure = {
@@ -62,6 +64,22 @@ export type PacingPressure = {
 /** Whether this backlog is deep or old enough to leave the smooth cadence. */
 export function shouldEnterCatchUp({ queued, oldestAgeMs }: PacingPressure): boolean {
   return queued >= STREAM_PACING.enterQueuedChars || oldestAgeMs >= STREAM_PACING.enterOldestMs;
+}
+
+/**
+ * How often the reveal may commit, given how much text it has to show.
+ *
+ * Every commit re-parses the revealed markdown from the top, and that parse grows with the
+ * reply: measured on this machine, a realistic reply of prose, lists, tables and code costs
+ * about 3 ms at 1 KB, 8 ms at 3 KB and 24 ms at 12 KB. A fixed 30 commits a second therefore
+ * spends a whole core on a long reply and overruns the 16 ms frame it lands in, dropping the
+ * very frames the pacing exists to smooth. Short replies keep the 30 a second they can afford.
+ */
+export function revealIntervalMs(length: number): number {
+  if (length <= STREAM_PACING.fullCadenceBelowChars) return 1000 / 30;
+  if (length <= 10_000) return 1000 / 20;
+  if (length <= 20_000) return 1000 / 12;
+  return 1000 / 8;
 }
 
 /** Both signals must settle before the hold timer starts, matching Codex. */

@@ -1876,6 +1876,10 @@ msgstr ""
 msgid "Conversation data"
 msgstr ""
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Conversation ID copied"
+msgstr ""
+
 #: src/pages/shell/composer-usage.tsx
 msgid "Conversation usage"
 msgstr ""
@@ -1914,9 +1918,17 @@ msgstr ""
 msgid "Copy code"
 msgstr "Copier le code"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Copy conversation ID"
+msgstr ""
+
 #: src/components/markdown-copy.tsx
 msgid "Copy diagram source"
 msgstr "Copier la source du diagramme"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Copy failed"
+msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 msgid "Copy prompt"
@@ -5649,6 +5661,8 @@ msgstr "Restauration de votre espace de travail"
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/ScratchpadSection.tsx
+#: src/pages/shell/message-hover-actions.tsx
+#: src/pages/shell/pending-message.tsx
 #: src/pages/SpaceSettingSection.tsx
 msgid "Retry"
 msgstr "Réessayer"
@@ -6004,6 +6018,7 @@ msgid "Send answer"
 msgstr "Envoyer la réponse"
 
 #: src/pages/shell/composer-error.tsx
+#: src/pages/shell/pending-message.tsx
 msgid "Send as file"
 msgstr "Envoyer comme fichier"
 
@@ -6097,6 +6112,10 @@ msgstr "Forme"
 #. placeholder {0}: index + 1
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Shape {0}"
+msgstr ""
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Share"
 msgstr ""
 
 #: src/pages/MemorySettingsOverlay.tsx
@@ -6214,6 +6233,10 @@ msgstr "S'inscrire"
 
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Sign-in cancelled. Try again."
+msgstr ""
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Single-file app copied"
 msgstr ""
 
 #: src/components/VaultSettings.tsx
@@ -6971,11 +6994,6 @@ msgstr ""
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Unsaved changes"
 msgstr ""
-
-#. placeholder {0}: pending.file.name
-#: src/pages/shell/use-composer-actions.ts
-msgid "Unsupported file type: {0}"
-msgstr "Type de fichier non pris en charge : {0}"
 
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Up"

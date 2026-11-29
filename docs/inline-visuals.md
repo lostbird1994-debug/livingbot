@@ -1,8 +1,10 @@
 # Inline explanations
 
-The model chooses how to explain a question. Each eligible run receives a short
-presentation policy and tool schemas. Detailed design guidance is loaded on demand
-through `widget_guidelines`; the full guide is not inserted into every turn.
+The model chooses how to explain a question. Each eligible run receives a
+visualizer section (when to draw, when not to, and how to narrate several
+diagrams) and the tool schemas. Detailed design guidance is loaded on demand
+through `widget_guidelines`; the guide itself is not inserted into every turn.
+See `inline-visuals-changes.md` for the current pipeline and its evidence.
 A teaching explanation can alternate prose, several focused diagrams, a comparison
 and a decision aid. Simple answers remain prose. User format instructions win.
 
@@ -23,10 +25,10 @@ shared contracts as other built-ins.
 
 Each build draws an inline explanation with one renderer: the desktop kernel renders
 a reply through the native widget's canvas document, while the server build offers the
-in-product `show_figure`. The shared design guide names both palettes. Before a widget
-runs, the desktop plugin aliases the guide's `--color-*` names onto the canvas ones, so
-either spelling renders readably; an invented name still has no fallback and is the
-reason the guide states both palettes explicitly.
+in-product `show_figure`. The shared design guide names both palettes. The in-reply document defines the
+guide's `--color-*` names and the `.c-*` diagram classes; the canvas document keeps its
+own `--surface`/`--card` vocabulary. An invented name has no fallback and is the reason
+the guide states its variables explicitly.
 
 Web and Electron render the same document layout: Bot avatar/name above a body
 that fills the available transcript width. Content colors are unrestricted;

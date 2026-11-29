@@ -341,6 +341,67 @@ test("continuation refuses active or unverified native owners, explicit stop and
   service.detach(); store.close();
 });
 
+test("retrying the newest turn drops the replies it produced and answers the same question again", async () => {
+  const { store, kernel, service, input } = fixture();
+  try {
+    const task = await service.submit(input);
+    const sessionKey = kernel.sent[0].sessionKey;
+    kernel.observe({ type: "frame", generation: 1, frame: { event: "chat", payload: {
+      runId: input.submissionId, sessionKey, seq: 1, state: "final",
+      message: { content: [{ type: "text", text: "Synthetic first answer" }] },
+    } } });
+    assert.equal(service.task(task.id).status, "completed");
+    const reply = store.messages(input.conversationId).find((message) => message.role === "assistant")!;
+    const retried = await service.retryTurn({
+      conversationId: input.conversationId, botId: input.botId, messageId: reply.id,
+    });
+    // The question keeps its identity and place; only the reply it produced left the view.
+    assert.equal(retried.messageId, `input:${input.submissionId}`);
+    assert.equal(retried.seq, 0);
+    assert.deepEqual(store.messages(input.conversationId).map((message) => message.id),
+      [`input:${input.submissionId}`]);
+    assert.equal(typeof store.get<{ removedAt?: number }>("messages", reply.id)?.removedAt, "number");
+    // The retried turn says the user's own words again, not a continuation prompt.
+    assert.equal(kernel.sent.length, 2);
+    assert.equal(kernel.sent[1]!.message, input.message);
+    assert.equal(kernel.sent[1]!.sessionKey, sessionKey);
+    assert.notEqual(retried.runId, input.submissionId);
+    const retryTask = store.find<Task>("tasks", "conversationId", input.conversationId)
+      .find((candidate) => candidate.id !== task.id)!;
+    assert.equal(retryTask.status, "queued");
+    assert.equal(retryTask.title, task.title);
+    // A second click before the retried answer starts is refused, so no duplicate turn runs.
+    kernel.observe({ type: "frame", generation: 1, frame: { event: "chat", payload: {
+      runId: kernel.sent[1]!.idempotencyKey, sessionKey, seq: 2, state: "final",
+      message: { content: [{ type: "text", text: "Synthetic second answer" }] },
+    } } });
+    await assert.rejects(service.retryTurn({
+      conversationId: input.conversationId, botId: input.botId, messageId: reply.id,
+    }), /找不到这条消息/);
+  } finally { service.detach(); store.close(); }
+});
+
+test("a retry is refused while the turn still works and behind a newer question", async () => {
+  const { store, kernel, service, input } = fixture();
+  try {
+    const task = await service.submit(input);
+    await assert.rejects(service.retryTurn({
+      conversationId: input.conversationId, botId: input.botId, messageId: `input:${input.submissionId}`,
+    }), /这一轮没有可以重试的回答|本轮还在生成/);
+    const sessionKey = kernel.sent[0].sessionKey;
+    kernel.observe({ type: "frame", generation: 1, frame: { event: "chat", payload: {
+      runId: input.submissionId, sessionKey, seq: 1, state: "final", message: { content: "First answer" },
+    } } });
+    const reply = store.messages(input.conversationId).find((message) => message.role === "assistant")!;
+    await service.submit({ ...input, submissionId: "input-two", message: "another question" });
+    await assert.rejects(service.retryTurn({
+      conversationId: input.conversationId, botId: input.botId, messageId: reply.id,
+    }), /只能重试最新一轮对话/);
+    assert.equal(service.task(task.id).status, "completed");
+    assert.equal(store.messages(input.conversationId).filter((message) => message.role === "assistant").length, 1);
+  } finally { service.detach(); store.close(); }
+});
+
 test("steering retains its exact submission mode through a lost acknowledgment and recovery", async () => {
   const { store, kernel, service, input } = fixture();
   const original = await service.submit(input);

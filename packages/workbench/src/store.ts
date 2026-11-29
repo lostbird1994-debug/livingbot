@@ -44,6 +44,7 @@ const allowedKinds = new Set([
   "messages",
   "abilities",
   "artifacts",
+  "figures",
   "runs",
   "submissions",
   "settings",
@@ -351,6 +352,8 @@ export class WorkbenchStore extends EventEmitter {
   private noteArrival(message: Message): void {
     if (
       message.role !== "assistant" ||
+      // Taking a reply out of the transcript is not an arrival.
+      message.removedAt !== undefined ||
       !message.conversationId ||
       !hasReplyContent(message.blocks, message.silent)
     )
@@ -808,6 +811,9 @@ export class WorkbenchStore extends EventEmitter {
     );
     return (
       deliveredMessages(records, this.list<Artifact>("artifacts", -1))
+        // A retried turn's replies stay stored as evidence but no longer belong to the
+        // transcript the reader sees.
+        .filter((message) => message.removedAt === undefined)
         // Health checks publish a separate durable result card. Native inspection
         // prose/tools remain recorded as evidence without duplicating that report.
         .filter(
@@ -894,6 +900,8 @@ export class WorkbenchStore extends EventEmitter {
         conversationId: input.conversationId,
         botIds: [...input.botIds].sort(),
         message: input.message,
+        ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+        ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
         attachmentIds: input.attachmentIds ?? [],
         ...(input.queueMode === "steer" ? { queueMode: input.queueMode } : {}),
       };
@@ -909,6 +917,8 @@ export class WorkbenchStore extends EventEmitter {
           conversationId: input.conversationId,
           botId,
           message: input.message,
+          replyToMessageId: input.replyToMessageId,
+          replyQuote: input.replyQuote,
           attachmentIds: input.attachmentIds,
           groupSubmissionId: input.submissionId,
           queueMode: input.queueMode,
@@ -922,6 +932,8 @@ export class WorkbenchStore extends EventEmitter {
     conversationId: string;
     botId: string;
     message: string;
+    replyToMessageId?: string;
+    replyQuote?: string;
     hiddenInput?: boolean;
     voicePlayback?: SubmissionRecord["voicePlayback"];
     reportConversationId?: string;
@@ -944,6 +956,13 @@ export class WorkbenchStore extends EventEmitter {
     return this.transaction(() => {
       const existing = this.get<SubmissionRecord>("submissions", input.submissionId);
       const sessionKey = this.engineSessionKey(input.conversationId, input.botId);
+      const parent = input.replyToMessageId
+        ? this.get<Message>("messages", input.replyToMessageId)
+        : undefined;
+      if (parent && parent.conversationId !== input.conversationId)
+        throw new Error("Reply belongs to another conversation");
+      if (input.replyQuote && (!input.replyToMessageId || input.replyQuote.length > 2000))
+        throw new Error("Invalid reply quote");
       if (input.voicePlayback) {
         const reference = this.get<Message>("messages", input.voicePlayback.messageId);
         if (
@@ -955,6 +974,8 @@ export class WorkbenchStore extends EventEmitter {
           throw new Error("Invalid voice playback receipt");
       }
       if (existing) {
+        if (existing.replyToMessageId !== input.replyToMessageId || existing.replyQuote !== input.replyQuote)
+          throw new Error("Submission identity conflicts with existing reply");
         if (JSON.stringify(existing.voicePlayback) !== JSON.stringify(input.voicePlayback))
           throw new Error("Submission voice playback conflicts");
         if (Boolean(existing.hiddenInput) !== Boolean(input.hiddenInput))
@@ -1029,6 +1050,8 @@ export class WorkbenchStore extends EventEmitter {
         taskId: task.id,
         sessionKey,
         message: input.message,
+        ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+        ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
         state: "pending",
         createdAt: now,
         initialReportConversationId: reportConversationId,
@@ -1109,7 +1132,9 @@ export class WorkbenchStore extends EventEmitter {
               };
             }),
           ],
-          ...(input.submissionId.startsWith("call:") ? { clientNonce: input.submissionId } : {}),
+          ...(input.originBotId ? {} : { clientNonce: input.groupSubmissionId ?? input.submissionId }),
+          ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+          ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
           final: true,
           createdAt: now,
           updatedAt: now,
@@ -1183,6 +1208,7 @@ export class WorkbenchStore extends EventEmitter {
       });
       this.put<Message>("messages", {
         id: `input:${submissionId}`,
+        clientNonce: submissionId,
         conversationId: task.conversationId,
         taskId,
         role: "user",
@@ -1192,6 +1218,89 @@ export class WorkbenchStore extends EventEmitter {
         updatedAt: now,
       });
       return submission;
+    });
+  }
+
+  /**
+   * A retry answers the newest question again: the replies that turn produced leave the
+   * transcript and a fresh queued task says the same words. Only the latest turn, and only
+   * while nothing is working, so no reply a reader already has behind a newer question moves.
+   */
+  beginTurnRetry(input: {
+    conversationId: string;
+    botId: string;
+    messageId: string;
+    submissionId: string;
+  }): { submission: SubmissionRecord; task: Task; messageId: string } {
+    return this.transaction(() => {
+      const conversation = this.get<Conversation>("conversations", input.conversationId);
+      if (conversation?.kind !== "private" || !conversation.botIds.includes(input.botId))
+        throw new Error("只有 Bot 自己的会话可以重试这一轮");
+      const sessionKey = this.engineSessionKey(input.conversationId, input.botId);
+      const history = this.messages(input.conversationId);
+      const source = history.find((message) => message.id === input.messageId);
+      if (!source) throw new Error("找不到这条消息");
+      // The button sits on a reply, but a turn is defined by the question that opened it.
+      const question =
+        source.role === "user"
+          ? source
+          : history.findLast(
+              (message) => message.role === "user" && message.createdAt <= source.createdAt,
+            );
+      if (!question) throw new Error("这一轮没有可以重试的提问");
+      if (
+        history.some(
+          (message) => message.role === "user" && message.createdAt > question.createdAt,
+        )
+      )
+        throw new Error("只能重试最新一轮对话");
+      if (
+        this.find<Task>("tasks", "conversationId", input.conversationId).some((task) =>
+          ["queued", "running", "waiting", "stopping"].includes(task.status),
+        )
+      )
+        throw new Error("本轮还在生成，请先停止再重试");
+      const previous = question.id.startsWith("input:")
+        ? this.get<SubmissionRecord>("submissions", question.id.slice(6))
+        : undefined;
+      if (!previous) throw new Error("这一轮没有可以重试的回答");
+      // A continuation answers in the original request's words, so a retry of one quotes that.
+      const prompt = previous.continuationOf
+        ? (this.get<SubmissionRecord>("submissions", previous.continuationOf) ?? previous)
+        : previous;
+      const previousTask = question.taskId
+        ? this.get<Task>("tasks", question.taskId)
+        : undefined;
+      const now = Math.max(Date.now(), question.createdAt + 1);
+      for (const reply of history) {
+        if (reply.role !== "assistant" || reply.createdAt <= question.createdAt) continue;
+        this.put<Message>("messages", { ...reply, removedAt: now, updatedAt: now });
+      }
+      const reportConversationId = previousTask?.reportConversationId ?? input.conversationId;
+      const task: Task = {
+        id: randomUUID(),
+        botId: input.botId,
+        conversationId: input.conversationId,
+        reportConversationId,
+        title: previousTask?.title || prompt.message.slice(0, 100),
+        status: "queued",
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.put("tasks", task);
+      const submission: SubmissionRecord = {
+        id: input.submissionId,
+        taskId: task.id,
+        sessionKey,
+        message: prompt.message,
+        ...(prompt.attachmentIds?.length ? { attachmentIds: prompt.attachmentIds } : {}),
+        state: "pending",
+        createdAt: now,
+        initialReportConversationId: reportConversationId,
+        queueMode: "steer",
+      };
+      this.put("submissions", submission);
+      return { submission, task, messageId: question.id };
     });
   }
 

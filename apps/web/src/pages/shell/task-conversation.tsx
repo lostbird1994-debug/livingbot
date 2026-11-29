@@ -339,6 +339,17 @@ export function TaskConversation({
       setError(errorText(caught));
     }
   }
+  async function retryTurn(message: ThreadMessage) {
+    if (isDraft) return;
+    setError(null);
+    try {
+      await rpc.threads.retry({ ...target, messageId: message.id });
+      await refresh();
+      await onChanged();
+    } catch (caught) {
+      setError(errorText(caught));
+    }
+  }
   const title = session?.title ?? "新任务";
   const turnRail = useTurnRailPreference();
   const nameTurns = useCallback(
@@ -419,6 +430,7 @@ export function TaskConversation({
           speakingMessageId={null}
           onSpeak={() => {}}
           onOpenComputer={onOpenComputer}
+          onRetryTurn={retryTurn}
         />
       ) : (
         <div className="grid flex-1 place-items-center text-sm text-muted-foreground">
