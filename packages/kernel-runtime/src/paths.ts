@@ -18,10 +18,13 @@ export function containsPath(root: string, target: string): boolean {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-export function runtimePaths(root = join(homedir(), "Library", "Application Support", "LivingBot 2")): RuntimePaths {
+export function runtimePaths(
+  root = join(homedir(), "Library", "Application Support", "LivingBot 2"),
+): RuntimePaths {
   if (!isAbsolute(root)) throw new Error("The data directory must be absolute");
   const canonical = resolve(root);
-  if (canonical === sep || canonical === homedir()) throw new Error("The data directory must be application-specific");
+  if (canonical === sep || canonical === homedir())
+    throw new Error("The data directory must be application-specific");
   return {
     root: canonical,
     home: join(canonical, "kernel-home"),
@@ -33,7 +36,10 @@ export function runtimePaths(root = join(homedir(), "Library", "Application Supp
   };
 }
 
-export async function preparePaths(paths: RuntimePaths, protectedRoots: string[] = []): Promise<void> {
+export async function preparePaths(
+  paths: RuntimePaths,
+  protectedRoots: string[] = [],
+): Promise<void> {
   for (const protectedRoot of protectedRoots) {
     if (containsPath(protectedRoot, paths.root) || containsPath(paths.root, protectedRoot)) {
       throw new Error("The new data directory overlaps a protected previous-version directory");
@@ -44,13 +50,16 @@ export async function preparePaths(paths: RuntimePaths, protectedRoots: string[]
   for (const protectedRoot of protectedRoots) {
     const protectedActual = await realpath(protectedRoot).catch(() => resolve(protectedRoot));
     if (containsPath(protectedActual, actual) || containsPath(actual, protectedActual)) {
-      throw new Error("The new data directory resolves into a protected previous-version directory");
+      throw new Error(
+        "The new data directory resolves into a protected previous-version directory",
+      );
     }
   }
   for (const dir of [paths.home, paths.state, paths.workspaces, paths.logs, paths.temporary]) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const target = await realpath(dir);
-    if (!containsPath(actual, target)) throw new Error("An application directory escapes the data root");
+    if (!containsPath(actual, target))
+      throw new Error("An application directory escapes the data root");
   }
 }
 
@@ -68,21 +77,36 @@ function proxyEnvFromSystem(): Record<string, string> {
     const field = (name: string) => out.match(new RegExp(`${name}\\s*:\\s*(\\S+)`))?.[1];
     const enabled = (name: string) => field(`${name}Enable`) === "1";
     if (enabled("HTTPS")) {
-      const h = field("HTTPSProxy"), p = field("HTTPSPort");
-      if (h && p) { result.HTTPS_PROXY = `http://${h}:${p}`; result.https_proxy = result.HTTPS_PROXY; }
+      const h = field("HTTPSProxy"),
+        p = field("HTTPSPort");
+      if (h && p) {
+        result.HTTPS_PROXY = `http://${h}:${p}`;
+        result.https_proxy = result.HTTPS_PROXY;
+      }
     }
     if (enabled("HTTP")) {
-      const h = field("HTTPProxy"), p = field("HTTPPort");
-      if (h && p) { result.HTTP_PROXY = `http://${h}:${p}`; result.http_proxy = result.HTTP_PROXY; }
+      const h = field("HTTPProxy"),
+        p = field("HTTPPort");
+      if (h && p) {
+        result.HTTP_PROXY = `http://${h}:${p}`;
+        result.http_proxy = result.HTTP_PROXY;
+      }
     }
     if (enabled("SOCKS")) {
-      const h = field("SOCKSProxy"), p = field("SOCKSPort");
-      if (h && p) { result.ALL_PROXY = `socks5://${h}:${p}`; result.all_proxy = result.ALL_PROXY; }
+      const h = field("SOCKSProxy"),
+        p = field("SOCKSPort");
+      if (h && p) {
+        result.ALL_PROXY = `socks5://${h}:${p}`;
+        result.all_proxy = result.ALL_PROXY;
+      }
     }
     const exc = out.match(/ExceptionsList\s*:\s*<array>\s*\{([^}]*)\}/s);
     if (exc) {
-      const list = [...exc[1].matchAll(/:\s*(\S+)/g)].map((m) => m[1]).join(",");
-      if (list) { result.NO_PROXY = list; result.no_proxy = list; }
+      const list = [...exc[1]!.matchAll(/:\s*(\S+)/g)].map((m) => m[1]!).join(",");
+      if (list) {
+        result.NO_PROXY = list;
+        result.no_proxy = list;
+      }
     }
     return result;
   } catch {
@@ -111,8 +135,16 @@ export function runtimeEnvironment(paths: RuntimePaths): NodeJS.ProcessEnv {
   // internet. The desktop app is typically launched from the Dock (not a terminal), so proxy
   // vars set in ~/.zshrc are absent from process.env — they must come from the macOS system
   // proxy instead (see proxyEnvFromSystem below).
-  const proxyKeys = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
-                     "http_proxy", "https_proxy", "all_proxy", "no_proxy"];
+  const proxyKeys = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+  ];
   let inheritedAny = false;
   for (const key of proxyKeys) {
     if (process.env[key]) {
