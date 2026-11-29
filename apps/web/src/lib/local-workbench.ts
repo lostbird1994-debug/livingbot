@@ -733,8 +733,19 @@ function productMessage(
       return toProductBlocks([block], artifacts);
     const prompt = block.payload.prompt as Interaction | undefined;
     if (!prompt) return toProductBlocks([block], artifacts);
-    const question = prompt.questions[0];
     const answered = !["pending", "answering"].includes(prompt.status);
+    if (prompt.signIn)
+      return [
+        {
+          kind: "ask",
+          text: prompt.title,
+          approvalRequestId: prompt.id,
+          externalRequestKind: "question",
+          signInConnection: prompt.signIn.name,
+          status: answered ? "answered" : "pending",
+        },
+      ];
+    const question = prompt.questions[0];
     return [
       {
         kind: "ask",

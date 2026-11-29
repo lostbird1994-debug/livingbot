@@ -556,6 +556,16 @@ it("maps native credential prompts to masked asks and submits only through the c
   } finally { Reflect.deleteProperty(prompt, "secureInput"); }
 });
 
+it("maps a connection sign-in prompt to the card that starts the native login", async () => {
+  Object.assign(prompt, { signIn: { name: "QQ 邮箱" } });
+  try {
+    const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", { botId: "bot-1" }));
+    expect(snapshot.messages[1]?.blocks[0]).toMatchObject({
+      kind: "ask", signInConnection: "QQ 邮箱", status: "pending",
+    });
+  } finally { Reflect.deleteProperty(prompt, "signIn"); }
+});
+
 it("maps arbitrary credential fields to the declared connection keys and supports cancellation", async () => {
   Object.assign(prompt, { secureInput: { name: "notes", allowedHosts: [], connection: {
     name: "notes", target: "env", fields: [

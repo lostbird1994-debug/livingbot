@@ -452,6 +452,11 @@ export type Interaction = {
     };
   };
   resolutionId?: string;
+  /**
+   * Account sign-in of one shared connection, performed by the user in the chat
+   * card. It never carries credentials: the card starts the native sign-in.
+   */
+  signIn?: { name: string };
   /** Display-only fields from the native exec approval request, never authorization inputs. */
   approval?: {
     taskTitle?: string;

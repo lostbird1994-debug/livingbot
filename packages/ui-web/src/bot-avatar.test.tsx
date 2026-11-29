@@ -211,4 +211,23 @@ describe("BotAvatar", () => {
     expect(html).toContain(`fill="${fallback.hex}"`);
     expect(html).not.toContain("#zzzzzz");
   });
+
+  // A page's subject gets its own ring tempo; list-sized avatars keep the fast tick.
+  it("marks only page-sized avatars as the hero tier", () => {
+    const hero = renderToString(
+      <BotAvatar color="data:image/png;base64,abc" identity="maya" size={72} status="running" />,
+    );
+    expect(hero).toContain('data-tier="hero"');
+    // The ripple layer stays mounted so a finished run can let its last ring leave.
+    expect(hero).toContain("rakazo-bot-avatar-ripple");
+
+    const roster = renderToString(
+      <BotAvatar color="data:image/png;base64,abc" identity="maya" size={38} status="running" />,
+    );
+    expect(roster).not.toContain("data-tier");
+    expect(roster).not.toContain("rakazo-bot-avatar-ripple");
+
+    const shape = renderToString(<BotAvatar color="#8B5CF6::shape_0" size={72} />);
+    expect(shape).toContain('data-tier="hero"');
+  });
 });

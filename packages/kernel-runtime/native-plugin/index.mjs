@@ -1,6 +1,7 @@
 import { definePluginEntry, buildJsonPluginConfigSchema } from "openclaw/plugin-sdk/plugin-entry";
 import { registerModelUsage } from "./model-usage.mjs";
 import { registerConnectionCredentials } from "./connection-credentials.mjs";
+import { registerConnectionSignIn } from "./connection-sign-in.mjs";
 import { registerBotHealth } from "./bot-health.mjs";
 import { registerVisualGuidelines } from "./visual-guidelines.mjs";
 import { registerOfficeRouting } from "./office-routing.mjs";
@@ -165,6 +166,7 @@ export default definePluginEntry({
     api.on("before_prompt_build", bindScheduledRun);
     registerModelUsage(api, target, token);
     registerConnectionCredentials(api, target, token);
+    registerConnectionSignIn(api, target, token);
     registerBotHealth(api, target, token);
     // Reuse the 1.0 call_user/end_call contract; native invocation authority
     // replaces its hosted run lease, while the existing call UI stays shared.

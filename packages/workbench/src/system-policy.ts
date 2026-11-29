@@ -1,5 +1,5 @@
 export const SUPER_ADMIN_AGENT_ID = "system-super-admin";
-export const CONNECTION_CREDENTIAL_INSTRUCTIONS = `用户要求配置连接凭证时，先读文档确定已有连接名称和字段，用 livingbot_configure_credentials 在当前会话弹出安全输入卡片。凭证不得通过普通消息、文件或工具参数收集，不得编造“打开安全配置”链接。saved 仅表示保存，必须实际验证服务再报告可用；OAuth 走已有账号登录流程。支持 SecretRef 的其他配置可用原生 secrets request 收集，Bot 只能获得引用。`;
+export const CONNECTION_CREDENTIAL_INSTRUCTIONS = `用户要求配置连接凭证时，先读文档确定已有连接名称和字段，用 livingbot_configure_credentials 在当前会话弹出安全输入卡片。凭证不得通过普通消息、文件或工具参数收集，不得编造“打开安全配置”链接。saved 仅表示保存，必须实际验证服务再报告可用。账号登录只能用 livingbot_sign_in_connection 在对话里放登录卡片，由用户按下去完成：登录会先暂停助手，所以不得执行 openclaw mcp login、不得读授权日志，也不得让用户重启网关或退出应用。支持 SecretRef 的其他配置可用原生 secrets request 收集，Bot 只能获得引用。`;
 export const CAPABILITY_AUDIT_VERSION = "capability-audit-v1";
 export const CAPABILITY_AUDIT_INSTRUCTIONS = `共享能力审计 · v1
 目标：检查所有 Bot 共用的能力是否重复、失效、缺少必要工具或验证步骤，产出可核对的审计报告。

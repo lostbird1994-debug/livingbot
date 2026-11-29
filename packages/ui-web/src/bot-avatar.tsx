@@ -31,6 +31,13 @@ export const SHIPPED_SHAPE_KEYS = SHIPPED_BOT_AVATAR_SHAPE_KEYS;
 const VIEWBOX = SHIPPED_BOT_AVATAR_VIEWBOX;
 const CENTER = SHIPPED_BOT_AVATAR_CENTER;
 
+/** At this size an avatar is a page's subject, not a list icon: its ring orbits slowly. */
+const HERO_AVATAR_SIZE = 56;
+
+function avatarTier(size: number): "hero" | undefined {
+  return size >= HERO_AVATAR_SIZE ? "hero" : undefined;
+}
+
 export const BOT_MASCOT_SHAPES = SHIPPED_SHAPE_KEYS.map(
   (k) => BOT_SHAPES[k] ?? FALLBACK_SHAPE_PATH,
 );
@@ -105,15 +112,19 @@ export const BotAvatar = memo(function BotAvatar({
   );
 
   if (parsed.isImage && parsed.imageUrl) {
+    const tier = avatarTier(size);
     return (
       <div
         className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
         data-working={isWorking}
+        data-tier={tier}
         style={{ width: size, height: size }}
       >
         <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
           <img src={parsed.imageUrl} alt="" className="h-full w-full object-cover" />
         </div>
+        {/* Kept mounted so the last ring can finish leaving before the layer fades. */}
+        {tier === "hero" ? <span className="rakazo-bot-avatar-ripple" aria-hidden="true" /> : null}
         {isWorking ? (
           <svg
             className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
@@ -177,7 +188,11 @@ export const BotAvatar = memo(function BotAvatar({
         height: size,
       }}
       data-working={isWorking}
+      data-tier={avatarTier(size)}
     >
+      {avatarTier(size) === "hero" ? (
+        <span className="rakazo-bot-avatar-ripple" aria-hidden="true" />
+      ) : null}
       <svg
         className="rakazo-bot-avatar-ring absolute pointer-events-none"
         style={{

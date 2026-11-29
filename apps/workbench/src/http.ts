@@ -26,6 +26,7 @@ import { SuperAdministrator } from "../../../packages/workbench/src/admin.ts";
 import { BotHealth } from "../../../packages/workbench/src/bot-health.ts";
 import { botIntroPrompt } from "../../../packages/workbench/src/bot-intro.ts";
 import { ConnectionCredentials } from "../../../packages/workbench/src/connection-credentials.ts";
+import { ConnectionSignIn } from "../../../packages/workbench/src/connection-sign-in.ts";
 import type {
   Artifact,
   Bot,
@@ -254,6 +255,13 @@ export function createWorkbenchApi(options: ApiOptions) {
         () => options.service.kernel.generation,
       )
     : undefined;
+  const connectionSignIn = options.connections
+    ? new ConnectionSignIn(
+        options.service.store,
+        options.connections,
+        () => options.service.kernel.generation,
+      )
+    : undefined;
   const administrator = options.botWorkspaces
     ? new SuperAdministrator(options.service, options.botWorkspaces)
     : undefined;
@@ -432,6 +440,25 @@ export function createWorkbenchApi(options: ApiOptions) {
         input.operation === "status"
           ? connectionCredentials.status(authority, string(input.id, "id"))
           : await connectionCredentials.request(authority, input),
+      );
+      return;
+    }
+    if (url.pathname === "/api/kernel/connection-sign-in" && method === "POST") {
+      if (!options.nativeToolToken || !connectionSignIn)
+        throw new HttpFailure(404, "连接登录不可用");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      json(
+        response,
+        200,
+        await connectionSignIn.request(
+          {
+            agentId: string(input.agentId, "agentId"),
+            sessionKey: string(input.sessionKey, "sessionKey"),
+            runId: string(input.runId, "runId"),
+          },
+          input,
+        ),
       );
       return;
     }

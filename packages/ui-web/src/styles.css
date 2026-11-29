@@ -188,6 +188,86 @@
     0 0 10px color-mix(in srgb, var(--status-working) 60%, transparent);
 }
 
+/* A page's subject breathes outward instead of turning: the roster keeps its spinner.
+   Turning always reads as "waiting for a result"; a ring leaving the edge reads as work in progress.
+   The layer stays mounted while idle so a run that ends mid-ring lets that ring finish leaving. */
+.rakazo-bot-avatar[data-tier="hero"] {
+  /* Violet, the palette's own accent: green and blue already mean "working" elsewhere. */
+  --avatar-ripple-ink: #8b5cf6;
+}
+
+.rakazo-bot-avatar[data-tier="hero"] .rakazo-bot-avatar-ring {
+  display: none;
+}
+
+.rakazo-bot-avatar-ripple {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 4200ms cubic-bezier(0.4, 0, 0.7, 1);
+}
+
+.rakazo-bot-avatar-ripple::before,
+.rakazo-bot-avatar-ripple::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid
+    color-mix(in srgb, var(--avatar-ripple-ink) 58%, transparent);
+  animation: rakazo-avatar-pulse-out 4.5s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+
+.rakazo-bot-avatar-ripple::after {
+  animation-delay: 2.25s;
+}
+
+.rakazo-bot-avatar[data-tier="hero"] .rakazo-bot-avatar-picture {
+  transition: box-shadow 4200ms cubic-bezier(0.4, 0, 0.7, 1);
+}
+
+.rakazo-bot-avatar[data-working="true"] .rakazo-bot-avatar-ripple {
+  opacity: 1;
+  transition-duration: 0ms;
+}
+
+.rakazo-bot-avatar[data-tier="hero"][data-working="true"] .rakazo-bot-avatar-picture {
+  animation: rakazo-avatar-breathe-hero 4.5s ease-in-out infinite;
+  transition-duration: 0ms;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--avatar-ripple-ink) 30%, transparent),
+    0 0 18px color-mix(in srgb, var(--avatar-ripple-ink) 40%, transparent);
+}
+
+@keyframes rakazo-avatar-pulse-out {
+  0% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  65% {
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+@keyframes rakazo-avatar-breathe-hero {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+  50% {
+    transform: scale(1.018);
+    filter: brightness(1);
+  }
+}
+
 .livingbot-organic-avatar-body {
   transform-origin: center;
   transition: opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -459,6 +539,17 @@
   .rakazo-bot-avatar[data-working="true"] .rakazo-bot-avatar-picture {
     animation: none;
     transition: none;
+  }
+
+  .rakazo-bot-avatar[data-tier="hero"][data-working="true"] .rakazo-bot-avatar-ring,
+  .rakazo-bot-avatar[data-tier="hero"][data-working="true"] .rakazo-bot-avatar-picture {
+    animation: none;
+  }
+
+  .rakazo-bot-avatar-ripple::before,
+  .rakazo-bot-avatar-ripple::after {
+    animation: none;
+    transform: none;
   }
 
   .rakazo-bot-avatar {

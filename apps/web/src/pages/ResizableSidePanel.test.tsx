@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -42,6 +43,7 @@ function slotWidth() {
 }
 
 beforeEach(() => {
+  i18n.activate("en");
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("innerWidth", 1500);
@@ -166,6 +168,7 @@ it("commits the hidden surface before sliding it in and its dock at the same tim
   expect(slotWidth()).toBe("0px");
   frames();
   expect(host.querySelector("aside")!.className).toContain("translate-x-0");
+  expect((host.firstElementChild as HTMLElement).className).toContain("transition-[width]");
   expect(slotWidth()).toBe("384px");
   render(false);
   render(true);

@@ -1,6 +1,75 @@
 import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, openBotPanelTab, signup } from "./helpers";
 
+test("reading fixture keeps the conversation moving smoothly as the panel opens", async ({
+  page,
+}, testInfo) => {
+  for (const width of [1470, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/e2e/fixtures/side-panel-reading.html");
+    const toggle = page.getByRole("button", { name: "Toggle panel" });
+    await expect(toggle).toBeVisible();
+    const panel = page.getByTestId("side-panel");
+    const dock = panel.locator("xpath=preceding-sibling::div[1]");
+    await expect(dock).toHaveCSS("width", "0px");
+    const message = page.getByTestId("message-bubble-frame").last();
+    const startX = (await message.boundingBox())!.x;
+    await captureScreenshot(page, testInfo, `side-panel-reading-${width}-closed`);
+
+    await toggle.click();
+    await expect.poll(async () => (await dock.boundingBox())!.width).toBeGreaterThan(0);
+    const movingWidth = (await dock.boundingBox())!.width;
+    if (movingWidth < (width === 1470 ? 384 : 364)) {
+      const duringPath = testInfo.outputPath(`side-panel-reading-${width}-during.png`);
+      await page.screenshot({ path: duringPath, fullPage: true });
+      await testInfo.attach(`side-panel-reading-${width}-during`, {
+        contentType: "image/png",
+        path: duringPath,
+      });
+    }
+    const samples = await page.evaluate(async () => {
+      const panel = document.querySelector('[data-testid="side-panel"]');
+      const dock = panel?.previousElementSibling;
+      const message = document.querySelectorAll('[data-testid="message-bubble-frame"]');
+      const lastMessage = message.item(message.length - 1);
+      if (!(dock instanceof HTMLElement) || !(lastMessage instanceof HTMLElement)) {
+        throw new Error("The conversation or panel dock is missing");
+      }
+      const points: Array<{ dock: number; messageX: number }> = [];
+      const started = performance.now();
+      await new Promise<void>((resolve) => {
+        const sample = (now: number) => {
+          points.push({
+            dock: dock.getBoundingClientRect().width,
+            messageX: lastMessage.getBoundingClientRect().x,
+          });
+          if (now - started >= 300) resolve();
+          else requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+      return points;
+    });
+    const targetDock = width === 1470 ? 384 : 364;
+    const dockWidths = samples.map((point) => point.dock);
+    const messageXs = samples.map((point) => point.messageX);
+    expect(dockWidths.some((value) => value > 0 && value < targetDock)).toBe(true);
+    expect(dockWidths.at(-1)).toBe(targetDock);
+    expect(dockWidths.every((value, index) => index === 0 || value >= dockWidths[index - 1]!)).toBe(
+      true,
+    );
+    expect(messageXs[0]!).toBeLessThan(startX);
+    expect(messageXs.every((value, index) => index === 0 || value <= messageXs[index - 1]!)).toBe(
+      true,
+    );
+    const largestStep = Math.max(
+      ...messageXs.slice(1).map((value, index) => Math.abs(value - messageXs[index]!)),
+    );
+    expect(largestStep).toBeLessThan(20);
+    await captureScreenshot(page, testInfo, `side-panel-reading-${width}-open`);
+  }
+});
+
 test("computer rail resizes its preview and remembers width", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1500, height: 1000 });
   await signup(

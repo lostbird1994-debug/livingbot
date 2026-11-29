@@ -54,6 +54,7 @@ export function ResizableSidePanel({
   const slotRef = useRef<HTMLDivElement>(null);
   const maxWidth = maximumWidth(reservedLeadingPx, viewportWidth);
   const drag = useRef<{ x: number; width: number; direction: number } | null>(null);
+  const [resizing, setResizing] = useState(false);
   const width = Math.max(MIN_WIDTH, Math.min(maxWidth, preferredWidth));
   // The panel docks beside the chat and narrows it. Only a window too small to keep
   // the chat at its minimum width lets the surface float over the conversation.
@@ -107,6 +108,7 @@ export function ResizableSidePanel({
 
   function stopDrag(event: PointerEvent<HTMLHRElement>) {
     drag.current = null;
+    setResizing(false);
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
   }
@@ -117,12 +119,12 @@ export function ResizableSidePanel({
 
   return (
     <>
-      {/* The dock takes its width in the same frame the surface starts sliding: the chat is
-          re-wrapped once, and the space it gives up is exactly the space being filled. */}
+      {/* The chat gives up width at the same pace the surface arrives, instead of jumping
+          to its final measure before the panel has entered. */}
       <div
         ref={slotRef}
         aria-hidden="true"
-        className="hidden shrink-0 md:block"
+        className={`hidden shrink-0 transition-[width] duration-200 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none md:block ${resizing ? "!transition-none" : ""}`}
         style={{ width: shown && !fullscreen && !floats ? width : 0 }}
       />
       <aside
@@ -160,6 +162,7 @@ export function ResizableSidePanel({
               if (event.button !== 0) return;
               event.preventDefault();
               event.currentTarget.setPointerCapture(event.pointerId);
+              setResizing(true);
               drag.current = {
                 x: event.clientX,
                 width,

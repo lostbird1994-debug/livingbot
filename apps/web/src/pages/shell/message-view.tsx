@@ -751,6 +751,7 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "ask") {
             if (
               !isSecretAskBlock(block) &&
+              !block.signInConnection &&
               block.approvalRequestId &&
               localInteraction(block.approvalRequestId)
             ) {
@@ -771,6 +772,7 @@ export const MessageView = memo(function MessageView({
                   block={block}
                   canAnswer={canAnswer}
                   canDismiss={canDismiss}
+                  onRefresh={onRefresh}
                   onAnswer={(text, fields, remember) =>
                     onAnswer(message, text, fields, undefined, remember)
                   }

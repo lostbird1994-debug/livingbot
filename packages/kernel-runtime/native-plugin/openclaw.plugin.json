@@ -17,6 +17,7 @@
       "livingbot_assign_group",
       "livingbot_admin",
       "livingbot_configure_credentials",
+      "livingbot_sign_in_connection",
       "livingbot_health_check",
       "widget_guidelines",
       "livingbot_scratchpad",

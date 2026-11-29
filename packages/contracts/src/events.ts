@@ -198,6 +198,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     loginFields: LoginFieldLabels.optional(),
     /** Native connection card; values travel only through the credential endpoint. */
     secureConnection: z.string().optional(),
+    /** Account sign-in card for this shared connection; the card starts the native login. */
+    signInConnection: z.string().optional(),
     /** On a fetch approval, the site an "always" answer allows. */
     site: z.string().optional(),
     status: z.enum(["pending", "answered"]).optional(),

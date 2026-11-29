@@ -25,6 +25,7 @@ import { BuiCard } from "./ai/primitives";
 import { LoginFieldValue } from "./LoginFields";
 import { OptionRow, optionLetter } from "./OptionRow";
 import { BotHealthCard } from "./BotHealthCard";
+import { SignInCard } from "./SignInCard";
 
 export type AskBlock = Extract<ThreadMessage["blocks"][number], { kind: "ask" }>;
 
@@ -84,7 +85,11 @@ export function AskCard(props: {
   canDismiss: boolean;
   onAnswer: (text: string, fields?: LoginFieldInput[], remember?: false) => Promise<void>;
   onDismiss: () => Promise<void>;
+  /** Read the account state again after a connection sign-in. */
+  onRefresh?: () => Promise<void>;
 }) {
+  if (props.block.signInConnection)
+    return <SignInCard name={props.block.signInConnection} onRefresh={props.onRefresh} />;
   return props.block.healthCheck
     ? <BotHealthCard botId={props.block.healthCheck.botId} reportId={props.block.healthCheck.reportId} />
     : <StandardAskCard {...props} />;
