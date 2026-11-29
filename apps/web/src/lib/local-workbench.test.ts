@@ -401,6 +401,16 @@ it("routes the legacy workspace panel to the selected Bot's local workspace", as
     .toBe("/api/bots/bot-a/workspace-files/action");
   expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body)))
     .toEqual({ path: "projects/demo/result.txt", action: "reveal" });
+
+  fetchMock.mockResolvedValueOnce(Response.json({
+    path: "projects/demo/result.txt", content: "Synthetic result",
+  }));
+  await expect(localRpc("computer.readFile", {
+    botId: "bot-a", path: "bots/bot-a/projects/demo/result.txt",
+  })).resolves.toEqual({ path: "projects/demo/result.txt", content: "Synthetic result" });
+  const readUrl = new URL(String(fetchMock.mock.calls.at(-1)?.[0]));
+  expect(readUrl.pathname).toBe("/api/bots/bot-a/workspace-files/content");
+  expect(readUrl.searchParams.get("path")).toBe("projects/demo/result.txt");
 });
 afterEach(() => {
   forgetConnection();

@@ -4,6 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Folder, FolderOpen, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { FileTypeIcon } from "../../components/FileTypeIcon";
+import { documentFormat, formatReadsText } from "../../lib/document-format";
+import { useOpenDocument } from "../../lib/document-tabs";
+import { getFileOpenMode } from "../../lib/opening-prefs";
 import { useSpaceQueries } from "../../lib/query";
 import { useSpaceRpc } from "../../lib/space-rpc";
 import { errorText } from "../../lib/user-error";
@@ -50,8 +53,8 @@ function sorted(entries: Entry[]): Entry[] {
 
 /**
  * The bot's own folder on this Mac: `data/homes/<home>/bots/<id>`. Shell and files both run
- * here, so this is where its deliverables, notes and scratch work end up. Names open in the
- * app that owns them rather than in a preview, which is what the folder is for.
+ * here, so this is where its deliverables, notes and scratch work end up. A file the panel can
+ * render opens beside the chat; anything else goes to the app that owns it.
  */
 export function BotFilesPanel({ botId }: { botId: string }) {
   return <BotDirectory key={botId} botId={botId} />;
@@ -61,6 +64,7 @@ function BotDirectory({ botId }: { botId: string }) {
   const { t } = useLingui();
   const rpc = useSpaceRpc();
   const queries = useSpaceQueries();
+  const openDocument = useOpenDocument();
   const root = rootOf(botId);
   const [path, setPath] = useState(root);
   const [error, setError] = useState("");
@@ -79,6 +83,14 @@ function BotDirectory({ botId }: { botId: string }) {
     } finally {
       setBusy("");
     }
+  }
+
+  /** Readable files render beside the chat; everything else keeps the app that owns it. */
+  function open(entry: Entry) {
+    const name = entry.path.split("/").at(-1) ?? entry.path;
+    if (openDocument && getFileOpenMode() === "preview" && formatReadsText(documentFormat(name)))
+      openDocument({ kind: "workspace", name, target: { botId }, botId, path: entry.path });
+    else void act(entry, "open");
   }
 
   const parent = parentOf(root, path);
@@ -145,7 +157,7 @@ function BotDirectory({ botId }: { botId: string }) {
                       type="button"
                       disabled={busy === entry.path}
                       title={entry.path}
-                      onClick={() => void act(entry, "open")}
+                      onClick={() => open(entry)}
                       className="min-h-8 min-w-0 flex-1 truncate rounded-md text-left text-sm text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
                     >
                       {entry.path.split("/").at(-1)}

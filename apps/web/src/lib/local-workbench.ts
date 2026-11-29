@@ -1510,7 +1510,11 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
   if (path.startsWith("voice.")) return request(connection, `/api/voice/rpc/${path.slice(6)}`, {
     method: "POST", body: JSON.stringify({ ...(input ?? {}) as object, spaceId: selectedLocalSpaceId(connection) }),
   });
-  if (path === "computer.files" || path === "computer.fileAction") {
+  if (
+    path === "computer.files" ||
+    path === "computer.fileAction" ||
+    path === "computer.readFile"
+  ) {
     const body = (input ?? {}) as { botId?: string; path?: string; action?: "open" | "reveal" };
     const botId = encodeURIComponent(body.botId ?? "");
     const root = `bots/${body.botId ?? ""}`;
@@ -1524,6 +1528,13 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
         connection, `/api/bots/${botId}/workspace-files?${query}`,
       );
       return entries.map((entry) => ({ ...entry, path: `${root}/${entry.path}` }));
+    }
+    // The panel's preview reads the same owned file the folder listing showed.
+    if (path === "computer.readFile") {
+      const query = new URLSearchParams({ path: relativePath });
+      return request<{ path: string; content: string }>(
+        connection, `/api/bots/${botId}/workspace-files/content?${query}`,
+      );
     }
     return request(connection, `/api/bots/${botId}/workspace-files/action`, {
       method: "POST", body: JSON.stringify({ path: relativePath, action: body.action }),

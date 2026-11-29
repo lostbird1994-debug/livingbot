@@ -5,6 +5,7 @@ import type { ArtifactTarget } from "./artifact-open";
 export type OpenDocument = { name: string; target: ArtifactTarget; mimeType?: string } & (
   | { kind: "artifact"; artifactId: string }
   | { kind: "message"; messageId: string; path: string }
+  | { kind: "workspace"; botId: string; path: string }
 );
 export type DocumentTab = OpenDocument & { id: string };
 
@@ -26,11 +27,13 @@ export function useDocumentTabs(scope: string) {
   const current = state.scope === scope ? state : { scope, opened: [], selected: null };
   const open = useCallback(
     (document: OpenDocument) => {
-      const id = JSON.stringify([
-        document.target,
-        document.kind,
-        document.kind === "artifact" ? document.artifactId : [document.messageId, document.path],
-      ]);
+      const source =
+        document.kind === "artifact"
+          ? document.artifactId
+          : document.kind === "message"
+            ? [document.messageId, document.path]
+            : [document.botId, document.path];
+      const id = JSON.stringify([document.target, document.kind, source]);
       setState((previous) => {
         const opened = previous.scope === scope ? previous.opened : [];
         return {

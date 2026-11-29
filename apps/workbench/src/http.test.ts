@@ -653,6 +653,22 @@ test("workspace file browsing reads only the selected Bot's local workspace", as
     assert.equal((await fetch(`${f.url}/api/bots/${f.bot.id}/workspace-files?path=../outside`, {
       headers: f.headers,
     })).status, 400);
+    const content = await fetch(
+      `${f.url}/api/bots/${f.bot.id}/workspace-files/content?path=projects/demo/result.txt`,
+      { headers: f.headers },
+    );
+    assert.equal(content.status, 200);
+    assert.deepEqual(await content.json(), {
+      path: "projects/demo/result.txt", content: "Synthetic result",
+    });
+    assert.equal((await fetch(
+      `${f.url}/api/bots/${f.bot.id}/workspace-files/content?path=../outside`,
+      { headers: f.headers },
+    )).status, 400, "a read stays inside the Bot's own workspace");
+    assert.equal((await fetch(
+      `${f.url}/api/bots/${other.id}/workspace-files/content?path=projects/demo/result.txt`,
+      { headers: f.headers },
+    )).status, 400, "another Bot cannot read it by the same relative path");
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 

@@ -42,6 +42,13 @@ export function MarkdownDocumentView({
         );
         return result.text;
       }
+      if (document.kind === "workspace") {
+        const result = await rpc.computer.readFile(
+          { botId: document.botId, path: document.path },
+          { signal: controller.signal },
+        );
+        return result.content;
+      }
       const artifact = await rpc.artifacts.get(
         {
           ...document.target,

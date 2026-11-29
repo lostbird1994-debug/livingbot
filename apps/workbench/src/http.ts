@@ -146,11 +146,29 @@ function isFeedbackReason(value: string): value is FeedbackReasonCode {
 }
 
 // Keep Workspaces.read's file boundary, but never initialize directories on GET.
-class ContextMemoryWorkspace extends Workspaces {
+class WorkspaceReader extends Workspaces {
   override async prepare(agentId: string): Promise<string> {
-    await this.listFiles(agentId, "memory");
+    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(agentId)) throw new Error("Invalid agent identifier");
     return realpath(resolve(this.root, agentId));
   }
+}
+
+/** A workspace file's text for the panel, or a 400 when it is binary or over the size limit. */
+async function workspaceText(
+  root: string,
+  agentId: string,
+  path: string,
+  maxBytes: number,
+): Promise<string> {
+  const bytes = await new WorkspaceReader(root).read(agentId, path, maxBytes);
+  let content: string;
+  try {
+    content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new HttpFailure(400, "该文件不支持文本预览");
+  }
+  if (content.includes("\0")) throw new HttpFailure(400, "该文件不支持文本预览");
+  return content;
 }
 
 /**
@@ -2007,6 +2025,23 @@ export function createWorkbenchApi(options: ApiOptions) {
       );
       return;
     }
+    const workspaceFileContent = /^\/api\/bots\/([^/]+)\/workspace-files\/content$/.exec(
+      url.pathname,
+    );
+    if (method === "GET" && workspaceFileContent) {
+      if (!options.botWorkspaces) throw new HttpFailure(503, "Workspace files are unavailable");
+      const bot = store.get<Bot>("bots", decodeURIComponent(workspaceFileContent[1]!));
+      if (!bot) throw new HttpFailure(404, "Bot not found");
+      const path = string(url.searchParams.get("path"), "path");
+      const content = await workspaceText(
+        options.botWorkspaces.root,
+        bot.agentId,
+        path,
+        2 * 1024 * 1024,
+      );
+      json(response, 200, { path, content });
+      return;
+    }
     const loadedContext = /^\/api\/bots\/([^/]+)\/loaded-context$/.exec(url.pathname);
     if (method === "GET" && loadedContext) {
       if (!options.nativeContextPreview)
@@ -2093,18 +2128,12 @@ export function createWorkbenchApi(options: ApiOptions) {
       const path = string(url.searchParams.get("path"), "path");
       const file = files.find((item) => item.path === path);
       if (!file || file.kind !== "file") throw new HttpFailure(400, "无效记忆文档路径");
-      const bytes = await new ContextMemoryWorkspace(options.botWorkspaces.root).read(
+      const content = await workspaceText(
+        options.botWorkspaces.root,
         bot.agentId,
         path,
         1024 * 1024,
       );
-      let content: string;
-      try {
-        content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      } catch {
-        throw new HttpFailure(400, "该文件不支持文本预览");
-      }
-      if (content.includes("\0")) throw new HttpFailure(400, "该文件不支持文本预览");
       json(response, 200, { path, content });
       return;
     }

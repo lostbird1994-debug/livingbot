@@ -16,7 +16,8 @@ vi.mock("@livingbot/chat-ui/web", () => ({
 }));
 const get = vi.fn();
 const filePreview = vi.fn();
-const rpc = { artifacts: { get }, threads: { filePreview } } as unknown as RpcClient;
+const readFile = vi.fn();
+const rpc = { artifacts: { get }, threads: { filePreview }, computer: { readFile } } as unknown as RpcClient;
 const file: DocumentTab = {
   id: "a",
   kind: "artifact",
@@ -30,6 +31,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   get.mockReset();
   filePreview.mockReset();
+  readFile.mockReset();
   host = document.createElement("div");
   root = createRoot(host);
 });
@@ -72,6 +74,32 @@ it("reads a message-linked file through the authorized preview endpoint", async 
     expect.anything(),
   );
   expect(get).not.toHaveBeenCalled();
+});
+
+it("reads a workspace file the file panel listed", async () => {
+  readFile.mockResolvedValue({ path: "bots/bot/AGENTS.md", content: "# 工作区" });
+  await act(async () =>
+    root.render(
+      <MarkdownDocumentView
+        document={{
+          id: "ws",
+          kind: "workspace",
+          name: "AGENTS.md",
+          target: { botId: "bot" },
+          botId: "bot",
+          path: "bots/bot/AGENTS.md",
+        }}
+        rpc={rpc}
+      />,
+    ),
+  );
+  expect(host.textContent).toBe("# 工作区");
+  expect(readFile).toHaveBeenCalledWith(
+    { botId: "bot", path: "bots/bot/AGENTS.md" },
+    expect.anything(),
+  );
+  expect(get).not.toHaveBeenCalled();
+  expect(filePreview).not.toHaveBeenCalled();
 });
 
 it("ignores late bytes when another document is selected", async () => {
