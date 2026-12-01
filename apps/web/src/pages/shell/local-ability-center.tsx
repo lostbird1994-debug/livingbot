@@ -353,11 +353,7 @@ export function LocalAbilityCenter({
                     identity={current.id}
                     load={(path) => client.document(current.id, path)}
                   />
-                ) : (
-                  <p className="border-t border-border pt-4 text-sm text-muted-foreground">
-                    {current.description || "暂无文档"}
-                  </p>
-                )}
+                ) : null}
                 {serviceTools(current, items).length > 0 && (
                   <div className="mt-6 border-t border-border pt-4">
                     <p className="mb-3 text-sm font-medium">包含的工具</p>

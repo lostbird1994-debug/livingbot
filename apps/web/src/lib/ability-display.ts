@@ -1,6 +1,7 @@
 import type { Ability } from "../../../../packages/workbench/src/contracts";
 
-type DisplayCopy = readonly [name: string, description: string];
+// A name-only row keeps an ability's own reviewed description.
+type DisplayCopy = readonly [name: string, description?: string];
 export type AbilityDisplay = {
   name: string;
   description: string;
@@ -78,6 +79,12 @@ const skills: Readonly<Record<string, DisplayCopy>> = {
   "configure-channel": ["消息渠道配置", "配置消息渠道并验证连接"],
   "diagnose-gateway": ["网关故障排查", "只读检查网关、配置和渠道连接故障"],
   "acp-router": ["编程代理路由", "将编程协作请求交给相应的代理会话"],
+  // Our own methods already carry reviewed Chinese descriptions in their manifests,
+  // so only the name needs copy here.
+  "livingbot-diagrams": ["交互图解"],
+  "livingbot-documents": ["文档处理"],
+  "livingbot-tables": ["表格处理"],
+  "zh-humanizer": ["中文去 AI 味"],
   "browser-automation": ["浏览器自动化", "操作网页并处理多步交互和页面状态恢复"],
 };
 
@@ -121,6 +128,60 @@ const tools: Readonly<Record<string, DisplayCopy>> = {
   livingbot_assign_group: ["分派群内工作", "将群内工作分派给相应伙伴"],
   call_user: ["语音来电", "向你发起语音通话"],
   end_call: ["结束通话", "结束当前语音通话"],
+  presence: ["在线状态", "查看谁在线、连接了哪些设备、最近有哪些活动"],
+  sessions: ["会话设置", "查看和调整会话所属者、云配置等会话级设置"],
+  conversations_list: ["外部对话列表", "列出可以发送消息的外部对话地址"],
+  conversations_send: ["向外部对话发送", "向指定的外部对话发送消息"],
+  conversations_turn: ["外部对话轮次", "向外部对话发送并等待对方回复"],
+  get_goal: ["查看目标", "读取本次会话当前的目标"],
+  create_goal: ["创建目标", "为本次会话新建一个目标"],
+  update_goal: ["更新目标", "把目标标记为完成或受阻"],
+  skills_search: ["搜索技能", "在已安装且可用的技能中搜索"],
+  skills_read: ["读取技能说明", "读取某个已安装技能的完整说明"],
+  skill_workshop: ["技能工作台", "保存、改进、归档和恢复学到的技能"],
+  image_generate: ["生成图片", "按描述生成或编辑图片"],
+  view_image: ["查看图片", "读取并理解图片内容"],
+  music_generate: ["生成音乐", "按描述生成音乐"],
+  video_generate: ["生成视频", "按描述生成视频"],
+  computer: ["操作电脑桌面", "控制本机或已配对设备的桌面界面"],
+  terminal: ["终端管理", "管理从对话里打开的终端会话"],
+  screen: ["操作界面", "驱动操作端的网页界面"],
+  portal: ["分配访问入口", "为本地应用或开发服务分配可访问的入口"],
+  theme: ["外观设置", "查看和调整当前用户的外观主题"],
+  dashboard: ["会话看板", "查看和安排本次会话的看板组件"],
+  automations: ["定时与提醒", "安排提醒、定时自动化和唤醒事件"],
+  transcripts: ["会议转写", "开始、导入、总结或查看会议记录"],
+  plugins: ["插件管理", "查看、搜索、安装和启停插件"],
+  openclaw: ["内核维护", "把系统级安装与修复交给单独的一轮处理"],
+  mobile_ui: ["操作手机界面", "通过无障碍信息控制已配对的安卓应用"],
+  node_inference: ["本机模型推理", "发现并运行配对设备上已安装的本地模型"],
+  talk_voice: ["通话语音", "查看或更换当前实时通话的语音"],
+  intent: ["常驻意图", "创建、查看或取消按事件触发的常驻意图"],
+  progress_card: ["会话进度卡", "维护会话旁显示的唯一进度状态"],
+  decision_evaluate: ["证据评估", "用决策模型评估已列出的证据"],
+  agents_wait: ["等待协作代理", "等待已分派的协作代理返回结果"],
+  suggest_task: ["建议后续任务", "提交一条待你确认的后续工作建议"],
+  dismiss_task: ["撤回任务建议", "撤回一条尚未处理的任务建议"],
+  dir_list: ["查看设备目录", "列出已配对设备上的目录内容"],
+  dir_fetch: ["取回整个目录", "从已配对设备取回完整目录（含隐藏文件）"],
+  file_fetch: ["读取设备文件", "从已配对设备按路径取回文件"],
+  file_write: ["写入设备文件", "在已配对设备上按路径写入文件"],
+  github_read: ["读取 GitHub 条目", "读取公开的 issue、合并请求、提交或工作流记录"],
+  github_search: ["搜索 GitHub", "在指定仓库中搜索公开的 issue 或合并请求"],
+  github_publish: ["发布 GitHub 草稿", "把本次会话的修改发布为 GitHub 草稿合并请求"],
+  github_identity_status: ["GitHub 身份状态", "检查当前 GitHub 身份与凭据是否可用"],
+  code_execution: ["沙箱代码分析", "在远端沙箱中运行分析脚本"],
+  secrets: ["凭据读取", "查看可用凭据，并在需要时向你请求新的凭据"],
+  x_search: ["搜索 X 帖子", "在 X 上搜索帖子"],
+  show_figure: ["插入图示", "在回复旁直接展示图解、图表或可交互页面"],
+  show_widget: ["插入组件", "在对话或看板中展示可交互组件"],
+  widget_guidelines: ["可视化规范", "取回绘制图示前的样式与布局规范"],
+  livingbot_admin: ["伙伴管理", "查看和管理伙伴的指令、记忆与设置"],
+  livingbot_configure_credentials: ["配置账号凭据", "在对话框里完成能力所需的账号登录与凭据"],
+  livingbot_health_check: ["伙伴体检", "检查伙伴的上下文、记忆与技能是否一致"],
+  livingbot_revise_document: ["精确修订文档", "按唯一文本锚点精确修改文档并交付新版本"],
+  livingbot_scratchpad: ["草稿本", "读写本次任务共用的临时草稿"],
+  livingbot_sign_in_connection: ["账号登录入口", "为连接能力发起账号登录"],
 };
 
 // 从 WorkBuddy 移植到本地办公资源包（local/office-runtime）的技能。
@@ -147,6 +208,7 @@ const addedBrands: Readonly<Record<string, DisplayCopy>> = {
   "qq-email": ["QQ 邮箱", "通过 QQ 邮箱收发和查找邮件"],
   "qq-mail": ["QQ 邮箱", "通过 QQ 邮箱收发和查找邮件"],
   qq邮箱: ["QQ 邮箱", "通过 QQ 邮箱收发和查找邮件"],
+  local_office: ["本机 Office 文件", "在本机读写 Word、Excel、PowerPoint 和思维导图文件"],
 };
 
 const builtinSources = new Set([
@@ -185,11 +247,22 @@ function hasChinese(value: string): boolean {
   return /\p{Script=Han}/u.test(value);
 }
 
+// One line is all a row can show, so a long description stops at its first
+// sentence. An empty answer stays empty: a row with nothing to say should not
+// promise detail the sheet cannot add.
+function snippet(value: string): string {
+  if (value === "" || value.toLowerCase() === "tool") return "";
+  const sentence = value.split(/(?<=[。！？.!?])\s/)[0] ?? value;
+  return sentence.length <= 120 ? sentence : `${sentence.slice(0, 119).trimEnd()}…`;
+}
+
 /** List presentation only. The Ability and its original detail copy stay untouched. */
 export function abilityDisplay(ability: Ability): AbilityDisplay {
   const native = record(ability.configuration?.native);
   const originalName = text(native.nativeName) || text(ability.name);
-  const key = originalName.toLowerCase();
+  // Connection names carry spacing that a catalog key never does (“QQ 邮箱”),
+  // so the lookup ignores it rather than keeping a second spelling of each key.
+  const key = originalName.toLowerCase().replace(/\s+/g, "");
   const type: AbilityDisplay["type"] =
     native.nativeKind === "tool"
       ? "工具"
@@ -221,19 +294,24 @@ export function abilityDisplay(ability: Ability): AbilityDisplay {
     : hasChinese(originalName)
       ? originalName
       : undefined;
-  const fallbackName = `${type === "技能" ? "扩展技能" : type === "应用连接" ? "应用连接" : "扩展工具"}${originalName ? `（${originalName}）` : ""}`;
-  const description = text(ability.description);
-  const chineseDescription =
-    hasChinese(description) && description.length <= 100
-      ? description
-      : "查看详情以了解这项扩展能力";
+  // A Bot's own wording wins for what the Bot added; our reviewed copy wins for
+  // what ships with the product. Either way the upstream name is the last resort
+  // and is shown as it is, never wrapped in a category prefix.
+  const upstreamName = originalName || type;
+  const upstreamDescription = snippet(text(ability.description));
   return {
     name:
       brand?.[0] ??
-      (!builtin && chineseName ? chineseName : (known?.[0] ?? chineseName ?? fallbackName)),
+      (builtin
+        ? (known?.[0] ?? chineseName ?? upstreamName)
+        : (chineseName ?? known?.[0] ?? upstreamName)),
     description:
       brand?.[1] ??
-      (!builtin && chineseName ? chineseDescription : (known?.[1] ?? chineseDescription)),
+      (builtin
+        ? (known?.[1] ?? upstreamDescription)
+        : (hasChinese(text(ability.description)) ? upstreamDescription : "") ||
+          known?.[1] ||
+          upstreamDescription),
     originalName,
     type,
     origin,

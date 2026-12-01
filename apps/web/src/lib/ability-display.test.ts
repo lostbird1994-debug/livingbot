@@ -80,7 +80,7 @@ describe("abilityDisplay", () => {
     ).toMatchObject({ type: "应用连接", origin: "自行添加" });
     expect(abilityDisplay(ability("read"))).toMatchObject({
       type: "技能",
-      name: "扩展技能（read）",
+      name: "read",
     });
   });
 
@@ -161,7 +161,7 @@ describe("abilityDisplay", () => {
     },
   );
 
-  it("uses truthful fallbacks for unknown names and never forwards long English prose", () => {
+  it("shows an unreviewed ability under its own name and keeps upstream prose short", () => {
     expect(
       abilityDisplay(
         ability("new-extension", {
@@ -170,8 +170,8 @@ describe("abilityDisplay", () => {
         }),
       ),
     ).toEqual({
-      name: "扩展技能（new-extension）",
-      description: "查看详情以了解这项扩展能力",
+      name: "new-extension",
+      description: "Detailed instructions.",
       originalName: "new-extension",
       type: "技能",
       origin: "自行添加",
@@ -184,6 +184,19 @@ describe("abilityDisplay", () => {
         }),
       ),
     ).toMatchObject({ name: "自定义助手", originalName: "自定义助手" });
-    expect(abilityDisplay(ability("toString"))).toMatchObject({ name: "扩展技能（toString）" });
+    expect(abilityDisplay(ability("toString"))).toMatchObject({ name: "toString" });
+  });
+
+  it("leaves the description empty when the upstream copy says nothing", () => {
+    expect(
+      abilityDisplay(
+        ability("unreviewed_tool", {
+          kind: "tool",
+          source: "private",
+          description: "Tool",
+          configuration: { native: { nativeName: "unreviewed_tool", nativeKind: "tool" } },
+        }),
+      ),
+    ).toMatchObject({ name: "unreviewed_tool", description: "" });
   });
 });
