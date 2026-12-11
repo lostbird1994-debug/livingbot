@@ -3,10 +3,10 @@ import { Button } from "@livingbot/ui-web";
 import { Maximize2, Minimize2, PanelRightClose } from "lucide-react";
 
 /**
- * The right panel's top row. It is the chat header's height — 36px of controls plus the
- * same 8px padding — so both columns start their content on one line.
+ * The right panel's top row. It is the chat header's height — 32px of controls with 10px of
+ * breathing room above and below — so both columns start their content on one line.
  */
-export const panelBar = "flex h-[52px] shrink-0 items-center gap-1.5";
+export const panelBar = "flex h-[52px] shrink-0 items-center gap-1";
 
 /** Full screen and collapse, at the trailing edge of whatever owns the panel's top row. */
 export function PanelActions({
@@ -20,25 +20,25 @@ export function PanelActions({
 }) {
   const { t } = useLingui();
   return (
-    <div className="flex shrink-0 items-center gap-0.5">
+    <div className="flex shrink-0 items-center gap-1">
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon"
         aria-label={fullscreen ? t`Exit full screen` : t`Full screen`}
         title={fullscreen ? t`Exit full screen` : t`Full screen`}
         aria-pressed={fullscreen}
         onClick={onToggleFullscreen}
-        className="rounded-full text-muted-foreground"
+        className="rounded-md text-muted-foreground"
       >
-        {fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+        {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
       </Button>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon"
         aria-label={t`Close panel`}
         title={t`Close panel`}
         onClick={onCollapse}
-        className="rounded-full text-muted-foreground"
+        className="rounded-md text-muted-foreground"
       >
         <PanelRightClose size={16} />
       </Button>

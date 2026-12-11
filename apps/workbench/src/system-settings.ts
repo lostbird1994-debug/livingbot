@@ -12,7 +12,6 @@ import {
   SUPER_ADMIN_INSTRUCTIONS,
 } from "../../../packages/workbench/src/system-policy.ts";
 import type { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
-import { BOT_HEALTH_INSTRUCTIONS, BOT_HEALTH_VERSION } from "../../../packages/workbench/src/bot-health-policy.ts";
 
 export type { AuditSettingsInput } from "../../../packages/workbench/src/system-policy.ts";
 
@@ -177,9 +176,8 @@ ${facts}
     this.service.store.put("settings", { id: key, taskId: started.id });
     return { botId: bot.id, taskId: started.id };
   }
-  read(botId?: string) {
-    if (botId && !this.service.store.get<Bot>("bots", botId)) throw new Error("未知 Bot");
-    const key = botId ? `exclusive-capability-audit:${botId}` : "capability-audit";
+  read() {
+    const key = "capability-audit";
     const saved = this.service.store.get<SavedAudit>("settings", key) ?? {
       id: key,
       enabled: false,
@@ -196,10 +194,8 @@ ${facts}
       : undefined;
     return {
       ...saved,
-      ...(botId ? { mode: saved.mode ?? "confirm", consolidateVersions: saved.consolidateVersions ?? false,
-        scopeConfirmed: saved.scopeConfirmed ?? false } : {}),
-      instructions: botId ? BOT_HEALTH_INSTRUCTIONS : CAPABILITY_AUDIT_INSTRUCTIONS,
-      version: botId ? BOT_HEALTH_VERSION : CAPABILITY_AUDIT_VERSION,
+      instructions: CAPABILITY_AUDIT_INSTRUCTIONS,
+      version: CAPABILITY_AUDIT_VERSION,
       administrator:
         this.service.store.list<Bot>("bots", -1).find((bot) => bot.agentId === SUPER_ADMIN_AGENT_ID)
           ?.id ?? null,
@@ -217,15 +213,14 @@ ${facts}
         : {}),
     };
   }
-  async save(input: AuditSettingsInput, botId?: string) {
-    const key = botId ? `exclusive-capability-audit:${botId}` : "capability-audit";
-    const name = botId ? "Bot 体检" : "共享能力审计";
+  async save(input: AuditSettingsInput) {
+    const key = "capability-audit";
+    const name = "共享能力审计";
     if (this.saving.has(key)) throw new Error("能力审计设置正在保存");
     if (
       !input ||
       Object.keys(input).some(
-        (key) => !["enabled", "cadence", "hour", "minute", "weekday", "timezone",
-          ...(botId ? ["mode", "consolidateVersions", "scopeConfirmed"] : [])].includes(key),
+        (key) => !["enabled", "cadence", "hour", "minute", "weekday", "timezone"].includes(key),
       ) ||
       typeof input.enabled !== "boolean" ||
       !["daily", "weekly"].includes(input.cadence) ||
@@ -237,21 +232,16 @@ ${facts}
       input.minute > 59 ||
       !Number.isInteger(input.weekday) ||
       input.weekday < 0 ||
-      input.weekday > 6 ||
-      (input.mode !== undefined && !["confirm", "silent"].includes(input.mode)) ||
-      (input.consolidateVersions !== undefined && typeof input.consolidateVersions !== "boolean") ||
-      (input.scopeConfirmed !== undefined && typeof input.scopeConfirmed !== "boolean")
+      input.weekday > 6
     )
       throw new Error("请检查能力审计设置");
     new Intl.DateTimeFormat("en", { timeZone: input.timezone }).format();
-    if (botId && input.enabled && input.scopeConfirmed !== true)
-      throw new Error("请确认体检可以读取此 Bot 的工作区、上下文、记忆和专属技能");
     if (!this.service.routines) throw new Error("原生例行任务不可用");
     if (input.enabled && this.modelReady && !(await this.modelReady()))
       throw new Error("请先配置模型，再开启能力审计");
     this.saving.add(key);
     try {
-      const previous = this.read(botId);
+      const previous = this.read();
       let routine = previous.routineId
         ? this.service.store.get<Routine>("routines", previous.routineId)
         : undefined;
@@ -267,12 +257,12 @@ ${facts}
         if (routine.state !== "ready") throw new Error(routine.error ?? "能力审计任务仍不可用");
       }
       if (input.enabled) {
-        const admin = botId ? this.service.store.get<Bot>("bots", botId) : await this.ensureAdmin();
+        const admin = await this.ensureAdmin();
         if (!admin || admin.archivedAt) throw new Error("请先恢复 Bot");
         this.service.store.privateConversation(admin.id);
         const changes = {
           name,
-          message: botId ? BOT_HEALTH_INSTRUCTIONS : CAPABILITY_AUDIT_INSTRUCTIONS,
+          message: CAPABILITY_AUDIT_INSTRUCTIONS,
           schedule: {
             kind: "cron" as const,
             expr: `${input.minute} ${input.hour} * * ${input.cadence === "daily" ? "*" : input.weekday}`,
@@ -286,8 +276,9 @@ ${facts}
           if (!routine.enabled)
             routine = await this.service.routines.setEnabled(routine.id, true, routine.revision!);
         } else {
-          const id = `${botId ? "exclusive-capability-audit" : "capability-audit"}:${randomUUID()}`;
-          this.service.store.put("settings", { id: key, ...input, routineId: id });
+          const id = `capability-audit:${randomUUID()}`;
+          // The settings row is written once, after this succeeds: writing the id first left a
+          // routineId pointing at a schedule that was never created.
           routine = await this.service.routines.create({
             id,
             botId: admin.id,
@@ -306,12 +297,16 @@ ${facts}
         routine = this.service.routines.get(routine.id);
         await this.service.routines.remove(routine.id, routine.revision!);
       }
+      // put() replaces the whole row, so a save that switches this off must still carry the
+      // routine it stopped. Dropping it unlinked the schedule: re-enabling could not find the
+      // task again and started a second one, leaving the first as an unreachable tombstone.
+      const routineId = routine?.id ?? previous.routineId;
       this.service.store.put("settings", {
         id: key,
         ...input,
-        ...(input.enabled && routine ? { routineId: routine.id } : {}),
+        ...(routineId ? { routineId } : {}),
       });
-      return this.read(botId);
+      return this.read();
     } finally {
       this.saving.delete(key);
     }

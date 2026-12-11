@@ -1,12 +1,24 @@
 /** Durable native preferences; localStorage is only the current origin's paint cache. */
 export const LOCAL_UI_KEYS = [
-  "rakazo.uiAppearance", "rakazo.showToolActivity", "rakazo.responseStreaming",
-  "rakazo.loadRemoteImages", "rakazo.composerEnterToSend", "rakazo.botsSidebarDensity", "rakazo.uiLocale", "rakazo.chatAvatar",
-  "rakazo.showTurnTitles", "rakazo.turnTitleCount",
-  "rakazo.appTextSize", "rakazo.chatWidth", "rakazo.linkOpenMode", "rakazo.fileOpenMode",
+  "rakazo.uiAppearance",
+  "rakazo.showToolActivity",
+  "rakazo.responseStreaming",
+  "rakazo.loadRemoteImages",
+  "rakazo.composerEnterToSend",
+  "rakazo.botsSidebarDensity",
+  "rakazo.uiLocale",
+  "rakazo.chatAvatar",
+  "rakazo.showTurnTitles",
+  "rakazo.turnTitleCount",
+  "rakazo.appTextSize",
+  "rakazo.chatWidth",
+  "rakazo.linkOpenMode",
+  "rakazo.fileOpenMode",
   "livingbot.conclusionFirst",
+  "livingbot.sharedRules",
+  "livingbot.spaceRules",
 ] as const;
-type Key = typeof LOCAL_UI_KEYS[number];
+type Key = (typeof LOCAL_UI_KEYS)[number];
 let save: ((patch: Record<string, string>) => Promise<unknown>) | undefined;
 let onError: ((error: unknown) => void) | undefined;
 let applying = false;
@@ -21,14 +33,21 @@ export function persistLocalUiPreference(key: Key, value: string): void {
   if (applying) return;
   changed.set(key, ++revision);
   choices.set(key, value);
-  if (!save) { unbound.add(key); return; }
+  if (!save) {
+    unbound.add(key);
+    return;
+  }
   unbound.delete(key);
   const writer = save;
-  const next = (pending.get(key) ?? Promise.resolve()).catch(() => {}).then(() => writer({ [key]: value }));
+  const next = (pending.get(key) ?? Promise.resolve())
+    .catch(() => {})
+    .then(() => writer({ [key]: value }));
   pending.set(key, next);
-  void next.catch((error) => onError?.(error)).finally(() => {
-    if (pending.get(key) === next) pending.delete(key);
-  });
+  void next
+    .catch((error) => onError?.(error))
+    .finally(() => {
+      if (pending.get(key) === next) pending.delete(key);
+    });
 }
 
 export async function flushLocalUiPreferences(): Promise<void> {
@@ -54,13 +73,19 @@ export function hydrateLocalUiPreferences(
     const value = preferences[key];
     if (typeof value === "string") {
       applying = true;
-      try { apply(key, value); } finally { applying = false; }
+      try {
+        apply(key, value);
+      } finally {
+        applying = false;
+      }
     } else if (!Object.hasOwn(preferences, key)) {
       // Seed only an actual cached choice, never synthesize a default over saved state.
       try {
         const cached = localStorage.getItem(key);
         if (cached !== null) persistLocalUiPreference(key, cached);
-      } catch { /* Cache unavailable; the database remains authoritative. */ }
+      } catch {
+        /* Cache unavailable; the database remains authoritative. */
+      }
     }
   }
 }

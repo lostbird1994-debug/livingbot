@@ -7,6 +7,7 @@ import { registerVisualGuidelines } from "./visual-guidelines.mjs";
 import { registerOfficeRouting } from "./office-routing.mjs";
 import { registerShowFigure } from "./show-figure.mjs";
 import { registerWidgetRouting } from "./widget-routing.mjs";
+import { registerAutomationsBinding } from "./automations-binding.mjs";
 import { registerContextHooks } from "./context-hooks.mjs";
 
 const configSchema = {
@@ -31,6 +32,7 @@ export default definePluginEntry({
     registerContextHooks(api);
     registerVisualGuidelines(api);
     registerWidgetRouting(api);
+    registerAutomationsBinding(api);
     registerOfficeRouting(api);
     const { endpoint, token } = api.pluginConfig;
     const target = new URL(endpoint);
@@ -108,8 +110,19 @@ export default definePluginEntry({
         };
       },
     }, { name: "livingbot_admin", workspaceAccess: false });
-    api.on("before_prompt_build", async (_event, context) => {
+    // A scheduled run has to exist in the workbench before its guidance is asked for: the
+    // daily review only knows which messages belong to this batch once the task is bound.
+    // jobId is still empty when the model resolves, so binding happens here first, in the
+    // same hook, instead of relying on hook registration order to put it ahead of this read.
+    async function promptBuildContext(_event, context) {
+      await bindScheduledRun(_event, context);
       let productContext = "";
+      // Rules go into the system prompt; a batch of material to work on goes at the end of
+      // the turn. Review text placed in the system context was ignored in a long session.
+      let placement = "system";
+      // This turn's own subject — the file it was handed — also belongs at the end: it is
+      // about this request, not about how the Bot always works.
+      let turnContext = "";
       if (context.agentId && context.sessionKey && context.runId) {
         context.hookInvocation?.assertActive();
         const response = await fetch(new URL("/api/kernel/product-guidance", target), {
@@ -126,10 +139,23 @@ export default definePluginEntry({
         const result = await response.json();
         context.hookInvocation?.assertActive();
         if (!response.ok) throw new Error(result.error ?? "Product guidance unavailable");
-        if (typeof result.context === "string") productContext = result.context;
+        if (typeof result.context === "string") {
+          productContext = result.context;
+          placement = result.placement === "append" ? "append" : "system";
+        }
+        if (typeof result.append === "string") turnContext = result.append;
       }
-      if (context.agentId !== "system-super-admin" || !context.sessionKey || !context.runId)
-        return productContext ? { appendSystemContext: productContext } : undefined;
+      const systemContext = placement === "append" ? "" : productContext;
+      const appended = [placement === "append" ? productContext : "", turnContext]
+        .filter(Boolean)
+        .join("\n\n");
+      if (context.agentId !== "system-super-admin" || !context.sessionKey || !context.runId) {
+        if (!systemContext && !appended) return undefined;
+        return {
+          ...(systemContext ? { appendSystemContext: systemContext } : {}),
+          ...(appended ? { appendContext: appended } : {}),
+        };
+      }
       context.hookInvocation?.assertActive();
       try {
         const response = await fetch(new URL("/api/kernel/admin-context", target), {
@@ -140,12 +166,18 @@ export default definePluginEntry({
         if (!response.ok) throw new Error("Shared inventory unavailable");
         const result = await response.json();
         context.hookInvocation?.assertActive();
-        return { appendSystemContext: [productContext, result.context].filter(Boolean).join("\n\n") };
+        return {
+          appendSystemContext: [systemContext, result.context].filter(Boolean).join("\n\n"),
+          ...(appended ? { appendContext: appended } : {}),
+        };
       } catch {
         context.hookInvocation?.assertActive();
-        return { appendSystemContext: [productContext, "LivingBot 共享能力快照本轮未能读取。不得据此声称某项能力不存在或仅为某 Bot 私有；请先用 livingbot_admin abilities 核实，失败时明确说明尚未核实。"].filter(Boolean).join("\n\n") };
+        return {
+          appendSystemContext: [systemContext, "LivingBot 共享能力快照本轮未能读取。不得据此声称某项能力不存在或仅为某 Bot 私有；请先用 livingbot_admin abilities 核实，失败时明确说明尚未核实。"].filter(Boolean).join("\n\n"),
+          ...(appended ? { appendContext: appended } : {}),
+        };
       }
-    });
+    }
     const bindScheduledRun = async (_event, context) => {
       if (context.trigger !== "cron" || !context.jobId || !context.runId ||
         !context.sessionId || !context.agentId || !context.sessionKey) return;
@@ -163,7 +195,7 @@ export default definePluginEntry({
       if (!response.ok) throw new Error(result.error ?? "Scheduled task binding failed");
     };
     api.on("before_model_resolve", bindScheduledRun);
-    api.on("before_prompt_build", bindScheduledRun);
+    api.on("before_prompt_build", promptBuildContext);
     registerModelUsage(api, target, token);
     registerConnectionCredentials(api, target, token);
     registerConnectionSignIn(api, target, token);
@@ -239,11 +271,11 @@ export default definePluginEntry({
         if (!context.agentId || !context.sessionKey || !context.runId) return null;
         return {
           name: "livingbot_deliver_file", label: "交付文件",
-          description: "Deliver a real completed file from this Bot's tasks/ or projects/ workspace directory to the current LivingBot conversation and its selected reporting destination. The result includes an immutable receipt. Create the file with normal file tools first. Never claim delivery before this tool succeeds.",
+          description: "Deliver a real completed file to the current LivingBot conversation and its selected reporting destination. The file may be one of this Bot's tasks/ or projects/ files, or a file it produced anywhere else on this computer — delivery keeps an immutable copy either way. Never claim delivery before this tool succeeds.",
           parameters: {
             type: "object", additionalProperties: false, required: ["relativePath"],
             properties: {
-              relativePath: { type: "string", description: "Workspace-relative path beginning tasks/ or projects/." },
+              relativePath: { type: "string", description: "Path to the file: tasks/… or projects/… inside this workspace, or an absolute path such as /Users/…/report.xlsx." },
               name: { type: "string", description: "Optional download filename." },
               mediaType: { type: "string", description: "File MIME type, e.g. text/markdown or application/pdf." },
             },

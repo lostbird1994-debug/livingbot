@@ -119,8 +119,12 @@ it("shows loading, then the latest runs as rows that open their chat", async () 
     const links = view.container.querySelectorAll("a");
     expect(links).toHaveLength(1);
     expect(links[0]?.getAttribute("href")).toBe("/app/bot-1?m=reply-1");
-    expect(view.rows()[0]?.textContent).not.toContain("Finished, no update");
-    expect(view.rows()[1]?.textContent).toContain("Finished, no update");
+    // A completed run with nothing to open claims nothing about what it did: only the Bot's
+    // own record shows whether it wrote files or found nothing to do.
+    expect(view.rows()[0]?.textContent).not.toContain("Finished");
+    expect(view.rows()[1]?.textContent?.trim()).toBe(
+      view.rows()[1]?.querySelector("time")?.textContent,
+    );
     expect(view.button("Load older runs")).toBeUndefined();
   } finally {
     await view.close();

@@ -38,6 +38,7 @@ import type {
   Interaction,
   Message,
   ProductEvent,
+  ResultNotification,
   Run,
   ScratchpadItem,
   StoredFeedback,
@@ -48,15 +49,26 @@ import {
   FEEDBACK_NOTE_MAX_LENGTH,
   FEEDBACK_REASON_CODES,
 } from "../../../packages/workbench/src/contracts.ts";
+import { dailyReviewGuidance } from "../../../packages/workbench/src/daily-review.ts";
 import { maxFileBytes } from "../../../packages/workbench/src/files.ts";
 import type { InteractionAnswer } from "../../../packages/workbench/src/interactions.ts";
 import type { Marketplace } from "../../../packages/workbench/src/marketplace.ts";
+import { externalConnectionDirectory } from "../../../packages/workbench/src/mcp-directory.ts";
 import {
   modelRequestDuration,
   recordModelRequestUsage,
 } from "../../../packages/workbench/src/model-usage.ts";
+import { officeRoutingAppend } from "../../../packages/workbench/src/office-routing.ts";
 import type { WorkbenchService } from "../../../packages/workbench/src/service.ts";
-import type { ServiceAuthorizations } from "../../../packages/workbench/src/service-authorizations.ts";
+import type {
+  ServiceAuthorizations,
+  ServiceAuthorizationView,
+} from "../../../packages/workbench/src/service-authorizations.ts";
+import {
+  readSpaceRules,
+  sharedRulesSection,
+  spaceRulesSection,
+} from "../../../packages/workbench/src/shared-rules.ts";
 import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
 import { BotRemoval } from "./bot-removal.ts";
@@ -100,6 +112,33 @@ type ApiOptions = {
   /** The gateway's own configuration, for the model the turn names run on. */
   kernelConfigPath: string;
 };
+
+/**
+ * An authorized grant can still fail to connect, so the account state alone
+ * cannot say the connection works. Readiness comes from the same capability
+ * list the 共享能力 page uses; a failure leaves the state as reported.
+ */
+async function withConnectionReadiness(
+  options: Pick<ApiOptions, "service">,
+  items: ServiceAuthorizationView[],
+): Promise<ServiceAuthorizationView[]> {
+  const abilities = options.service.abilities;
+  if (!abilities || !items.some((item) => item.hasTokens)) return items;
+  try {
+    const ready = new Map(
+      (await abilities.listShared()).map((ability) => {
+        const native = ability.configuration?.native as { nativeName?: string } | undefined;
+        const access = ability.configuration?.sharedAccess as { ready?: boolean } | undefined;
+        return [native?.nativeName ?? ability.name, access?.ready === true] as const;
+      }),
+    );
+    return items.map((item) =>
+      ready.has(item.name) ? { ...item, ready: ready.get(item.name) } : item,
+    );
+  } catch {
+    return items;
+  }
+}
 
 function authenticate(request: IncomingMessage, token: string): void {
   const credential = request.headers.authorization;
@@ -240,11 +279,17 @@ export function createWorkbenchApi(options: ApiOptions) {
   };
   const transcripts = new Map<string, TranscriptRead>();
   const invalidateTranscripts = (event: ProductEvent) => {
-    if (!/^(messages\.|conversations\.|artifacts\.|tasks\.|history\.|kernel\.)/.test(event.type)) return;
+    if (!/^(messages\.|conversations\.|artifacts\.|tasks\.|history\.|kernel\.)/.test(event.type))
+      return;
     const data = event.data as { conversationId?: string; id?: string };
     const id = event.type.startsWith("conversations.") ? data.id : data.conversationId;
     for (const [conversationId, cached] of transcripts) {
-      if (id && id !== conversationId && (data as { reportConversationId?: string }).reportConversationId !== conversationId) continue;
+      if (
+        id &&
+        id !== conversationId &&
+        (data as { reportConversationId?: string }).reportConversationId !== conversationId
+      )
+        continue;
       cached.dirty = true;
       if (event.type.startsWith("artifacts.") || event.type === "conversations.cleared")
         cached.reset = true;
@@ -421,10 +466,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       response.end(await readFile(actual));
       return;
     }
-    if (
-      method === "POST" &&
-      ["/api/kernel/bot-health", "/api/kernel/bot-health-policy"].includes(url.pathname)
-    ) {
+    if (method === "POST" && url.pathname === "/api/kernel/bot-health") {
       if (!options.nativeToolToken || !health) throw new HttpFailure(404, "Bot 体检不可用");
       authenticate(request, options.nativeToolToken);
       const input = await body(request);
@@ -433,13 +475,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         sessionKey: string(input.sessionKey, "sessionKey"),
         runId: string(input.runId, "runId"),
       };
-      json(
-        response,
-        200,
-        url.pathname.endsWith("-policy")
-          ? health.policy(authority)
-          : await health.invoke({ ...input, ...authority }),
-      );
+      json(response, 200, await health.invoke({ ...input, ...authority }));
       return;
     }
     if (url.pathname === "/api/kernel/connection-credentials" && method === "POST") {
@@ -486,15 +522,69 @@ export function createWorkbenchApi(options: ApiOptions) {
       const input = await body(request);
       const agentId = string(input.agentId, "agentId");
       const sessionKey = string(input.sessionKey, "sessionKey");
-      string(input.runId, "runId");
+      const runId = string(input.runId, "runId");
+      // The user's own rules outrank every method rule below and every batch above, so they are
+      // read first and carried by both kinds of turn.
       const preferences = store.get<Record<string, unknown>>("settings", "preferences");
+      const rules = sharedRulesSection(preferences);
+      // The workspace narrows the account's rules for its own bots. It is read from the same
+      // preferences the settings screen writes, so the screen, the turn and the preview cannot
+      // disagree about which rules a turn carries.
+      const bot = store.list<Bot>("bots", -1).find((candidate) => candidate.agentId === agentId);
+      const space = bot
+        ? store.listSpaces().find((entry) => entry.id === (bot.spaceId ?? "local"))
+        : undefined;
+      const spaceRules = space
+        ? spaceRulesSection(space.name, readSpaceRules(preferences)[space.id])
+        : "";
+      // A scheduled review replaces the ordinary chat guidance: it must end with a visible
+      // conclusion and must not follow the conclusion-first reply rule meant for user turns.
+      const review = dailyReviewGuidance(store, runId);
+      if (review) {
+        // The batch is data, not instructions, so it goes at the end of the turn next to the
+        // routine prompt. A system-context injection of the same text is read as background
+        // and gets ignored next to a long conversation; the review then answers as if it had
+        // received nothing at all.
+        json(response, 200, {
+          context: [rules, spaceRules, review].filter(Boolean).join("\n\n"),
+          placement: "append",
+        });
+        return;
+      }
+      // A configured connection reaches the model only as a tool id, and only after a turn has
+      // connected it: nothing in the skill or tool list says it exists, so the turn that needs
+      // it concludes it has no such ability. Name every configured connection up front.
+      const connections = externalConnectionDirectory(
+        await readKernelConfig(options.kernelConfigPath),
+      );
+      // One work method per line, ordered the way a turn runs: how to speak, before starting,
+      // while executing, when goals conflict, and at hand-off. Keep the labels: they are what
+      // lets the model tell a hit from a miss, so do not replace them with bare verbs.
       const sections = [
+        rules,
+        spaceRules,
         preferences?.["livingbot.conclusionFirst"] === "off"
           ? ""
           : "回复规范：先用简短首段给出结论，并明确任务已完成、部分完成或尚未完成；只有在确实执行并验证后才能声称完成。",
-        "文件交付：用户需要的文件创建或更新完成后，最终回复前必须调用 livingbot_deliver_file 交付最终版本；若文件不在 Bot 工作区内，先复制到 tasks/<任务名>/ 再交付。只有收到成功结果才能说已交付。",
+        "分清确知与猜测：有来源的结论写成确认，推理得出的写明依据，没有证据的标成推测；不要把推测当事实说，也不要用「可能」「大概」抹掉这个差别。",
+        "动手前先自检：接手新任务或决定换方向前，先答清目标与已知条件、自己真正能改变的是什么、按现有工具这条路走不走得通；每次调工具前只多问一句——它能否改变当前局面，不能就换。",
+        "先定完成标准：开工时说清做完的标志（还剩几个待办、几项待确认）；整体进度连着几步不降反升，就是方向错了，停下来换路，不要硬跑。",
+        "长任务先列粗清单：多步任务开工前把步骤列成几条当基准线，按清单走；某一步偏了就修这一步，不要一偏就推翻整条路重排。",
+        // A general work method, not a page-specific one. Guessing instead of reading what is
+        // already installed has produced improvised replacements for capabilities that were
+        // there all along; the catalogue is already in context, so this names only the read.
+        "先查清单再动手：上下文里已经列出你的技能和工具。动手前先在里面找到与当前任务相关的项——不确定有没有相关技能时用 skills_search 搜——再用 skills_read 读原文，照原文的做法执行。不要凭记忆或印象发挥，也不要用绕路的方式模拟已有的能力（例如拿 exec 拼命令代替专用工具）。第一次失败就停下来，把相关技能或规范的原文完整读一遍，对照它写的具体做法找出自己哪一步做错了；不要没读规范就自创新的做法。",
+        ...(connections ? [connections] : []),
+        "先写预期再动手：有副作用的动作前先说清预期结果，拿到结果后对一次；不一样就查是判断错、工具出错，还是环境变了，再决定下一步，不要直接往下走。",
+        // The first failure above is spent re-reading the spec. The three-attempt ceiling counts
+        // only what happens after that, so the two rules never disagree about when to stop.
+        "三次不成换方法：读过规范、照它改过之后，同一个命令或同一处改动再失败两次，就换方法、换工具，或说清卡在哪请用户决定；不要在原方向上继续加力度。",
+        "和别的 Bot 协作：把边界和目标说清，不逐条审批它的具体动作；传关键信息用固定格式，关键数字复述一遍。",
+        "目标打架就摊开说：更快、更准、更省互相矛盾时，说清各自的代价，再给出你的建议和理由；选择权留在用户手上——不要合成一个模糊的综合评价，也不要假装没有取舍。",
+        "做不完也要交：只能完成一部分时，交付已完成的部分，并标清哪些没做完、哪些是推测；不要因为不能全做完就什么都不交。",
+        "收尾时反推一遍：哪一步如果换了做法、结果会差最多，那一步就是关键；记下这类判断，下次同类场景直接照用。",
+        "文件交付：用户需要看到或留下的东西，最终回复前用 livingbot_deliver_file 交付——包括你截的过程图。文件在工作区里就给 tasks/ 或 projects/ 下的相对路径，在桌面或其他目录就给绝对路径，它会把文件复制一份发出去。只有收到成功结果才能说已交付；没交付就别在回复里贴路径当成交付。",
       ];
-      const bot = store.list<Bot>("bots", -1).find((candidate) => candidate.agentId === agentId);
       const privateSession = /^agent:[^:]+:explicit:livingbot-([a-zA-Z0-9-]+)$/.exec(sessionKey);
       const conversation = privateSession
         ? store.get<Conversation>("conversations", privateSession[1]!)
@@ -507,7 +597,12 @@ export function createWorkbenchApi(options: ApiOptions) {
         if (todos) sections.push(`当前待办（仅供本 Bot 的私聊使用；完成后更新状态）：\n${todos}`);
       }
       const context = sections.filter(Boolean).join("\n\n");
-      json(response, 200, { context });
+      // A local Office file is named at the end of the turn, where the request still has the
+      // model's attention. The catalogue lists all five Office skills without saying which
+      // extension belongs to which; a turn left to infer it reaches for a shell command or
+      // writes the workbook by hand, losing the formulas and styling the skill would have kept.
+      const office = officeRoutingAppend(store, runId);
+      json(response, 200, { context, ...(office ? { append: office } : {}) });
       return;
     }
     if (url.pathname === "/api/kernel/figures" && method === "POST") {
@@ -936,13 +1031,9 @@ export function createWorkbenchApi(options: ApiOptions) {
     if (routine) {
       if (!options.service.routines) throw new HttpFailure(503, "Scheduling is unavailable");
       const managedAudit = systemSettings.read().routineId;
-      const managedExclusive = options.service.store
-        .list<{ id: string; routineId?: string }>("settings", -1)
-        .filter((x) => x.id.startsWith("exclusive-capability-audit:"))
-        .some((x) => x.routineId === decodeURIComponent(routine[1]!));
       if (
         method === "POST" &&
-        (decodeURIComponent(routine[1]!) === managedAudit || managedExclusive) &&
+        decodeURIComponent(routine[1]!) === managedAudit &&
         ["access", "update", "remove"].includes(routine[2]!)
       ) {
         throw new HttpFailure(400, "请在对应高级设置中调整审计；审计指令不可修改");
@@ -1224,6 +1315,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     const notification = /^\/api\/notifications\/([^/]+)\/read$/.exec(url.pathname);
+    // A desktop notification is clicked long after it fired, so its row is fetched by id
+    // rather than searched for in the live snapshot's recent page.
+    const notificationLookup = /^\/api\/notifications\/([^/]+)$/.exec(url.pathname);
     const voiceOperation = /^\/api\/voice\/rpc\/([a-zA-Z]+)$/.exec(url.pathname);
     const callOperation = /^\/api\/calls\/(endCall|answerCall|declineCall)$/.exec(url.pathname);
     if (method === "POST" && callOperation) {
@@ -1301,6 +1395,13 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, store.readNotification(decodeURIComponent(notification[1])));
       return;
     }
+    if (method === "GET" && notificationLookup) {
+      const id = decodeURIComponent(notificationLookup[1]);
+      const notice = store.get<ResultNotification>("notifications", id);
+      if (!notice) throw new HttpFailure(404, "Unknown notification");
+      json(response, 200, notice);
+      return;
+    }
     const upload = /^\/api\/conversations\/([^/]+)\/attachments\/([^/]+)$/.exec(url.pathname);
     if (method === "POST" && upload) {
       if (!options.service.files) throw new HttpFailure(503, "File storage is unavailable");
@@ -1352,11 +1453,18 @@ export function createWorkbenchApi(options: ApiOptions) {
       // Only what a bot wrote can be rated, exactly as the product API requires: a reader's
       // own message has no answer quality to judge. The local store keeps "assistant"; it is
       // only renamed to "bot" at the web edge.
-      if (message.role !== "assistant")
-        throw new HttpFailure(400, "Only a bot reply can be rated");
-      const sentiment = string(input.sentiment, "sentiment");
-      if (sentiment !== "up" && sentiment !== "down")
+      if (message.role !== "assistant") throw new HttpFailure(400, "Only a bot reply can be rated");
+      const sentiment = input.sentiment === null ? null : string(input.sentiment, "sentiment");
+      if (sentiment !== null && sentiment !== "up" && sentiment !== "down")
         throw new HttpFailure(400, "Unknown sentiment");
+      const id = `feedback:${messageId}`;
+      if (sentiment === null) {
+        // Withdrawing a verdict removes the row, so the record never claims a rating the
+        // reader no longer stands behind.
+        store.remove("feedback", id);
+        json(response, 200, { ok: true });
+        return;
+      }
       const requested = Array.isArray(input.reasons) ? [...new Set(input.reasons.map(String))] : [];
       const reasons = requested.filter(isFeedbackReason);
       if (reasons.length !== requested.length)
@@ -1365,7 +1473,6 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (note.length > FEEDBACK_NOTE_MAX_LENGTH)
         throw new HttpFailure(400, "Feedback note too long");
       const down = sentiment === "down";
-      const id = `feedback:${messageId}`;
       const existing = store.get<StoredFeedback>("feedback", id);
       const now = Date.now();
       // One verdict per message: a change of mind replaces it instead of stacking rows, and an
@@ -1448,60 +1555,6 @@ export function createWorkbenchApi(options: ApiOptions) {
         method === "GET"
           ? await memorySettings.read()
           : await memorySettings.save((await body(request)) as unknown as MemoryPreferencesInput),
-      );
-      return;
-    }
-    const healthReport =
-      /^\/api\/bots\/([^/]+)\/health-reports\/([^/]+)(?:\/(apply|disposition|decisions))?$/.exec(
-        url.pathname,
-      );
-    if (healthReport && (method === "GET" || method === "POST")) {
-      if (!health) throw new HttpFailure(503, "Bot 体检不可用");
-      const botId = decodeURIComponent(healthReport[1]!);
-      const id = decodeURIComponent(healthReport[2]!);
-      if (method === "GET" && !healthReport[3]) {
-        json(response, 200, health.get(botId, id));
-        return;
-      }
-      const input = await body(request);
-      const revision = string(input.revision, "revision");
-      if (healthReport[3] === "decisions") {
-        json(response, 200, await health.decide(botId, id, input));
-      } else if (healthReport[3] === "apply") {
-        if (!Array.isArray(input.actionIds) || input.actionIds.some((id) => typeof id !== "string"))
-          throw new HttpFailure(400, "请选择具体修改方案");
-        json(response, 200, await health.apply(botId, id, revision, input.actionIds as string[]));
-      } else if (healthReport[3] === "disposition") {
-        if (
-          input.disposition !== "deferred" &&
-          input.disposition !== "dismissed" &&
-          input.disposition !== "reopen"
-        )
-          throw new HttpFailure(400, "请选择处理方式");
-        json(
-          response,
-          200,
-          await health.disposition(
-            botId,
-            id,
-            revision,
-            string(input.issueId, "issueId"),
-            input.disposition,
-            string(input.reason, "reason"),
-          ),
-        );
-      } else throw new HttpFailure(404, "没有这个体检操作");
-      return;
-    }
-    const exclusiveAudit = /^\/api\/bots\/([^/]+)\/capability-audit$/.exec(url.pathname);
-    if (exclusiveAudit && (method === "GET" || method === "POST")) {
-      const id = decodeURIComponent(exclusiveAudit[1]!);
-      json(
-        response,
-        200,
-        method === "GET"
-          ? systemSettings.read(id)
-          : await systemSettings.save((await body(request)) as unknown as AuditSettingsInput, id),
       );
       return;
     }
@@ -1851,6 +1904,12 @@ export function createWorkbenchApi(options: ApiOptions) {
         notifyOnFinish: input.notifyOnFinish !== false,
       });
       await startBotIntro(created);
+      // System work exists from the Bot's first day; a later kernel restart
+      // reconciles it if this call could not reach the gateway yet.
+      void options.service.routines
+        ?.ensureDailyReview(created.id)
+        .then(() => options.service.routines?.ensureBotHealth(created.id))
+        .catch(() => undefined);
       json(response, 201, created);
       return;
     }
@@ -2179,7 +2238,14 @@ export function createWorkbenchApi(options: ApiOptions) {
         const input = await body(request);
         if (input.action !== "open" && input.action !== "reveal")
           throw new HttpFailure(400, "Invalid file action");
-        await options.service.files.action(id, input.action);
+        // Absent means the file the reply named; "attachment" asks for the stored receipt.
+        if (
+          input.version !== undefined &&
+          input.version !== "source" &&
+          input.version !== "attachment"
+        )
+          throw new HttpFailure(400, "Invalid file version");
+        await options.service.files.action(id, input.action, input.version);
         json(response, 200, { ok: true });
       }
       return;
@@ -2213,17 +2279,32 @@ export function createWorkbenchApi(options: ApiOptions) {
       }
       if (url.searchParams.get("inventory") === "1") {
         const botId = url.searchParams.get("botId");
-        const bots = botId ? [store.get<Bot>("bots", botId)].filter(Boolean) : store.list<Bot>("bots", -1);
-        const conversations = store.list<Conversation>("conversations", -1)
+        const bots = botId
+          ? [store.get<Bot>("bots", botId)].filter(Boolean)
+          : store.list<Bot>("bots", -1);
+        const conversations = store
+          .list<Conversation>("conversations", -1)
           .filter((entry) => !botId || entry.botIds.includes(botId));
         const ids = new Set(conversations.map((entry) => entry.id));
-        const tasks = store.list<Task>("tasks", -1).filter((entry) => ids.has(entry.conversationId));
+        const tasks = store
+          .list<Task>("tasks", -1)
+          .filter((entry) => ids.has(entry.conversationId));
         json(response, 200, {
-          bots, conversations,
-          tasks: tasks.map(({ id, botId, conversationId, status, createdAt, updatedAt }) =>
-            ({ id, botId, conversationId, status, createdAt, updatedAt })),
-          readState: store.list<{ conversationId: string }>("readState", -1).filter((entry) => ids.has(entry.conversationId)),
-          interactions: [], cursor: store.cursor(),
+          bots,
+          conversations,
+          tasks: tasks.map(({ id, botId, conversationId, status, createdAt, updatedAt }) => ({
+            id,
+            botId,
+            conversationId,
+            status,
+            createdAt,
+            updatedAt,
+          })),
+          readState: store
+            .list<{ conversationId: string }>("readState", -1)
+            .filter((entry) => ids.has(entry.conversationId)),
+          interactions: [],
+          cursor: store.cursor(),
         });
         return;
       }
@@ -2237,10 +2318,21 @@ export function createWorkbenchApi(options: ApiOptions) {
             return bot ? [bot] : [];
           }),
           conversations: [conversation],
-          tasks: store.find<Task>("tasks", "conversationId", conversationId)
-            .map(({ id, botId, conversationId, status, createdAt, updatedAt }) =>
-              ({ id, botId, conversationId, status, createdAt, updatedAt })),
+          tasks: store
+            .find<Task>("tasks", "conversationId", conversationId)
+            .map(({ id, botId, conversationId, status, createdAt, updatedAt }) => ({
+              id,
+              botId,
+              conversationId,
+              status,
+              createdAt,
+              updatedAt,
+            })),
           interactions: store.find("interactions", "conversationId", conversationId),
+          // The verdicts this reader already gave, so a reopened transcript still shows them.
+          feedback: store
+            .find<StoredFeedback>("feedback", "conversationId", conversationId)
+            .map(({ messageId, sentiment }) => ({ messageId, sentiment })),
           cursor: store.cursor(),
           kernel: { phase: options.service.kernel.phase },
         });
@@ -2248,8 +2340,21 @@ export function createWorkbenchApi(options: ApiOptions) {
       }
       json(response, 200, {
         ...store.snapshot(),
-        runs: store.list<Run>("runs", -1),
+        runs: store.activeRuns(),
         kernel: { phase: options.service.kernel.phase },
+      });
+      return;
+    }
+    if (method === "GET" && url.pathname === "/api/runs") {
+      const requested = Number(url.searchParams.get("limit") ?? 200);
+      const limit = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), 1000) : 200;
+      const { runs, tasks } = store.runsPage(limit);
+      json(response, 200, {
+        bots: store.list<Bot>("bots", -1),
+        conversations: store.list<Conversation>("conversations", -1),
+        tasks,
+        runs,
+        cursor: store.cursor(),
       });
       return;
     }
@@ -2420,10 +2525,17 @@ export function createWorkbenchApi(options: ApiOptions) {
         if (last < store.eventFloor()) {
           const head = store.cursor();
           last = head;
-          if (!response.write(`id: ${head}\nevent: change\ndata: ${JSON.stringify({
-            cursor: head, type: "journal.reset", entityId: "journal",
-            data: { floor: store.eventFloor() }, createdAt: Date.now(),
-          })}\n\n`)) {
+          if (
+            !response.write(
+              `id: ${head}\nevent: change\ndata: ${JSON.stringify({
+                cursor: head,
+                type: "journal.reset",
+                entityId: "journal",
+                data: { floor: store.eventFloor() },
+                createdAt: Date.now(),
+              })}\n\n`,
+            )
+          ) {
             detach();
             response.end();
           }
@@ -2444,7 +2556,13 @@ export function createWorkbenchApi(options: ApiOptions) {
       response.on("close", detach);
       response.on("error", detach);
       if (last < store.eventFloor()) {
-        send({ cursor: store.cursor(), type: "journal.reset", entityId: "journal", data: {}, createdAt: Date.now() });
+        send({
+          cursor: store.cursor(),
+          type: "journal.reset",
+          entityId: "journal",
+          data: {},
+          createdAt: Date.now(),
+        });
       }
       // Subscribe before replay: synchronous transactions cannot fall into a
       // replay/subscription gap, and cursor deduplication handles overlap.
@@ -2514,11 +2632,15 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!store.get<Conversation>("conversations", id))
         throw new HttpFailure(404, "Unknown conversation");
       const input = await body(request);
-      json(response, 202, await options.service.retryTurn({
-        conversationId: id,
-        botId: string(input.botId, "botId"),
-        messageId: string(input.messageId, "messageId"),
-      }));
+      json(
+        response,
+        202,
+        await options.service.retryTurn({
+          conversationId: id,
+          botId: string(input.botId, "botId"),
+          messageId: string(input.messageId, "messageId"),
+        }),
+      );
       return;
     }
     const turnTitlesRoute = /^\/api\/conversations\/([^/]+)\/turn-titles$/.exec(url.pathname);
@@ -2540,6 +2662,15 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     const conversationRoute = /^\/api\/conversations\/([^/]+)$/.exec(url.pathname);
+    if (conversationRoute && method === "GET") {
+      const conversation = store.get<Conversation>(
+        "conversations",
+        decodeURIComponent(conversationRoute[1]!),
+      );
+      if (!conversation) throw new HttpFailure(404, "Conversation not found");
+      json(response, 200, conversation);
+      return;
+    }
     if (conversationRoute && (method === "PATCH" || method === "DELETE")) {
       const id = decodeURIComponent(conversationRoute[1]!);
       const conversation = store.get<Conversation>("conversations", id);
@@ -2767,7 +2898,11 @@ export function createWorkbenchApi(options: ApiOptions) {
     }
     if (method === "GET" && url.pathname === "/api/authorizations") {
       if (!options.authorizations) throw new HttpFailure(503, "Account sign-in is unavailable");
-      json(response, 200, await options.authorizations.read());
+      json(
+        response,
+        200,
+        await withConnectionReadiness(options, await options.authorizations.read()),
+      );
       return;
     }
     const authorizationStart = /^\/api\/authorizations\/([^/]+)\/start$/.exec(url.pathname);
@@ -2921,7 +3056,11 @@ export function createWorkbenchApi(options: ApiOptions) {
     const figure = /^\/api\/figures\/([0-9a-f][0-9a-f-]{7,63})$/.exec(url.pathname);
     if (method === "GET" && figure) {
       const stored = store.get<{
-        id: string; title: string; code: string; format: string; loadingMessages?: string[];
+        id: string;
+        title: string;
+        code: string;
+        format: string;
+        loadingMessages?: string[];
       }>("figures", figure[1]!);
       if (!stored) throw new HttpFailure(404, "Unknown figure");
       json(response, 200, {
@@ -2960,13 +3099,22 @@ export function createWorkbenchApi(options: ApiOptions) {
     if (method === "GET" && messages) {
       if (!store.get("conversations", messages[1]))
         throw new HttpFailure(404, "Unknown conversation");
-      const after = url.searchParams.has("after") ? Number(url.searchParams.get("after")) : undefined;
+      const after = url.searchParams.has("after")
+        ? Number(url.searchParams.get("after"))
+        : undefined;
       const cursor = store.cursor();
       if (after !== undefined && (!Number.isSafeInteger(after) || after < 0 || after > cursor))
         throw new HttpFailure(400, "Invalid message cursor");
       let cached = transcripts.get(messages[1]);
       if (!cached) {
-        cached = { base: cursor, dirty: true, reset: false, rows: new Map(), removed: new Map(), artifacts: [] };
+        cached = {
+          base: cursor,
+          dirty: true,
+          reset: false,
+          rows: new Map(),
+          removed: new Map(),
+          artifacts: [],
+        };
         transcripts.set(messages[1], cached);
         if (transcripts.size > 4) transcripts.delete(transcripts.keys().next().value!);
       } else {
@@ -2979,13 +3127,19 @@ export function createWorkbenchApi(options: ApiOptions) {
         for (const message of history) {
           const encoded = JSON.stringify(message);
           const previous = cached.rows.get(message.id);
-          next.set(message.id, previous?.encoded === encoded ? previous : { message, encoded, cursor });
+          next.set(
+            message.id,
+            previous?.encoded === encoded ? previous : { message, encoded, cursor },
+          );
           cached.removed.delete(message.id);
         }
         for (const id of cached.rows.keys()) if (!next.has(id)) cached.removed.set(id, cursor);
         cached.rows = next;
-        const fileIds = new Set(history.flatMap((message) =>
-          message.blocks.flatMap((block) => block.kind === "file" ? [block.artifactId] : [])));
+        const fileIds = new Set(
+          history.flatMap((message) =>
+            message.blocks.flatMap((block) => (block.kind === "file" ? [block.artifactId] : [])),
+          ),
+        );
         cached.artifacts = [...fileIds].flatMap((id) => {
           const file = store.get<Artifact>("artifacts", id);
           return file ? [file] : [];
@@ -2996,9 +3150,15 @@ export function createWorkbenchApi(options: ApiOptions) {
       }
       const reset = after === undefined || after < cached.base || after < store.eventFloor();
       json(response, 200, {
-        messages: [...cached.rows.values()].filter((row) => reset || row.cursor > after!).map((row) => row.message),
-        artifacts: cached.artifacts, cursor, reset,
-        removedMessageIds: reset ? [] : [...cached.removed].filter(([, revision]) => revision > after!).map(([id]) => id),
+        messages: [...cached.rows.values()]
+          .filter((row) => reset || row.cursor > after!)
+          .map((row) => row.message),
+        artifacts: cached.artifacts,
+        cursor,
+        reset,
+        removedMessageIds: reset
+          ? []
+          : [...cached.removed].filter(([, revision]) => revision > after!).map(([id]) => id),
       });
       return;
     }
@@ -3027,8 +3187,12 @@ export function createWorkbenchApi(options: ApiOptions) {
       const submissionId = string(input.submissionId, "submissionId");
       const task = await options.service.submit({
         submissionId,
-        ...(input.replyToMessageId !== undefined ? { replyToMessageId: string(input.replyToMessageId, "replyToMessageId") } : {}),
-        ...(input.replyQuote !== undefined ? { replyQuote: string(input.replyQuote, "replyQuote") } : {}),
+        ...(input.replyToMessageId !== undefined
+          ? { replyToMessageId: string(input.replyToMessageId, "replyToMessageId") }
+          : {}),
+        ...(input.replyQuote !== undefined
+          ? { replyQuote: string(input.replyQuote, "replyQuote") }
+          : {}),
         conversationId: string(input.conversationId, "conversationId"),
         botId: string(input.botId, "botId"),
         message:
@@ -3072,8 +3236,12 @@ export function createWorkbenchApi(options: ApiOptions) {
       const conversationId = string(input.conversationId, "conversationId");
       const receipt = await options.service.submitGroup({
         submissionId,
-        ...(input.replyToMessageId !== undefined ? { replyToMessageId: string(input.replyToMessageId, "replyToMessageId") } : {}),
-        ...(input.replyQuote !== undefined ? { replyQuote: string(input.replyQuote, "replyQuote") } : {}),
+        ...(input.replyToMessageId !== undefined
+          ? { replyToMessageId: string(input.replyToMessageId, "replyToMessageId") }
+          : {}),
+        ...(input.replyQuote !== undefined
+          ? { replyQuote: string(input.replyQuote, "replyQuote") }
+          : {}),
         conversationId,
         botIds: input.botIds,
         ...(input.queueMode ? { queueMode: input.queueMode as "followup" | "steer" } : {}),

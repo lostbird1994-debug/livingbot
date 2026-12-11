@@ -19,7 +19,6 @@ export const NL_MESSAGES: Record<string, string> = {
   Download: "Downloaden",
   Enabled: "Ingeschakeld",
   Expand: "Uitklappen",
-  "Finished, no update": "Voltooid, geen update",
   "How other bots see it": "Hoe andere bots deze zien",
   "Share to": "Delen met",
   "{count} files": "{count} bestanden",

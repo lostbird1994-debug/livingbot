@@ -7,6 +7,7 @@ import { act, useCallback, useMemo, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { PendingSend } from "../../lib/pending-send";
 import { Transcript } from "./transcript";
 
 const messageRenders = vi.hoisted(() => new Map<string, number>());
@@ -99,15 +100,21 @@ function message(id: string, text: string): ThreadMessage {
 function Host({
   messages,
   running = false,
+  sending,
   activeRunIds = NO_RUNS,
   threadKey,
   spots,
+  loading,
+  pendingSends,
 }: {
   messages: ThreadMessage[];
   running?: boolean;
+  sending?: boolean;
   activeRunIds?: ReadonlySet<string>;
   threadKey?: string;
   spots?: Map<string, { scrollTop: number; following: boolean }>;
+  loading?: boolean;
+  pendingSends?: PendingSend[];
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const artifactTarget = useMemo(() => ({ botId: "bot" }), []);
@@ -134,12 +141,14 @@ function Host({
         mergedInto: new Map(),
       }}
       showToolActivity={false}
+      pendingSends={pendingSends}
       olderCursor={null}
       unreadAfterSeq={null}
       loadingOlder={false}
       answerableAskIds={none}
       dismissableAskIds={none}
       running={running}
+      sending={sending}
       activeRunIds={activeRunIds}
       onLoadOlder={reply}
       onOpenBot={reply}
@@ -158,9 +167,32 @@ function Host({
       speakingMessageId={null}
       onSpeak={reply}
       onOpenComputer={reply}
+      loading={loading}
     />
   );
 }
+
+it("draws the waiting bot frame in the same pass as the pending bubble", () => {
+  const send: PendingSend = {
+    nonce: "send-1",
+    threadKey: "bot",
+    text: "指标完成情况的取数是来自哪里",
+    attachments: [],
+    status: "sending",
+    createdAt: "2026-10-30T12:00:01.000Z",
+    startedAt: 0,
+    request: { target: { botId: "bot" }, imageHandling: "confirm" },
+  };
+  render(<Host messages={[]} threadKey="bot" pendingSends={[send]} />);
+
+  const bubble = container.querySelector('[data-testid="pending-message-bubble"]');
+  const frame = container.querySelector('[data-testid="pending-reply"]');
+  expect(bubble).not.toBeNull();
+  expect(frame).not.toBeNull();
+  // One movement: nothing but the question's own row may sit between them.
+  expect(bubble!.compareDocumentPosition(frame!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(frame!.previousElementSibling?.contains(bubble!) || bubble!.parentElement === frame!.parentElement).toBe(true);
+});
 
 it.each([false, true])(
   "leaves an unchanged message unrendered when a later one updates (mentions: %s)",
@@ -378,4 +410,98 @@ it("lists the turns a person opened and marks the one being read", () => {
   expect(container.querySelector("[aria-current=location]")?.getAttribute("data-turn-id")).toBe(
     "turn-3",
   );
+});
+
+it("mounts the newest stretch of a long chat, and whatever a jump asks for", () => {
+  const turns: ThreadMessage[] = Array.from({ length: 60 }, (_, index) => ({
+    ...message(`turn-${index}`, `第 ${index} 轮的问题`),
+    role: "user",
+    seq: index * 2,
+  }));
+  const replies: ThreadMessage[] = turns.map((_unused, index) => ({
+    ...message(`reply-${index}`, "好"),
+    seq: index * 2 + 1,
+  }));
+
+  render(<Host messages={[...turns, ...replies]} />);
+
+  // The tail is mounted and the start of the conversation is not.
+  expect(container.querySelectorAll("[data-message-id]")).toHaveLength(40);
+  expect(container.querySelector('[data-message-id="reply-59"]')).not.toBeNull();
+  expect(container.querySelector('[data-message-id="turn-0"]')).toBeNull();
+
+  // A margin click on an early turn pulls the window back to it instead of fetching.
+  act(() => container.querySelector<HTMLElement>('[data-turn-id="turn-3"]')?.click());
+  expect(container.querySelector('[data-message-id="turn-3"]')).not.toBeNull();
+  expect(container.querySelector('[data-message-id="reply-59"]')).not.toBeNull();
+});
+
+it("shows the shape of a chat while its history is still opening", () => {
+  render(<Host messages={[]} loading />);
+  expect(container.querySelector("[data-testid=transcript-loading]")).not.toBeNull();
+
+  // Once the messages are here the placeholders are gone, however the chat was reached.
+  render(<Host messages={[message("first", "到了")]} loading />);
+  expect(container.querySelector("[data-testid=transcript-loading]")).toBeNull();
+
+  // A chat with nothing in it is empty, not loading.
+  render(<Host messages={[]} loading={false} />);
+  expect(container.querySelector("[data-testid=transcript-loading]")).toBeNull();
+});
+
+function pendingSend(overrides: Partial<PendingSend> = {}): PendingSend {
+  return {
+    nonce: "nonce-1",
+    threadKey: "bot",
+    text: "在吗",
+    attachments: [],
+    status: "sending",
+    createdAt: "2026-10-30T12:00:00.000Z",
+    startedAt: 0,
+    request: { target: { botId: "bot" }, imageHandling: "confirm" },
+    ...overrides,
+  };
+}
+
+it("waits for the answer inside the bot's own frame, from the moment you send", () => {
+  const question: ThreadMessage = { ...message("question", "在吗"), role: "user" };
+
+  // The send itself draws the reply's head, before the server has taken it.
+  render(<Host messages={[]} pendingSends={[pendingSend()]} />);
+  expect(container.querySelector("[data-testid=pending-reply]")).not.toBeNull();
+  expect(container.querySelector("[data-testid=pending-reply-heading]")).not.toBeNull();
+
+  // The run is working: still waiting, in that same frame.
+  render(<Host messages={[question]} running />);
+  expect(container.querySelector("[data-testid=pending-reply]")).not.toBeNull();
+
+  // The answer arrived: nothing is owed any more.
+  render(<Host messages={[question, message("answer", "在")]} running />);
+  expect(container.querySelector("[data-testid=pending-reply]")).toBeNull();
+
+  // A send that failed is yours to retry, not something the bot is thinking about.
+  render(<Host messages={[]} pendingSends={[{ ...pendingSend(), status: "failed" }]} />);
+  expect(container.querySelector("[data-testid=pending-reply]")).toBeNull();
+});
+
+it("keeps that frame through the beat between your question landing and its run being known", () => {
+  // Your question reaches the transcript as an event carrying your own nonce, so its bubble
+  // steps aside — a beat before the run it opened comes back from the send.
+  const question: ThreadMessage = {
+    ...message("question", "在吗"),
+    role: "user",
+    clientNonce: "nonce-1",
+  };
+
+  render(<Host messages={[question]} sending />);
+  expect(container.querySelector("[data-testid=pending-reply]")).not.toBeNull();
+  expect(container.querySelector("[data-testid=pending-reply-heading]")).not.toBeNull();
+
+  // The run is known: the head stays where it was, drawn by the run from now on.
+  render(<Host messages={[question]} running />);
+  expect(container.querySelector("[data-testid=pending-reply]")).not.toBeNull();
+
+  // History that nothing is working on owes no frame; it is only ever the newest question.
+  render(<Host messages={[question]} />);
+  expect(container.querySelector("[data-testid=pending-reply]")).toBeNull();
 });

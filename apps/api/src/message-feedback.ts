@@ -12,7 +12,7 @@ import type { ThreadTarget } from "./thread-target.js";
  *
  * Upsert, keyed by (message, user): changing your mind replaces the verdict instead of
  * stacking several. An up vote drops the reasons a previous down vote carried, so a row
- * always describes the verdict it currently holds.
+ * always describes the verdict it currently holds. A `null` sentiment withdraws the row.
  *
  * Returns false when the target is not a bot reply the bot actually wrote.
  */
@@ -28,6 +28,13 @@ export async function setMessageFeedback(
   });
   if (!message) throw new IsolationError();
   if (message.role !== "bot" || !message.botId) return false;
+
+  if (input.sentiment === null) {
+    await deps.prisma.messageFeedback.deleteMany({
+      where: { messageId: message.id, userId: actor.userId },
+    });
+    return true;
+  }
 
   const down = input.sentiment === "down";
   const reasons = down ? [...new Set(input.reasons)] : [];

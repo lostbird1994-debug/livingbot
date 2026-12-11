@@ -224,6 +224,7 @@ export function LocalAbilityCenter({
             <colgroup>
               <col />
               <col className="hidden w-24 md:table-column" />
+              <col className="hidden w-28 md:table-column" />
               <col className="hidden w-28 lg:table-column" />
               <col className="w-20 md:w-24" />
               <col className="w-24 md:w-28" />
@@ -232,6 +233,7 @@ export function LocalAbilityCenter({
               <tr>
                 <th className="px-4 py-2.5 text-left font-normal">能力</th>
                 <th className="hidden px-3 text-left font-normal md:table-cell">类型</th>
+                <th className="hidden px-3 text-right font-normal md:table-cell">近 30 天调用</th>
                 <th className="hidden px-3 text-left font-normal lg:table-cell">来源</th>
                 <th className="text-left font-normal">状态</th>
                 <th className="pr-4 text-right font-normal">启用</th>
@@ -258,6 +260,9 @@ export function LocalAbilityCenter({
                     </td>
                     <td className="hidden px-3 text-xs text-muted-foreground md:table-cell">
                       {info.type}
+                    </td>
+                    <td className="hidden px-3 text-right text-xs tabular-nums text-muted-foreground md:table-cell">
+                      {item.recentUses === undefined ? "—" : item.recentUses}
                     </td>
                     <td className="hidden px-3 text-xs text-muted-foreground lg:table-cell">
                       {info.origin}

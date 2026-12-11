@@ -28,6 +28,7 @@ export async function loadMessagePage(
   around?: { messageId?: string; seq?: number },
   includePeerRuns = false,
   includePeerReceipts = false,
+  viewerId?: string,
 ): Promise<ThreadMessagePage> {
   if (around) {
     let targetSeq = around.seq;
@@ -60,7 +61,11 @@ export async function loadMessagePage(
       const messages = includePeerRuns ? rows : await withoutPeerRunMessages(prisma, rows);
       return {
         threadId,
-        messages: await markRoutineReplies(prisma, messages.map(toThreadMessage)),
+        messages: await withViewerFeedback(
+          prisma,
+          viewerId,
+          await markRoutineReplies(prisma, messages.map(toThreadMessage)),
+        ),
         olderCursor: hasOlder ? (first?.seq ?? null) : null,
         coveredThroughSeq,
       };
@@ -89,7 +94,11 @@ export async function loadMessagePage(
     if (hasSubstantive || includePeerReceipts || !hasOlder || includePeerRuns) {
       return {
         threadId,
-        messages: await markRoutineReplies(prisma, visibleRows.map(toThreadMessage)),
+        messages: await withViewerFeedback(
+          prisma,
+          viewerId,
+          await markRoutineReplies(prisma, visibleRows.map(toThreadMessage)),
+        ),
         olderCursor: hasOlder ? (pageRows[0]?.seq ?? null) : null,
       };
     }
@@ -97,6 +106,30 @@ export async function loadMessagePage(
     // long peer-only histories make this path hot.
     cursor = pageRows[0]?.seq;
   }
+}
+
+/**
+ * Stamp each reply with the verdict this reader already gave it, so reopening a thread shows
+ * the thumbs they left instead of an unrated grey one.
+ */
+async function withViewerFeedback(
+  prisma: MessageDb,
+  viewerId: string | undefined,
+  messages: ThreadMessage[],
+): Promise<ThreadMessage[]> {
+  if (!viewerId) return messages;
+  const ids = messages.filter((message) => message.role === "bot").map((message) => message.id);
+  if (!ids.length) return messages;
+  const rows = await prisma.messageFeedback.findMany({
+    where: { messageId: { in: ids }, userId: viewerId },
+    select: { messageId: true, sentiment: true },
+  });
+  if (!rows.length) return messages;
+  const verdicts = new Map(rows.map((row) => [row.messageId, row.sentiment as "up" | "down"]));
+  return messages.map((message) => {
+    const feedback = verdicts.get(message.id);
+    return feedback ? { ...message, feedback } : message;
+  });
 }
 
 export async function loadAllMessages(

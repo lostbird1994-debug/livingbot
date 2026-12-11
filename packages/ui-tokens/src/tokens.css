@@ -35,6 +35,7 @@
   --destructive: #ff6463;
   --destructive-fill: #cf2b35;
   --destructive-foreground: #ffffff;
+  --like: #ff6463;
   --border: #f5f5f51a;
   --input: #f5f5f538;
   --ring: #1884fc;
@@ -92,6 +93,7 @@
   --destructive: #cd2834;
   --destructive-fill: #e72e3b;
   --destructive-foreground: #ffffff;
+  --like: #ce2c31;
   --border: #1c1c1c1f;
   --input: #1c1c1c3d;
   --ring: #1e86fc;
@@ -149,6 +151,7 @@
   --destructive: #cd2834;
   --destructive-fill: #e72e3b;
   --destructive-foreground: #ffffff;
+  --like: #ce2c31;
   --border: #1c1c1c1f;
   --input: #1c1c1c3d;
   --ring: #28517f;
@@ -210,6 +213,7 @@
   --destructive: #eeb2ae;
   --destructive-fill: #e3827b;
   --destructive-foreground: #ffffff;
+  --like: #e3827b;
   --border: #f2ece61f;
   --input: #f2ece63d;
   --ring: #edb79c;
@@ -267,6 +271,7 @@
   --destructive: #f5d1ce;
   --destructive-fill: #ea9f9a;
   --destructive-foreground: #ffffff;
+  --like: #ea9f9a;
   --border: #ffffff1f;
   --input: #ffffff3d;
   --ring: #f9d2e4;
@@ -324,6 +329,7 @@
   --destructive: #eeb2ae;
   --destructive-fill: #e3827b;
   --destructive-foreground: #ffffff;
+  --like: #e3827b;
   --border: #f2ece61f;
   --input: #f2ece63d;
   --ring: #e4c6d0;

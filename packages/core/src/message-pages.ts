@@ -13,12 +13,49 @@ export function mergeThreadHistory<
   TMessage extends MessageIdentity,
   TSnapshot extends ThreadHistory<TMessage>,
 >(previous: TSnapshot | null, recent: TSnapshot, preserveLoadedHistory = false): TSnapshot {
-  if (!previous || previous.threadId !== recent.threadId || !preserveLoadedHistory) return recent;
-  return {
-    ...recent,
-    messages: mergeMessagePages(previous.messages, recent.messages),
-    olderCursor: previous.olderCursor,
-  };
+  if (!previous || previous.threadId !== recent.threadId) return recent;
+  const base: TSnapshot = preserveLoadedHistory
+    ? {
+        ...recent,
+        messages: mergeMessagePages(previous.messages, recent.messages),
+        olderCursor: previous.olderCursor,
+      }
+    : recent;
+  const messages = reuseMessageIdentity(previous.messages, base.messages);
+  return messages === base.messages ? base : { ...base, messages };
+}
+
+/**
+ * A refresh decodes the whole history again, so every message is a fresh object even when its
+ * content is unchanged, and every memoised row re-renders. Keep the previous object when the
+ * content matches: the transcript then re-renders only the messages that actually changed.
+ */
+const messageSignatures = new WeakMap<object, string>();
+
+function messageSignature(message: object): string {
+  const known = messageSignatures.get(message);
+  if (known !== undefined) return known;
+  const signature = JSON.stringify(message);
+  messageSignatures.set(message, signature);
+  return signature;
+}
+
+export function reuseMessageIdentity<T extends MessageIdentity>(
+  previous: readonly T[],
+  incoming: readonly T[],
+): readonly T[] {
+  if (previous.length === 0 || incoming.length === 0) return incoming;
+  const byId = new Map<string, T>();
+  for (const message of previous) byId.set(message.id, message);
+  let reused = false;
+  const messages = incoming.map((message) => {
+    const older = byId.get(message.id);
+    if (older === undefined || older === message) return message;
+    if (messageSignature(older) !== messageSignature(message)) return message;
+    reused = true;
+    return older;
+  });
+  return reused ? messages : incoming;
 }
 
 export function prependThreadHistoryPage<

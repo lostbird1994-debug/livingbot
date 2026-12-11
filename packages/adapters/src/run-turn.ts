@@ -50,6 +50,7 @@ import {
   settleMemoryRewrites,
 } from "./memory-organization.js";
 import { NativeExecutionError } from "./openclaw-native-driver.js";
+import { attachReplyImages } from "./reply-attachments.js";
 import {
   backOffRoutineAfterAccountError,
   clearRoutineBackoff,
@@ -892,7 +893,8 @@ export async function completeRun(ctx: RunContext) {
     ? []
     : withRunDuration(
         finalBlocksAfterMidTurnProgress(
-          redactBlocks(completionBlocks, ctx.secrets),
+          // A screenshot the reply points at becomes the picture itself, not a path to it.
+          await attachReplyImages(ctx, redactBlocks(completionBlocks, ctx.secrets)),
           reply.publishedMidTurnUserMessage || runAllowsSilentEmpty(run.trigger),
         ),
         // What the run took, which its step card shows once it ends.

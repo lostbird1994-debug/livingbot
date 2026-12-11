@@ -15,10 +15,13 @@ const target = { threadId: "thread-1" };
 function fakePrisma(message: { id: string; role: string; botId: string | null } | null) {
   return {
     message: { findFirst: vi.fn(async () => message) },
-    messageFeedback: { upsert: vi.fn(async () => ({})) },
+    messageFeedback: { upsert: vi.fn(async () => ({})), deleteMany: vi.fn(async () => ({ count: 1 })) },
   } as unknown as PrismaClient & {
     message: { findFirst: ReturnType<typeof vi.fn> };
-    messageFeedback: { upsert: ReturnType<typeof vi.fn> };
+    messageFeedback: {
+      upsert: ReturnType<typeof vi.fn>;
+      deleteMany: ReturnType<typeof vi.fn>;
+    };
   };
 }
 
@@ -99,5 +102,20 @@ describe("setMessageFeedback", () => {
     });
     const call = prisma.messageFeedback.upsert.mock.calls[0]?.[0] as { update: unknown };
     expect(call.update).toEqual({ sentiment: "down", reasons: [], note: "made the numbers up" });
+  });
+
+  it("withdraws the row when the reader takes the verdict back", async () => {
+    const prisma = fakePrisma({ id: "message-1", role: "bot", botId: "bot-1" });
+    await expect(
+      setMessageFeedback({ prisma }, actor, target, {
+        messageId: "message-1",
+        sentiment: null,
+        reasons: [],
+      }),
+    ).resolves.toBe(true);
+    expect(prisma.messageFeedback.deleteMany).toHaveBeenCalledWith({
+      where: { messageId: "message-1", userId: "user-1" },
+    });
+    expect(prisma.messageFeedback.upsert).not.toHaveBeenCalled();
   });
 });

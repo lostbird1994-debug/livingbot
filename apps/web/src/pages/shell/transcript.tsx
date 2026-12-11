@@ -6,7 +6,6 @@ import {
   expandPeerReplies,
   groupVoiceChats,
   isPeerReceiptBlocks,
-  liveActivityLine,
   liveMessageComposing,
   peerExchangeLines,
   projectBotMentions,
@@ -14,7 +13,7 @@ import {
   unreadDividerMessageId,
   voiceChatHoldsMessage,
 } from "@livingbot/core";
-import { Button, Spinner } from "@livingbot/ui-web";
+import { Button, Skeleton, Spinner } from "@livingbot/ui-web";
 import { ArrowDown } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
@@ -27,13 +26,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { WorkingIndicator } from "../../components/ai/CollaborationMarker";
 import { VoiceChatCard } from "../../components/call/VoiceChatCard";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { mergeLiveProgress } from "../../lib/live-progress-merge";
 import type { MessageFeedbackHandler } from "../../lib/message-feedback";
 import type { PendingSend } from "../../lib/pending-send";
 import { pendingTranscriptItems } from "../../lib/pending-send";
+import { noteThreadSwitchPaint, recordTranscriptRestore } from "../../lib/performance";
 import { quoteDraftForSelection } from "../../lib/quote-selection";
 import { messageHasVisibleBlocks } from "../../lib/tool-activity-view";
 import { CHAT_COLUMN_PADDING } from "../../lib/transcript-layout";
@@ -45,23 +44,28 @@ import {
   transcriptRestoreTop,
   transcriptSpotAt,
 } from "../../lib/transcript-scroll";
+import {
+  mountToReach,
+  TRANSCRIPT_MOUNT,
+  TRANSCRIPT_MOUNT_STEP,
+  transcriptStart,
+} from "../../lib/transcript-window";
 import { useTurnRailPreference } from "../../lib/turn-rail-preference";
 import { chatTurns } from "../../lib/turn-titles";
 import { STREAM_REVEAL_EVENT } from "../../lib/use-stream-reveal";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
-import { previewMessageText } from "./chat-shared";
+import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
 import type { ImportSetupTarget } from "./import-setup-card";
 import { MessageView } from "./message-view";
 import { PendingMessage } from "./pending-message";
+import { PendingReply } from "./pending-reply";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { TurnRail } from "./turn-rail";
 import { useTranscriptResize } from "./use-transcript-resize";
 
 /** User messages stay compact; Bot responses use the available transcript width. */
 export function bubbleFrameWidth(role: ThreadMessage["role"]) {
-  return role === "user"
-    ? "max-w-[min(84%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(84%,39rem)]"
-    : "w-full max-w-full";
+  return role === "user" ? "max-w-[min(84%,39rem)]" : "w-full max-w-full";
 }
 
 /** No send is in flight in transcripts that have no composer of their own. */
@@ -85,6 +89,7 @@ export const Transcript = memo(function Transcript({
   answerableAskIds,
   dismissableAskIds,
   running,
+  sending = false,
   activeRunIds,
   userBubble,
   onCallBack,
@@ -109,6 +114,7 @@ export const Transcript = memo(function Transcript({
   onOpenComputer,
   onOpenImportSetup,
   onRetryTurn,
+  loading = false,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   /** Identifies the chat this transcript belongs to; its reading position survives a switch. */
@@ -133,6 +139,11 @@ export const Transcript = memo(function Transcript({
   answerableAskIds: Set<string>;
   dismissableAskIds: Set<string>;
   running: boolean;
+  /**
+   * A send of yours is still on its way. The question can land in the transcript before the
+   * run it opened is known here, and the frame must not blink out in that beat.
+   */
+  sending?: boolean;
   /** The runs still working: only the reply one of them produced opens by itself. */
   activeRunIds: ReadonlySet<string>;
   /** Your bubbles take the bot's color in its own chat. */
@@ -169,6 +180,8 @@ export const Transcript = memo(function Transcript({
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
   /** Runs the newest turn again; without it the newest reply offers no retry button. */
   onRetryTurn?: (message: ThreadMessage) => void | Promise<void>;
+  /** The chat is opening: its messages are still on their way. */
+  loading?: boolean;
 }) {
   const { t } = useLingui();
   // A reopened chat returns to where it was left; one never read before opens on its tail.
@@ -209,6 +222,12 @@ export const Transcript = memo(function Transcript({
     [messages],
   );
   const turns = useMemo(() => chatTurns(messages, previewMessageText), [messages]);
+  // Read by the scroll recorder, which must not re-create its callbacks on every render.
+  const messageCount = useRef(0);
+  messageCount.current = messages.length;
+  useEffect(() => {
+    noteThreadSwitchPaint();
+  }, [messages]);
   // A turn is the question that opened it plus every message until the next question.
   const turnOf = useMemo(() => {
     const map = new Map<string, string>();
@@ -220,10 +239,14 @@ export const Transcript = memo(function Transcript({
     return map;
   }, [messages]);
   // Only the newest reply can be run again; an older one is history behind a newer question.
+  // A routine's reply answers its schedule, so it never offers the turn's retry.
   const retryableMessageId = useMemo(() => {
     const lastReply = [...messages]
       .reverse()
-      .find((message) => message.role === "bot" && !message.id.startsWith("progress:"));
+      .find(
+        (message) =>
+          message.role === "bot" && !message.id.startsWith("progress:") && !message.routine,
+      );
     if (!lastReply) return undefined;
     const answeredLater = messages.some(
       (message) => message.role === "user" && message.seq > lastReply.seq,
@@ -258,16 +281,113 @@ export const Transcript = memo(function Transcript({
       onJumpToMessage(mentionViewRef.current.foldedInto.get(messageId) ?? messageId),
     [onJumpToMessage],
   );
-  const visibleReceipts = mentionView.visibleMessages.filter((message) =>
-    messageHasVisibleBlocks(message.blocks, showToolActivity),
+  const visibleReceipts = useMemo(
+    () =>
+      mentionView.visibleMessages.filter((message) =>
+        messageHasVisibleBlocks(message.blocks, showToolActivity),
+      ),
+    [mentionView, showToolActivity],
   );
-  const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
+  const exchanges = useMemo(
+    () => peerExchangeLines({ ...transcript, messages: visibleReceipts }),
+    [transcript, visibleReceipts],
+  );
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
   );
   const separatorIds = timeSeparatorIds(shownMessages);
   const unreadDividerId = unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor);
-  const workingLabel = liveActivityLine(messages) ?? t`Working…`;
+  // What the transcript draws, before any windowing: pending sends always sit at the end.
+  const items = useMemo(
+    () =>
+      pendingTranscriptItems(
+        groupVoiceChats(visibleReceipts, { inlineVoiceMode: true }),
+        pendingSends,
+      ),
+    [visibleReceipts, pendingSends],
+  );
+  // Your question is the last thing said and nothing has answered it yet. The send itself
+  // decides this, not the run: waiting for the run is what left the bot's frame missing for
+  // the second between pressing Enter and the server taking it.
+  const composingLiveReply = messages.some(
+    (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
+  );
+  // The send itself says the bot will answer. Reading it from the list's last item made the
+  // frame wait for whatever row arrived next, which is the beat this removes.
+  const openSend = pendingSends.at(-1);
+  // Your question can reach the transcript one event before the run it opened does: the message
+  // carries your nonce, so the bubble steps aside, while the run is still only on its way back
+  // from the send. Waiting for the run alone is what let the head blink out in that beat and
+  // come back with the bot's first block.
+  const awaitingReply =
+    !composingLiveReply &&
+    (openSend
+      ? openSend.status !== "failed"
+      : (running || sending) && shownMessages.at(-1)?.role === "user");
+  // A group answers from whichever member takes it, so its head is only drawn when known.
+  const replyBotId = "botId" in artifactTarget ? artifactTarget.botId : undefined;
+  const replyBot = replyBotId ? peerBot(replyBotId) : undefined;
+  const itemIndex = useMemo(() => {
+    const index = new Map<string, number>();
+    items.forEach((item, position) => {
+      if (item.kind === "pending") index.set(item.send.nonce, position);
+      else if (item.kind === "voiceChat")
+        for (const message of item.messages) index.set(message.id, position);
+      else index.set(item.message.id, position);
+    });
+    return index;
+  }, [items]);
+  // How much of the chat is on the page. Unset means the newest messages only.
+  const [mount, setMount] = useState<number | null>(null);
+  // A chat reopened away from its tail mounts as far back as the message it was left on, once.
+  const reopenMount = useRef<number | null>(null);
+  if (reopenMount.current === null && items.length > 0) {
+    const anchorId = restoring.current?.anchor?.messageId;
+    const anchor = anchorId ? itemIndex.get(anchorId) : undefined;
+    reopenMount.current =
+      anchor === undefined ? TRANSCRIPT_MOUNT : mountToReach(items.length, anchor);
+  }
+  const mountCount = Math.min(items.length, mount ?? reopenMount.current ?? TRANSCRIPT_MOUNT);
+  // What arrives at the tail while the reader is away stays where it landed instead of pushing
+  // the mounted edge down, which would move the history being read out from under them.
+  const previousLength = useRef(items.length);
+  const grownAway = useRef(0);
+  if (items.length > previousLength.current && !following.current) {
+    grownAway.current += items.length - previousLength.current;
+  }
+  if (items.length < previousLength.current) grownAway.current = 0;
+  previousLength.current = items.length;
+  const windowStart = Math.max(0, transcriptStart(items.length, mountCount) - grownAway.current);
+  const mountedItems = windowStart > 0 ? items.slice(windowStart) : items;
+  /** The row at the top of the viewport, held still while more history is mounted above it. */
+  const heldRow = useRef<{ id: string; offset: number } | null>(null);
+  /** A message to land on once the state that mounts it has been committed. */
+  const pendingPlace = useRef<{ id: string; alignment: "start" | "center" } | null>(null);
+  /** Reaching the top of what is mounted brings the next stretch above it, in place. */
+  const mountOlder = useCallback(() => {
+    const element = scrollRef.current;
+    if (!element || windowStart === 0 || restoring.current !== null || element.scrollTop > 12)
+      return;
+    const first = element.querySelector<HTMLElement>("[data-message-id]");
+    heldRow.current = first
+      ? {
+          id: first.dataset.messageId!,
+          offset: first.getBoundingClientRect().top - element.getBoundingClientRect().top,
+        }
+      : null;
+    setMount(mountCount + TRANSCRIPT_MOUNT_STEP);
+  }, [scrollRef, windowStart, mountCount]);
+  useLayoutEffect(() => {
+    const held = heldRow.current;
+    const element = scrollRef.current;
+    if (!held || !element) return;
+    const row = element.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(held.id)}"]`);
+    if (!row) return;
+    heldRow.current = null;
+    // The mounted rows above changed the coordinate space: put the held row back where it was.
+    element.scrollTop +=
+      row.getBoundingClientRect().top - element.getBoundingClientRect().top - held.offset;
+  }, [scrollRef, mountCount]);
   const [quoteDraft, setQuoteDraft] = useState<{
     message: ThreadMessage;
     text: string;
@@ -365,6 +485,40 @@ export const Transcript = memo(function Transcript({
       window.removeEventListener("blur", onWindowBlur);
     };
   }, [evaluateSelection, followIfNearEnd]);
+  /**
+   * Content can still grow after the frame that placed the reader: an image decodes, a fold
+   * measures itself, a card settles. A reader following the tail keeps the tail, so the newest
+   * message never sits somewhere that moves under them a moment later.
+   */
+  const pinFrame = useRef<number | undefined>(undefined);
+  const pinTail = useCallback(() => {
+    if (pinFrame.current !== undefined) window.cancelAnimationFrame(pinFrame.current);
+    const started = performance.now();
+    let settled = 0;
+    let lastHeight = -1;
+    const step = () => {
+      const element = scrollRef.current;
+      if (!element || !following.current || jumpScrolling.current || restoring.current !== null) {
+        pinFrame.current = undefined;
+        return;
+      }
+      if (element.scrollHeight === lastHeight) settled += 1;
+      else {
+        settled = 0;
+        lastHeight = element.scrollHeight;
+      }
+      if (element.scrollHeight - element.scrollTop - element.clientHeight > 0.5)
+        element.scrollTop = element.scrollHeight;
+      const elapsed = performance.now() - started;
+      // Six still frames once the layout has had time to settle, or the window closing.
+      if ((elapsed > 400 && settled >= 6) || elapsed > 1_500) {
+        pinFrame.current = undefined;
+        return;
+      }
+      pinFrame.current = requestAnimationFrame(step);
+    };
+    pinFrame.current = requestAnimationFrame(step);
+  }, [scrollRef]);
   const snapToEnd = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
@@ -372,8 +526,21 @@ export const Transcript = memo(function Transcript({
     following.current = true;
     autoScrolling.current = false;
     setAtEnd(true);
+    const from = element.scrollTop;
     element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
-  }, [scrollRef]);
+    recordTranscriptRestore({
+      phase: "snap",
+      found: true,
+      from,
+      wanted: element.scrollHeight,
+      to: element.scrollTop,
+      height: element.scrollHeight,
+      viewport: element.clientHeight,
+      rows: element.querySelectorAll("[data-message-id]").length,
+      messages: messageCount.current,
+    });
+    pinTail();
+  }, [scrollRef, stopRestoring, pinTail]);
 
   // Paced reply text grows between thread updates. A reader already following the
   // tail keeps it in view; one who scrolled away is left where they are.
@@ -410,12 +577,47 @@ export const Transcript = memo(function Transcript({
   }, [scrollRef]);
 
   const scrolledJump = useRef<number | null>(null);
+  /** The message a jump already asked the chat to fetch, so it asks only once. */
+  const fellBackFor = useRef<string | null>(null);
   const jumpScrollTimer = useRef<number | undefined>(undefined);
   const endJumpScroll = useCallback(() => {
     jumpScrolling.current = false;
     window.clearTimeout(jumpScrollTimer.current);
     scrollRef.current?.removeEventListener("scrollend", endJumpScroll);
   }, [scrollRef]);
+  /** Lands on a row that is already on the page, with a brief highlight. */
+  const landOnRow = useCallback(
+    (element: HTMLDivElement, row: HTMLElement, alignment: "start" | "center", smooth = false) => {
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (alignment === "start")
+        element.scrollTo({
+          top: Math.max(0, row.offsetTop - 12),
+          behavior: smooth && !reducedMotion ? "smooth" : "auto",
+        });
+      // Streaming layout updates can interrupt a smooth jump before it reaches the row.
+      else row.scrollIntoView({ behavior: "auto", block: "center" });
+      row.animate(
+        reducedMotion
+          ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
+          : [
+              { backgroundColor: "transparent" },
+              { backgroundColor: "var(--muted)" },
+              { backgroundColor: "transparent" },
+            ],
+        { duration: 1200 },
+      );
+    },
+    [],
+  );
+  /** A jump owns the viewport until its scroll settles, instead of following the tail. */
+  const beginJump = useCallback(() => {
+    following.current = false;
+    autoScrolling.current = false;
+    jumpScrolling.current = true;
+    scrollRef.current?.addEventListener("scrollend", endJumpScroll, { once: true });
+    window.clearTimeout(jumpScrollTimer.current);
+    jumpScrollTimer.current = window.setTimeout(endJumpScroll, 2_000);
+  }, [scrollRef, endJumpScroll]);
   // A jump scroll must win over follow-the-tail: unfollow inside the commit
   // that mounts the row so a live commit cannot cancel the animation, keep
   // retrying while the pinned window is still rendering, and suppress the
@@ -425,33 +627,54 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
-    const row = element?.querySelector(
-      `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
-    );
-    if (!element || !row) return;
+    if (!element) return;
+    const targetId = exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId;
+    const row = element.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(targetId)}"]`);
+    if (!row) {
+      // The row may just sit outside the mounted window: mount back to it and land on it
+      // once that commits, instead of fetching the chat around it again.
+      const index = itemIndex.get(targetId);
+      const needed = index === undefined ? 0 : mountToReach(items.length, index);
+      if (needed > mountCount) {
+        setMount(needed);
+        return;
+      }
+      // Really outside the loaded history: let the chat fetch around it, once.
+      if (fellBackFor.current !== scrollRequest.messageId) {
+        fellBackFor.current = scrollRequest.messageId;
+        onJumpToMessage(scrollRequest.messageId);
+      }
+      return;
+    }
     scrolledJump.current = scrollRequest.nonce;
     stopRestoring();
-    following.current = false;
-    autoScrolling.current = false;
-    jumpScrolling.current = true;
-    element.addEventListener("scrollend", endJumpScroll, { once: true });
-    window.clearTimeout(jumpScrollTimer.current);
-    jumpScrollTimer.current = window.setTimeout(endJumpScroll, 2_000);
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    // Streaming layout updates can interrupt a smooth jump before it reaches the row.
-    row.scrollIntoView({ behavior: "auto", block: scrollRequest.alignment ?? "center" });
-    row.animate(
-      reducedMotion
-        ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
-        : [
-            { backgroundColor: "transparent" },
-            { backgroundColor: "var(--muted)" },
-            { backgroundColor: "transparent" },
-          ],
-      { duration: 1200 },
-    );
+    beginJump();
+    landOnRow(element, row, scrollRequest.alignment ?? "center");
     onScrollRequestHandled();
-  }, [messages, scrollRequest, scrollRef, endJumpScroll, onScrollRequestHandled, exchanges.lineOf]);
+  }, [
+    messages,
+    mountCount,
+    scrollRequest,
+    scrollRef,
+    items.length,
+    itemIndex,
+    beginJump,
+    landOnRow,
+    onScrollRequestHandled,
+    onJumpToMessage,
+    exchanges.lineOf,
+  ]);
+  // A jump that had to mount more history first lands once that has been committed.
+  useLayoutEffect(() => {
+    const place = pendingPlace.current;
+    const element = scrollRef.current;
+    if (!place || !element) return;
+    const row = element.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(place.id)}"]`);
+    if (!row) return;
+    pendingPlace.current = null;
+    beginJump();
+    landOnRow(element, row, place.alignment);
+  }, [mountCount, scrollRef, beginJump, landOnRow]);
 
   // The margin follows the reader: the turn being read is the last one whose opening message
   // has passed the top of the viewport. Recomputed at most once a frame while scrolling.
@@ -497,34 +720,22 @@ export const Transcript = memo(function Transcript({
       const row = element.querySelector<HTMLElement>(
         `[data-message-id="${CSS.escape(messageId)}"]`,
       );
-      // Not in the loaded window: let the chat fetch around it.
       if (!row) {
-        onJumpToMessage(messageId);
+        const index = itemIndex.get(messageId);
+        if (index === undefined) {
+          // Not in this chat's loaded history: let the chat fetch around it.
+          onJumpToMessage(messageId);
+          return;
+        }
+        // Mounted away: pull the window back to it, then land on it in the same move.
+        pendingPlace.current = { id: messageId, alignment: "start" };
+        setMount(mountToReach(items.length, index));
         return;
       }
-      following.current = false;
-      autoScrolling.current = false;
-      jumpScrolling.current = true;
-      element.addEventListener("scrollend", endJumpScroll, { once: true });
-      window.clearTimeout(jumpScrollTimer.current);
-      jumpScrollTimer.current = window.setTimeout(endJumpScroll, 2_000);
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      element.scrollTo({
-        top: Math.max(0, row.offsetTop - 12),
-        behavior: reducedMotion ? "auto" : "smooth",
-      });
-      row.animate(
-        reducedMotion
-          ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
-          : [
-              { backgroundColor: "transparent" },
-              { backgroundColor: "var(--muted)" },
-              { backgroundColor: "transparent" },
-            ],
-        { duration: 1200 },
-      );
+      beginJump();
+      landOnRow(element, row, "start", true);
     },
-    [scrollRef, onJumpToMessage, endJumpScroll],
+    [scrollRef, itemIndex, items.length, beginJump, landOnRow, onJumpToMessage],
   );
 
   const followedRequest = useRef(followRequest);
@@ -540,6 +751,9 @@ export const Transcript = memo(function Transcript({
     const restore = () => {
       const spot = restoring.current;
       if (spot === null) return;
+      const from = element.scrollTop;
+      const height = element.scrollHeight;
+      const viewport = element.clientHeight;
       if (spot.anchor) {
         const row = element.querySelector<HTMLElement>(
           `[data-message-id="${CSS.escape(spot.anchor.messageId)}"]`,
@@ -547,24 +761,52 @@ export const Transcript = memo(function Transcript({
         if (!row) {
           // The remembered row may not be in the first history page. Use the old offset only
           // as a temporary view; once the row arrives, the anchor corrects layout differences.
-          element.scrollTop = transcriptRestoreTop(spot.scrollTop, element) ?? element.scrollHeight;
+          const wanted = transcriptRestoreTop(spot.scrollTop, element) ?? element.scrollHeight;
+          element.scrollTop = wanted;
+          recordTranscriptRestore({
+            phase: "offset",
+            found: false,
+            from,
+            wanted,
+            to: element.scrollTop,
+            height,
+            viewport,
+          });
           setAtEnd(transcriptIsNearEnd(element));
           return;
         }
         const viewportTop = element.getBoundingClientRect().top;
-        element.scrollTop = transcriptAnchorRestoreTop(
+        const wanted = transcriptAnchorRestoreTop(
           element.scrollTop,
           viewportTop,
           row.getBoundingClientRect().top,
           spot.anchor.offset,
         );
+        element.scrollTop = wanted;
+        recordTranscriptRestore({
+          phase: "anchor",
+          found: true,
+          from,
+          wanted,
+          to: element.scrollTop,
+          height,
+          viewport,
+        });
         setAtEnd(transcriptIsNearEnd(element));
         return;
       }
       const top = transcriptRestoreTop(spot.scrollTop, element);
-      // While content is shorter, hold at its current end. Keep the requested position alive:
-      // widgets and rich blocks can grow after the message array has stopped changing.
-      element.scrollTop = top ?? element.scrollHeight;
+      const wanted = top ?? element.scrollHeight;
+      element.scrollTop = wanted;
+      recordTranscriptRestore({
+        phase: top === null ? "end" : "offset",
+        found: false,
+        from,
+        wanted,
+        to: element.scrollTop,
+        height,
+        viewport,
+      });
       setAtEnd(transcriptIsNearEnd(element));
     };
     restore();
@@ -634,6 +876,7 @@ export const Transcript = memo(function Transcript({
     () => () => {
       window.clearTimeout(autoScrollTimer.current);
       window.clearTimeout(jumpScrollTimer.current);
+      if (pinFrame.current !== undefined) window.cancelAnimationFrame(pinFrame.current);
     },
     [],
   );
@@ -683,6 +926,7 @@ export const Transcript = memo(function Transcript({
           const nearEnd = transcriptIsNearEnd(event.currentTarget);
           setAtEnd(nearEnd);
           scheduleActiveTurn();
+          mountOlder();
           // A jump scroll owns the viewport until its animation settles; its
           // own near-end crossings must not re-arm tail-following.
           if (!jumpScrolling.current) {
@@ -724,6 +968,16 @@ export const Transcript = memo(function Transcript({
           } as CSSProperties
         }
       >
+        {loading && messages.length === 0 && pendingSends.length === 0 ? (
+          // The chat is opening and its history has not arrived: show the shape of a
+          // conversation rather than an empty pane, without a line of copy to read.
+          <div data-testid="transcript-loading" aria-hidden="true" className="flex flex-col gap-3">
+            <Skeleton className="h-9 w-2/5 self-end rounded-2xl" />
+            <Skeleton className="h-24 w-3/4 rounded-2xl" />
+            <Skeleton className="h-9 w-1/3 self-end rounded-2xl" />
+            <Skeleton className="h-16 w-2/3 rounded-2xl" />
+          </div>
+        ) : null}
         {olderCursor != null ? (
           <Button
             variant="ghost"
@@ -737,24 +991,35 @@ export const Transcript = memo(function Transcript({
             {t`Load earlier messages`}
           </Button>
         ) : null}
-        {pendingTranscriptItems(
-          groupVoiceChats(visibleReceipts, { inlineVoiceMode: true }),
-          pendingSends,
-        ).map((item, index) => {
+        {mountedItems.map((item, position) => {
+          // Position in the whole chat, so spacing between turns survives the window's edge.
+          const index = windowStart + position;
           if (item.kind === "pending") {
+            // The question and the reply that has not started are one movement: the bot's
+            // frame is drawn in the same commit as the bubble, never a beat behind it.
+            const tail = item.send.nonce === openSend?.nonce;
             return (
-              <PendingMessage
-                key={item.send.nonce}
-                send={item.send}
-                onRetry={onRetryPendingSend}
-                replyAuthor={
-                  item.send.replyPreview?.botId
-                    ? (peerBot(item.send.replyPreview.botId)?.name ??
-                      memberName?.(item.send.replyPreview.botId))
-                    : undefined
-                }
-                onJumpToMessage={jumpToMessage}
-              />
+              <Fragment key={item.send.nonce}>
+                <PendingMessage
+                  send={item.send}
+                  onRetry={onRetryPendingSend}
+                  replyAuthor={
+                    item.send.replyPreview?.botId
+                      ? (peerBot(item.send.replyPreview.botId)?.name ??
+                        memberName?.(item.send.replyPreview.botId))
+                      : undefined
+                  }
+                  onJumpToMessage={jumpToMessage}
+                />
+                {tail && awaitingReply ? (
+                  <PendingReply
+                    botId={replyBotId}
+                    name={replyBot?.name ?? (replyBotId ? memberName?.(replyBotId) : undefined)}
+                    color={replyBot?.color ?? FALLBACK_BOT_COLOR}
+                    avatarSet={replyBot?.avatarSet}
+                  />
+                ) : null}
+              </Fragment>
             );
           }
           if (item.kind === "voiceChat") {
@@ -792,6 +1057,9 @@ export const Transcript = memo(function Transcript({
               {message.id === unreadDividerId ? (
                 <UnreadDivider afterSeparator={separatorIds.has(message.id)} />
               ) : null}
+              {/* The mounted window is what bounds this list's cost. Skipping layout for off-screen
+                  rows would need a reserved height per row, and wherever the estimate disagreed with
+                  the real one the scroll position jumped when the row was measured. */}
               <div
                 data-message-id={message.id}
                 data-turn-anchor={message.role === "user" && !peerReceipt ? message.id : undefined}
@@ -875,11 +1143,14 @@ export const Transcript = memo(function Transcript({
             </Fragment>
           );
         })}
-        {running &&
-        !messages.some(
-          (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
-        ) ? (
-          <WorkingIndicator label={workingLabel} />
+        {/* A question already delivered (no pending bubble) still needs the bot's frame. */}
+        {awaitingReply && !openSend ? (
+          <PendingReply
+            botId={replyBotId}
+            name={replyBot?.name ?? (replyBotId ? memberName?.(replyBotId) : undefined)}
+            color={replyBot?.color ?? FALLBACK_BOT_COLOR}
+            avatarSet={replyBot?.avatarSet}
+          />
         ) : null}
       </div>
       {quoteDraft ? (

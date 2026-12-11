@@ -70,12 +70,15 @@ test("a Bot workspace cannot alias another Bot even within the managed root", as
   await assert.rejects(workspaces.prepare("new-bot"), /symbolic link/);
 });
 
-test("new workspaces receive directory and delivery rules without replacing existing Bot instructions", async () => {
+test("new workspaces state only the boundary rules the system prompt cannot carry", async () => {
   const { workspaces } = await fixture();
   const base = await workspaces.initialize("example");
   const instructions = await readFile(join(base, "AGENTS.md"), "utf8");
-  assert.ok(instructions.includes("tasks/<task>/"));
-  assert.ok(instructions.includes("livingbot_deliver_file"));
+  assert.ok(instructions.includes("Keep work on this local computer"));
+  assert.ok(instructions.includes("livingbot_conversations"));
+  // Directory and delivery rules live in the system prompt; restating them here let Bots drift.
+  assert.ok(!instructions.includes("tasks/<task>/"));
+  assert.ok(!instructions.includes("livingbot_deliver_file"));
   await writeFile(join(base, "AGENTS.md"), "Existing synthetic Bot instructions");
   await workspaces.initialize("example");
   assert.equal(await readFile(join(base, "AGENTS.md"), "utf8"), "Existing synthetic Bot instructions");

@@ -24,9 +24,17 @@ const question = {
   role: "user",
   blocks: [{ kind: "text", text: "第一轮的问题" }],
 };
-const reply = { id: "msg-reply", seq: 11, role: "bot", blocks: [{ kind: "text", text: "回答" }] };
+const reply = {
+  id: "msg-reply",
+  seq: 11,
+  role: "bot",
+  blocks: [{ kind: "text", text: "回答" }],
+  runId: "run-previous",
+};
 
-function fixture(options: { newer?: boolean; active?: boolean } = {}) {
+function fixture(
+  options: { newer?: boolean; active?: boolean; routineSource?: boolean } = {},
+) {
   const writes: string[] = [];
   const tx = {
     $queryRaw: vi.fn(async () => {
@@ -57,6 +65,8 @@ function fixture(options: { newer?: boolean; active?: boolean } = {}) {
     run: {
       findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
         if (where.status) return options.active ? { id: "run-active" } : null;
+        // Reading the reply's own run decides whether a routine produced it.
+        if (where.id) return { trigger: options.routineSource ? "routine" : "user" };
         return {
           id: "run-previous",
           taskId: "task-previous",
@@ -67,7 +77,11 @@ function fixture(options: { newer?: boolean; active?: boolean } = {}) {
           connectorScope: ["github"],
         };
       }),
-      findMany: vi.fn(async () => []),
+      // The turn's own runs answer the first lookup; later cleanup passes see none.
+      findMany: vi
+        .fn()
+        .mockImplementationOnce(async () => [{ id: "run-previous" }])
+        .mockImplementation(async () => []),
       updateMany: vi.fn(async () => ({ count: 0 })),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         writes.push("create-run");
@@ -118,7 +132,7 @@ describe("retryThreadTurn", () => {
       "link-question",
     ]);
     expect(tx.message.deleteMany).toHaveBeenCalledWith({
-      where: { threadId: "thread-a", role: "bot", seq: { gt: 10 } },
+      where: { threadId: "thread-a", role: "bot", runId: { in: ["run-previous"] } },
     });
     expect(tx.task.create).toHaveBeenCalledWith({
       data: {
@@ -165,6 +179,15 @@ describe("retryThreadTurn", () => {
     await expect(
       retryThreadTurn(deps, actor, target, { messageId: "msg-reply" }),
     ).rejects.toMatchObject({ message: "本轮还在生成，请先停止再重试" });
+  });
+
+  it("refuses a reply a routine produced", async () => {
+    const { tx, deps, writes } = fixture({ routineSource: true });
+    await expect(
+      retryThreadTurn(deps, actor, target, { messageId: "msg-reply" }),
+    ).rejects.toMatchObject({ message: "定时任务的回复不在这里重跑" });
+    expect(tx.message.deleteMany).not.toHaveBeenCalled();
+    expect(writes).toEqual(["lock"]);
   });
 
   it("refuses a message that is not in this thread", async () => {

@@ -8,7 +8,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MessageView } from "./message-view";
 
 const nativePrompts = vi.hoisted(() => new Map<string, unknown>());
+const desktop = vi.hoisted(() => ({ connected: false }));
 vi.mock("../../lib/local-workbench", () => ({
+  localConnected: () => desktop.connected,
   localInteraction: (id: string) => nativePrompts.get(id),
   localInteractionClient: { resolveInteraction: vi.fn() },
 }));
@@ -52,6 +54,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   nativePrompts.clear();
+  desktop.connected = false;
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
@@ -130,7 +133,7 @@ function renderView(
   );
 }
 
-it("keeps image and image-file attachments with literal text in one user bubble", () => {
+it("shows image and image-file attachments as previews above the literal text", () => {
   renderView("user", [
     {
       kind: "file",
@@ -148,9 +151,10 @@ it("keeps image and image-file attachments with literal text in one user bubble"
   expect(bubbles[0]?.textContent).toContain("**Keep this literal**");
   expect(bubbles[0]?.querySelector("strong")).toBeNull();
   expect(bubbles[0]?.querySelector('a[href="https://example.com"]')).not.toBeNull();
-  expect(bubbles[0]?.querySelectorAll('[data-slot="popover-trigger"]')).toHaveLength(2);
-  expect(bubbles[0]?.textContent).toContain("screenshot.png");
-  expect(bubbles[0]?.textContent).toContain("photo.jpg");
+  // The pictures are shown, so their file names no longer take up the bubble.
+  expect(bubbles[0]?.querySelectorAll("img")).toHaveLength(2);
+  expect(bubbles[0]?.textContent).not.toContain("screenshot.png");
+  expect(bubbles[0]?.textContent).not.toContain("photo.jpg");
   expect(bubbles[0]?.textContent).not.toContain("notes.txt");
   expect(container.textContent).toContain("notes.txt");
   expect(container.querySelectorAll('[data-testid="message-hover-rail"]')).toHaveLength(1);
@@ -160,9 +164,10 @@ it("gives an image-only user message one bubble and one action rail", () => {
   renderView("user", [
     { kind: "image", artifactId: "photo", name: "photo.jpg", mimeType: "image/jpeg" },
   ]);
-  expect(container.querySelector('[data-testid="message-user-bubble"]')?.textContent).toBe(
-    "photo.jpg",
-  );
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]');
+  // A picture on its own is the message: no bubble drawn behind it.
+  expect(bubble?.querySelector("img")).not.toBeNull();
+  expect(bubble?.className).not.toContain("rk-bubble-user");
   expect(container.querySelectorAll('[data-testid="message-hover-rail"]')).toHaveLength(1);
 });
 
@@ -403,4 +408,31 @@ it("keeps the routine label while rendering the reply as a full-width document",
   expect(container.querySelector(".rk-bubble-bot")).toBeNull();
   renderView("bot", message.blocks);
   expect(container.querySelector(".rk-bubble-routine")).toBeNull();
+});
+
+const workbook = "/Users/me/Desktop/收入成本表.xlsx";
+const carried = {
+  kind: "file" as const,
+  artifactId: "workbook",
+  name: "收入成本表.xlsx",
+  mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  size: 30571,
+};
+
+it("on the desktop, a path the reply only mentions stays as the words written", () => {
+  desktop.connected = true;
+  renderView("bot", [{ kind: "text", text: `落盘：\`${workbook}\`` }]);
+  expect(container.querySelector("a[href^='file://']")).toBeNull();
+  expect(container.textContent).toContain(workbook);
+});
+
+it("on the desktop, a path the reply carries opens as a link", () => {
+  desktop.connected = true;
+  renderView("bot", [{ kind: "text", text: `落盘：\`${workbook}\`` }, carried]);
+  expect(container.querySelector(`a[href="file://${workbook}"]`)).not.toBeNull();
+});
+
+it("away from the desktop, a path opens the file where it is", () => {
+  renderView("bot", [{ kind: "text", text: `落盘：\`${workbook}\`` }]);
+  expect(container.querySelector(`a[href="file://${workbook}"]`)).not.toBeNull();
 });

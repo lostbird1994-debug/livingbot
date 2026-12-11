@@ -1,3 +1,4 @@
+import { SHARED_RULES_PREFERENCE, sharedRulesSection } from "@livingbot/contracts";
 import { Button, Input, Spinner } from "@livingbot/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -15,6 +16,7 @@ import type { ReactNode } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { NativeContextPreview } from "../../../../packages/kernel-runtime/src/context-preview";
 import type { WorkspaceFile } from "../../../../packages/workbench/src/workspaces";
+import { useSharedRules } from "../lib/shared-rules";
 import { errorText } from "../lib/user-error";
 import { contextDocumentLabel, NativeContextDocument } from "./NativeContextDocument";
 import { SkillDocumentView, skillRequest } from "./shell/skill-document";
@@ -158,6 +160,7 @@ export function NativeContextOverview({
     retry: false,
   });
   const fixed = native.fixedContext;
+  const rules = useSharedRules();
   const skills = fixed?.skillCatalog;
   let toolError = "";
   let tools: Tool[] = [];
@@ -199,6 +202,9 @@ export function NativeContextOverview({
       source: file.path,
       memory: file.path,
     }));
+  // The user's rules are appended to the system context on every turn, so they belong inside the
+  // prompt this panel calls complete — listed separately they would read as a second system prompt.
+  const rulesSection = sharedRulesSection({ [SHARED_RULES_PREFERENCE]: rules });
   const fixedEntries: Entry[] = [
     ...(fixed
       ? [
@@ -206,8 +212,8 @@ export function NativeContextOverview({
             id: "system",
             title: "完整系统提示",
             note: "含系统规则、技能目录及工作区文档",
-            meta: count(fixed.alwaysLoadedChars),
-            content: fixed.systemPrompt,
+            meta: count(fixed.alwaysLoadedChars + rulesSection.length),
+            content: rulesSection ? `${fixed.systemPrompt}\n\n${rulesSection}` : fixed.systemPrompt,
             aggregate: true,
           },
           {

@@ -226,10 +226,6 @@ msgstr "{count} 年"
 msgid "{days}d ago"
 msgstr "{days} 天前"
 
-#: src/components/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "第 {from}–{to} 列，共 {total} 列"
-
 #: src/lib/cron.ts
 msgid "{fromName} to {toName}"
 msgstr "{fromName}至{toName}"
@@ -1129,6 +1125,7 @@ msgstr "機器人"
 #: src/pages/Shell.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 #: src/pages/shell/message-view.tsx
+#: src/pages/shell/pending-message.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Bot"
 msgstr "機器人"
@@ -1514,6 +1511,11 @@ msgstr "正在清空…"
 msgid "Close"
 msgstr "關閉"
 
+#. placeholder {0}: tab.label
+#: src/pages/shell/panel-tab-strip.tsx
+msgid "Close {0}"
+msgstr ""
+
 #: src/pages/shell/message-cards.tsx
 msgid "Close chart"
 msgstr "關閉圖表"
@@ -1548,12 +1550,11 @@ msgstr "關閉導覽"
 
 #: src/pages/GroupPanel.tsx
 #: src/pages/shell/bot-panel.tsx
-#: src/pages/shell/side-panel.tsx
+#: src/pages/shell/panel-bar.tsx
 msgid "Close panel"
 msgstr "關閉面板"
 
 #: src/components/ArtifactFileCard.tsx
-#: src/pages/shell/task-tabs.tsx
 msgid "Close preview"
 msgstr "關閉預覽"
 
@@ -1831,10 +1832,6 @@ msgstr ""
 #: src/pages/shell/import-status.ts
 msgid "Contains code to run"
 msgstr "包含可執行的程式碼"
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Context"
-msgstr ""
 
 #: src/pages/shell/composer-usage.tsx
 msgid "Context ≈"
@@ -2117,8 +2114,10 @@ msgstr "無法關閉"
 msgid "Could not dismiss this server"
 msgstr "無法關閉此伺服器項目"
 
+#. placeholder {0}: document.name
 #. placeholder {0}: props.name
 #: src/components/ArtifactFileCard.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Could not download {0}. Try again."
 msgstr "無法下載 {0}。請重試。"
 
@@ -2177,6 +2176,10 @@ msgstr "無法載入機器人，請重新載入後再試。"
 msgid "Could not load credentials."
 msgstr "無法載入憑證。"
 
+#: src/pages/DailyReviewSettings.tsx
+msgid "Could not load daily review settings"
+msgstr "無法載入每日復盤設定"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not load integrations"
 msgstr "無法載入整合"
@@ -2226,6 +2229,7 @@ msgstr "無法載入此對話。"
 
 #: src/components/ArtifactFileCard.tsx
 #: src/components/MarkdownDocumentView.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Could not load this file."
 msgstr "無法載入此檔案。"
 
@@ -2354,6 +2358,10 @@ msgstr "無法儲存"
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Could not save Auto Review"
 msgstr "無法儲存自動審查"
+
+#: src/pages/DailyReviewSettings.tsx
+msgid "Could not save daily review settings"
+msgstr "無法儲存每日復盤設定"
 
 #: src/pages/shell/use-composer-actions.ts
 msgid "Could not save feedback"
@@ -2657,6 +2665,11 @@ msgstr ""
 msgid "Daily check, or earlier after 30 messages or a large summary. At least 6 hours between checks."
 msgstr ""
 
+#: src/pages/DailyReviewSettings.tsx
+#: src/pages/settings-nav.ts
+msgid "Daily review"
+msgstr "每日復盤"
+
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
 msgid "Dark"
@@ -2948,6 +2961,7 @@ msgstr "下次續訂時降級"
 #: src/components/markdown-copy.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Download"
 msgstr "下載"
 
@@ -3051,6 +3065,10 @@ msgstr "啟用 {0}"
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Enable automatic organization"
 msgstr ""
+
+#: src/pages/DailyReviewSettings.tsx
+msgid "Enabled"
+msgstr "已啟用"
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Ends {day}"
@@ -3181,6 +3199,10 @@ msgstr ""
 #: src/pages/PluginsOverlay.tsx
 msgid "Executor token"
 msgstr "Executor 權杖"
+
+#: src/pages/shell/panel-bar.tsx
+msgid "Exit full screen"
+msgstr ""
 
 #: src/components/markdown-copy.tsx
 #: src/pages/shell/message-cards.tsx
@@ -3323,10 +3345,6 @@ msgstr "請完成訂閱登入，然後重新測試。"
 msgid "finished"
 msgstr "已完成"
 
-#: src/pages/RoutineRunHistory.tsx
-msgid "Finished, no update"
-msgstr "已完成，無新內容"
-
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
 msgid "Finished."
@@ -3388,6 +3406,10 @@ msgstr ""
 msgid "Full original archive"
 msgstr ""
 
+#: src/pages/shell/panel-bar.tsx
+msgid "Full screen"
+msgstr ""
+
 #: src/pages/WindowChrome.tsx
 msgid "Fullscreen"
 msgstr "全螢幕"
@@ -3432,7 +3454,6 @@ msgstr ""
 #: src/lib/identity-display.ts
 #: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/shell/chat-header.tsx
-#: src/pages/shell/side-panel.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Group"
 msgstr "群組"
@@ -3503,6 +3524,10 @@ msgstr "隱藏"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Hide new to-do"
+msgstr ""
+
+#: src/pages/shell/chat-header.tsx
+msgid "Hide panel"
 msgstr ""
 
 #: src/components/I18nBootstrap.tsx
@@ -3969,6 +3994,7 @@ msgstr ""
 
 #: src/components/ArtifactFileCard.tsx
 #: src/components/MarkdownDocumentView.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Loading preview…"
 msgstr "正在載入預覽…"
 
@@ -3985,6 +4011,7 @@ msgstr "正在載入語音供應商…"
 #: src/components/PageLoading.tsx
 #: src/pages/AdminAccessPage.tsx
 #: src/pages/Artifacts.tsx
+#: src/pages/DailyReviewSettings.tsx
 #: src/pages/IntegrationSetup.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/PeerMessagesOverlay.tsx
@@ -4523,10 +4550,6 @@ msgstr "新增工作項目"
 msgid "New to-do"
 msgstr ""
 
-#: src/components/markdown-copy.tsx
-msgid "Next page"
-msgstr "下一頁"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "No apps match your search."
 msgstr "沒有符合搜尋條件的應用程式。"
@@ -4559,6 +4582,10 @@ msgstr "沒有符合的機器人"
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "No changes; model was not called"
 msgstr ""
+
+#: src/pages/DailyReviewSettings.tsx
+msgid "No daily review for this Bot yet."
+msgstr "這個 Bot 還沒有每日復盤"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "No earlier versions"
@@ -4625,6 +4652,10 @@ msgstr "找不到 OpenClaw、Hermes 或代理程式文件。"
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "No organization runs yet"
+msgstr ""
+
+#: src/pages/shell/document-panel.tsx
+msgid "No preview for this file type. Download it to open it in another app."
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
@@ -4964,10 +4995,6 @@ msgstr "概況"
 msgid "Owner"
 msgstr "擁有者"
 
-#: src/components/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "第 {page} 頁，共 {count} 頁"
-
 #: src/pages/NotFound.tsx
 msgid "Page not found"
 msgstr "找不到頁面"
@@ -4978,6 +5005,10 @@ msgstr "PagerDuty 事件"
 
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Panel opacity"
+msgstr ""
+
+#: src/pages/shell/panel-tab-strip.tsx
+msgid "Panel tabs"
 msgstr ""
 
 #: src/pages/LoadedContextPanel.tsx
@@ -5178,10 +5209,6 @@ msgstr ""
 #: src/pages/Artifacts.tsx
 msgid "Preview isn't available for this file type — download it to view it."
 msgstr "此檔案類型無法預覽，請下載後檢視。"
-
-#: src/components/markdown-copy.tsx
-msgid "Previous page"
-msgstr "上一頁"
 
 #: src/pages/Board.tsx
 msgid "Priority"
@@ -5656,6 +5683,7 @@ msgstr "正在還原工作空間"
 #: src/components/PasskeySettings.tsx
 #: src/pages/AdminAccessPage.tsx
 #: src/pages/Auth.tsx
+#: src/pages/DailyReviewSettings.tsx
 #: src/pages/LoadedContextPanel.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/ModelRoleSettings.tsx
@@ -5894,6 +5922,10 @@ msgstr "正在儲存…"
 #: src/lib/call-session.ts
 msgid "Say yes or no, or answer in a sentence."
 msgstr "回答是或否，或一句話說明。"
+
+#: src/pages/DailyReviewSettings.tsx
+msgid "Schedule"
+msgstr "執行計畫"
 
 #: src/components/ModelCredits.tsx
 msgid "Scheduled routines"
@@ -6161,6 +6193,10 @@ msgstr "顯示清單"
 #: src/pages/ScratchpadSection.tsx
 msgid "Show more"
 msgstr "顯示更多"
+
+#: src/pages/shell/chat-header.tsx
+msgid "Show panel"
+msgstr ""
 
 #: src/components/I18nBootstrap.tsx
 msgid "Show password"
@@ -6501,10 +6537,6 @@ msgstr "表格"
 #: src/pages/shell/computer-overlay.tsx
 msgid "Take control"
 msgstr "接管控制權"
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Task list"
-msgstr "任務清單"
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -7402,10 +7434,6 @@ msgstr "工作空間"
 msgid "Workspace “{spaceName}” · shared by your bots"
 msgstr ""
 
-#: src/pages/shell/bot-panel.tsx
-msgid "Workspace files"
-msgstr "工作區檔案"
-
 #: src/pages/settings-nav.ts
 msgid "Workspace settings"
 msgstr "工作區設定"
@@ -7443,6 +7471,7 @@ msgstr "昨天"
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
 #: src/pages/shell/message-view.tsx
+#: src/pages/shell/pending-message.tsx
 #: src/pages/shell/shell-sidebar.tsx
 msgid "You"
 msgstr "你"
@@ -7600,10 +7629,6 @@ msgstr "全天监听"
 #: src/pages/shell/bili-whale-panel.tsx
 msgid "关掉就在评论区 @ 你；打开走私信（需要两个号互关）。两条路共用同一份额度。"
 msgstr "关掉就在评论区 @ 你；打开走私信（需要两个号互关）。两条路共用同一份额度。"
-
-#: src/pages/shell/bot-panel.tsx
-msgid "养鱼"
-msgstr "养鱼"
 
 #: src/pages/shell/bili-whale-panel.tsx
 msgid "凭据只写不读，留空保留原值"

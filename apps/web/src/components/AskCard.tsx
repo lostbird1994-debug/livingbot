@@ -24,7 +24,6 @@ import { errorText } from "../lib/user-error";
 import { BuiCard } from "./ai/primitives";
 import { LoginFieldValue } from "./LoginFields";
 import { OptionRow, optionLetter } from "./OptionRow";
-import { BotHealthCard } from "./BotHealthCard";
 import { SignInCard } from "./SignInCard";
 
 export type AskBlock = Extract<ThreadMessage["blocks"][number], { kind: "ask" }>;
@@ -90,9 +89,7 @@ export function AskCard(props: {
 }) {
   if (props.block.signInConnection)
     return <SignInCard name={props.block.signInConnection} onRefresh={props.onRefresh} />;
-  return props.block.healthCheck
-    ? <BotHealthCard botId={props.block.healthCheck.botId} reportId={props.block.healthCheck.reportId} />
-    : <StandardAskCard {...props} />;
+  return <StandardAskCard {...props} />;
 }
 
 function StandardAskCard({

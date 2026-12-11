@@ -20,6 +20,8 @@ import { BuiCard, SuccessPop } from "../../components/ai/primitives";
 import { OptionRow } from "../../components/OptionRow";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { chartViewport } from "../../lib/chart-viewport";
+import type { ImageSize } from "../../lib/image-size";
+import { knownImageSize, rememberImageSize } from "../../lib/image-size";
 import { connectMcpOauth } from "../../lib/mcp-connect";
 import { importChunk } from "../../lib/preload-recovery";
 import { rpc } from "../../lib/rpc";
@@ -520,15 +522,20 @@ export function ArtifactImage({
   artifactId,
   name,
   inline = false,
+  shape,
 }: {
   target: ArtifactTarget;
   artifactId: string;
   name: string;
   inline?: boolean;
+  shape?: ImageShape;
 }) {
   const [visible, setVisible] = useState(false);
   const container = useRef<HTMLSpanElement>(null);
   const src = useArtifactImage(target, artifactId, visible);
+  // A size already learned for this picture (the composer records the picked file's own
+  // pixels) lays the bubble out at its final size before the downloaded bytes decode.
+  const size = knownImageSize(artifactId);
 
   useEffect(() => {
     const element = container.current;
@@ -549,39 +556,138 @@ export function ArtifactImage({
     return () => observer.disconnect();
   }, []);
 
-  return <MessageImage src={src} name={name} inline={inline} containerRef={container} />;
+  return (
+    <MessageImage
+      src={src}
+      name={name}
+      size={size}
+      onSize={(next) => rememberImageSize(artifactId, next)}
+      shape={shape ?? (inline ? "chip" : "card")}
+      containerRef={container}
+    />
+  );
+}
+
+/**
+ * How a message shows its own image: a named chip, a card, a bubble thumbnail that fits
+ * inside the bubble's width and height without cropping, or a square tile in a grid.
+ */
+export type ImageShape = "chip" | "card" | "thumb" | "tile";
+
+/** The pictures in one user message: a single thumbnail, or a grid of up to four tiles. */
+export function UserMessageImages({
+  target,
+  images,
+}: {
+  target: ArtifactTarget;
+  images: readonly { artifactId: string; name: string }[];
+}) {
+  const shown = images.slice(0, 4);
+  const first = shown[0];
+  if (!first) return null;
+  if (shown.length === 1) {
+    return (
+      <ArtifactImage
+        target={target}
+        artifactId={first.artifactId}
+        name={first.name}
+        shape="thumb"
+      />
+    );
+  }
+  return (
+    <div className="grid w-[280px] max-w-full grid-cols-2 gap-1.5">
+      {shown.map((image) => (
+        <ArtifactImage
+          key={image.artifactId}
+          target={target}
+          artifactId={image.artifactId}
+          name={image.name}
+          shape="tile"
+        />
+      ))}
+    </div>
+  );
+}
+
+const THUMB_MAX_WIDTH = 320;
+const THUMB_MAX_HEIGHT = 240;
+/** The box a thumbnail keeps while its own size is still unknown. */
+const THUMB_PLACEHOLDER = { width: 240, height: 180 };
+
+/** The box a picture settles into: its own proportions, inside the thumbnail limits. */
+function thumbBox(size: ImageSize) {
+  const scale = Math.min(1, THUMB_MAX_WIDTH / size.width, THUMB_MAX_HEIGHT / size.height);
+  return { width: Math.round(size.width * scale), height: Math.round(size.height * scale) };
 }
 
 /** Reuses the artifact preview for local files before they have been uploaded. */
 export function MessageImage({
   src,
   name,
-  inline = false,
+  shape = "card",
+  size,
   containerRef,
+  onSize,
 }: {
   src: string | null | undefined;
   name: string;
-  inline?: boolean;
+  shape?: ImageShape;
+  /** The picture's own pixels, when already known, so it is laid out at its final size. */
+  size?: ImageSize;
   containerRef?: RefObject<HTMLSpanElement | null>;
+  onSize?: (size: ImageSize) => void;
 }) {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  // A screenshot's own size arrives only with its bytes, so the box it settles into is
+  // measured once and kept. Until then the placeholder already holds the whole box, so the
+  // bubble never collapses to the picture's own zero height and springs back.
+  const [measured, setMeasured] = useState<ImageSize | null>(null);
+  const box = thumbBox(size ?? measured ?? THUMB_PLACEHOLDER);
+  const openFull = () => {
+    setPreviewOpen(false);
+    setOpen(true);
+  };
+  const thumbnail = (
+    <button
+      type="button"
+      onClick={openFull}
+      style={{ width: box.width, aspectRatio: `${box.width} / ${box.height}` }}
+      className="relative block max-w-full cursor-zoom-in overflow-hidden rounded-[10px] focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      {src ? (
+        <img
+          src={src}
+          alt={name}
+          title={name}
+          onLoad={(event) => {
+            const image = event.currentTarget;
+            const next = { width: image.naturalWidth, height: image.naturalHeight };
+            if (!next.width || !next.height) return;
+            onSize?.(next);
+            if (!size) setMeasured(next);
+          }}
+          className="absolute inset-0 size-full object-contain"
+        />
+      ) : (
+        <span className="absolute inset-0 bg-muted" role="img" aria-label={name} />
+      )}
+    </button>
+  );
   return (
     <span
       ref={containerRef}
-      className={inline ? "me-2 inline-flex max-w-full align-middle" : "block"}
+      className={shape === "chip" ? "me-2 inline-flex max-w-full align-middle" : "block max-w-full"}
     >
-      {inline ? (
+      {shape === "chip" ? (
         <Popover open={previewOpen && !open} onOpenChange={setPreviewOpen}>
           <PopoverTrigger
             openOnHover
             delay={150}
             closeDelay={200}
-            onClick={() => {
-              setPreviewOpen(false);
-              setOpen(true);
-            }}
+            onClick={openFull}
             className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-foreground/15 bg-background/60 px-2 py-1 text-sm text-foreground transition-colors hover:bg-background focus-visible:outline-2 focus-visible:outline-ring"
           >
             <ImageIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -599,10 +705,7 @@ export function MessageImage({
             {src ? (
               <button
                 type="button"
-                onClick={() => {
-                  setPreviewOpen(false);
-                  setOpen(true);
-                }}
+                onClick={openFull}
                 className="overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <img src={src} alt={name} className="max-h-[65vh] w-full object-contain" />
@@ -612,10 +715,25 @@ export function MessageImage({
             )}
           </PopoverContent>
         </Popover>
+      ) : shape === "thumb" ? (
+        thumbnail
+      ) : shape === "tile" ? (
+        <button
+          type="button"
+          onClick={openFull}
+          aria-label={name}
+          className="block aspect-square w-full cursor-zoom-in overflow-hidden rounded-[10px] bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          {src ? (
+            <img src={src} alt={name} className="size-full object-cover" />
+          ) : (
+            <span className="block size-full" />
+          )}
+        </button>
       ) : src ? (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={openFull}
           className="max-w-[240px] overflow-hidden rounded-[20px]"
         >
           <img src={src} alt={name} className="max-h-48 w-full object-cover" />

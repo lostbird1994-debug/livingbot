@@ -4,8 +4,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { SkillDocumentView } from "./skill-document";
+vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }) }));
 vi.mock("@livingbot/chat-ui/web", () => ({ ChatMarkdown: ({ children }: { children: string }) => <div>{children}</div> }));
-vi.mock("@livingbot/ui-web", () => ({ Button: ({ children, ...props }: any) => <button {...props}>{children}</button>, NativeSelect: (props: any) => <select {...props} />, NativeSelectOption: (props: any) => <option {...props} /> }));
+vi.mock("@livingbot/ui-web", () => ({ Button: ({ children, ...props }: any) => <button {...props}>{children}</button>, Input: (props: any) => <input {...props} />, NativeSelect: (props: any) => <select {...props} />, NativeSelectOption: (props: any) => <option {...props} /> }));
 vi.mock("../../components/ai/primitives", () => ({ LoadingState: () => <p>Loading</p> }));
 it("reads actual skill files, keeps metadata separate and requests modification without editing", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

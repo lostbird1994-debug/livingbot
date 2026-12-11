@@ -38,6 +38,7 @@ function supportedOptions(input: z.infer<typeof updateInput> | z.infer<typeof Cr
 export function productLocalRoutine(routine: NativeRoutine): Routine {
   return RoutineSchema.parse({
     id: routine.id, botId: routine.botId, name: routine.name, prompt: routine.message,
+    ...(routine.builtinKind ? { builtinKind: routine.builtinKind } : {}),
     crons: routine.schedule.kind === "cron" ? [routine.schedule.expr]
       : routine.schedule.kind === "at" ? ["@once"] : [],
     timezone: routine.schedule.kind === "cron" ? routine.schedule.tz : "UTC",

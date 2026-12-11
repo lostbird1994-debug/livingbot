@@ -225,10 +225,6 @@ msgstr "{count}年"
 msgid "{days}d ago"
 msgstr "{days}日前"
 
-#: src/components/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{total} 行中 {from}–{to}"
-
 #: src/lib/cron.ts
 msgid "{fromName} to {toName}"
 msgstr "{fromName}〜{toName}"
@@ -1128,6 +1124,7 @@ msgstr "ボット"
 #: src/pages/Shell.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 #: src/pages/shell/message-view.tsx
+#: src/pages/shell/pending-message.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Bot"
 msgstr "ボット"
@@ -1513,6 +1510,11 @@ msgstr "クリア中…"
 msgid "Close"
 msgstr "閉じる"
 
+#. placeholder {0}: tab.label
+#: src/pages/shell/panel-tab-strip.tsx
+msgid "Close {0}"
+msgstr ""
+
 #: src/pages/shell/message-cards.tsx
 msgid "Close chart"
 msgstr "チャートを閉じる"
@@ -1547,12 +1549,11 @@ msgstr "ナビゲーションを閉じる"
 
 #: src/pages/GroupPanel.tsx
 #: src/pages/shell/bot-panel.tsx
-#: src/pages/shell/side-panel.tsx
+#: src/pages/shell/panel-bar.tsx
 msgid "Close panel"
 msgstr "パネルを閉じる"
 
 #: src/components/ArtifactFileCard.tsx
-#: src/pages/shell/task-tabs.tsx
 msgid "Close preview"
 msgstr "プレビューを閉じる"
 
@@ -1830,10 +1831,6 @@ msgstr ""
 #: src/pages/shell/import-status.ts
 msgid "Contains code to run"
 msgstr "実行するコードを含みます"
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Context"
-msgstr ""
 
 #: src/pages/shell/composer-usage.tsx
 msgid "Context ≈"
@@ -2116,8 +2113,10 @@ msgstr "閉じられませんでした"
 msgid "Could not dismiss this server"
 msgstr "このサーバーを閉じられませんでした"
 
+#. placeholder {0}: document.name
 #. placeholder {0}: props.name
 #: src/components/ArtifactFileCard.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Could not download {0}. Try again."
 msgstr "{0}をダウンロードできませんでした。もう一度お試しください。"
 
@@ -2176,6 +2175,10 @@ msgstr "ボットを読み込めませんでした。再読み込みしてもう
 msgid "Could not load credentials."
 msgstr "認証情報を読み込めませんでした。"
 
+#: src/pages/DailyReviewSettings.tsx
+msgid "Could not load daily review settings"
+msgstr ""
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not load integrations"
 msgstr "連携を読み込めませんでした"
@@ -2225,6 +2228,7 @@ msgstr "このチャットを読み込めませんでした。"
 
 #: src/components/ArtifactFileCard.tsx
 #: src/components/MarkdownDocumentView.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Could not load this file."
 msgstr "このファイルを読み込めませんでした。"
 
@@ -2353,6 +2357,10 @@ msgstr "保存できませんでした"
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Could not save Auto Review"
 msgstr "自動レビューを保存できませんでした"
+
+#: src/pages/DailyReviewSettings.tsx
+msgid "Could not save daily review settings"
+msgstr ""
 
 #: src/pages/shell/use-composer-actions.ts
 msgid "Could not save feedback"
@@ -2656,6 +2664,11 @@ msgstr ""
 msgid "Daily check, or earlier after 30 messages or a large summary. At least 6 hours between checks."
 msgstr ""
 
+#: src/pages/DailyReviewSettings.tsx
+#: src/pages/settings-nav.ts
+msgid "Daily review"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
 msgid "Dark"
@@ -2947,6 +2960,7 @@ msgstr "更新時にダウングレード"
 #: src/components/markdown-copy.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Download"
 msgstr "ダウンロード"
 
@@ -3049,6 +3063,10 @@ msgstr "{0}を有効にする"
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Enable automatic organization"
+msgstr ""
+
+#: src/pages/DailyReviewSettings.tsx
+msgid "Enabled"
 msgstr ""
 
 #: src/pages/BillingSettingsPanel.tsx
@@ -3180,6 +3198,10 @@ msgstr ""
 #: src/pages/PluginsOverlay.tsx
 msgid "Executor token"
 msgstr "実行トークン"
+
+#: src/pages/shell/panel-bar.tsx
+msgid "Exit full screen"
+msgstr ""
 
 #: src/components/markdown-copy.tsx
 #: src/pages/shell/message-cards.tsx
@@ -3322,10 +3344,6 @@ msgstr "サブスクリプションのログインを完了してから、もう
 msgid "finished"
 msgstr "完了"
 
-#: src/pages/RoutineRunHistory.tsx
-msgid "Finished, no update"
-msgstr ""
-
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
 msgid "Finished."
@@ -3387,6 +3405,10 @@ msgstr ""
 msgid "Full original archive"
 msgstr ""
 
+#: src/pages/shell/panel-bar.tsx
+msgid "Full screen"
+msgstr ""
+
 #: src/pages/WindowChrome.tsx
 msgid "Fullscreen"
 msgstr "フルスクリーン"
@@ -3431,7 +3453,6 @@ msgstr ""
 #: src/lib/identity-display.ts
 #: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/shell/chat-header.tsx
-#: src/pages/shell/side-panel.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Group"
 msgstr "グループ"
@@ -3502,6 +3523,10 @@ msgstr "非表示"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Hide new to-do"
+msgstr ""
+
+#: src/pages/shell/chat-header.tsx
+msgid "Hide panel"
 msgstr ""
 
 #: src/components/I18nBootstrap.tsx
@@ -3968,6 +3993,7 @@ msgstr ""
 
 #: src/components/ArtifactFileCard.tsx
 #: src/components/MarkdownDocumentView.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Loading preview…"
 msgstr "プレビューを読み込み中…"
 
@@ -3984,6 +4010,7 @@ msgstr "音声プロバイダーを読み込み中…"
 #: src/components/PageLoading.tsx
 #: src/pages/AdminAccessPage.tsx
 #: src/pages/Artifacts.tsx
+#: src/pages/DailyReviewSettings.tsx
 #: src/pages/IntegrationSetup.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/PeerMessagesOverlay.tsx
@@ -4522,10 +4549,6 @@ msgstr "新しいチケット"
 msgid "New to-do"
 msgstr ""
 
-#: src/components/markdown-copy.tsx
-msgid "Next page"
-msgstr "次のページ"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "No apps match your search."
 msgstr "検索に一致するアプリはありません。"
@@ -4557,6 +4580,10 @@ msgstr "一致するボットはありません"
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "No changes; model was not called"
+msgstr ""
+
+#: src/pages/DailyReviewSettings.tsx
+msgid "No daily review for this Bot yet."
 msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
@@ -4624,6 +4651,10 @@ msgstr "OpenClaw、Hermes、またはエージェントのドキュメントが�
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "No organization runs yet"
+msgstr ""
+
+#: src/pages/shell/document-panel.tsx
+msgid "No preview for this file type. Download it to open it in another app."
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
@@ -4963,10 +4994,6 @@ msgstr ""
 msgid "Owner"
 msgstr "オーナー"
 
-#: src/components/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "{page} / {count} ページ"
-
 #: src/pages/NotFound.tsx
 msgid "Page not found"
 msgstr "ページが見つかりません"
@@ -4977,6 +5004,10 @@ msgstr "PagerDutyインシデント"
 
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Panel opacity"
+msgstr ""
+
+#: src/pages/shell/panel-tab-strip.tsx
+msgid "Panel tabs"
 msgstr ""
 
 #: src/pages/LoadedContextPanel.tsx
@@ -5177,10 +5208,6 @@ msgstr ""
 #: src/pages/Artifacts.tsx
 msgid "Preview isn't available for this file type — download it to view it."
 msgstr "このファイル形式はプレビューできません。ダウンロードして表示してください。"
-
-#: src/components/markdown-copy.tsx
-msgid "Previous page"
-msgstr "前のページ"
 
 #: src/pages/Board.tsx
 msgid "Priority"
@@ -5655,6 +5682,7 @@ msgstr "ワークスペースを復元中"
 #: src/components/PasskeySettings.tsx
 #: src/pages/AdminAccessPage.tsx
 #: src/pages/Auth.tsx
+#: src/pages/DailyReviewSettings.tsx
 #: src/pages/LoadedContextPanel.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/ModelRoleSettings.tsx
@@ -5893,6 +5921,10 @@ msgstr "保存中…"
 #: src/lib/call-session.ts
 msgid "Say yes or no, or answer in a sentence."
 msgstr "「はい」か「いいえ」、または文章で答えてください。"
+
+#: src/pages/DailyReviewSettings.tsx
+msgid "Schedule"
+msgstr ""
 
 #: src/components/ModelCredits.tsx
 msgid "Scheduled routines"
@@ -6160,6 +6192,10 @@ msgstr "一覧を表示"
 #: src/pages/ScratchpadSection.tsx
 msgid "Show more"
 msgstr "さらに表示"
+
+#: src/pages/shell/chat-header.tsx
+msgid "Show panel"
+msgstr ""
 
 #: src/components/I18nBootstrap.tsx
 msgid "Show password"
@@ -6500,10 +6536,6 @@ msgstr "テーブル"
 #: src/pages/shell/computer-overlay.tsx
 msgid "Take control"
 msgstr "操作を引き継ぐ"
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Task list"
-msgstr "タスクリスト"
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -7401,10 +7433,6 @@ msgstr "ワークスペース"
 msgid "Workspace “{spaceName}” · shared by your bots"
 msgstr ""
 
-#: src/pages/shell/bot-panel.tsx
-msgid "Workspace files"
-msgstr "ワークスペースのファイル"
-
 #: src/pages/settings-nav.ts
 msgid "Workspace settings"
 msgstr ""
@@ -7442,6 +7470,7 @@ msgstr "昨日"
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
 #: src/pages/shell/message-view.tsx
+#: src/pages/shell/pending-message.tsx
 #: src/pages/shell/shell-sidebar.tsx
 msgid "You"
 msgstr "あなた"
@@ -7599,10 +7628,6 @@ msgstr "Listen all day"
 #: src/pages/shell/bili-whale-panel.tsx
 msgid "关掉就在评论区 @ 你；打开走私信（需要两个号互关）。两条路共用同一份额度。"
 msgstr "Off: @-mentions you in the comments. On: direct message (needs two mutual-follow accounts). Both share one quota."
-
-#: src/pages/shell/bot-panel.tsx
-msgid "养鱼"
-msgstr "Fish"
 
 #: src/pages/shell/bili-whale-panel.tsx
 msgid "凭据只写不读，留空保留原值"

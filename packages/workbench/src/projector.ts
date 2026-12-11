@@ -151,8 +151,8 @@ export class EngineProjector {
         role: "assistant", taskId: task.id, runId: run.id, blocks: [], final: false,
         createdAt: Math.max(now, task.createdAt + 1), updatedAt: now,
         ...(run.clientNonce ? { clientNonce: run.clientNonce } : {}),
+        ...(task.routine ? { routine: true } : {}),
       };
-      if (task.healthCheckId) message.silent = true;
       let changed = false;
       const data = object(payload.data);
       if (frame.event === "chat") {

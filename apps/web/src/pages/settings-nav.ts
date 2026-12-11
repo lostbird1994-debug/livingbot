@@ -6,14 +6,16 @@ import {
   CreditCard,
   Database,
   Gauge,
-  KeyRound,
   Keyboard,
+  KeyRound,
   LayoutGrid,
   MessageCircle,
   Monitor,
   Plug,
+  ScrollText,
   Settings,
   ShieldCheck,
+  Sparkles,
   UserRound,
   Volume2,
   Wallet,
@@ -57,7 +59,7 @@ const PANEL_SECTIONS: Record<SettingsPanel, readonly SettingsSection[]> = {
     "memory",
     "usage",
   ],
-  bot: ["bot-role", "bot-model", "bot-memory", "bot-voice", "bot-tools"],
+  bot: ["bot-role", "bot-model", "bot-memory", "bot-review", "bot-voice", "bot-tools"],
 };
 
 const SECTION_PANEL = new Map<SettingsSection, SettingsPanel>(
@@ -69,14 +71,17 @@ type NavGroupSpec = { label: string; sections: readonly SettingsSection[] };
 /** How a panel's sections group in the nav: preferences, what the app can do, what is risky. */
 const NESTED_GROUPS: Record<SettingsPanel, readonly NavGroupSpec[]> = {
   global: [
-    { label: "偏好", sections: ["general", "chat", "regional", "system", "shortcuts"] },
+    { label: "偏好", sections: ["general", "chat", "regional", "system", "rules", "shortcuts"] },
     { label: "能力", sections: ["models", "voice", "memory"] },
     { label: "安全", sections: ["confirmations", "advanced"] },
   ],
-  workspace: [{ label: "工作区", sections: ["space", "space-voice", "usage"] }],
+  workspace: [{ label: "工作区", sections: ["space", "space-rules", "space-voice", "usage"] }],
   bot: [
     { label: "身份", sections: ["bot-role"] },
-    { label: "能力", sections: ["bot-model", "bot-memory", "bot-voice", "bot-tools"] },
+    {
+      label: "能力",
+      sections: ["bot-model", "bot-memory", "bot-review", "bot-voice", "bot-tools"],
+    },
   ],
 };
 
@@ -96,7 +101,10 @@ const HOSTED_GROUPS: Record<SettingsPanel, readonly NavGroupSpec[]> = {
   ],
   bot: [
     { label: "身份", sections: ["bot-role"] },
-    { label: "能力", sections: ["bot-model", "bot-memory", "bot-voice", "bot-tools"] },
+    {
+      label: "能力",
+      sections: ["bot-model", "bot-memory", "bot-review", "bot-voice", "bot-tools"],
+    },
   ],
 };
 
@@ -105,6 +113,9 @@ export type SettingsNavSection = { label: string; items: SettingsNavItem[] };
 /** The panel a section belongs to; anything unmapped is account-wide. */
 export function settingsPanelOf(section: SettingsSection, native = false): SettingsPanel {
   if (native && ["memory", "connections", "data"].includes(section)) return "global";
+  // A workspace's own rules open under the workspace, so a link lands there instead of falling
+  // back to the account panel and losing the target it was written for.
+  if (section === "space-rules") return "workspace";
   return SECTION_PANEL.get(section) ?? "global";
 }
 
@@ -138,6 +149,7 @@ const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   chat: MessageCircle,
   regional: Settings,
   system: Monitor,
+  rules: ScrollText,
   shortcuts: Keyboard,
   advanced: Settings,
   connections: Plug,
@@ -145,6 +157,7 @@ const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   space: LayoutGrid,
   models: Cpu,
   "space-models": Cpu,
+  "space-rules": ScrollText,
   memory: Brain,
   voice: Volume2,
   "space-voice": Volume2,
@@ -161,6 +174,7 @@ const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   "bot-role": UserRound,
   "bot-model": Cpu,
   "bot-memory": Brain,
+  "bot-review": Sparkles,
   "bot-voice": Volume2,
   "bot-tools": Wrench,
 };
@@ -186,6 +200,7 @@ export function useSettingsNavItems(
     chat: "聊天",
     regional: "语言与地区",
     system: "系统",
+    rules: "共享规则",
     shortcuts: "键盘快捷键",
     advanced: "高级",
     connections: "连接与账号",
@@ -193,6 +208,7 @@ export function useSettingsNavItems(
     space: t`Overview`,
     models: t`Models`,
     "space-models": t`Models`,
+    "space-rules": "共享规则",
     memory: t`Memory`,
     voice: t`Voice`,
     "space-voice": available.native ? "语音偏好" : t`Voice`,
@@ -209,6 +225,7 @@ export function useSettingsNavItems(
     "bot-role": t`Role and instructions`,
     "bot-model": t`Model and thinking`,
     "bot-memory": available.native ? "记忆" : t`Memory scope`,
+    "bot-review": available.native ? "每日复盘" : t`Daily review`,
     "bot-voice": t`Voice and notifications`,
     "bot-tools": available.native ? "工具与连接" : t`Tools and permissions`,
   };
@@ -219,6 +236,7 @@ export function useSettingsNavItems(
           "chat",
           "regional",
           "system",
+          "rules",
           "shortcuts",
           "models",
           "voice",
@@ -227,7 +245,7 @@ export function useSettingsNavItems(
           "advanced",
         ]
       : panel === "workspace"
-        ? ["space", "space-voice", "usage"]
+        ? ["space", "space-rules", "space-voice", "usage"]
         : PANEL_SECTIONS.bot
     : PANEL_SECTIONS[panel];
   const keywords: Partial<Record<SettingsSection, string>> = {
@@ -235,12 +253,15 @@ export function useSettingsNavItems(
     chat: "聊天 回车 流式 思考 执行过程 图片 streaming thinking",
     regional: "语言 时区 地区 language timezone locale",
     system: "系统 链接 打开方式 文件 开机 启动 登录 system link open file login start",
+    rules: "共享规则 全局规则 提示词 每个 Bot 都遵守 rules shared global prompt",
     shortcuts: "快捷键 组合键 键盘 shortcut keyboard keys",
     models: "模型 服务地址 API 密钥 上下文 输出 token 思考强度 provider context reasoning model",
     voice: "语音 听写 麦克风 识别 朗读 声音 speech voice dictation tts stt",
     confirmations: "审批 确认 权限 授权 规则 approval permission",
     connections: "连接 账号 MCP OAuth 登录 工具 服务 connection login authorization",
     memory: "记忆 检索 搜索 来源 恢复 memory retrieval",
+    "space-rules": "规则 工作区规则 本空间 rules workspace",
+    "bot-review": "每日复盘 复盘 review daily 自省 学习 沉淀 memory skill 频率 时间",
     advanced: "高级 能力 审计 超级管理员 定期 频率 audit administrator",
   };
   return sections

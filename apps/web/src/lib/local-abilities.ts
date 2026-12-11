@@ -42,13 +42,17 @@ export function localAbilityRequest(connection: LocalAbilityConnection): LocalAb
  * ConnectionSettings and Marketplace callers. No second ability service.
  */
 export function createLocalAbilitiesClient(request: LocalAbilityRequest) {
-  const document = (id: string, path = "SKILL.md") => request<SkillDocument | null>(`/api/abilities/${encodeURIComponent(id)}/document?path=${encodeURIComponent(path)}`);
+  const document = (id: string, path = "SKILL.md") =>
+    request<SkillDocument | null>(
+      `/api/abilities/${encodeURIComponent(id)}/document?path=${encodeURIComponent(path)}`,
+    );
   const post = <T>(path: string, body: unknown = {}) =>
     request<T>(path, { method: "POST", body: JSON.stringify(body) });
   const botPath = (botId: string) => `/api/bots/${encodeURIComponent(botId)}/abilities`;
   return {
     document,
-    startConfiguration: (id: string) => post<{botId:string;taskId:string}>(`/api/abilities/${encodeURIComponent(id)}/configure`),
+    startConfiguration: (id: string) =>
+      post<{ botId: string; taskId: string }>(`/api/abilities/${encodeURIComponent(id)}/configure`),
     startAddition: () => post<{ botId: string; taskId: string }>("/api/abilities/addition"),
     listShared: () => request<Ability[]>("/api/abilities"),
     refreshShared: () => post<Ability[]>("/api/abilities/refresh"),
@@ -78,6 +82,10 @@ export function createLocalAbilitiesClient(request: LocalAbilityRequest) {
       ),
     cancelAuthorization: (id: string) =>
       post<AuthorizationAttempt>(`/api/authorizations/attempts/${encodeURIComponent(id)}/cancel`),
+    revokeAuthorization: (name: string) =>
+      post<ServiceAuthorizationView>(`/api/authorizations/${encodeURIComponent(name)}/revoke`, {
+        confirmed: true,
+      }),
     catalogs: () => request<MarketCatalog[]>("/api/marketplace/catalogs"),
     browseCatalog: (input: { repository: string; ref?: string; path?: string }) =>
       post<MarketCatalog>("/api/marketplace/catalog/preview", input),

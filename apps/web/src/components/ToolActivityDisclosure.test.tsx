@@ -86,6 +86,9 @@ describe("ToolActivityDisclosure", () => {
     const html = markup({ live: true, stepCount: 2 });
     expect(visibleText(html)).toContain("Working… 2 tools");
     expect(html).toContain('data-live="true"');
+    // The word itself glows while the run works, like a thought still arriving.
+    expect(html).toContain('<span class="text-shimmer">Working…</span>');
+    expect(markup({ live: false, stepCount: 2 })).not.toContain("text-shimmer");
   });
 
   it("starts open while working", () => {
@@ -340,20 +343,39 @@ describe("execution timeline", () => {
     expect(html).toContain('data-testid="reasoning-content"');
   });
 
-  it("starts raw reasoning collapsed and preserves the reader opening it when the model moves on", async () => {
+  it("opens reasoning while the model thinks and folds it once the thought ends", async () => {
     const container = document.createElement("div");
     const root = createRoot(container);
     const render = (live: boolean) =>
       flushSync(() => root.render(<ReasoningActivity text="Thought" live={live} />));
     render(true);
     const button = () => container.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
-    expect(button().getAttribute("aria-expanded")).toBe("false");
-    flushSync(() => button().click());
+    // While the model thinks, the heading glows; its wording stays the same as when it is done.
+    const heading = () => button().querySelector("span")!;
+    expect(heading().className).toContain("text-shimmer");
+    expect(heading().textContent).toBe("Deep thought");
+    expect(button().getAttribute("aria-expanded")).toBe("true");
     await act(async () => render(false));
+    expect(heading().className).not.toContain("text-shimmer");
+    expect(button().getAttribute("aria-expanded")).toBe("false");
+    // A finished thought still opens for whoever wants to read it.
+    flushSync(() => button().click());
     expect(button().getAttribute("aria-expanded")).toBe("true");
     const body = container.querySelector('[data-testid="reasoning-content"]')!;
     expect(body.className).toContain("max-h-[200px]");
     expect(body.className).not.toContain("italic");
+    await act(async () => root.unmount());
+  });
+
+  it("keeps the reader's collapse while the model is still thinking", async () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const render = (live: boolean) =>
+      flushSync(() => root.render(<ReasoningActivity text="Thought" live={live} />));
+    render(true);
+    const button = () => container.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    flushSync(() => button().click());
+    expect(button().getAttribute("aria-expanded")).toBe("false");
     await act(async () => root.unmount());
   });
 
@@ -381,7 +403,6 @@ describe("execution timeline", () => {
       scrollHeight: { get: () => height },
       clientHeight: { get: () => 200 },
     });
-    await act(async () => container.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
     await act(async () => render("First thought continued"));
     body.scrollTop = 300;
     body.dispatchEvent(new Event("scroll", { bubbles: true }));

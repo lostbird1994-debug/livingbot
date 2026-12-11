@@ -26,6 +26,9 @@ export function SignInCard({ name, onRefresh }: { name: string; onRefresh?: () =
     "checking",
   );
   const [attempt, setAttempt] = useState<AuthorizationAttempt>();
+  // A stored grant is not a working connection: the native side reports whether
+  // the capability actually connects. Undefined means nobody has told us yet.
+  const [ready, setReady] = useState<boolean>();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -37,6 +40,7 @@ export function SignInCard({ name, onRefresh }: { name: string; onRefresh?: () =
         if (!live) return;
         const item = items.find((entry) => entry.name === name);
         setState(!item ? "unavailable" : item.state === "authorized" ? "authorized" : "signed-out");
+        setReady(item?.ready);
       })
       .catch(() => {
         if (live) setState("unavailable");
@@ -56,11 +60,16 @@ export function SignInCard({ name, onRefresh }: { name: string; onRefresh?: () =
       setBusy(false);
     }
   }
+  // A fresh grant has not been seen connecting yet, so drop the previous verdict.
+  function authorized() {
+    setState("authorized");
+    setReady(undefined);
+  }
   async function signIn() {
     await act(async () => {
       const started = await client.startAuthorization(name);
       if (started.state === "authorized") {
-        setState("authorized");
+        authorized();
         await onRefresh?.();
         return;
       }
@@ -72,7 +81,7 @@ export function SignInCard({ name, onRefresh }: { name: string; onRefresh?: () =
       await client.completeAuthorization(name, code.trim());
       setAttempt(undefined);
       setCode("");
-      setState("authorized");
+      authorized();
       await onRefresh?.();
     });
   }
@@ -83,7 +92,7 @@ export function SignInCard({ name, onRefresh }: { name: string; onRefresh?: () =
       if (!next) return;
       setAttempt(next);
       if (next.state === "authorized") {
-        setState("authorized");
+        authorized();
         await onRefresh?.();
       } else if (next.state !== "waiting") {
         setError(next.reason ?? "登录还没有完成，请重新登录");
@@ -101,7 +110,9 @@ export function SignInCard({ name, onRefresh }: { name: string; onRefresh?: () =
           <span className="block text-[15px] font-medium text-foreground">{name}</span>
           <span className="block truncate text-[13px] text-muted-foreground">
             {state === "authorized"
-              ? "已登录"
+              ? ready === false
+                ? "已登录，但连不上"
+                : "已登录"
               : state === "checking"
                 ? "正在读取登录状态…"
                 : state === "unavailable"
@@ -110,7 +121,16 @@ export function SignInCard({ name, onRefresh }: { name: string; onRefresh?: () =
           </span>
         </span>
         {state === "authorized" ? (
-          <span className="text-[13px] text-success">已登录</span>
+          // 已登录的记录也可能已经连不上（令牌刷新失败）。卡片必须留着入口，
+          // 否则用户只能看到一个状态，连重新授权都点不到。
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || waiting}
+            onClick={() => void signIn()}
+          >
+            {busy ? "登录中…" : "重新登录"}
+          </Button>
         ) : (
           <Button
             disabled={busy || waiting || state !== "signed-out"}

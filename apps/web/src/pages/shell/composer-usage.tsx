@@ -30,7 +30,9 @@ export function ComposerUsage({
     usage && (hasLatest || hasTotal || rate != null || speed != null || context),
   );
   return (
-    <div className="pointer-events-auto flex min-h-8 justify-center bg-background px-4 pb-2 pt-1">
+    // A fixed height: the footer's numbers arrive a moment after the chat they describe, and a
+    // row that grows when they land would resize the transcript above it on every switch.
+    <div className="pointer-events-auto flex h-9 items-center justify-center overflow-hidden bg-background px-4">
       {visible && usage ? (
         <Popover>
           <PopoverTrigger

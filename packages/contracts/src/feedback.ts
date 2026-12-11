@@ -24,10 +24,13 @@ export type FeedbackReason = z.infer<typeof FeedbackReasonSchema>;
 
 export const FEEDBACK_NOTE_MAX_LENGTH = 2000;
 
-/** One reader's verdict on one message; the note is only meaningful on a down vote. */
+/**
+ * One reader's verdict on one message; `null` withdraws it, which is how a thumbs-up is
+ * taken back. The note is only meaningful on a down vote.
+ */
 export const MessageFeedbackInputSchema = z.object({
   messageId: Id,
-  sentiment: FeedbackSentimentSchema,
+  sentiment: FeedbackSentimentSchema.nullable(),
   reasons: z.array(FeedbackReasonSchema).max(FEEDBACK_REASONS.length).default([]),
   note: z.string().trim().max(FEEDBACK_NOTE_MAX_LENGTH).optional(),
 });

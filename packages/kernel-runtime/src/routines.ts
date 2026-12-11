@@ -23,6 +23,12 @@ export type RoutineOutcome = {
 };
 export interface RoutineProvider {
   list(agentId: string): Promise<NativeRoutine[]>;
+  /**
+   * Schedules of this agent that the panel could run but cannot adopt yet, because they are
+   * not bound to one of its conversations. Rebinding them is what makes `list` return them.
+   */
+  listUnbound?(agentId: string): Promise<{ id: string; revision: string; schedule?: RoutineSchedule }[]>;
+  rebind?(id: string, revision: string, sessionKey: string, schedule?: RoutineSchedule): Promise<void>;
   create(definition: RoutineDefinition): Promise<NativeRoutine>;
   get(id: string): Promise<NativeRoutine>;
   setEnabled(id: string, revision: string, enabled: boolean): Promise<NativeRoutine>;
@@ -107,12 +113,59 @@ export class OpenClawRoutines implements RoutineProvider {
         // System maintenance and detached jobs do not belong to a product conversation.
         if (record.agentId !== agentId || object(record.payload).kind !== "agentTurn" ||
           !(record.sessionTarget === "current" || record.sessionTarget === `session:${record.sessionKey}`)) continue;
-        result.push(job(record));
+        // One malformed schedule must not take the whole inventory — and the panel — down.
+        try { result.push(job(record)); } catch { continue; }
       }
       if (page.hasMore !== true) return result;
       if (!page.jobs.length) throw new Error("Native schedule inventory did not advance");
       offset += page.jobs.length;
     }
+  }
+
+  /**
+   * Agent turns this agent scheduled without binding them to a conversation. The panel can run
+   * them, but has no way to adopt them until `rebind` gives them a destination.
+   */
+  async listUnbound(agentId: string): Promise<{ id: string; revision: string; schedule?: RoutineSchedule }[]> {
+    validateAgentId(agentId);
+    const result: { id: string; revision: string; schedule?: RoutineSchedule }[] = [];
+    for (let offset = 0;;) {
+      const page = object(await this.gateway.request("cron.list", {
+        agentId, includeDisabled: true, includeDeliveryPreviews: false, limit: 100, offset,
+      }));
+      if (!Array.isArray(page.jobs)) throw new Error("Invalid native schedule inventory");
+      for (const value of page.jobs) {
+        const record = object(value);
+        if (record.agentId !== agentId || object(record.payload).kind !== "agentTurn") continue;
+        if (record.sessionTarget === "current" || record.sessionTarget === `session:${record.sessionKey}`) continue;
+        // A destination the panel cannot reproduce is not ours to take over.
+        const delivery = object(record.delivery);
+        if (delivery.mode !== "none" && !(delivery.mode === "announce" && !delivery.channel && !delivery.to)) continue;
+        if (typeof record.id !== "string" || typeof record.configRevision !== "string") continue;
+        // A cron without a zone cannot be read back as a product schedule; the machine's zone is
+        // what the person who asked for "每天 7 点" means.
+        const schedule = object(record.schedule);
+        const missingZone = schedule.kind === "cron" && typeof schedule.expr === "string" && typeof schedule.tz !== "string";
+        result.push({
+          id: record.id, revision: record.configRevision,
+          ...(missingZone
+            ? { schedule: { kind: "cron" as const, expr: String(schedule.expr), tz: Intl.DateTimeFormat().resolvedOptions().timeZone } }
+            : {}),
+        });
+      }
+      if (page.hasMore !== true) return result;
+      if (!page.jobs.length) throw new Error("Native schedule inventory did not advance");
+      offset += page.jobs.length;
+    }
+  }
+
+  /** Point a detached schedule at an existing conversation so the panel can adopt it. */
+  async rebind(id: string, revision: string, sessionKey: string, schedule?: RoutineSchedule): Promise<void> {
+    if (!sessionKey) throw new Error("Choose the conversation this schedule runs in");
+    await this.gateway.request("cron.update", {
+      id, expectedConfigRevision: revision,
+      patch: { sessionTarget: `session:${sessionKey}`, sessionKey, ...(schedule ? { schedule } : {}) },
+    });
   }
 
   async create(definition: RoutineDefinition): Promise<NativeRoutine> {

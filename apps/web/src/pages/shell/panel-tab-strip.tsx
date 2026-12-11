@@ -12,8 +12,11 @@ export type PanelStripTab = {
 };
 
 /**
- * The panel's top row: one tab per open surface, the way a browser lists pages. Overflow scrolls
- * sideways without a visible bar, and the shown tab is always brought back into view.
+ * The panel's top row: one tab per open surface, the way a browser lists pages. Every tab is the
+ * same width — the row is shared between them — so the labels read as one set instead of a ragged
+ * row that grows with each name. Long names cut off, and only a row too crowded for the 80px floor
+ * scrolls sideways, without a visible bar. The shown tab is always brought back into view. Closing
+ * is a second step: the button appears on the tab you point at or focus, so the row stays quiet.
  */
 export function PanelTabStrip({
   tabs,
@@ -35,11 +38,11 @@ export function PanelTabStrip({
   }, [activeId]);
   return (
     <nav
-      className={`app-no-drag ${panelBar} gap-1 border-b border-border/60 px-2`}
+      className={`app-no-drag ${panelBar} border-b border-border/60 px-3`}
       aria-label={t`Panel tabs`}
     >
       <div
-        className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         role="tablist"
       >
         {tabs.map((tab) => {
@@ -48,7 +51,7 @@ export function PanelTabStrip({
             <div
               key={tab.id}
               ref={active ? shown : undefined}
-              className={`group/tab flex h-7 max-w-44 shrink-0 items-center rounded-md ${
+              className={`group/tab flex h-8 max-w-60 min-w-20 flex-1 basis-0 items-center rounded-md ${
                 active ? "bg-muted" : "hover:bg-muted/50"
               }`}
             >
@@ -58,20 +61,22 @@ export function PanelTabStrip({
                 aria-selected={active}
                 title={tab.label}
                 onClick={() => onSelect(tab.id)}
-                className={`h-7 min-w-0 rounded-md px-2 text-[13px] ${
-                  active ? "text-foreground" : "text-muted-foreground"
-                } ${tab.closable ? "" : "pe-2.5"}`}
+                className={`flex h-8 min-w-0 flex-1 items-center text-start text-[13px] ${
+                  tab.closable ? "ps-2.5 pe-0.5" : "px-2.5"
+                } ${active ? "font-medium text-foreground" : "text-muted-foreground"}`}
               >
-                <span className="block max-w-36 truncate">{tab.label}</span>
+                <span className="block w-full truncate">{tab.label}</span>
               </button>
               {tab.closable ? (
                 <button
                   type="button"
                   aria-label={t`Close ${tab.label}`}
                   onClick={() => onClose(tab.id)}
-                  className="me-1 grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground hover:text-foreground"
+                  className={`me-1 grid size-4 shrink-0 place-items-center rounded-full text-muted-foreground transition-opacity hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 group-hover/tab:opacity-100 ${
+                    active ? "opacity-100" : "opacity-0"
+                  }`}
                 >
-                  <X size={12} />
+                  <X size={11} />
                 </button>
               ) : null}
             </div>

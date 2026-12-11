@@ -59,6 +59,7 @@ const nightlySpecs = [
   "sidebar-density",
   "sidebar-mini-resize",
   "sidebar-search",
+  "skills-panel",
   "subagent-card",
   "time-separators-replies",
   "tool-activity",

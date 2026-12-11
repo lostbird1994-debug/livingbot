@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { markAfterPaint, markOnce, measureSend, measureSendStage } from "./performance";
+import {
+  beginThreadSwitch,
+  markAfterPaint,
+  markOnce,
+  markThreadSwitch,
+  measureSend,
+  measureSendStage,
+  noteThreadSwitchPaint,
+  threadSwitchReport,
+} from "./performance";
 
 describe("performance marks", () => {
   beforeEach(() => {
@@ -48,5 +57,47 @@ describe("performance marks", () => {
     performance.clearMeasures();
     for (let index = 0; index < 75; index++) measureSend("total", performance.now());
     expect(performance.getEntriesByName("livingbot:send:total").length).toBeLessThanOrEqual(30);
+  });
+});
+
+describe("thread switch timing", () => {
+  it("closes a switch only after the refreshed transcript has painted", () => {
+    const callbacks: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callbacks.push(callback);
+      return callbacks.length;
+    });
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const before = threadSwitchReport().count;
+
+    beginThreadSwitch("thread");
+    markThreadSwitch("request");
+    markThreadSwitch("response");
+    markThreadSwitch("merge");
+    noteThreadSwitchPaint();
+    // The cached snapshot paints before the refresh lands and must not close the switch.
+    expect(threadSwitchReport().count).toBe(before);
+
+    callbacks.shift()?.(1);
+    callbacks.shift()?.(2);
+    const report = threadSwitchReport();
+
+    expect(report.count).toBe(before + 1);
+    expect(report.stages.paint?.max).toBeGreaterThanOrEqual(0);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("ignores a paint before the refresh merged and after the window closed", () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const before = threadSwitchReport().count;
+
+    beginThreadSwitch("thread");
+    noteThreadSwitchPaint();
+    markThreadSwitch("merge");
+    markThreadSwitch("response");
+
+    expect(threadSwitchReport().count).toBe(before);
+    vi.restoreAllMocks();
   });
 });

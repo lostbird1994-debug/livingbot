@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import { useLayoutEffect } from "react";
+import { recordTranscriptRestore } from "../../lib/performance";
 import { transcriptIsNearEnd } from "../../lib/transcript-scroll";
 
 /** Keep the reader's message in place when a rail changes the chat width, and keep the
@@ -127,8 +128,21 @@ export function useTranscriptResize(
         // message follows that edge, so the last message is never swallowed and
         // never has to be yanked back into view by a later refresh. A reader
         // further up is left exactly where they are.
-        if (following.current && transcriptIsNearEnd(element) && !jumpScrolling.current)
+        if (following.current && transcriptIsNearEnd(element) && !jumpScrolling.current) {
+          const from = element.scrollTop;
           element.scrollTop = element.scrollHeight;
+          // The composer's edge moved while the reader was at the tail.
+          if (element.scrollTop !== from)
+            recordTranscriptRestore({
+              phase: "edge",
+              found: true,
+              from,
+              wanted: element.scrollHeight,
+              to: element.scrollTop,
+              height: element.scrollHeight,
+              viewport: element.clientHeight,
+            });
+        }
       }
       remember();
     });

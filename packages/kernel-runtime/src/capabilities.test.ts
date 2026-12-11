@@ -102,6 +102,34 @@ test("configured services appear before discovery without exposing connection se
   await assert.rejects(adapter.setEnabled("first", { ...docs, manageable: true }, false), /shared settings/);
 });
 
+test("the shared inventory reports a configured connection without claiming to observe it", async () => {
+  const shared = async (notice: Record<string, unknown>) => {
+    const f = fixture();
+    const adapter = new OpenClawCapabilities({
+      async request<T>(method: string, params: unknown): Promise<T> {
+        if (method === "config.get") return { config: {
+          agents: { entries: { first: { default: true } } },
+          mcp: { servers: { docs: { url: "https://example.com/mcp" } } },
+        } } as T;
+        if (method === "tools.effective") return { groups: [], notices: [notice] } as T;
+        return f.gateway.request<T>(method, params);
+      },
+    });
+    const service = (await adapter.readGlobal([])).find((item) => item.nativeKind === "service")!;
+    return service;
+  };
+  // A shared inventory runs no turn, so it never sees an MCP connection. That is
+  // not a configuration gap and must not read as one.
+  const connected = await shared({ id: "mcp-not-yet-connected", servers: ["docs"] });
+  assert.equal(connected.enabled, true);
+  assert.equal(connected.ready, true);
+  assert.equal(connected.reason, undefined);
+  // A server's own failure still blocks it.
+  const failed = await shared({ id: "mcp-server-diagnostic:docs", message: "synthetic-secret" });
+  assert.equal(failed.ready, false);
+  assert.equal(failed.reason, "服务暂不可用，请检查连接或授权");
+});
+
 test("retained MCP schemas do not imply readiness after a connection failure or config change", async () => {
   for (const notice of [
     { id: "mcp-server-diagnostic:docs", message: "synthetic-secret" },
@@ -335,6 +363,51 @@ test("shared refresh reuses native extraDirs additively, refreshes discovery and
     (call.params as { refresh?: boolean }).refresh === true));
   assert.ok(!f.calls.some((call) => call.method === "sessions.patch"));
   await assert.rejects(adapter.refreshGlobal(["relative/skills"]), /absolute/);
+});
+
+test("shared refresh drops skill directories that belong to a Bot workspace", async () => {
+  let roots = ["/synthetic/bot/skills", "/existing/shared"];
+  const patches: { raw: string; replacePaths: string[] }[] = [];
+  const adapter = new OpenClawCapabilities({
+    async request<T>(method: string, params: unknown): Promise<T> {
+      if (method === "config.get") return {
+        hash: "revision", config: {
+          agents: { entries: { first: { workspace: "/synthetic/bot" }, second: {} } },
+          skills: { load: { extraDirs: roots } },
+        },
+      } as T;
+      if (method === "skills.status") return { skills: [] } as T;
+      assert.equal(method, "config.patch");
+      patches.push(params as { raw: string; replacePaths: string[] });
+      roots = JSON.parse((params as { raw: string }).raw).skills.load.extraDirs;
+      return { ok: true } as T;
+    },
+  });
+  await adapter.refreshGlobal();
+  assert.deepEqual(roots, ["/existing/shared"]);
+  assert.deepEqual(JSON.parse(patches[0].raw), { skills: { load: { extraDirs: ["/existing/shared"] } } });
+  assert.deepEqual(patches[0].replacePaths, ["skills.load.extraDirs"]);
+  await assert.rejects(adapter.refreshGlobal(["/synthetic/bot/skills"]), /工作区/);
+});
+
+test("a skill that only lives in a Bot workspace is never reported as shared", async () => {
+  const adapter = new OpenClawCapabilities({
+    async request<T>(method: string): Promise<T> {
+      if (method === "config.get") return { config: {
+        agents: { entries: { first: { workspace: "/synthetic/private" } } },
+        skills: { load: { extraDirs: ["/synthetic/private/skills"] } },
+      } } as T;
+      if (method === "skills.status") return { skills: [{
+        name: "exclusive", source: "openclaw-workspace",
+        baseDir: "/synthetic/private/skills/exclusive", eligible: true,
+      }] } as T;
+      if (method === "sessions.create" || method === "sessions.describe") return { session: {} } as T;
+      if (method === "tools.catalog" || method === "tools.effective") return { groups: [] } as T;
+      throw new Error(`Unexpected ${method}`);
+    },
+  });
+  const items = await adapter.readGlobal();
+  assert.equal(items.find((item) => item.nativeName === "exclusive"), undefined);
 });
 
 test("conflicting same-name packages abort shared root changes without modifying either installation", async () => {

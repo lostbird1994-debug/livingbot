@@ -42,7 +42,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@livingbot/ui-web/components/ui/collapsible";
-import { ArrowLeft, ChevronDown, X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { readAgentDocument } from "../../lib/agent-document";
@@ -51,6 +51,7 @@ import { rpc } from "../../lib/rpc";
 import { errorText } from "../../lib/user-error";
 import { ComputerModePicker } from "./bot-panel";
 import { useImportStatusText } from "./import-status";
+import { PanelHeader } from "./panel-header";
 
 /** Warnings the status label already says. */
 const STATUS_WARNINGS: ReadonlySet<AgentImportWarning> = new Set([
@@ -495,42 +496,34 @@ export function AgentImportForm({
 
   return (
     <div data-testid="agent-import">
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
+      <PanelHeader
+        title={<Trans>Import an agent</Trans>}
+        backDisabled={creating}
+        onBack={() => {
+          stopReading();
+          if (plan) setPlan(null);
+          else onClose();
+        }}
+        actions={
           <Button
             variant="ghost"
-            size="icon-sm"
-            aria-label={t`Back`}
-            disabled={creating}
+            size="icon"
+            aria-label={t`Cancel new bot`}
             onClick={() => {
               stopReading();
-              if (plan) setPlan(null);
-              else onClose();
+              onClose();
             }}
+            className="rounded-md text-muted-foreground"
           >
-            <ArrowLeft size={16} strokeWidth={1.8} />
+            <X size={16} />
           </Button>
-          <span className="text-[13.5px] text-muted-foreground">
-            <Trans>Import an agent</Trans>
-          </span>
-        </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t`Cancel new bot`}
-          onClick={() => {
-            stopReading();
-            onClose();
-          }}
-        >
-          <X size={16} strokeWidth={1.8} />
-        </Button>
-      </div>
+        }
+      />
       {error ? (
         <p
           role="alert"
           data-testid="agent-import-error"
-          className="mb-3 text-[13px] text-destructive"
+          className="mt-4 mb-3 text-[13px] text-destructive"
         >
           {error}
         </p>

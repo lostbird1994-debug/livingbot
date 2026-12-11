@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import type {
-  Ability,
   Artifact,
   Bot,
   BotSection,
@@ -60,6 +59,12 @@ const allowedKinds = new Set([
   "voiceCredentials",
 ]);
 
+/** What a transcript filter reads besides its own messages, loaded once per pass. */
+type TranscriptContext = {
+  artifacts: Artifact[];
+  task: (id: string) => Task | undefined;
+};
+
 /** A message's own words for a sidebar row; a file or a question stands in when it has none. */
 function messagePreviewText(message: Message): string {
   const text = message.blocks
@@ -79,6 +84,11 @@ function messagePreviewText(message: Message): string {
 export class WorkbenchStore extends EventEmitter {
   private readonly db: DatabaseSync;
   private transactionEvents: ProductEvent[] | undefined;
+  /** Sidebar previews, keyed by the conversation rows they were read from. */
+  private readonly latestRows = new Map<
+    string,
+    { key: string; row: { seq: number; message?: Message } }
+  >();
 
   constructor(path: string) {
     super();
@@ -243,6 +253,85 @@ export class WorkbenchStore extends EventEmitter {
       .map((row) => JSON.parse(String(row.data)) as T);
   }
 
+  /**
+   * A bounded page of the newest rows, still returned in their original order. A cap on a
+   * list that keeps growing has to drop the oldest rows: `list` walks from the beginning,
+   * so once a kind passes its limit its newest rows never arrive at all.
+   */
+  listNewest<T>(kind: string, limit = 200): T[] {
+    if (!Number.isInteger(limit) || limit < 1) throw new Error("Invalid row page size");
+    return this.db
+      .prepare(
+        `SELECT data FROM (
+           SELECT data, created_at, id FROM records WHERE kind=?
+             AND (kind != 'bots' OR json_extract(data,'$.removedAt') IS NULL)
+           ORDER BY created_at DESC, id DESC LIMIT ?
+         ) ORDER BY created_at, id`,
+      )
+      .all(kind, limit)
+      .map((row) => JSON.parse(String(row.data)) as T);
+  }
+
+  /**
+   * The tasks a live snapshot acts on: everything still active, plus each conversation's
+   * newest task so a session row can say what just happened. History is paged separately —
+   * a snapshot that carried a page of tasks either missed today's run or resent megabytes.
+   */
+  snapshotTasks(): Task[] {
+    return this.db
+      .prepare(
+        `SELECT data FROM records WHERE kind='tasks' AND (
+           json_extract(data,'$.status') IN ('queued','running','waiting','stopping')
+           OR id IN (
+             SELECT id FROM (
+               SELECT id, row_number() OVER (
+                 PARTITION BY json_extract(data,'$.conversationId')
+                 ORDER BY created_at DESC, id DESC
+               ) AS position
+               FROM records WHERE kind='tasks'
+             ) WHERE position=1
+           )
+         ) ORDER BY created_at, id`,
+      )
+      .all()
+      .map((row) => JSON.parse(String(row.data)) as Task);
+  }
+
+  /** Runs still in flight: the only ones a live snapshot has to carry. */
+  activeRuns(): Run[] {
+    return this.db
+      .prepare(
+        `SELECT data FROM records WHERE kind='runs'
+         AND json_extract(data,'$.state') IN ('queued','running','waiting','stopping')
+         ORDER BY created_at, id`,
+      )
+      .all()
+      .map((row) => JSON.parse(String(row.data)) as Run);
+  }
+
+  /** A page of the newest runs with the tasks they belong to, for the history list. */
+  runsPage(limit = 200): { runs: Run[]; tasks: Task[] } {
+    if (!Number.isInteger(limit) || limit < 1) throw new Error("Invalid run page size");
+    const runs = this.db
+      .prepare(
+        `SELECT data FROM (
+           SELECT data, created_at, id FROM records WHERE kind='runs'
+           ORDER BY created_at DESC, id DESC LIMIT ?
+         ) ORDER BY created_at, id`,
+      )
+      .all(limit)
+      .map((row) => JSON.parse(String(row.data)) as Run);
+    const taskIds = [...new Set(runs.map((run) => run.taskId))];
+    if (taskIds.length === 0) return { runs, tasks: [] };
+    const tasks = this.db
+      .prepare(
+        `SELECT data FROM records WHERE kind='tasks' AND id IN (${taskIds.map(() => "?").join(",")})`,
+      )
+      .all(...taskIds)
+      .map((row) => JSON.parse(String(row.data)) as Task);
+    return { runs, tasks };
+  }
+
   artifactPage(botId: string, before?: string, limit = 50): { files: Artifact[]; next?: string } {
     if (!this.get<Bot>("bots", botId)) throw new Error("Unknown Bot");
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
@@ -281,6 +370,25 @@ export class WorkbenchStore extends EventEmitter {
       )
       .all(kind, value)
       .map((row) => JSON.parse(String(row.data)) as T);
+  }
+
+  /** Tool invocations per native tool name since a timestamp. One `start` block per call. */
+  toolInvocationsSince(since: number): Map<string, number> {
+    const uses = new Map<string, number>();
+    const rows = this.db
+      .prepare(`SELECT json_extract(block.value,'$.name') AS name, count(*) AS uses
+      FROM records, json_each(records.data,'$.blocks') AS block
+      WHERE records.kind='messages'
+        AND json_extract(block.value,'$.kind')='tool'
+        AND json_extract(block.value,'$.phase')='start'
+        AND records.created_at>=?
+      GROUP BY name`)
+      .all(since);
+    for (const row of rows) {
+      const name = typeof row.name === "string" ? row.name : "";
+      if (name) uses.set(name, Number(row.uses));
+    }
+    return uses;
   }
 
   tasksWithProcesses(): Task[] {
@@ -345,6 +453,17 @@ export class WorkbenchStore extends EventEmitter {
       // so the sidebar dot and the "New" divider come from the stored boundary.
       if (kind === "messages") this.noteArrival(value as unknown as Message);
       return value;
+    });
+  }
+
+  /** Drop one row outright, as when a reader takes a verdict back. */
+  remove(kind: string, id: string): boolean {
+    if (!allowedKinds.has(kind)) throw new Error("Invalid product record kind");
+    return this.transaction(() => {
+      const result = this.db.prepare("DELETE FROM records WHERE kind=? AND id=?").run(kind, id);
+      if (!result.changes) return false;
+      this.recordEvent(`${kind}.removed`, id, { id }, kind);
+      return true;
     });
   }
 
@@ -804,26 +923,24 @@ export class WorkbenchStore extends EventEmitter {
       : `agent:${bot.agentId}:explicit:livingbot-${conversation.id}`;
   }
 
-  messages(conversationId: string): Message[] {
+  messages(conversationId: string, context: TranscriptContext = this.transcriptContext()): Message[] {
     const records = this.find<Message>("messages", "conversationId", conversationId);
     const inputs = new Set(
       records.filter((message) => message.role === "user").map((message) => message.id),
     );
     return (
-      deliveredMessages(records, this.list<Artifact>("artifacts", -1))
+      deliveredMessages(records, context.artifacts)
+        // A reply keeps saying what produced it, so a routine's answer is never read as a
+        // turn's reply — including messages stored before the marker was written.
+        .map((message) => {
+          const task = message.taskId ? context.task(message.taskId) : undefined;
+          return message.routine === undefined && task?.routine
+            ? { ...message, routine: true }
+            : message;
+        })
         // A retried turn's replies stay stored as evidence but no longer belong to the
         // transcript the reader sees.
         .filter((message) => message.removedAt === undefined)
-        // Health checks publish a separate durable result card. Native inspection
-        // prose/tools remain recorded as evidence without duplicating that report.
-        .filter(
-          (message) =>
-            !(
-              message.role === "assistant" &&
-              message.taskId &&
-              this.get<Task>("tasks", message.taskId)?.healthCheckId
-            ),
-        )
         .flatMap((message) =>
           interruptedReplyParts(
             message.interruptions
@@ -841,16 +958,32 @@ export class WorkbenchStore extends EventEmitter {
             message.role !== "assistant" ||
             message.final ||
             hasReplyContent(message.blocks) ||
-            !this.get<Task>("tasks", message.taskId ?? "")?.routine,
+            !context.task(message.taskId ?? "")?.routine,
         )
         .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
     );
   }
 
+  /**
+   * The rows a transcript filter needs, read once for a pass over many conversations.
+   * Filtering one conversation per call re-read every artifact and task for each of them.
+   */
+  private transcriptContext(): TranscriptContext {
+    const artifacts = this.list<Artifact>("artifacts", -1);
+    const tasks = new Map<string, Task | undefined>();
+    return {
+      artifacts,
+      task: (id) => {
+        if (!tasks.has(id)) tasks.set(id, this.get<Task>("tasks", id));
+        return tasks.get(id);
+      },
+    };
+  }
+
   /** Messages still in view: a cleared conversation starts empty without losing history. */
-  visibleMessages(conversationId: string): Message[] {
+  visibleMessages(conversationId: string, context: TranscriptContext = this.transcriptContext()): Message[] {
     const clearedAt = this.get<Conversation>("conversations", conversationId)?.clearedAt;
-    const history = this.messages(conversationId);
+    const history = this.messages(conversationId, context);
     return clearedAt === undefined
       ? history
       : history.filter((message) => message.createdAt > clearedAt);
@@ -1085,6 +1218,7 @@ export class WorkbenchStore extends EventEmitter {
             runId: run.id,
             blocks: [],
             final: false,
+            ...(owner.routine ? { routine: true } : {}),
             createdAt: now - 1,
             updatedAt: now,
           };
@@ -1240,11 +1374,20 @@ export class WorkbenchStore extends EventEmitter {
       const history = this.messages(input.conversationId);
       const source = history.find((message) => message.id === input.messageId);
       if (!source) throw new Error("找不到这条消息");
-      // The button sits on a reply, but a turn is defined by the question that opened it.
+      // A reply carries the task that produced it, so its turn is found by that identity
+      // rather than by scanning back through the transcript for the nearest question.
+      const turnTask = source.taskId ? this.get<Task>("tasks", source.taskId) : undefined;
+      // A routine answers its schedule, not a question, so nothing here can run it again.
+      if (turnTask?.routine) throw new Error("定时任务的回复不在这里重跑");
       const question =
         source.role === "user"
           ? source
-          : history.findLast(
+          : (source.taskId
+              ? history.find(
+                  (message) => message.role === "user" && message.taskId === source.taskId,
+                )
+              : undefined) ??
+            history.findLast(
               (message) => message.role === "user" && message.createdAt <= source.createdAt,
             );
       if (!question) throw new Error("这一轮没有可以重试的提问");
@@ -1272,8 +1415,14 @@ export class WorkbenchStore extends EventEmitter {
         ? this.get<Task>("tasks", question.taskId)
         : undefined;
       const now = Math.max(Date.now(), question.createdAt + 1);
+      // Only this turn's replies leave the transcript. Work another task finished in
+      // between — a routine's review, for instance — belongs to no question here.
       for (const reply of history) {
-        if (reply.role !== "assistant" || reply.createdAt <= question.createdAt) continue;
+        if (reply.role !== "assistant") continue;
+        const sameTurn = question.taskId
+          ? reply.taskId === question.taskId
+          : reply.createdAt > question.createdAt;
+        if (!sameTurn) continue;
         this.put<Message>("messages", { ...reply, removedAt: now, updatedAt: now });
       }
       const reportConversationId = previousTask?.reportConversationId ?? input.conversationId;
@@ -1297,7 +1446,8 @@ export class WorkbenchStore extends EventEmitter {
         state: "pending",
         createdAt: now,
         initialReportConversationId: reportConversationId,
-        queueMode: "steer",
+        // A retry answers again after the turn has finished; it never steers a live run.
+        queueMode: "followup",
       };
       this.put("submissions", submission);
       return { submission, task, messageId: question.id };
@@ -1507,11 +1657,12 @@ export class WorkbenchStore extends EventEmitter {
     return {
       bots: this.list<Bot>("bots"),
       conversations: this.list<Conversation>("conversations"),
-      tasks: this.list<Task>("tasks"),
-      abilities: this.list<Ability>("abilities"),
+      tasks: this.snapshotTasks(),
       cursor: this.cursor(),
       interactions: this.list<Interaction>("interactions"),
-      notifications: this.list<ResultNotification>("notifications"),
+      // Only recent results matter for a click-through or a toast; the archive is not a
+      // live state, and a cap on it must keep today's rows.
+      notifications: this.listNewest<ResultNotification>("notifications", 200),
       fileBatches: this.list<FileBatch>("fileBatches"),
       // Read boundaries and emoji replies are product rows the sidebar and transcript
       // render; the snapshot carries them so a refresh shows the same state.
@@ -1522,18 +1673,56 @@ export class WorkbenchStore extends EventEmitter {
     };
   }
 
-  /** The newest visible message of each conversation, read once for the sidebar's rows. */
+  /**
+   * The newest visible message of each conversation, read once for the sidebar's rows. A
+   * live turn rewrites one transcript over and over; re-filtering every conversation's whole
+   * history for a one-line preview is the snapshot's dominant cost, so a conversation whose
+   * own rows are unchanged reuses its row. Every input to the row is in the key.
+   */
   private latestPerConversation(): Record<string, { seq: number; message?: Message }> {
+    const context = this.transcriptContext();
+    const artifacts = this.rowFingerprint("artifacts");
     const latest: Record<string, { seq: number; message?: Message }> = {};
+    const seen = new Set<string>();
     for (const conversation of this.list<Conversation>("conversations", -1)) {
-      const visible = this.visibleMessages(conversation.id);
-      latest[conversation.id] = {
+      seen.add(conversation.id);
+      const key = [
+        this.rowFingerprint("messages", conversation.id),
+        this.rowFingerprint("tasks", conversation.id),
+        artifacts,
+        conversation.clearedAt ?? "",
+      ].join("|");
+      const cached = this.latestRows.get(conversation.id);
+      if (cached?.key === key) {
+        latest[conversation.id] = cached.row;
+        continue;
+      }
+      const visible = this.visibleMessages(conversation.id, context);
+      const row = {
         seq: visible.length - 1,
         // Empty lifecycle/tool records must not erase the last readable message.
         message: visible.findLast((message) => Boolean(messagePreviewText(message))),
       };
+      this.latestRows.set(conversation.id, { key, row });
+      latest[conversation.id] = row;
     }
+    for (const id of this.latestRows.keys()) if (!seen.has(id)) this.latestRows.delete(id);
     return latest;
+  }
+
+  /** What a conversation's preview depends on: its rows, their count, and their newest write. */
+  private rowFingerprint(kind: string, conversationId?: string): string {
+    const scope = conversationId
+      ? "kind=? AND json_extract(data,'$.conversationId')=?"
+      : "kind=?";
+    const row = this.db
+      .prepare(
+        `SELECT count(*) AS rows, coalesce(max(updated_at),0) AS updated,
+                coalesce(max(created_at),0) AS created
+         FROM records WHERE ${scope}`,
+      )
+      .get(...(conversationId ? [kind, conversationId] : [kind]))!;
+    return `${row.rows}:${row.updated}:${row.created}`;
   }
 
   /** The seq of each conversation's newest visible message: -1 when it has none. */

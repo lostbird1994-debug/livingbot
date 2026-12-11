@@ -90,7 +90,7 @@ function RunRow({
   error: string | null;
   onPress: (() => void) | undefined;
 }) {
-  const { locale, t } = useI18n();
+  const { locale } = useI18n();
   const failure = useRunError(error);
   const title = formatRoutineRunAt(run, dateLocaleForUi(locale));
   return (
@@ -98,13 +98,9 @@ function RunRow({
       accessibilityRole={onPress ? "button" : undefined}
       title={title}
       detail={failure?.summary}
-      value={
-        run.status !== "completed"
-          ? activityStatusLabel(run.status)
-          : run.messageId
-            ? undefined
-            : t("Finished, no update")
-      }
+      // A completed run with nothing to open says nothing beyond its time: the row cannot
+      // know whether the Bot wrote files with no message, so "no update" would be a guess.
+      value={run.status !== "completed" ? activityStatusLabel(run.status) : undefined}
       chevron={onPress ? "right" : undefined}
       onPress={onPress}
     />

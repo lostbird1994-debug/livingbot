@@ -19,7 +19,6 @@ export const RU_MESSAGES: Record<string, string> = {
   Download: "Скачать",
   Enabled: "Включено",
   Expand: "Развернуть",
-  "Finished, no update": "Завершено, без обновлений",
   "How other bots see it": "Как его видят другие боты",
   "Share to": "Отправить в",
   "{count} files": "Файлов: {count}",

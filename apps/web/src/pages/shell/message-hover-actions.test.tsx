@@ -30,7 +30,7 @@ function render(overrides: { canRetry?: boolean; onRetry?: boolean } = {}) {
   return renderToStaticMarkup(
     <MessageHoverActions
       message={reply}
-      side="end"
+      align="end"
       onReply={() => undefined}
       onMarkUnread={() => undefined}
       onFeedback={async () => true}

@@ -1,0 +1,33 @@
+// Synthetic kernel prompt module. Every name and string here is invented for
+// the section-selector test; it is not a copy of any real prompt or skill.
+const SYSTEM_PROMPT_CACHE_BOUNDARY = "<<stable-boundary>>";
+const cacheStablePromptPrefix = (key, build) => build();
+const blindWorkspace = (text) => text;
+
+function joinPromptLines(value) {
+	const walk = (item) => (Array.isArray(item) ? item.map(walk).join("\n") : item);
+	return walk(value);
+}
+
+function buildAgentSystemPrompt(e) {
+	const style = "Style: synthetic.";
+	const $ = [cacheStablePromptPrefix("synthetic", () => {
+		const lines = [
+			"You are a personal assistant running inside OpenClaw.",
+			"",
+			style,
+			"## Directory",
+			"- synthetic-directory-line",
+			"```md\n## Skills\n```",
+			SYSTEM_PROMPT_CACHE_BOUNDARY
+		];
+		return joinPromptLines(lines);
+	})];
+	$.push("## Tooling", "synthetic-tooling-line", "");
+	$.push("## Skills", "synthetic-skill: ./skills/demo/SKILL.md", "");
+	$.push("## Safety", "synthetic-safety-line", "## Runtime is documented further down.", "");
+	$.push("## Runtime", "Runtime=synthetic;", SYSTEM_PROMPT_CACHE_BOUNDARY, "runtime-trailer");
+	return blindWorkspace(joinPromptLines($), e);
+}
+
+export { buildAgentSystemPrompt };

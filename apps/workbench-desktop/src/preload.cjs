@@ -52,3 +52,49 @@ const bridge = Object.freeze({
 
 contextBridge.exposeInMainWorld("livingbotDesktop", bridge);
 contextBridge.exposeInMainWorld("rakazoDesktop", bridge);
+
+// Local-only signals let the main process distinguish a wedged renderer from a click
+// intercepted by a page layer. Never send visible text, URLs, or form values.
+function describeElement(node) {
+  if (!node || typeof node.tagName !== "string") return undefined;
+  const style = window.getComputedStyle(node);
+  const className = typeof node.className === "string" ? node.className : "";
+  return {
+    tag: node.tagName.toLowerCase(),
+    role: node.getAttribute("role"),
+    classes: className.split(/\s+/).filter(Boolean).slice(0, 5),
+    pointerEvents: style.pointerEvents,
+    position: style.position,
+    zIndex: style.zIndex,
+  };
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  const report = (value) => ipcRenderer.send("livingbot:renderer-diagnostic", value);
+  report({ kind: "heartbeat" });
+  window.setInterval(() => report({ kind: "heartbeat" }), 5_000);
+  let lastPointerAt = 0;
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      const now = Date.now();
+      if (now - lastPointerAt < 500) return;
+      lastPointerAt = now;
+      const targets = event
+        .composedPath()
+        .filter((node) => typeof node?.tagName === "string")
+        .slice(0, 6)
+        .map(describeElement);
+      report({
+        kind: "pointerdown",
+        pointerType: event.pointerType,
+        button: event.button,
+        x: event.clientX,
+        y: event.clientY,
+        targets,
+        hitTest: describeElement(document.elementFromPoint(event.clientX, event.clientY)),
+      });
+    },
+    true,
+  );
+});

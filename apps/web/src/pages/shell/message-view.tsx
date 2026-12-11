@@ -14,6 +14,7 @@ import { ArtifactFileCard } from "../../components/ArtifactFileCard";
 import { AskCard } from "../../components/AskCard";
 import { CollaborationMarker } from "../../components/ai/CollaborationMarker";
 import { CloudAgentCard } from "../../components/CloudAgentCard";
+import { FileChangeCard } from "../../components/FileChangeCard";
 import { LocalDocumentPreview } from "../../components/LocalDocumentPreview";
 import { LocalMessageFileLink } from "../../components/LocalMessageFileLink";
 import { MessageDeliveryFiles } from "../../components/MessageDeliveryFiles";
@@ -31,7 +32,7 @@ import {
 import { SkillDraftCard } from "../../components/teach/SkillDraftCard";
 import { groupActivityBlocks, needsTimeline } from "../../lib/activity-timeline";
 import type { ArtifactTarget } from "../../lib/artifact-open";
-import { localInteraction, localInteractionClient } from "../../lib/local-workbench";
+import { localConnected, localInteraction, localInteractionClient } from "../../lib/local-workbench";
 import type { MessageFeedbackHandler } from "../../lib/message-feedback";
 import { messageProviderLabel } from "../../lib/messaging";
 import {
@@ -50,6 +51,7 @@ import {
   ChartBlockView,
   ChoiceCard,
   McpApprovalCard,
+  UserMessageImages,
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
 
@@ -144,17 +146,27 @@ export const MessageView = memo(function MessageView({
   onRetryTurn?: (message: ThreadMessage) => void | Promise<void>;
 }) {
   const { t } = useLingui();
+  const carriedFiles = useMemo(
+    () => message.blocks.flatMap((block) => (block.kind === "file" ? [block.name] : [])),
+    [message.blocks],
+  );
   const renderLocalFile = useCallback(
-    (path: string, label?: string) => (
-      <LocalMessageFileLink
-        path={path}
-        label={label}
-        messageId={message.id}
-        target={artifactTarget}
-        inline
-      />
-    ),
-    [message.id, artifactTarget],
+    (path: string, label?: string) => {
+      // The desktop service opens only a file the reply carries. Any other path stays as the
+      // words the Bot wrote, instead of a link that can only end in an error.
+      const name = path.split("/").at(-1) || path;
+      if (localConnected() && !carriedFiles.includes(name)) return undefined;
+      return (
+        <LocalMessageFileLink
+          path={path}
+          label={label}
+          messageId={message.id}
+          target={artifactTarget}
+          inline
+        />
+      );
+    },
+    [message.id, artifactTarget, carriedFiles],
   );
   const isNarration =
     message.role === "bot" &&
@@ -253,7 +265,7 @@ export const MessageView = memo(function MessageView({
     <MessageHoverActions
       message={message}
       active={active}
-      side={message.role === "user" ? "start" : "end"}
+      align={message.role === "user" ? "end" : "start"}
       onReply={onReply}
       onMarkUnread={onMarkUnread}
       markedUnread={markedUnread}
@@ -392,6 +404,16 @@ export const MessageView = memo(function MessageView({
                     </ToolActivityDisclosure>
                   );
                 }
+                if (block.kind === "file_change")
+                  return (
+                    <FileChangeCard
+                      key={i}
+                      path={block.path}
+                      backup={block.backup}
+                      before={block.before}
+                      after={block.after}
+                    />
+                  );
                 if (block.kind === "text" && block.preview)
                   return <LocalDocumentPreview key={i} preview={block.preview} message={message} />;
                 if (block.kind === "text" || block.kind === "progress") {
@@ -459,33 +481,37 @@ export const MessageView = memo(function MessageView({
           const block = segment.kind === "activity" ? segment.blocks[0]! : segment.block;
           if (userBubbleBlocks.includes(block)) {
             if (block !== userBubbleBlocks[0]) return null;
+            const pictures = userBubbleBlocks.flatMap((part) =>
+              part.kind === "image" || part.kind === "file"
+                ? [{ artifactId: part.artifactId, name: part.name }]
+                : [],
+            );
+            const written = userBubbleBlocks
+              .flatMap((part) => (part.kind === "text" ? [part.text] : []))
+              .join("\n\n");
             return (
               <div
                 key={i}
-                className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
+                className="relative flex w-fit max-w-full flex-col items-end [@media(hover:none)]:w-full"
               >
                 <div
                   data-testid="message-user-bubble"
                   data-quote-message-id={quoteMessageId}
-                  className="max-w-full whitespace-pre-wrap wrap-anywhere rounded-[20px] rk-bubble-user px-[18px] py-3 text-body1 text-chat-user-foreground"
+                  className={
+                    // A message that is only pictures is the picture: a bubble behind it would
+                    // only draw a ring of colour around the screenshot.
+                    written
+                      ? "max-w-full whitespace-pre-wrap wrap-anywhere rounded-[20px] rk-bubble-user px-[18px] py-3 text-body1 text-chat-user-foreground"
+                      : "max-w-full text-chat-user-foreground"
+                  }
                   dir="auto"
                 >
-                  {userBubbleBlocks.map((attachment, index) =>
-                    attachment.kind === "image" || attachment.kind === "file" ? (
-                      <ArtifactImage
-                        key={index}
-                        target={artifactTarget}
-                        artifactId={attachment.artifactId}
-                        name={attachment.name}
-                        inline
-                      />
-                    ) : null,
-                  )}
-                  <LinkifiedText>
-                    {userBubbleBlocks
-                      .flatMap((part) => (part.kind === "text" ? [part.text] : []))
-                      .join("\n\n")}
-                  </LinkifiedText>
+                  {pictures.length ? (
+                    <div className={written ? "mb-2" : ""}>
+                      <UserMessageImages target={artifactTarget} images={pictures} />
+                    </div>
+                  ) : null}
+                  {written ? <LinkifiedText>{written}</LinkifiedText> : null}
                 </div>
                 {hoverActions}
               </div>
@@ -766,7 +792,7 @@ export const MessageView = memo(function MessageView({
             return (
               <div
                 key={i}
-                className={`relative w-full min-w-0 ${isSecretAskBlock(block) || block.healthCheck ? "" : "max-w-xl"}`}
+                className={`relative w-full min-w-0 ${isSecretAskBlock(block) ? "" : "max-w-xl"}`}
               >
                 <AskCard
                   block={block}

@@ -109,3 +109,40 @@ it("reports a refused sign-in instead of claiming success", async () => {
   });
   expect(container.textContent).toContain("读不到这个连接");
 });
+
+it("still offers a way back in when the stored sign-in cannot connect", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: URL | string) => {
+      const path = new URL(String(url)).pathname;
+      calls.push(path);
+      if (path === "/api/authorizations")
+        return reply([
+          {
+            name: "QQ 邮箱",
+            authorization: "oauth",
+            state: "authorized",
+            hasTokens: true,
+            checkedAt: 1,
+            ready: false,
+          },
+        ]);
+      return reply({
+        id: "attempt-2",
+        name: "QQ 邮箱",
+        state: "waiting",
+        startedAt: 2,
+        authorizationUrl: "https://example.test/authorize",
+      });
+    }),
+  );
+  await act(async () => {
+    root.render(<SignInCard name="QQ 邮箱" />);
+  });
+  // A stored grant that no longer connects must not read as a working sign-in.
+  expect(container.textContent).toContain("已登录，但连不上");
+
+  await act(async () => button("重新登录")!.click());
+  expect(calls).toContain("/api/authorizations/QQ%20%E9%82%AE%E7%AE%B1/start");
+  expect(container.textContent).toContain("打开授权页面");
+});

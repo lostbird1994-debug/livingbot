@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
 import type { Acceptance, HistoryPage, RuntimeObservation, Submission } from "../../kernel-runtime/src/contracts.ts";
-import type { Run, Task } from "./contracts.ts";
+import type { Message, Run, Task } from "./contracts.ts";
 import { WorkbenchService } from "./service.ts";
 import { WorkbenchStore } from "./store.ts";
 import { nativeTask } from "./authority.ts";
@@ -399,6 +399,43 @@ test("a retry is refused while the turn still works and behind a newer question"
     }), /只能重试最新一轮对话/);
     assert.equal(service.task(task.id).status, "completed");
     assert.equal(store.messages(input.conversationId).filter((message) => message.role === "assistant").length, 1);
+  } finally { service.detach(); store.close(); }
+});
+
+test("a retry drops only its own turn and leaves a routine's reply alone", async () => {
+  const { store, kernel, service, input } = fixture();
+  try {
+    const task = await service.submit(input);
+    const sessionKey = kernel.sent[0].sessionKey;
+    kernel.observe({ type: "frame", generation: 1, frame: { event: "chat", payload: {
+      runId: input.submissionId, sessionKey, seq: 1, state: "final",
+      message: { content: [{ type: "text", text: "Synthetic answer" }] },
+    } } });
+    const reply = store.messages(input.conversationId).find((message) => message.role === "assistant")!;
+    // A daily review finishes in the same chat between the answer and the reader's retry.
+    const reviewTask: Task = {
+      id: "scheduled:review", botId: input.botId, conversationId: input.conversationId,
+      reportConversationId: input.conversationId, title: "Daily review", status: "completed",
+      createdAt: reply.createdAt + 1, updatedAt: reply.createdAt + 1,
+      routine: { id: "review", jobId: "job", sessionId: "session", occurrenceId: "occurrence", runId: "review-run" },
+    };
+    store.put("tasks", reviewTask);
+    const review = {
+      id: "engine:review-run", conversationId: input.conversationId, botId: input.botId,
+      role: "assistant" as const, taskId: reviewTask.id, runId: "review-run", final: true,
+      blocks: [{ id: "text", kind: "text" as const, text: "Synthetic review" }],
+      routine: true, createdAt: reviewTask.createdAt, updatedAt: reviewTask.updatedAt,
+    };
+    store.put("messages", review);
+    await assert.rejects(service.retryTurn({
+      conversationId: input.conversationId, botId: input.botId, messageId: review.id,
+    }), /定时任务的回复不在这里重跑/);
+    await service.retryTurn({
+      conversationId: input.conversationId, botId: input.botId, messageId: reply.id,
+    });
+    assert.equal(store.get<{ removedAt?: number }>("messages", review.id)?.removedAt, undefined);
+    assert.equal(typeof store.get<{ removedAt?: number }>("messages", reply.id)?.removedAt, "number");
+    assert.equal(service.task(task.id).status, "completed");
   } finally { service.detach(); store.close(); }
 });
 

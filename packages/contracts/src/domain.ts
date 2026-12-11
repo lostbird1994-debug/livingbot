@@ -492,7 +492,7 @@ export const RoutineUsageTriggerSchema = z.object({
 export const RoutineSchema = z.object({
   usageTrigger: RoutineUsageTriggerSchema.nullable().optional(),
   builtinKind: z
-    .enum(["daily-review", "memory-organization", "context-audit", "workspace-organization"])
+    .enum(["daily-review", "memory-organization", "context-audit", "workspace-organization", "bot-health"])
     .nullable()
     .optional(),
   id: Id,
@@ -1137,6 +1137,8 @@ export const ArtifactSchema = z.object({
   size: z.number().int(),
   version: z.number().int(),
   createdAt: z.string(),
+  /** Where this Mac keeps the bytes. Only the local service has one. */
+  localPath: z.string().nullable().optional(),
 });
 
 export type Artifact = z.infer<typeof ArtifactSchema>;

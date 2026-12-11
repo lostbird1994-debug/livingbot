@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Block, Message, Run, Task } from "./contracts.ts";
+import type { Block, Message, ResultNotification, Run, Task } from "./contracts.ts";
 import { WorkbenchStore } from "./store.ts";
 import { EngineProjector } from "./projector.ts";
 
@@ -455,5 +455,86 @@ test("empty internal messages keep the readable preview without changing the rea
   assert.ok(store.get("messages", "empty-assistant"), "Raw execution evidence remains stored");
   store.clearConversation(conversation.id);
   assert.equal(store.snapshot().lastMessages[conversation.id], undefined);
+  store.close();
+});
+
+test("a growing result list keeps its newest rows, not its oldest page", async () => {
+  const store = new WorkbenchStore(":memory:");
+  const notice = (id: string): ResultNotification => ({
+    id, taskId: `task-${id}`, runId: `run-${id}`, botId: "bot-1",
+    conversationId: "conversation-1", messageId: `message-${id}`, outcome: "completed", createdAt: 1,
+  });
+  for (let index = 0; index < 300; index += 1)
+    store.put<ResultNotification>("notifications", notice(`old-${String(index).padStart(3, "0")}`));
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  store.put<ResultNotification>("notifications", notice("today"));
+
+  const ids = store.snapshot().notifications.map((entry) => entry.id);
+  assert.equal(ids.length, 200, "the snapshot carries a bounded page");
+  assert.ok(ids.includes("today"), "a result produced now is never behind an older page");
+  assert.ok(!ids.includes("old-000"), "the archive stays out of the live snapshot");
+  store.close();
+});
+
+test("a sidebar preview follows its conversation instead of repeating an earlier read", () => {
+  const { store, conversation } = setup();
+  assert.equal(store.snapshot().lastMessages[conversation.id]?.text, "Synthetic task");
+  store.put("messages", {
+    id: "later-reply", conversationId: conversation.id, role: "assistant",
+    blocks: [{ kind: "text", text: "Later answer" }], final: true, createdAt: Date.now() + 1,
+  });
+  const snapshot = store.snapshot();
+  assert.equal(snapshot.lastMessages[conversation.id]?.text, "Later answer");
+  assert.equal(snapshot.lastMessageSeq[conversation.id], 1);
+  store.close();
+});
+
+test("a live snapshot keeps today's work and each conversation's newest task, not an old page", async () => {
+  const store = new WorkbenchStore(":memory:");
+  const task = (id: string, status: Task["status"], conversationId: string): Task => ({
+    id, botId: "bot-1", conversationId, reportConversationId: conversationId,
+    title: id, status, createdAt: 1, updatedAt: 1,
+  });
+  for (let index = 0; index < 1000; index += 1)
+    store.put<Task>("tasks", task(`old-${index}`, "completed", `history-${index % 3}`));
+  // The run that is still working, older than a thousand finished ones.
+  store.put<Task>("tasks", task("running-now", "running", "live"));
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  store.put<Task>("tasks", task("newest-live", "completed", "live"));
+
+  const tasks = store.snapshot().tasks;
+  const ids = tasks.map((entry) => entry.id);
+  assert.ok(ids.includes("running-now"), "an active task survives any page boundary");
+  assert.ok(ids.includes("newest-live"), "a session row still sees its newest task");
+  assert.ok(!ids.includes("old-0"), "finished history stays out of the live snapshot");
+  assert.ok(tasks.length <= 5, "three conversations plus the live run, not a page");
+  store.close();
+});
+
+test("runs in flight stay on the snapshot and history comes from its own page", async () => {
+  const store = new WorkbenchStore(":memory:");
+  const run = (id: string, taskId: string, state: Task["status"]): Run => ({
+    id, taskId, sessionKey: `session-${id}`, generation: 1, state, lastSequence: 1, createdAt: 1,
+  });
+  for (let index = 0; index < 300; index += 1)
+    store.put<Task>("tasks", {
+      id: `task-${index}`, botId: "bot-1", conversationId: "conversation-1",
+      reportConversationId: "conversation-1", title: `Task ${index}`,
+      status: "completed", createdAt: index, updatedAt: index,
+    });
+  for (let index = 0; index < 300; index += 1)
+    store.put<Run>("runs", run(`run-${index}`, `task-${index}`, "completed"));
+  store.put<Task>("tasks", {
+    id: "task-live", botId: "bot-1", conversationId: "conversation-1",
+    reportConversationId: "conversation-1", title: "Live", status: "running", createdAt: 500, updatedAt: 500,
+  });
+  store.put<Run>("runs", run("run-live", "task-live", "running"));
+
+  assert.deepEqual(store.activeRuns().map((entry) => entry.id), ["run-live"]);
+
+  const page = store.runsPage(50);
+  assert.equal(page.runs.length, 50);
+  assert.equal(page.tasks.length, 50, "each paged run arrives with its own task");
+  assert.ok(page.runs.some((entry) => entry.id === "run-live"));
   store.close();
 });

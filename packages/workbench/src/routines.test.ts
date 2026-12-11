@@ -3,6 +3,7 @@ import test from "node:test";
 import type { RoutineDefinition, NativeRoutine, RoutineOutcome, RoutineProvider } from "../../kernel-runtime/src/routines.ts";
 import { WorkbenchStore } from "./store.ts";
 import { Routines } from "./routines.ts";
+import { DAILY_REVIEW_PROMPT } from "./daily-review.ts";
 import type { NativeScheduledRun } from "./routines.ts";
 import type { Run, Task } from "./contracts.ts";
 import { nativeTask } from "./authority.ts";
@@ -599,4 +600,86 @@ test("an older native refresh cannot overwrite a confirmed schedule edit", async
     assert.equal(f.routines.get(routine.id).name, edit.name);
     assert.equal(f.routines.get(routine.id).revision, "edited-revision");
   } finally { f.routines.detach(); f.store.close(); }
+});
+
+test("the system daily review is created once and adopts an existing same-named job", async () => {
+  const f = fixture();
+  try {
+    await f.routines.ensureDailyReview(f.input.botId);
+    const created = f.routines.list();
+    assert.equal(created.length, 1);
+    assert.equal(created[0]!.builtinKind, "daily-review");
+    assert.equal(created[0]!.enabled, true);
+    assert.deepEqual(created[0]!.schedule, { kind: "cron", expr: "0 18 * * *", tz: created[0]!.schedule.kind === "cron" ? created[0]!.schedule.tz : "" });
+    await f.routines.ensureDailyReview(f.input.botId);
+    assert.equal(f.counts().creates, 1, "A second pass must not create another job");
+
+    // An older manual job with the same name is adopted rather than duplicated.
+    const g = fixture();
+    try {
+      const sessionKey = g.store.engineSessionKey(g.input.conversationId, g.input.botId);
+      g.changeNative({
+        id: "manual-review", agentId: "atlas", sessionKey, name: "Daily review",
+        message: "Daily review · 旧版提示词", schedule: g.input.schedule, enabled: true, revision: "manual-r1",
+      });
+      await g.routines.discover();
+      assert.equal(g.routines.list()[0]!.builtinKind, undefined);
+      await g.routines.ensureDailyReview(g.input.botId);
+      const adopted = g.routines.list().find((row) => row.builtinKind === "daily-review");
+      assert.equal(adopted?.nativeId, "manual-review");
+      assert.equal(g.counts().creates, 0);
+      // The adopted job keeps its name and schedule but runs the canonical prompt.
+      assert.equal(adopted?.name, "Daily review");
+      assert.deepEqual(adopted?.schedule, g.input.schedule);
+      assert.equal(adopted?.message, DAILY_REVIEW_PROMPT);
+      assert.equal(g.native().message, DAILY_REVIEW_PROMPT);
+      assert.equal(g.native().name, "Daily review");
+    } finally { g.routines.detach(); g.store.close(); }
+  } finally { f.routines.detach(); f.store.close(); }
+});
+
+test("a schedule the kernel left unbound is rebound into the panel, never dropped", async () => {
+  const store = new WorkbenchStore(":memory:");
+  try {
+    const bot = store.createBot({ name: "Atlas", agentId: "atlas" });
+    const home = store.privateConversation(bot.id);
+    let native: NativeRoutine | undefined;
+    const rebound: { id: string; sessionKey: string }[] = [];
+    const provider: RoutineProvider = {
+      async list(agentId) {
+        return native && native.agentId === agentId && native.sessionKey ? [native] : [];
+      },
+      async listUnbound(agentId) {
+        return native && native.agentId === agentId && !native.sessionKey
+          ? [{ id: native.id, revision: native.revision }] : [];
+      },
+      async rebind(id, revision, sessionKey) {
+        rebound.push({ id, sessionKey });
+        native = { ...native!, sessionKey, revision: "rev-rebound" };
+      },
+      async create() { throw new Error("must adopt, not create"); },
+      async get() { return native!; },
+      async setEnabled() { return native!; },
+      async update() { return native!; },
+      async remove() {},
+      async runNow() { return { runId: null }; },
+      async history() { return { entries: [], hasMore: false }; },
+    };
+    const routines = new Routines(store, provider);
+    try {
+      native = {
+        id: "detached-job", agentId: "atlas", sessionKey: "", name: "夜报", message: "Synthetic",
+        schedule: { kind: "cron", expr: "0 22 * * *", tz: "Asia/Shanghai" }, enabled: true, revision: "detached-r1",
+      };
+      await routines.discover();
+      assert.deepEqual(rebound, [{ id: "detached-job", sessionKey: store.engineSessionKey(home.id, bot.id) }]);
+      const adopted = routines.get("native:detached-job");
+      assert.equal(adopted.conversationId, home.id);
+      assert.equal(adopted.state, "ready");
+      // A second pass is a no-op: the schedule is bound now and stays a single task.
+      await routines.discover();
+      assert.equal(rebound.length, 1);
+      assert.equal(routines.list().length, 1);
+    } finally { routines.detach(); }
+  } finally { store.close(); }
 });

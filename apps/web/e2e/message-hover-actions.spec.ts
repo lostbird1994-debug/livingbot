@@ -27,8 +27,8 @@ async function revealHoverRail(row: Locator): Promise<Locator> {
   return rail;
 }
 
-/** Touch drops the side gutter, so the bubble cap stays wider than the row minus 8rem. */
-async function expectNoTouchSideGutter(frame: Locator) {
+/** The bubble cap no longer reserves a side gutter for the rail. */
+async function expectNoSideGutter(frame: Locator) {
   const widths = await frame.evaluate((element) => {
     const parentWidth = element.parentElement?.getBoundingClientRect().width ?? 0;
     const maxWidth = getComputedStyle(element).maxWidth;
@@ -131,7 +131,7 @@ async function expectHeaderAboveHoveredRow(page: Page, testInfo: TestInfo, row: 
   }
 }
 
-test("Bot actions sit below the document, user actions stay beside the bubble, and replies link to parents", async ({
+test("Bot and user actions both sit below the bubble, and replies link to parents", async ({
   page,
 }, testInfo) => {
   const stamp = Date.now();
@@ -201,24 +201,20 @@ test("Bot actions sit below the document, user actions stay beside the bubble, a
     })
     .toBe(true);
 
-  const frame = parentRow.getByTestId("message-bubble-frame");
+  const userSurface = parentRow.getByTestId("message-user-bubble");
   await expect
     .poll(async () => {
-      const railBox = await rail.boundingBox();
-      const frameBox = await frame.boundingBox();
-      if (!railBox || !frameBox) return null;
-      const railMid = railBox.y + railBox.height / 2;
-      const frameMid = frameBox.y + frameBox.height / 2;
+      const toolbarBox = await toolbar.boundingBox();
+      const bubbleBox = await userSurface.boundingBox();
+      if (!toolbarBox || !bubbleBox) return null;
       return {
-        beside: railBox.x + railBox.width <= frameBox.x + 2,
-        flush: frameBox.x - (railBox.x + railBox.width) < 8,
-        centered: Math.abs(railMid - frameMid) <= 12,
-        notBelow: railBox.y >= frameBox.y - 12,
+        below: toolbarBox.y >= bubbleBox.y + bubbleBox.height,
+        flushToEnd: Math.abs(bubbleBox.x + bubbleBox.width - (toolbarBox.x + toolbarBox.width)) <= 2,
+        contained: toolbarBox.x >= bubbleBox.x - 2,
       };
     })
-    .toEqual({ beside: true, flush: true, centered: true, notBelow: true });
+    .toEqual({ below: true, flushToEnd: true, contained: true });
 
-  const userSurface = parentRow.getByTestId("message-user-bubble");
   await expect(userSurface).toBeVisible();
   await expect
     .poll(async () => userSurface.evaluate((el) => getComputedStyle(el).backgroundColor))
@@ -231,16 +227,21 @@ test("Bot actions sit below the document, user actions stay beside the bubble, a
     .filter({ hasText: longText.slice(0, 40) })
     .first();
   await expect(longRow).toBeVisible({ timeout: 20_000 });
-  const longRail = await revealHoverRail(longRow);
-  const longFrame = longRow.getByTestId("message-bubble-frame");
+  await revealHoverRail(longRow);
+  const longToolbar = longRow.getByTestId("message-hover-actions");
+  // A long bubble keeps its buttons under it, flush to the bubble's right edge.
   await expect
     .poll(async () => {
-      const railBox = await longRail.boundingBox();
-      const frameBox = await longFrame.boundingBox();
-      if (!railBox || !frameBox) return null;
-      return Math.abs(frameBox.x - (railBox.x + railBox.width));
+      const toolbarBox = await longToolbar.boundingBox();
+      const bubbleBox = await longRow.getByTestId("message-user-bubble").boundingBox();
+      if (!toolbarBox || !bubbleBox) return null;
+      return {
+        below: toolbarBox.y >= bubbleBox.y + bubbleBox.height,
+        rightEdges:
+          Math.abs(bubbleBox.x + bubbleBox.width - (toolbarBox.x + toolbarBox.width)) <= 2,
+      };
     })
-    .toBeLessThan(8);
+    .toEqual({ below: true, rightEdges: true });
   await captureScreenshot(page, testInfo, "message-bubble-wide-desktop");
 
   await revealHoverRail(parentRow);
@@ -257,7 +258,7 @@ test("Bot actions sit below the document, user actions stay beside the bubble, a
 
   await revealHoverRail(parentRow);
   const railBox = await rail.boundingBox();
-  const frameBox = await frame.boundingBox();
+  const frameBox = await parentRow.getByTestId("message-bubble-frame").boundingBox();
   if (!railBox || !frameBox) throw new Error("missing hover toolbar geometry");
   const pad = 16;
   const top = Math.min(railBox.y, frameBox.y);
@@ -312,7 +313,7 @@ test("Bot actions sit below the document, user actions stay beside the bubble, a
   const parentPreview = replyRow.getByTestId("reply-parent-preview");
   await expect(parentPreview).toBeVisible();
   await expect(parentPreview).toContainText(parentText);
-  // The reply line sits above the bubble; the rail centers on the bubble, not the pair.
+  // The reply line sits above the bubble; the rail hangs under the bubble, not the pair.
   const replyRail = await revealHoverRail(replyRow);
   const replyBubble = replyRow.getByTestId("message-user-bubble");
   await expect
@@ -320,9 +321,9 @@ test("Bot actions sit below the document, user actions stay beside the bubble, a
       const railBox = await replyRail.boundingBox();
       const bubbleBox = await replyBubble.boundingBox();
       if (!railBox || !bubbleBox) return null;
-      return Math.abs(railBox.y + railBox.height / 2 - (bubbleBox.y + bubbleBox.height / 2));
+      return railBox.y >= bubbleBox.y + bubbleBox.height;
     })
-    .toBeLessThan(2);
+    .toBe(true);
   await expect(transcript.getByTestId("time-separator").first()).toContainText(/Today/);
   await captureScreenshot(page, testInfo, "message-reply-thread");
 
@@ -339,7 +340,7 @@ test("Bot actions sit below the document, user actions stay beside the bubble, a
   await page.setViewportSize({ width: 1280, height: 812 });
   await expectHeaderAboveHoveredRow(page, testInfo, parentRow);
 });
-test("a message with an attachment centers hover actions on its text bubble", async ({
+test("a message with an attachment keeps hover actions below the message", async ({
   page,
 }, testInfo) => {
   const stamp = Date.now();
@@ -373,15 +374,16 @@ test("a message with an attachment centers hover actions on its text bubble", as
     })
     .toBeGreaterThanOrEqual(6);
   const rail = await revealHoverRail(row);
-  const bubble = row.getByTestId("message-user-bubble");
+  // The attachment sits under the text bubble, so the rail lands under the whole message.
+  const attachment = row.getByRole("button", { name: /notes\.txt/ });
   await expect
     .poll(async () => {
       const railBox = await rail.boundingBox();
-      const bubbleBox = await bubble.boundingBox();
-      if (!railBox || !bubbleBox) return null;
-      return Math.abs(railBox.y + railBox.height / 2 - (bubbleBox.y + bubbleBox.height / 2));
+      const fileBox = await attachment.boundingBox();
+      if (!railBox || !fileBox) return null;
+      return railBox.y >= fileBox.y + fileBox.height;
     })
-    .toBeLessThan(2);
+    .toBe(true);
   await captureScreenshot(page, testInfo, "message-attachment-actions-desktop");
 });
 test.describe("touch message actions", () => {
@@ -414,7 +416,7 @@ test.describe("touch message actions", () => {
     expect(railBox).not.toBeNull();
     expect(railBox!.y).toBeGreaterThanOrEqual(bubbleBox!.y + bubbleBox!.height - 1);
     expect(railBox!.x - bubbleBox!.x).toBeLessThan(8);
-    await expectNoTouchSideGutter(row.getByTestId("message-bubble-frame"));
+    await expectNoSideGutter(row.getByTestId("message-bubble-frame"));
     await captureScreenshot(page, testInfo, "message-actions-touch-row");
     await rail.getByRole("button", { name: "Helpful", exact: true }).tap();
     await expect(rail.getByRole("button", { name: "Helpful", exact: true })).toHaveAttribute(
@@ -431,7 +433,7 @@ test.describe("touch message actions", () => {
     await sendComposerMessage(page, composer, `touch-width-${Date.now()}`);
     const userRow = page.locator("[data-message-id]").filter({ hasText: "touch-width-" }).first();
     await expect(userRow).toBeVisible({ timeout: 20_000 });
-    await expectNoTouchSideGutter(userRow.getByTestId("message-bubble-frame"));
+    await expectNoSideGutter(userRow.getByTestId("message-bubble-frame"));
     await rail.scrollIntoViewIfNeeded();
     await rail.getByRole("button", { name: "Reply", exact: true }).tap();
     await expect(page.getByRole("button", { name: "Cancel reply" })).toBeVisible();

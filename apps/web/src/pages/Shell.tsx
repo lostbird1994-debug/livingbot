@@ -598,6 +598,15 @@ function SpaceShell() {
     : snapshot?.botId === active?.id
       ? snapshot
       : null;
+  // The next chat's messages are a round trip away. Leave the conversation already on screen
+  // until they arrive, so switching reads as one swap instead of blanking the pane and refilling it.
+  const previousSnapshot =
+    activeSnapshot === null &&
+    snapshot !== null &&
+    (inGroup ? snapshot.groupId !== undefined : snapshot.groupId === undefined)
+      ? snapshot
+      : null;
+  const shownSnapshot = activeSnapshot ?? previousSnapshot;
   const currentRuns = activeThreadRuns(activeSnapshot);
   const answerableAskIds = useMemo(() => answerableAskMessageIds(activeSnapshot), [activeSnapshot]);
   const dismissableAskIds = useMemo(
@@ -618,6 +627,14 @@ function SpaceShell() {
   const transcript = useMemo(
     () => foldPeerReplies(activeSnapshot?.messages ?? [], { includePeerReceipts: true }),
     [activeSnapshot?.messages],
+  );
+  // What the transcript paints: its own chat, or the one still on screen while this opens.
+  const shownTranscript = useMemo(
+    () =>
+      activeSnapshot
+        ? transcript
+        : foldPeerReplies(previousSnapshot?.messages ?? [], { includePeerReceipts: true }),
+    [activeSnapshot, transcript, previousSnapshot],
   );
   // The margin column only takes a lane while the chat has turns to list.
   const turnRail = useTurnRailPreference();
@@ -1312,25 +1329,26 @@ function SpaceShell() {
               </div>
             ) : (
               <Transcript
-                key={activeSnapshot?.threadId}
+                key={shownSnapshot?.threadId}
                 scrollRef={thread.messageScroll}
-                threadKey={activeSnapshot?.threadId}
+                threadKey={shownSnapshot?.threadId}
                 spots={thread.scrollSpots.current}
                 scrollRequest={scrollRequest}
                 onScrollRequestHandled={clearScrollRequest}
                 followRequest={composer.sentCount}
                 artifactTarget={transcriptArtifactTarget}
                 markedUnreadMessageId={read.markedUnreadMessageId}
-                transcript={transcript}
+                transcript={shownTranscript}
                 pendingSends={composer.pendingSends}
                 onRetryPendingSend={composer.retryPendingSend}
                 showToolActivity={showToolActivity}
-                olderCursor={activeSnapshot?.olderCursor ?? null}
+                olderCursor={shownSnapshot?.olderCursor ?? null}
                 unreadAfterSeq={read.unreadAfterSeq}
                 loadingOlder={loadingOlder}
                 answerableAskIds={answerableAskIds}
                 dismissableAskIds={dismissableAskIds}
                 running={transcriptRunning}
+                sending={composer.sending}
                 activeRunIds={workingRunIds}
                 userBubble={userBubble}
                 onCallBack={
@@ -1358,12 +1376,13 @@ function SpaceShell() {
                 onOpenComputer={computerControls.onOpenComputer}
                 onOpenImportSetup={openImportSetup}
                 onRetryTurn={inGroup ? undefined : retryTurn}
+                loading={!activeSnapshot}
               />
             )}
           </div>
         </div>
         {active || activeGroup ? (
-          <Activity mode={selectedTask || documentTabs.selected ? "hidden" : "visible"}>
+          <Activity mode={selectedTask ? "hidden" : "visible"}>
             {/* Let messages continue behind the composer's rounded top corners. */}
             <div className="pointer-events-none relative z-30 -mt-7">
               {recordingSkill ? (
@@ -1379,7 +1398,7 @@ function SpaceShell() {
                 }
                 running={composerRunning}
                 disabled={Boolean(recordingSkill)}
-                pendingAttachments={composer.activePendingAttachments}
+                pendingAttachments={composer.composerAttachments}
                 attachmentNotice={composer.attachmentNotice}
                 sendError={sendError}
                 imageConfirmation={composer.imageConfirmation}

@@ -40,6 +40,43 @@ describe("thread message pages", () => {
     expect(stored[0]?.steps?.[0]?.note).toBe("Complete report before the later output.");
   });
 
+  it("returns the verdict this reader already left on a reply", async () => {
+    const rows = [
+      {
+        id: "reply-rated",
+        threadId: "thread",
+        seq: 1,
+        role: "bot",
+        blocks: [{ kind: "text", text: "Done" }],
+        botId: "bot",
+        runId: null,
+        createdAt: new Date(),
+      },
+      {
+        id: "reply-unrated",
+        threadId: "thread",
+        seq: 2,
+        role: "bot",
+        blocks: [{ kind: "text", text: "Also done" }],
+        botId: "bot",
+        runId: null,
+        createdAt: new Date(),
+      },
+    ];
+    const prisma = {
+      message: { findMany: vi.fn().mockResolvedValue(rows), count: vi.fn().mockResolvedValue(0) },
+      messageFeedback: {
+        findMany: vi.fn().mockResolvedValue([{ messageId: "reply-rated", sentiment: "up" }]),
+      },
+    } as unknown as PrismaClient;
+
+    const page = await loadMessagePage(prisma, "thread", undefined, 2, undefined, false, false, "user-1");
+
+    const verdicts = new Map(page.messages.map((message) => [message.id, message.feedback]));
+    expect(verdicts.get("reply-rated")).toBe("up");
+    expect(verdicts.get("reply-unrated")).toBeUndefined();
+  });
+
   it("caches peer-run classification for live events", async () => {
     const findUnique = vi.fn(async () => ({ trigger: "bot_message" }));
     const prisma = { run: { findUnique } } as unknown as PrismaClient;

@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { AgentImportSetupItemSchema } from "./agent-import-setup.js";
 import { botSecretDestinationSchema, LoginFieldLabels } from "./bot-secrets.js";
+import { FeedbackSentimentSchema } from "./feedback.js";
 import { Id, ThinkingLevelSchema } from "./ids.js";
 import { McpTransportSchema } from "./mcp.js";
 
@@ -140,7 +141,6 @@ export const MessageBlock = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("ask"),
     contextAudit: z.literal(true).optional(),
-    healthCheck: z.object({ reportId: Id, botId: Id }).optional(),
     text: z.string(),
     approvalEffectId: Id.optional(),
     /** Resolved by the backend; clients localize the explanation without interpreting tool args. */
@@ -378,6 +378,14 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     size: z.number().int().nonnegative(),
   }),
   z.object({
+    /** A file the bot changed on purpose; the backup is where the old text still lives. */
+    kind: z.literal("file_change"),
+    path: z.string(),
+    backup: z.string().optional(),
+    before: z.string(),
+    after: z.string(),
+  }),
+  z.object({
     kind: z.literal("handoff"),
     fromBotId: Id,
     toBotId: Id,
@@ -538,6 +546,8 @@ export const ThreadMessageSchema = z.object({
   routineName: z.string().optional(),
   /** Set when the message was sent from a live voice call; groups one call's transcript. */
   callId: z.string().optional(),
+  /** The reader's own verdict, so a reply they rated comes back still rated. */
+  feedback: FeedbackSentimentSchema.optional(),
   createdAt: z.string(),
 });
 export type ThreadMessage = z.infer<typeof ThreadMessageSchema>;

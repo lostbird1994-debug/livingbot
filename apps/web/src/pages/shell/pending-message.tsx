@@ -1,22 +1,58 @@
 import { useLingui } from "@lingui/react/macro";
 import { LinkifiedText } from "@livingbot/chat-ui/web";
-import { Button, Spinner } from "@livingbot/ui-web";
+import { Button } from "@livingbot/ui-web";
 import { Paperclip, RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { ImageSize } from "../../lib/image-size";
 import type { PendingSend, PendingSendAttachment } from "../../lib/pending-send";
 import { measureSend } from "../../lib/performance";
-import { MessageImage } from "./message-cards";
 import { ReplyLine } from "./chat-context";
+import { MessageImage } from "./message-cards";
+
+/** The size of a picture whose pixels were read when it was picked. */
+function attachmentSize(attachment: PendingSendAttachment): ImageSize | undefined {
+  return attachment.width && attachment.height
+    ? { width: attachment.width, height: attachment.height }
+    : undefined;
+}
 
 /** The picked file's own thumbnail, so the bubble needs no uploaded copy. */
-function AttachmentThumb({ attachment }: { attachment: PendingSendAttachment }) {
+function PendingImage({
+  attachment,
+  shape,
+}: {
+  attachment: PendingSendAttachment;
+  shape: "thumb" | "tile";
+}) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     const created = URL.createObjectURL(attachment.file);
     setUrl(created);
     return () => URL.revokeObjectURL(created);
   }, [attachment.file]);
-  return <MessageImage src={url} name={attachment.name} inline />;
+  return (
+    <MessageImage
+      src={url}
+      name={attachment.name}
+      shape={shape}
+      size={attachmentSize(attachment)}
+    />
+  );
+}
+
+/** The same picture layout the transcript will show once the send lands. */
+function PendingPictures({ attachments }: { attachments: PendingSendAttachment[] }) {
+  const shown = attachments.slice(0, 4);
+  const first = shown[0];
+  if (!first) return null;
+  if (shown.length === 1) return <PendingImage attachment={first} shape="thumb" />;
+  return (
+    <div className="grid w-[280px] max-w-full grid-cols-2 gap-1.5">
+      {shown.map((attachment) => (
+        <PendingImage key={attachment.id} attachment={attachment} shape="tile" />
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -39,6 +75,10 @@ export function PendingMessage({
   useEffect(() => {
     measureSend("bubble", send.startedAt);
   }, [send.startedAt]);
+  const pictures = send.attachments.filter((attachment) =>
+    attachment.mimeType.startsWith("image/"),
+  );
+  const others = send.attachments.filter((attachment) => !attachment.mimeType.startsWith("image/"));
   return (
     <div className="group/message relative mt-6 md:mt-8">
       <ReplyLine
@@ -61,27 +101,29 @@ export function PendingMessage({
         <div className="relative w-fit min-w-0 max-w-[min(84%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(84%,39rem)]">
           <div
             data-testid="pending-message-bubble"
-            className="max-w-full whitespace-pre-wrap wrap-anywhere rounded-[20px] rk-bubble-user px-[18px] py-3 text-body1 text-chat-user-foreground"
+            className={`max-w-full text-chat-user-foreground${
+              send.text
+                ? " whitespace-pre-wrap wrap-anywhere rounded-[20px] rk-bubble-user px-[18px] py-3 text-body1"
+                : ""
+            }`}
             dir="auto"
           >
-            {send.attachments.map((attachment) =>
-              attachment.mimeType.startsWith("image/") ? (
-                <AttachmentThumb key={attachment.id} attachment={attachment} />
-              ) : (
-                <span
-                  key={attachment.id}
-                  className="me-2 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-foreground/15 bg-background/60 px-2 py-1 align-middle text-sm text-foreground"
-                >
-                  <Paperclip className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span className="truncate">{attachment.name}</span>
-                </span>
-              ),
-            )}
+            {pictures.length ? (
+              <div className={send.text ? "mb-2" : ""}>
+                <PendingPictures attachments={pictures} />
+              </div>
+            ) : null}
+            {others.map((attachment) => (
+              <span
+                key={attachment.id}
+                className="me-2 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-foreground/15 bg-background/60 px-2 py-1 align-middle text-sm text-foreground"
+              >
+                <Paperclip className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="truncate">{attachment.name}</span>
+              </span>
+            ))}
             {send.text ? <LinkifiedText>{send.text}</LinkifiedText> : null}
           </div>
-          {send.status === "sending" ? (
-            <Spinner className="absolute -start-6 bottom-3 size-3.5 text-muted-foreground" />
-          ) : null}
         </div>
       </div>
       {send.status === "failed" ? (

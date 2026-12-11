@@ -7,6 +7,7 @@ import { applyCronResultPatches } from "../../../scripts/patch-openclaw-cron-res
 import { applySilentSkillNoticePatch } from "../../../scripts/openclaw-silent-skill-notice.mjs";
 import { applyModelBudgetPatches } from "../../../scripts/openclaw-model-budget-patches.mjs";
 import { applyMemoryCorpusPatches } from "../../../scripts/openclaw-memory-corpus-patches.mjs";
+import { applyPromptSectionPatches } from "../../../scripts/openclaw-prompt-sections-patches.mjs";
 import { pruneLocalReleases } from "../../../scripts/prune-local-releases.mjs";
 
 // Fresh staging only: repeated packaging never removes or replaces a previous build.
@@ -56,9 +57,11 @@ await mkdir(join(runtime, "packages/contracts/src"), { recursive: true });
 for (const name of ["model-defaults.ts", "model-headers.ts", "widget-code.ts"]) {
   await cp(join(root, "packages/contracts/src", name), join(runtime, "packages/contracts/src", name));
 }
-// Turn names are written the same way in both products; this file imports nothing of its own.
+// Written the same way in both products; each of these files import nothing of their own.
 await mkdir(join(runtime, "packages/core/src"), { recursive: true });
-await cp(join(root, "packages/core/src/turn-title.ts"), join(runtime, "packages/core/src/turn-title.ts"));
+for (const name of ["turn-title.ts", "local-file-reference.ts"]) {
+  await cp(join(root, "packages/core/src", name), join(runtime, "packages/core/src", name));
+}
 await cp(join(root, "packages/kernel-runtime/native-plugin"), join(runtime, "packages/kernel-runtime/native-plugin"), {
   recursive: true, filter: (path) => !/\.test\.[cm]?js$/.test(path),
 });
@@ -95,11 +98,15 @@ await applyCronResultPatches(join(runtime, "node_modules/openclaw"), join(stage,
 await applySilentSkillNoticePatch(join(runtime, "node_modules/openclaw"), join(stage, "kernel-patch-backups"));
 await applyModelBudgetPatches(join(runtime, "node_modules/openclaw"), join(stage, "kernel-patch-backups"));
 await applyMemoryCorpusPatches(join(runtime, "node_modules/openclaw"), join(stage, "kernel-patch-backups"));
+// Our prompt body replaces the kernel's static one; only dynamic segments survive.
+await applyPromptSectionPatches(join(runtime, "node_modules/openclaw"), join(stage, "kernel-patch-backups"));
 // The selected product frontend (the upgraded 1.0 shell), not the replacement UI.
 await cp(join(root, "apps/web/dist"), join(resources, "web"), { recursive: true,
   filter: (path) => !path.endsWith(".map") });
 await cp(join(root, "apps/workbench-desktop/src/main.cjs"), join(resources, "app/main.cjs"));
 await cp(join(root, "apps/workbench-desktop/src/preload.cjs"), join(resources, "app/preload.cjs"));
+await cp(join(root, "apps/workbench-desktop/src/renderer-diagnostics.cjs"),
+  join(resources, "app/renderer-diagnostics.cjs"));
 await cp(join(root, "apps/workbench-desktop/src/notifications.cjs"), join(resources, "app/notifications.cjs"));
 await cp(join(root, "apps/workbench-desktop/src/system-speech.cjs"), join(resources, "app/system-speech.cjs"));
 await writeFile(join(resources, "app/package.json"), JSON.stringify({

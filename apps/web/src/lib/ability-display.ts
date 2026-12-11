@@ -82,8 +82,6 @@ const skills: Readonly<Record<string, DisplayCopy>> = {
   // Our own methods already carry reviewed Chinese descriptions in their manifests,
   // so only the name needs copy here.
   "livingbot-diagrams": ["交互图解"],
-  "livingbot-documents": ["文档处理"],
-  "livingbot-tables": ["表格处理"],
   "zh-humanizer": ["中文去 AI 味"],
   "browser-automation": ["浏览器自动化", "操作网页并处理多步交互和页面状态恢复"],
 };
@@ -178,7 +176,7 @@ const tools: Readonly<Record<string, DisplayCopy>> = {
   widget_guidelines: ["可视化规范", "取回绘制图示前的样式与布局规范"],
   livingbot_admin: ["伙伴管理", "查看和管理伙伴的指令、记忆与设置"],
   livingbot_configure_credentials: ["配置账号凭据", "在对话框里完成能力所需的账号登录与凭据"],
-  livingbot_health_check: ["伙伴体检", "检查伙伴的上下文、记忆与技能是否一致"],
+  livingbot_health_check: ["伙伴体检", "检查上下文、记忆与技能，改好文件并留备份"],
   livingbot_revise_document: ["精确修订文档", "按唯一文本锚点精确修改文档并交付新版本"],
   livingbot_scratchpad: ["草稿本", "读写本次任务共用的临时草稿"],
   livingbot_sign_in_connection: ["账号登录入口", "为连接能力发起账号登录"],

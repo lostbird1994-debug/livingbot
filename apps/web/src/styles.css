@@ -145,7 +145,9 @@
   opacity: 1;
 }
 @media (hover: none) {
-  .panorama-bot-menu { opacity: 1; }
+  .panorama-bot-menu {
+    opacity: 1;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .panorama-bot .panorama-bot-photo {
@@ -153,7 +155,9 @@
     transition: none;
   }
   .panorama-bot-open:hover .panorama-bot-photo,
-  .panorama-bot-open:active .panorama-bot-photo { transform: none; }
+  .panorama-bot-open:active .panorama-bot-photo {
+    transform: none;
+  }
 }
 
 html,
@@ -173,6 +177,17 @@ body,
 #root {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
+}
+
+/* The desktop alert window floats one card over the desktop, so the page behind it stays empty. */
+html[data-notice],
+html[data-notice] body,
+html[data-notice] #root {
+  background: transparent;
+}
+html[data-notice],
+html[data-notice] #root {
+  padding: 0;
 }
 
 /* Switching spaces in place (lib/space-switch.ts): the sidebar holds still while the
@@ -569,6 +584,39 @@ body,
   }
   50% {
     opacity: 0.3;
+  }
+}
+
+/* The reply that has not started yet says nothing: three marks rise in turn instead. */
+.pending-reply-dots > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: pending-reply-dot 1.2s ease-in-out infinite;
+}
+.pending-reply-dots > span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.pending-reply-dots > span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes pending-reply-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pending-reply-dots > span {
+    animation: none;
+    opacity: 0.45;
   }
 }
 

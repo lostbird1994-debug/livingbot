@@ -95,6 +95,8 @@ export type ColorTokens = {
   /** Solid destructive fill (Hang up, a filled Delete); its text is `destructiveForeground`. */
   destructiveFill: string;
   destructiveForeground: string;
+  /** A thumbs-up reads red in this product's market; a withdrawn verdict never uses it. */
+  like: string;
   border: string;
   input: string;
   ring: string;
@@ -159,6 +161,7 @@ export const darkTokens = {
   destructive: "#FF9592",
   destructiveFill: "#E5484D",
   destructiveForeground: "#FFFFFF",
+  like: "#FF6463",
   border: "#FCFCFC14",
   input: "#54545899",
   ring: "#3B82F6",
@@ -212,6 +215,7 @@ export const lightTokens = {
   destructive: "#CE2C31",
   destructiveFill: "#E5484D",
   destructiveForeground: "#FFFFFF",
+  like: "#CE2C31",
   border: "#14141414",
   input: "#3C3C434A",
   ring: "#6C6C70",
@@ -405,6 +409,7 @@ export const webIndigoTokens: WebColorTokens = {
   destructive: "#EEB2AE",
   destructiveFill: "#E3827B",
   destructiveForeground: "#FFFFFF",
+  like: "#E3827B",
   border: "#F2ECE61F",
   input: "#F2ECE63D",
   ring: "#EDB79C",
@@ -453,6 +458,7 @@ export const webMalachiteTokens: WebColorTokens = {
   destructive: "#F5D1CE",
   destructiveFill: "#EA9F9A",
   destructiveForeground: "#FFFFFF",
+  like: "#EA9F9A",
   border: "#FFFFFF1F",
   input: "#FFFFFF3D",
   ring: "#F9D2E4",
@@ -501,6 +507,7 @@ export const webDaiTokens: WebColorTokens = {
   destructive: "#EEB2AE",
   destructiveFill: "#E3827B",
   destructiveForeground: "#FFFFFF",
+  like: "#E3827B",
   border: "#F2ECE61F",
   input: "#F2ECE63D",
   ring: "#E4C6D0",

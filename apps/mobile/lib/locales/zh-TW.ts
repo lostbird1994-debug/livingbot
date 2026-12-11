@@ -2,7 +2,6 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   Download: "下載",
   Enabled: "已啟用",
   Expand: "展開",
-  "Finished, no update": "已完成，無新訊息",
   "System task": "系統",
   "Test run": "測試執行",
   "Running…": "執行中…",

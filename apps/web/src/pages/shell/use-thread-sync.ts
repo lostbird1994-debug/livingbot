@@ -22,7 +22,12 @@ import {
   webLogoAvatarActivity,
 } from "../../lib/logo-avatar-activity.js";
 import { localConnected, localThreadEventMatches, openLocalThreadEvents } from "../../lib/local-workbench";
-import { markOnce } from "../../lib/performance";
+import {
+  beginThreadSwitch,
+  markOnce,
+  markThreadSwitch,
+  recordTranscriptRestore,
+} from "../../lib/performance";
 import type { SpaceQueries } from "../../lib/query";
 import { queryClient } from "../../lib/query";
 import type { createSpaceRpc } from "../../lib/rpc";
@@ -153,7 +158,17 @@ export function useThreadSync({
         transcriptCanSnapAfterFrame(element, queuedElement, queuedScrollTop) &&
         transcriptIsNearEnd(element)
       ) {
+        const from = element.scrollTop;
         element.scrollTop = element.scrollHeight;
+        recordTranscriptRestore({
+          phase: "follow",
+          found: true,
+          from,
+          wanted: element.scrollHeight,
+          to: element.scrollTop,
+          height: element.scrollHeight,
+          viewport: element.clientHeight,
+        });
       }
     });
   }
@@ -162,9 +177,11 @@ export function useThreadSync({
     const scrollElement = messageScroll.current;
     const stickToEnd = !scrollElement || transcriptIsNearEnd(scrollElement);
     markOnce("rk:renderer:thread-request-start");
+    markThreadSwitch("request");
     const request = ++groupRefreshEpoch.current;
     const snap = await rpc.threads.get({ groupId: id }, signal ? { signal } : undefined);
     markOnce("rk:renderer:thread-response");
+    markThreadSwitch("response");
     if (activeGroupId.current !== id || request !== groupRefreshEpoch.current) return snap;
     const reconciled = reconcileRefreshedThread(
       snapshotRef.current,
@@ -174,6 +191,7 @@ export function useThreadSync({
     );
     webLogoAvatarActivity.reconcile(snap);
     commitSnapshot(reconciled.snapshot);
+    markThreadSwitch("merge");
     if (!computerOpenRef.current) commitComputer(null);
     setRoutines([]);
     setRoutinesBotId(null);
@@ -192,12 +210,14 @@ export function useThreadSync({
     const scrollElement = messageScroll.current;
     const stickToEnd = !scrollElement || transcriptIsNearEnd(scrollElement);
     markOnce("rk:renderer:thread-request-start");
+    markThreadSwitch("request");
     const epoch = historyEpoch.current;
     const request = ++threadRefreshEpoch.current;
     // Apply threads.get as soon as it returns so stop/takeover status is not held behind
     // routines/skills/screen fetches (progress can advance the cursor meanwhile).
     const snap = await rpc.threads.get({ botId: id }, signal ? { signal } : undefined);
     markOnce("rk:renderer:thread-response");
+    markThreadSwitch("response");
     if (
       activeBotId.current !== id ||
       epoch !== historyEpoch.current ||
@@ -213,6 +233,7 @@ export function useThreadSync({
     );
     webLogoAvatarActivity.reconcile(snap);
     commitSnapshot(reconciled.snapshot);
+    markThreadSwitch("merge");
     commitComputer(reconciled.computer);
     cacheComputerFor(id, { computer: reconciled.computer });
     if (
@@ -395,6 +416,7 @@ export function useThreadSync({
 
   useEffect(() => {
     if (!active) return;
+    beginThreadSwitch(active.id);
     const pendingJump = searchParamsRef.current.get("m");
     if (!pendingJump) {
       pinnedAroundRef.current = null;
@@ -407,7 +429,10 @@ export function useThreadSync({
       ? undefined
       : (queryClient.getQueryData(threadKey) ??
         (seed?.thread?.botId === active.id ? seed.thread : undefined));
-    if (cachedThread && snapshotRef.current?.botId !== active.id) commitSnapshot(cachedThread);
+    if (cachedThread && snapshotRef.current?.botId !== active.id) {
+      commitSnapshot(cachedThread);
+      markThreadSwitch("cached");
+    }
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
     const snapshotRefresh = createRefreshCoalescer(() => refreshThread(active.id));
     const abort = new AbortController();
@@ -508,6 +533,7 @@ export function useThreadSync({
 
   useEffect(() => {
     if (!groupId || !activeGroup) return;
+    beginThreadSwitch(groupId);
     const pendingJump = searchParamsRef.current.get("m");
     if (!pendingJump) {
       pinnedAroundRef.current = null;
@@ -516,7 +542,10 @@ export function useThreadSync({
     historyEpoch.current += 1;
     const threadKey = cachedThreadKey({ groupId });
     const cachedThread = pendingJump ? undefined : queryClient.getQueryData(threadKey);
-    if (cachedThread && snapshotRef.current?.groupId !== groupId) commitSnapshot(cachedThread);
+    if (cachedThread && snapshotRef.current?.groupId !== groupId) {
+      commitSnapshot(cachedThread);
+      markThreadSwitch("cached");
+    }
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
     const snapshotRefresh = createRefreshCoalescer(() => refreshGroupThread(groupId));
     const abort = new AbortController();

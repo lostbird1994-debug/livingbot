@@ -86,11 +86,13 @@ function RunRow({ run }: { run: RoutineRun }) {
       <time dateTime={at} title={new Date(at).toLocaleString(locale)} className="text-foreground">
         {formatRoutineRunAt(run, locale)}
       </time>
+      {/*
+        A completed run with nothing to open says nothing beyond its time. The row cannot know
+        whether the Bot wrote files with no message, so claiming "no update" would be a guess.
+      */}
       {run.status !== "completed" ? (
         <span className={`ml-auto ${statusTone(run.status)}`}>{statusLabel(run.status)}</span>
-      ) : chatTo ? null : (
-        <span className="ml-auto">{t`Finished, no update`}</span>
-      )}
+      ) : null}
       {chatTo ? (
         <ChevronRight
           aria-hidden

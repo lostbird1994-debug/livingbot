@@ -44,6 +44,7 @@ import type { ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { ChatBackgroundSection } from "../../components/ChatBackgroundSettings";
 import { ErrorBoundary, SectionLoadFailed } from "../../components/ErrorBoundary";
+import { InheritanceBadge } from "../../components/InheritanceBadge";
 import { InstructionSettings } from "../../components/InstructionSettings";
 import { BotVoiceSettings } from "../../components/voice/BotVoiceSettings";
 import { botProfilePatch } from "../../lib/bot-profile-patch";
@@ -52,7 +53,6 @@ import { thinkingLevelLabel } from "../../lib/model-catalog";
 import { lazyComponent } from "../../lib/preload-recovery";
 import { useSpaceQueries } from "../../lib/query";
 import { errorText } from "../../lib/user-error";
-import { NativeAdvancedSettings } from "../NativeSystemSettings";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BiliWhaleSection } from "./bili-whale-panel";
 import { ChatModelPicker } from "./chat-model-picker";
@@ -609,7 +609,10 @@ export function BotSettings({
 
   const modelSection = localConnected() ? (
     <SettingsGroup label={t`Model`} plain>
-      <p className="text-sm text-muted-foreground">使用全局模型与思考设置。</p>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <InheritanceBadge own={false} inheritedLabel="跟随全局" />
+        <span className="text-muted-foreground">这个 Bot 没有单独选择模型。</span>
+      </div>
       {onOpenConnections && (
         <Button variant="outline" onClick={onOpenConnections}>
           修改全局模型
@@ -1008,8 +1011,9 @@ export function BotSettings({
             </div>
           ) : null}
         </TabsContent>
+        {/* The skills surface pads itself: its drill-down header has to sit flush. */}
         {localConnected() && tab === "skills" && (
-          <TabsContent value="skills" className="pt-4">
+          <TabsContent value="skills">
             <ExclusiveSkills key={bot.id} botId={bot.id} />
           </TabsContent>
         )}
@@ -1057,9 +1061,6 @@ export function BotSettings({
             {permissionsSection}
             {appearanceSection}
             {dataSection}
-            {localConnected() && tab === "settings" && (
-              <NativeAdvancedSettings key={bot.id} botId={bot.id} />
-            )}
           </div>
           {saveButton}
         </TabsContent>

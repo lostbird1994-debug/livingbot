@@ -81,22 +81,26 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
     }
   }
 
-  async function openOnThisMac(action: "open" | "reveal") {
+  /**
+   * `source` is the file the reply named; `attachment` is the copy this turn wrote. A click on
+   * the card means "this turn's version", but the menu means "that file", so the two answer
+   * with different targets and neither is silently the other.
+   */
+  async function openOnThisMac(action: "open" | "reveal", version: "source" | "attachment" = "source") {
     if (fileBusy) return;
     setFileBusy(true);
     setFileError("");
     try {
-      await rpc.artifacts.fileAction({
-        artifactId: props.artifactId,
-        action,
-        ...(props.preferPreview && action === "open" ? { version: "attachment" as const } : {}),
-      });
+      await rpc.artifacts.fileAction({ artifactId: props.artifactId, action, version });
     } catch (error) {
       setFileError(errorText(error));
     } finally {
       setFileBusy(false);
     }
   }
+
+  // History replays what that turn produced, so its click opens the copy it stored.
+  const fromHistory = props.preferPreview === true ? ("attachment" as const) : ("source" as const);
 
   if (props.compact)
     return (
@@ -109,22 +113,23 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
           wrapName={props.wrapName}
           onOpen={async () => {
             // The setting decides whether a click previews here or hands the file to the system.
-            if (getFileOpenMode() === "system") await openOnThisMac("open");
+            if (getFileOpenMode() === "system") await openOnThisMac("open", fromHistory);
             else if (
               previewable &&
               (props.preferPreview || isMarkdownFile(fileName, props.mimeType))
             )
               preview();
-            else await openOnThisMac("open");
+            else await openOnThisMac("open", fromHistory);
           }}
-          onReveal={props.sourceAvailable === false ? undefined : () => openOnThisMac("reveal")}
+          onOpenFile={() => openOnThisMac("open", "source")}
+          onReveal={props.sourceAvailable === false ? undefined : () => openOnThisMac("reveal", "source")}
           onCopy={async () => {
             const { sourcePath } = await rpc.artifacts.fileInfo({
               artifactId: props.artifactId,
             });
             if (!sourcePath) throw new Error("这个文件没有本机路径，可改用「下载」保存");
             await copyText(sourcePath);
-            toast.success("已复制路径");
+            toast.success("已复制文件路径");
           }}
           onDownload={startDownload}
           error={fileError || downloadError || undefined}
@@ -162,7 +167,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
             <button
               type="button"
               disabled={fileBusy}
-              onClick={() => void openOnThisMac("open")}
+              onClick={() => void openOnThisMac("open", fromHistory)}
               title={fileName}
               className="max-w-full break-all text-left text-link underline underline-offset-2 hover:no-underline disabled:opacity-60"
             >

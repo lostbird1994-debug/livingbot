@@ -110,7 +110,7 @@ it.each([undefined, 1, 8])(
       latest.onAttachmentPick(files);
     });
     const limit = maxAttachmentsPerMessage ?? 4;
-    expect(latest.activePendingAttachments).toHaveLength(limit);
+    expect(latest.composerAttachments).toHaveLength(limit);
     expect(latest.attachmentNotice).toContain(`max ${limit} attachments`);
   },
 );
@@ -156,7 +156,7 @@ it("keeps an attachment added while a send is in flight", async () => {
   expect(rpc.threads.send).toHaveBeenCalledWith(
     expect.objectContaining({ artifactIds: ["artifact-a.txt"] }),
   );
-  expect(latest.activePendingAttachments.map((pending) => pending.file)).toEqual([fileB]);
+  expect(latest.composerAttachments.map((pending) => pending.file)).toEqual([fileB]);
 });
 
 const digest = { kind: "routine" as const, id: "routine-1", name: "digest" };
@@ -507,6 +507,57 @@ it("gives the composer's files up when the failed message stays in the transcrip
   // The bubble holds the file now; the composer is free for the next message.
   expect(latest.activePendingAttachments).toEqual([]);
   expect(latest.pendingSends).toHaveLength(1);
+});
+
+it("hands a picked file to the bubble as the send starts", async () => {
+  Object.defineProperty(URL, "createObjectURL", { value: () => "blob:photo", configurable: true });
+  Object.defineProperty(URL, "revokeObjectURL", { value: () => undefined, configurable: true });
+  const photo = new File(["png"], "photo.png", { type: "image/png" });
+  let finishUpload!: () => void;
+  rpc.artifacts.create.mockReturnValue(
+    new Promise((resolve) => {
+      finishUpload = () => resolve({ id: "artifact-photo" });
+    }),
+  );
+  rpc.threads.send.mockResolvedValue({
+    runId: "run-1",
+    taskId: "task-1",
+    messageId: "input:nonce-1",
+  });
+  act(() => void latest.onAttachmentPick([photo]));
+
+  let sent!: Promise<boolean>;
+  act(() => {
+    sent = latest.sendMessage("look", [], "nonce-1");
+  });
+  await flush();
+
+  // While the upload is still running the file is in the bubble and nowhere else, so it never
+  // shows in two places at once.
+  expect(latest.pendingSends[0]?.attachments).toHaveLength(1);
+  expect(latest.composerAttachments).toEqual([]);
+
+  await act(async () => {
+    finishUpload();
+    await sent;
+  });
+});
+
+it("puts the file back with a draft that comes back", async () => {
+  const photo = new File(["a"], "a.txt", { type: "text/plain" });
+  rpc.artifacts.create.mockResolvedValue({ id: "artifact-a.txt" });
+  act(() => void latest.onAttachmentPick([photo]));
+  rpc.threads.send.mockRejectedValue(new Error("offline"));
+  let sent!: Promise<boolean>;
+  act(() => {
+    sent = latest.sendMessage("keep me", [], "nonce-1");
+  });
+  await act(async () => void (await sent));
+  expect(latest.composerAttachments).toEqual([]);
+
+  act(() => latest.settleSendOutcome("nonce-1", "restored"));
+  expect(latest.pendingSends).toEqual([]);
+  expect(latest.composerAttachments.map((pending) => pending.file)).toEqual([photo]);
 });
 
 it("retries a failed message under its own nonce, reusing what already uploaded", async () => {

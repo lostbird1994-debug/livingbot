@@ -636,6 +636,10 @@ export function botsRoutes(ctx: RouterContext) {
               group.thread!.id,
               undefined,
               THREAD_MESSAGE_PAGE_SIZE,
+              undefined,
+              false,
+              false,
+              context.actor.userId,
             )
           ).messages,
         };

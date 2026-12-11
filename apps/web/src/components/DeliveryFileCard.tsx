@@ -22,6 +22,7 @@ export function DeliveryFileCard({
   error: externalError,
   disabled,
   onOpen,
+  onOpenFile,
   onReveal,
   onCopy,
   onDownload,
@@ -35,6 +36,8 @@ export function DeliveryFileCard({
   error?: string;
   disabled?: boolean;
   onOpen(): Promise<void>;
+  /** The file itself, when the card's own click means something narrower, such as a turn's copy. */
+  onOpenFile?: () => Promise<void>;
   onReveal?: () => Promise<void>;
   onCopy?: () => Promise<void>;
   onDownload?: () => Promise<void>;
@@ -57,7 +60,7 @@ export function DeliveryFileCard({
   const bytes = parts ? `${parts.amount} ${parts.unit}` : status;
   return (
     <div
-      className="min-w-0 rounded-2xl border border-border/60 bg-muted/60 p-3"
+      className="min-w-0 rounded-2xl border border-border/60 bg-muted/60 p-3 transition-colors hover:border-foreground/20 hover:bg-muted"
       data-testid="delivery-file-card"
     >
       <div className="flex min-w-0 items-center gap-3">
@@ -95,17 +98,17 @@ export function DeliveryFileCard({
             {onReveal ? (
               <DropdownMenuItem onClick={() => void run(onReveal)}>
                 <FolderOpen />
-                打开源文件夹
+                在 Finder 中显示
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem onClick={() => void run(onOpen)}>
+            <DropdownMenuItem onClick={() => void run(onOpenFile ?? onOpen)}>
               <ExternalLink />
               在默认应用打开
             </DropdownMenuItem>
             {onCopy ? (
               <DropdownMenuItem onClick={() => void run(onCopy)}>
                 <Copy />
-                复制路径
+                复制文件路径
               </DropdownMenuItem>
             ) : null}
             {onDownload ? (

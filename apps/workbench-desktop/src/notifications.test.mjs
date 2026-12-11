@@ -7,73 +7,193 @@ import { watchResultNotifications } from "./result-events.mjs";
 
 const { resultNotifications } = createRequire(import.meta.url)("./notifications.cjs");
 
-function fixture() {
-  const created = [];
-  const actions = [];
-  let focused = false;
-  let supported = true;
-  class Notification extends EventEmitter {
-    static isSupported() { return supported; }
-    constructor(options) { super(); this.options = options; created.push(this); }
-    show() { actions.push("notify"); }
-    close() { actions.push("close"); this.emit("close"); }
+const WORK_AREA = { x: 0, y: 0, width: 1440, height: 875 };
+const ORIGIN = "http://127.0.0.1:4321";
+const TOAST_WIDTH = 392;
+const TOAST_HEIGHT = 88;
+
+class FakeContents extends EventEmitter {
+  setWindowOpenHandler() {}
+  send(channel, payload) {
+    this.last = { channel, payload };
+    this.emit(channel, {}, payload);
   }
-  const window = {
-    isDestroyed: () => false, isFocused: () => focused, isMinimized: () => true,
-    restore: () => actions.push("restore"), show: () => actions.push("show"),
-    focus: () => actions.push("focus"),
-  };
-  const controller = resultNotifications({
-    Notification, getWindow: () => window, openResult: (id) => actions.push(id),
-  });
-  return { controller, created, actions, focus: (value) => { focused = value; },
-    support: (value) => { supported = value; } };
 }
 
-test("committed result produces one desktop alert and its click opens the exact report", () => {
+class FakeWindow extends EventEmitter {
+  constructor(options) {
+    super();
+    this.options = options;
+    this.webContents = new FakeContents();
+    this.bounds = undefined;
+    this.shown = false;
+    this.destroyed = false;
+  }
+  setAlwaysOnTop() {}
+  setVisibleOnAllWorkspaces() {}
+  setBounds(bounds) {
+    this.bounds = bounds;
+  }
+  isDestroyed() {
+    return this.destroyed;
+  }
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.emit("closed");
+  }
+  showInactive() {
+    this.shown = true;
+  }
+  loadURL(url) {
+    this.url = url;
+    this.webContents.emit("did-finish-load");
+    return Promise.resolve();
+  }
+}
+
+function fixture() {
+  const actions = [];
+  const toasts = [];
+  let focused = false;
+  const main = {
+    isDestroyed: () => false,
+    isFocused: () => focused,
+    isMinimized: () => true,
+    getBounds: () => ({ x: 0, y: 0, width: 1280, height: 860 }),
+    restore: () => actions.push("restore"),
+    show: () => actions.push("show"),
+    focus: () => actions.push("focus"),
+    webContents: { send: (_channel, id) => actions.push(id) },
+  };
+  const handlers = new Map();
+  const controller = resultNotifications({
+    BrowserWindow: class extends FakeWindow {
+      constructor(options) {
+        super(options);
+        toasts.push(this);
+      }
+    },
+    ipcMain: { on: (channel, handler) => handlers.set(channel, handler) },
+    screen: {
+      getPrimaryDisplay: () => ({ workArea: WORK_AREA }),
+      getDisplayMatching: () => ({ workArea: WORK_AREA }),
+    },
+    getWindow: () => main,
+    getOrigin: () => ORIGIN,
+    openResult: (id) => main.webContents.send("livingbot:open-result", id),
+  });
+  return {
+    controller,
+    toasts,
+    actions,
+    handlers,
+    focus: (value) => {
+      focused = value;
+    },
+  };
+}
+
+function liveBounds(desktop) {
+  return desktop.toasts.filter((toast) => !toast.destroyed).map((toast) => toast.bounds);
+}
+
+test("a committed result wears its Bot in an alert window that opens the exact report", () => {
   const store = new WorkbenchStore(":memory:");
-  const native = fixture();
+  const desktop = fixture();
   const notice = {
-    id: "result-moss", taskId: "task-moss", runId: "run-moss", botId: "moss",
-    conversationId: "private-moss", messageId: "message-moss",
-    outcome: "completed", createdAt: 1,
+    id: "result-moss",
+    taskId: "task-moss",
+    runId: "run-moss",
+    botId: "moss",
+    conversationId: "private-moss",
+    messageId: "message-moss",
+    outcome: "completed",
+    createdAt: 1,
   };
   // Existing history is visible in-app, without an alert on startup.
   store.put("notifications", { ...notice, id: "old-result" });
-  store.put("bots", { id: "moss", name: "Moss" });
-  const detach = watchResultNotifications(store, (result) => native.controller.receive(result));
+  store.put("bots", {
+    id: "moss",
+    name: "Moss",
+    color: "data:image/webp;base64,AAAA",
+    avatarSet: "organic",
+  });
+  const detach = watchResultNotifications(store, (result) => desktop.controller.receive(result));
   try {
     store.put("notifications", notice);
     store.put("notifications", notice);
-    store.put("notifications", { ...notice, readAt: 2 });
-    assert.equal(native.created.length, 1);
-    assert.deepEqual(native.created[0].options, { title: "LivingBot 2", body: "Moss：工作已完成" });
-    native.created[0].emit("click");
-    assert.deepEqual(native.actions, ["notify", "restore", "show", "focus", "result-moss"]);
-    native.controller.close();
-    assert.equal(native.actions.at(-1), "close");
+    assert.equal(desktop.toasts.length, 1);
+    const [toast] = desktop.toasts;
+    assert.equal(toast.url, `${ORIGIN}/?notice=1`);
+    assert.equal(toast.options.transparent, true);
+    assert.equal(toast.options.webPreferences.preload.endsWith("notice-preload.cjs"), true);
+    assert.equal(toast.shown, true);
+    assert.deepEqual(toast.bounds, {
+      x: WORK_AREA.width - TOAST_WIDTH - 6,
+      y: 6,
+      width: TOAST_WIDTH,
+      height: TOAST_HEIGHT,
+    });
+    assert.equal(toast.webContents.last.channel, "notice:show");
+    assert.deepEqual(toast.webContents.last.payload, {
+      name: "Moss",
+      outcome: "completed",
+      identity: "moss",
+      color: "data:image/webp;base64,AAAA",
+      avatarSet: "organic",
+    });
+    desktop.handlers.get("notice:open")({ sender: toast.webContents });
+    assert.deepEqual(desktop.actions, ["restore", "show", "focus", "result-moss"]);
+    assert.equal(toast.destroyed, true);
+  } finally {
     detach();
-    store.put("notifications", { ...notice, id: "detached-result" });
-    assert.equal(native.created.length, 1);
-  } finally { detach(); store.close(); }
+    store.close();
+  }
 });
 
-test("focused application and unsupported native notifications retain in-app delivery only", () => {
-  const native = fixture();
-  native.focus(true);
-  native.controller.receive({ id: "focused", name: "Moss", outcome: "completed" });
-  native.focus(false);
-  native.controller.receive({ id: "focused", name: "Moss", outcome: "completed" });
-  native.support(false);
-  native.controller.receive({ id: "unsupported", name: "Moss", outcome: "completed" });
-  assert.equal(native.created.length, 0);
+test("a focused application and a repeated result never alert", () => {
+  const desktop = fixture();
+  desktop.focus(true);
+  desktop.controller.receive({ id: "focused", name: "Moss", outcome: "completed" });
+  desktop.focus(false);
+  desktop.controller.receive({ id: "focused", name: "Moss", outcome: "completed" });
+  desktop.controller.receive({ id: "focused", name: "Moss", outcome: "completed" });
+  assert.equal(desktop.toasts.length, 0);
 });
 
-test("failed work has a distinct alert and native failure releases its notification", () => {
-  const native = fixture();
-  native.controller.receive({ id: "failed", name: "Fern", outcome: "failed" });
-  assert.equal(native.created[0].options.body, "Fern：工作未完成");
-  native.created[0].emit("failed", {}, "Notifications unavailable");
-  native.controller.close();
-  assert.deepEqual(native.actions, ["notify"]);
+test("alerts stack from the top corner, leave on request and stay bounded", () => {
+  const desktop = fixture();
+  for (const id of ["one", "two", "three", "four", "five"]) {
+    desktop.controller.receive({
+      id,
+      name: "Fern",
+      outcome: "failed",
+      identity: "fern",
+      color: "",
+    });
+  }
+  assert.deepEqual(
+    liveBounds(desktop).map((bounds) => bounds.y),
+    [6, 100, 194, 288],
+  );
+  assert.deepEqual(liveBounds(desktop)[0], {
+    x: WORK_AREA.width - TOAST_WIDTH - 6,
+    y: 6,
+    width: TOAST_WIDTH,
+    height: TOAST_HEIGHT,
+  });
+  const oldest = desktop.toasts[0];
+  desktop.handlers.get("notice:dismiss")({ sender: desktop.toasts[1].webContents });
+  assert.equal(desktop.toasts[1].destroyed, true);
+  assert.deepEqual(
+    liveBounds(desktop).map((bounds) => bounds.y),
+    [6, 100, 194],
+  );
+  desktop.controller.close();
+  assert.equal(oldest.destroyed, true);
+  assert.equal(
+    desktop.toasts.every((toast) => toast.destroyed),
+    true,
+  );
 });

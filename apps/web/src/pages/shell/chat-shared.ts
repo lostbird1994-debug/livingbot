@@ -7,6 +7,9 @@ export type PendingAttachment = {
   threadKey: string;
   file: File;
   previewUrl?: string;
+  /** Read once when the picture is picked, so its bubble is right on the first frame. */
+  width?: number;
+  height?: number;
 };
 
 /** Identity colour for bots the roster no longer knows about. */

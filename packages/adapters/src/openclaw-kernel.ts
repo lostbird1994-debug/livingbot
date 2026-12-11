@@ -276,7 +276,7 @@ export class OpenClawAgentRuntime implements AgentRuntime {
         const fileDeliveryInstruction = collaboration?.tools.some(
           (tool) => tool.name === "attach_file",
         )
-          ? "\n\nWhen you create or update a user-requested deliverable in the workspace, attach the final file with attach_file before your final reply. Do not treat a filesystem path or a claim that the file was saved as delivery. If attachment fails, say clearly that the file was not delivered; never claim it was attached."
+          ? "\n\nAnything the user is meant to see or keep must first live inside this bot's workspace, then go out with attach_file before your final reply: a file you wrote, and equally a screenshot you just captured. A shot written outside the workspace — /tmp, a desktop folder — cannot be delivered, so write it where this workspace already keeps this task's files. attach_file reads this workspace only, so a path outside it cannot be delivered either. A path in the reply is not delivery, and MEDIA:/path is the same path: both show up as a link the user cannot open. If attachment fails, say the file was not delivered; never write a path as if the user received the file."
           : "";
         const initial: NativeRecord = frozen ?? {
           version: 1 as const,

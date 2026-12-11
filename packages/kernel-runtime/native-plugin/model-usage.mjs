@@ -13,6 +13,15 @@ export function registerModelUsage(api, target, token) {
         ...(event.timeToFirstByteMs !== undefined ? { timeToFirstByteMs: event.timeToFirstByteMs } : {}),
       }),
     });
-    if (!response.ok) throw new Error("Model request usage recording failed");
+    // The ended hook also fires for model calls the workbench does not own: internal
+    // sub-runs (skill review, isolated completions) have no product run to attribute them
+    // to, so the host answers "unknown owner" by design. That is not a failure.
+    if (!response.ok) {
+      const reason = await response.json()
+        .then((body) => (typeof body?.error === "string" ? body.error : undefined))
+        .catch(() => undefined);
+      if (response.status === 400 && reason === "Unknown native model request owner") return;
+      throw new Error(`Model request usage recording failed: ${reason ?? `HTTP ${response.status}`}`);
+    }
   });
 }

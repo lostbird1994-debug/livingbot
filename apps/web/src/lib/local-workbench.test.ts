@@ -297,10 +297,10 @@ it("opens the actual notification destination and retains its read receipt", asy
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const path = new URL(url).pathname;
     calls.push({ path, body: undefined });
-    return Response.json(path === "/api/snapshot" ? {
-      conversations: [{ id: "group-1", kind: "group" }],
-      notifications: [{ id: "notice-1", conversationId: "group-1", botId: "bot-1" }],
-    } : {});
+    if (path === "/api/notifications/notice-1")
+      return Response.json({ id: "notice-1", conversationId: "group-1", botId: "bot-1" });
+    if (path === "/api/conversations/group-1") return Response.json({ id: "group-1", kind: "group" });
+    return Response.json({});
   }));
   try {
     const stop = subscribeLocalResults(open);
@@ -431,6 +431,35 @@ it("preserves native waiting/run/question identities and actual file size in the
   });
 });
 
+it("drops a question card once it is answered, so it cannot read as a later reply", async () => {
+  const fetchMock = vi.mocked(fetch);
+  const original = fetchMock.getMockImplementation()!;
+  const withStatus = (status: string) =>
+    fetchMock.mockImplementation(async (url, init) => {
+      const response = await original(url, init);
+      if (new URL(url instanceof Request ? url.url : String(url)).pathname !== "/api/snapshot")
+        return response;
+      const body = await response.json();
+      return Response.json({ ...body, interactions: [{ ...prompt, status }] });
+    });
+  withStatus("pending");
+  expect(
+    ThreadSnapshotSchema.parse(await localRpc("threads.get", { botId: "bot-1" })).messages.map(
+      (message) => message.id,
+    ),
+  ).toContain(prompt.id);
+  for (const status of ["answered", "cancelled", "expired"]) {
+    withStatus(status);
+    expect(
+      ThreadSnapshotSchema.parse(await localRpc("threads.get", { botId: "bot-1" })).messages.map(
+        (message) => message.id,
+      ),
+      status,
+    ).not.toContain(prompt.id);
+  }
+  fetchMock.mockImplementation(original);
+});
+
 it("preserves the send nonce through the local snapshot schema before a send receipt arrives", async () => {
   const fetchMock = vi.mocked(fetch);
   const original = fetchMock.getMockImplementation()!;
@@ -497,7 +526,7 @@ it.each(["threads.fileInfo", "threads.filePreview", "threads.fileAction"])(
   async (method) => {
     await expect(localRpc(method, {
       botId: "bot-1", messageId: "msg-1", path: "/source.xlsx", action: "open",
-    })).rejects.toThrow("这条消息没有交付该文件");
+    })).rejects.toThrow("这个文件没有随这条回复交付，无法在这里打开");
     expect(calls.some((call) => call.path.startsWith("/api/files/"))).toBe(false);
   },
 );
@@ -507,7 +536,7 @@ it.each(["threads.fileInfo", "threads.filePreview", "threads.fileAction"])(
   async (method) => {
     await expect(localRpc(method, {
       botId: "bot-1", messageId: "other-message", path: "file-1", action: "open",
-    })).rejects.toThrow("这条消息没有交付该文件");
+    })).rejects.toThrow("这个文件没有随这条回复交付，无法在这里打开");
     expect(calls.some((call) => call.path.startsWith("/api/files/"))).toBe(false);
   },
 );

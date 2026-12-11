@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import type { ThreadMessage } from "@livingbot/contracts";
+import type { ReactNode } from "react";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { MessageFeedbackHandler } from "../../lib/message-feedback";
+
+vi.mock("@lingui/react/macro", () => ({
+  Trans: ({ children }: { children: ReactNode }) => children,
+  useLingui: () => ({
+    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
+  }),
+}));
+
+const { MessageHoverActions } = await import("./message-hover-actions");
+
+const reply: ThreadMessage = {
+  id: "reply-1",
+  threadId: "thread-1",
+  seq: 4,
+  role: "bot",
+  blocks: [{ kind: "text", text: "回答" }],
+  runId: "run-1",
+  createdAt: "2026-11-28T00:00:00.000Z",
+};
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+function helpful() {
+  const found = container.querySelector('button[aria-label="Helpful"]');
+  if (!found) throw new Error("missing Helpful");
+  return found;
+}
+
+async function mount(onFeedback: MessageFeedbackHandler, message: ThreadMessage = reply) {
+  await act(async () => {
+    root.render(
+      <MessageHoverActions
+        message={message}
+        align="end"
+        onReply={() => undefined}
+        onMarkUnread={() => undefined}
+        onFeedback={onFeedback}
+      />,
+    );
+  });
+}
+
+it("shows a verdict the reply came back with, without another click", async () => {
+  await mount(async () => true, { ...reply, feedback: "up" });
+
+  expect(helpful().getAttribute("aria-pressed")).toBe("true");
+  expect(helpful().querySelector("svg")?.getAttribute("fill")).toBe("currentColor");
+});
+
+it("fills the thumb red the moment it is pressed, before the verdict is saved", async () => {
+  let settle: (saved: boolean) => void = () => undefined;
+  await mount(
+    () =>
+      new Promise<boolean>((resolve) => {
+        settle = resolve;
+      }),
+  );
+
+  await act(async () => {
+    helpful().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(helpful().getAttribute("aria-pressed")).toBe("true");
+  expect(helpful().querySelector("svg")?.getAttribute("fill")).toBe("currentColor");
+  expect(helpful().className).toContain("text-like");
+  // The idle grey must be gone: Tailwind resolves colour classes by stylesheet order, so a
+  // leftover idle tone would quietly win over the red one.
+  expect(helpful().className).not.toContain("text-muted-foreground");
+
+  await act(async () => settle(true));
+  expect(helpful().getAttribute("aria-pressed")).toBe("true");
+});
+
+it("takes the thumbs-up back when it is pressed a second time", async () => {
+  const sent: (string | null)[] = [];
+  await mount(async (_message, sentiment) => {
+    sent.push(sentiment);
+    return true;
+  });
+
+  await act(async () => {
+    helpful().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  await act(async () => {
+    helpful().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+
+  expect(sent).toEqual(["up", null]);
+  expect(helpful().getAttribute("aria-pressed")).toBe("false");
+  expect(helpful().querySelector("svg")?.getAttribute("fill")).toBe("none");
+});
+
+it("gives the pressed state back when the verdict never reaches the server", async () => {
+  await mount(async () => false);
+
+  await act(async () => {
+    helpful().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+
+  expect(helpful().getAttribute("aria-pressed")).toBe("false");
+  expect(helpful().querySelector("svg")?.getAttribute("fill")).toBe("none");
+});

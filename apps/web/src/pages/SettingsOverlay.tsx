@@ -19,6 +19,7 @@ import { ApprovalRulesSettings } from "../components/ApprovalRulesSettings";
 import { computersAreUnavailable } from "../components/ComputersUnavailableHint";
 import { InheritanceBadge } from "../components/InheritanceBadge";
 import { SETTINGS_CONTENT_WIDTH, SettingsGroup, SettingsRow } from "../components/SettingsRows";
+import { SharedRulesSettings } from "../components/SharedRulesSettings";
 import { ShortcutSettings } from "../components/ShortcutSettings";
 import { SystemSettings } from "../components/SystemSettings";
 import { VaultSettings } from "../components/VaultSettings";
@@ -34,12 +35,14 @@ import {
   UsageSettingsPanel,
 } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
+import { DailyReviewSettings } from "./DailyReviewSettings";
 import { LocalKnowledgeSettings } from "./LocalKnowledgeSettings";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
 import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
 import { ModelSettingsOverlay } from "./ModelSettingsOverlay";
 import { NativeAdvancedSettings, NativeMemorySettings } from "./NativeSystemSettings";
 import { PaymentWalletSettingsPanel } from "./PaymentWalletSettingsPanel";
+import { SpaceRulesSection } from "./SpaceRulesSection";
 import { SpaceSettingSection } from "./SpaceSettingSection";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 import type { SettingsPanel } from "./settings-nav";
@@ -186,6 +189,7 @@ function GlobalPages({
   if (localConnected() && section === "advanced")
     return <NativeAdvancedSettings onBusyChange={onVoiceBusy} />;
   if (section === "system") return <SystemSettings />;
+  if (localConnected() && section === "rules") return <SharedRulesSettings />;
   if (section === "shortcuts") return <ShortcutSettings />;
   if (section === "general" || section === "chat" || section === "regional") {
     return (
@@ -315,6 +319,9 @@ function WorkspacePages({
         overrides={overrides.data}
       />
     ) : null;
+  }
+  if (section === "space-rules") {
+    return space ? <SpaceRulesSection space={space} /> : null;
   }
   if (section === "space-models") {
     if (localConnected())
@@ -458,8 +465,12 @@ function BotPages({
       <div className={`settings-page-content space-y-4 ${SETTINGS_CONTENT_WIDTH}`}>
         {bot ? (
           <>
-            {!localConnected() && <BotPageStatus bot={bot} page={page} />}
-            {localConnected() && page === "model" ? (
+            {!localConnected() && section !== "bot-review" && (
+              <BotPageStatus bot={bot} page={page} />
+            )}
+            {section === "bot-review" ? (
+              <DailyReviewSettings key={bot.id} botId={bot.id} />
+            ) : localConnected() && page === "model" ? (
               <SpaceRpcProvider spaceId={null}>
                 <NativeModelInheritance onEdit={() => onSectionChange("models")} />
               </SpaceRpcProvider>

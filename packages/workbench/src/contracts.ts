@@ -104,8 +104,21 @@ export type Task = {
   inputDisposition?: "steered";
   continuationSubmissionId?: string;
   routine?: { id: string; jobId: string; sessionId: string; occurrenceId: string; runId: string };
-  healthCheckId?: string;
+  /** Messages bound to a scheduled daily review, fixed when the native run starts. */
+  dailyReview?: DailyReviewBatch;
   processes?: TaskProcess[];
+};
+
+export type DailyReviewPoint = { at: number; id: string };
+export type DailyReviewBatch = {
+  routineId: string;
+  botId: string;
+  /** The last reviewed message; null until the first successful review. */
+  from: DailyReviewPoint | null;
+  /** The last message this batch covers; null when there was nothing new. */
+  to: DailyReviewPoint | null;
+  messageIds: string[];
+  truncated: boolean;
 };
 
 export type TaskProcess = {
@@ -167,7 +180,14 @@ export type Block = (
     }
   | { id: string; kind: "widget"; title: string; docId: string; sessionKey: string }
   | { id: string; kind: "figure"; title: string; ref: string }
-  | { id: string; kind: "health_check"; reportId: string; botId: string; summary: string }
+  | {
+      id: string;
+      kind: "file_change";
+      path: string;
+      backup?: string;
+      before: string;
+      after: string;
+    }
 ) & { native?: { messageId: string; seq?: number } };
 
 export type Message = {
@@ -193,6 +213,8 @@ export type Message = {
   interruptions?: { afterMessageId: string; createdAt: number; blocks: Block[] }[];
   /** Exact durable final model-message receipt, distinct from the delivery summary. */
   nativeFinalMessageId?: string;
+  /** The reply answers a routine's schedule rather than a question, so no turn retry owns it. */
+  routine?: boolean;
   /** A retried turn's replies leave the transcript while the native evidence stays stored. */
   removedAt?: number;
 };
@@ -208,6 +230,8 @@ export type Ability = {
   botIds: string[];
   state: "available" | "enabled" | "needs-authorization" | "disabled";
   configuration?: Record<string, unknown>;
+  /** Tool invocations in the last 30 days; absent when the ability ran no tools. */
+  recentUses?: number;
   access?: Record<
     string,
     { enabled: boolean; ready: boolean; manageable: boolean; reason?: string }
@@ -230,6 +254,9 @@ export type Artifact = {
   supersedesId?: string;
   trashedAt?: number;
   recoveryPath?: string;
+  /** A version a later delivery replaced: out of the workspace, still readable as a receipt. */
+  replacedAt?: number;
+  replacedPath?: string;
 };
 
 export type FilePage = {
@@ -358,7 +385,6 @@ export type Snapshot = {
   bots: Bot[];
   conversations: Conversation[];
   tasks: Task[];
-  abilities: Ability[];
   interactions: Interaction[];
   notifications: ResultNotification[];
   fileBatches: FileBatch[];

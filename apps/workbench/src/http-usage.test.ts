@@ -254,6 +254,32 @@ test("native model_call_ended forwards measured fields through authenticated HTT
   } finally { await f.close(); }
 });
 
+test("native model usage hook ignores calls outside the product's own runs but names real failures", async () => {
+  const f = await fixture();
+  try {
+    const run = f.addRun("owned", 1000, 2000);
+    type Event = { runId: string; callId: string; durationMs: number; outcome: string; timeToFirstByteMs?: number };
+    type Context = { agentId: string; sessionKey: string };
+    let hook: (event: Event, context: Context) => Promise<void> = async () => { throw new Error("Hook not registered"); };
+    const { registerModelUsage } = await import(new URL(
+      "../../../packages/kernel-runtime/native-plugin/model-usage.mjs", import.meta.url).href);
+    registerModelUsage({
+      on(name: string, handler: typeof hook) { assert.equal(name, "model_call_ended"); hook = handler; },
+    }, new URL("/api/kernel/conversation-context", f.origin), f.nativeToken);
+    const context = { agentId: f.bot.agentId, sessionKey: run.sessionKey };
+    // Internal sub-runs (skill review, isolated completions) reach this hook without a product run.
+    await hook({ runId: "skill-workshop-review:internal", callId: "inner-1", durationMs: 900, outcome: "completed" }, context);
+    await hook({ runId: run.id, callId: "inner-2", durationMs: 900, outcome: "completed" },
+      { ...context, sessionKey: `${context.sessionKey}-internal-session-effects` });
+    assert.deepEqual(f.store.find("settings", "taskId", run.taskId), []);
+    // Anything the host refuses for a reason worth acting on still surfaces that reason.
+    await assert.rejects(
+      hook({ runId: run.id, callId: "inner-3", durationMs: 100, outcome: "completed", timeToFirstByteMs: 500 }, context),
+      /Model request usage recording failed: Invalid native model request timing/,
+    );
+  } finally { await f.close(); }
+});
+
 test("native model usage rejects wrong credentials, owner mismatch, malformed timing and conflicting replays", async () => {
   const f = await fixture();
   try {

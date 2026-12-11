@@ -61,6 +61,7 @@
   --color-destructive: var(--destructive);
   --color-destructive-fill: var(--destructive-fill);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-like: var(--like);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

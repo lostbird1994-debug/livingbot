@@ -106,8 +106,14 @@ export function LocalAbilities({ bots: _bots }: { bots: Bot[] }) {
     <LocalAbilityCenter
       client={localAbilities}
       setupId={setupId}
-      onConfigure={async id => { const result = await localAbilities.startConfiguration(id); navigate(`/app/${result.botId}`); }}
-      onAddition={async () => { const result = await localAbilities.startAddition(); navigate(`/app/${result.botId}`); }}
+      onConfigure={async (id) => {
+        const result = await localAbilities.startConfiguration(id);
+        navigate(`/app/${result.botId}`);
+      }}
+      onAddition={async () => {
+        const result = await localAbilities.startAddition();
+        navigate(`/app/${result.botId}`);
+      }}
       renderConnections={(onChanged, selectedName) => (
         <LocalConnections onChanged={onChanged} expanded selectedName={selectedName} />
       )}
@@ -181,45 +187,65 @@ function LocalConnections({
           )}
           {(connections.data ?? [])
             .filter((item) => !selectedName || item.name === selectedName)
-            .map((item) => (
-              <div key={item.name} className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="flex-1 break-words">{item.name}</span>
-                {item.auth === "oauth" && (
-                  <span className="text-xs text-muted-foreground">
-                    {accounts.isError
-                      ? "状态读取失败"
-                      : accounts.data?.find((entry) => entry.name === item.name)?.state ===
-                          "authorized"
-                        ? "已登录"
-                        : "待授权"}
-                  </span>
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() =>
-                    void act(() => localAbilities.setConnectionEnabled(item.name, !item.enabled))
-                  }
-                >
-                  {item.enabled ? "停用" : "启用"}
-                </Button>
-                {item.auth === "oauth" && (
+            .map((item) => {
+              const account = accounts.data?.find((entry) => entry.name === item.name);
+              const signedIn = account?.state === "authorized";
+              return (
+                <div key={item.name} className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="flex-1 break-words">{item.name}</span>
+                  {item.auth === "oauth" && (
+                    <span className="text-xs text-muted-foreground">
+                      {accounts.isError
+                        ? "状态读取失败"
+                        : signedIn
+                          ? account?.ready === false
+                            ? "已登录，未连接"
+                            : "已登录"
+                          : "待授权"}
+                    </span>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={busy || attempt?.state === "waiting"}
+                    disabled={busy}
                     onClick={() =>
-                      void act(async () =>
-                        setAttempt(await localAbilities.startAuthorization(item.name)),
-                      )
+                      void act(() => localAbilities.setConnectionEnabled(item.name, !item.enabled))
                     }
                   >
-                    登录
+                    {item.enabled ? "停用" : "启用"}
                   </Button>
-                )}
-              </div>
-            ))}
+                  {item.auth === "oauth" && signedIn && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() =>
+                        void act(async () => {
+                          await localAbilities.revokeAuthorization(item.name);
+                          setAttempt(undefined);
+                        })
+                      }
+                    >
+                      撤销授权
+                    </Button>
+                  )}
+                  {item.auth === "oauth" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy || attempt?.state === "waiting"}
+                      onClick={() =>
+                        void act(async () =>
+                          setAttempt(await localAbilities.startAuthorization(item.name)),
+                        )
+                      }
+                    >
+                      登录
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
           {attempt && (
             <div className="space-y-2 text-sm">
               <p>

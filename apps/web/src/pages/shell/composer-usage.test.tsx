@@ -47,10 +47,15 @@ describe("composer usage", () => {
     try {
       act(() => root.render(<ComposerUsage usage={undefined} />));
       const footer = container.firstElementChild;
-      expect(footer?.classList.contains("min-h-8")).toBe(true);
+      // The same box whether or not numbers are in it: a row that grew when they landed would
+      // resize the transcript above it on every chat switch.
+      const size = footer?.className;
+      expect(size).toContain("h-9");
+      expect(size).not.toContain("min-h-8");
       expect(container.textContent).toBe("");
       act(() => root.render(<ComposerUsage usage={usage} />));
       expect(container.firstElementChild).toBe(footer);
+      expect(footer?.className).toBe(size);
       expect(container.textContent).toContain("Latest 97.9K tok");
       expect(container.textContent).toContain("Cache hit 28%");
       expect(container.textContent).toContain("237.6 tok/s");

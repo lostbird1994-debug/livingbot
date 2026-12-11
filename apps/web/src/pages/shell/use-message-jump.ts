@@ -192,8 +192,11 @@ export function useMessageJump({
   jumpToMessageRef.current = jumpToMessage;
   const jumpToReplyMessage = useCallback((replyId: string) => {
     const messageId = jumpTargetId(transcriptRef.current, replyId);
+    // The transcript mounts only the newest stretch of a long chat, so a message that is loaded
+    // but not on the page is still a local jump: the transcript mounts back to it.
     const inTranscript =
       transcriptRef.current.markerOf.has(messageId) ||
+      transcriptRef.current.messages.some((message) => message.id === messageId) ||
       document.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
     if (inTranscript) {
       // Cancel any in-flight around-fetch so it cannot overwrite this scroll.

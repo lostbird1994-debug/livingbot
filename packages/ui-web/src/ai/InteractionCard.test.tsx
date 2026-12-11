@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Interaction, InteractionAnswer } from "../../../workbench/src/contracts.ts";
 import { InteractionCard } from "./InteractionCard";
+import type { InteractionDraft } from "./InteractionCard";
 
 const prompt: Interaction = {
   id: "approval:example",
@@ -157,6 +158,37 @@ it("does not offer a second decision while native confirmation is in progress", 
   expect(resolveInteraction).not.toHaveBeenCalled();
 });
 
+it("collapses an answered question into its chosen label and keeps the options readable", async () => {
+  await render({
+    ...prompt,
+    kind: "question",
+    title: "Choose a folder",
+    decisions: [],
+    questions: [
+      {
+        id: "folder",
+        header: "Folder",
+        question: "Choose a folder",
+        options: [
+          { label: "Reports", value: "reports" },
+          { label: "Exports", value: "exports" },
+        ],
+        multiSelect: false,
+        allowOther: false,
+      },
+    ],
+    status: "answered",
+    answer: { answers: { folder: ["exports"] } },
+  });
+  expect(container.querySelector("details")?.open).toBe(false);
+  expect(container.querySelector("summary")?.textContent).toContain("Exports");
+  expect(container.querySelector("button")).toBeNull();
+  await act(async () => container.querySelector("summary")!.click());
+  expect(container.querySelector("details")?.open).toBe(true);
+  expect(container.textContent).toContain("Choose a folder");
+  expect(container.textContent).toContain("Reports");
+});
+
 it("retains the existing question flow and does not show exec controls there", async () => {
   await render({
     ...prompt,
@@ -178,4 +210,57 @@ it("retains the existing question flow and does not show exec controls there", a
   expect(button("继续")?.disabled).toBe(true);
   expect(button("允许这次")).toBeUndefined();
   expect(button("跳过")).toBeDefined();
+});
+
+it("lets the other answer be picked by clicking its row and dropped by clicking its mark", async () => {
+  const value: Interaction = {
+    ...prompt,
+    kind: "question",
+    title: "Choose a folder",
+    decisions: [],
+    questions: [
+      {
+        id: "folder",
+        header: "Folder",
+        question: "Choose a folder",
+        options: [{ label: "Reports", value: "reports" }],
+        multiSelect: false,
+        allowOther: true,
+      },
+    ],
+  };
+  // The host owns the draft, as LocalInteraction does; re-render it after each change.
+  let draft: InteractionDraft | undefined;
+  const show = async () =>
+    act(async () =>
+      root.render(
+        <InteractionCard
+          prompt={value}
+          client={{ resolveInteraction }}
+          draft={draft}
+          onDraftChange={(next) => {
+            draft = next;
+          }}
+        />,
+      ),
+    );
+  await show();
+  const input = () => container.querySelector<HTMLInputElement>('input[placeholder="其他…"]')!;
+  // The row reads as an option, so clicking anywhere on it starts typing.
+  await act(async () => input().parentElement!.click());
+  expect(document.activeElement).toBe(input());
+
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), "新建一个");
+  await act(async () => input().dispatchEvent(new Event("input", { bubbles: true })));
+  await show();
+  expect(draft).toEqual({ other: { folder: "新建一个" }, answers: { folder: ["新建一个"] } });
+  expect(button("继续")?.disabled).toBe(false);
+
+  // Its mark clears the typed answer, the way clicking a chosen option takes the choice back.
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="清除其他答案"]')!.click(),
+  );
+  await show();
+  expect(draft).toEqual({ other: { folder: "" }, answers: { folder: [] } });
+  expect(button("继续")?.disabled).toBe(true);
 });

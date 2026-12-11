@@ -3,8 +3,10 @@ import {
   appendNewerThreadPage,
   forwardProbeAfterPage,
   leaveThreadWindow,
+  mergeThreadHistory,
   openThreadWindow,
   prependThreadHistoryPage,
+  reuseMessageIdentity,
   threadWindowMessages,
   upsertMessageById,
 } from "./message-pages.js";
@@ -168,5 +170,77 @@ describe("thread windows", () => {
       ids(range(100, 200)),
     );
     expect(leaveThreadWindow(left, null)).toBe(left);
+  });
+});
+
+type RichMessage = { id: string; seq?: number; blocks: Array<{ kind: string; text: string }> };
+type RichHistory = {
+  threadId: string;
+  messages: RichMessage[];
+  olderCursor: number | null;
+};
+
+const rich = (id: string, seq: number, text: string): RichMessage => ({
+  id,
+  seq,
+  blocks: [{ kind: "text", text }],
+});
+
+describe("message identity reuse", () => {
+  it("keeps the previous object when a re-decoded message has the same content", () => {
+    const previous = [rich("m1", 1, "hello")];
+    const decoded = [rich("m1", 1, "hello")];
+
+    expect(reuseMessageIdentity(previous, decoded)[0]).toBe(previous[0]);
+  });
+
+  it("takes the new object when the content changed", () => {
+    const previous = [rich("m1", 1, "hello")];
+    const decoded = [rich("m1", 1, "hello world")];
+
+    expect(reuseMessageIdentity(previous, decoded)[0]).toBe(decoded[0]);
+  });
+
+  it("returns the incoming array itself when nothing could be reused", () => {
+    const decoded = [rich("m1", 1, "hello")];
+
+    expect(reuseMessageIdentity([], decoded)).toBe(decoded);
+    expect(reuseMessageIdentity([rich("m2", 2, "other")], decoded)).toBe(decoded);
+  });
+
+  it("reuses history across a refresh that does not preserve loaded pages", () => {
+    const previous: RichHistory = {
+      threadId: "thread",
+      messages: [rich("m1", 1, "hello")],
+      olderCursor: 1,
+    };
+    const recent: RichHistory = {
+      threadId: "thread",
+      messages: [rich("m1", 1, "hello"), rich("m2", 2, "new")],
+      olderCursor: null,
+    };
+
+    const merged = mergeThreadHistory(previous, recent);
+    expect(merged.messages[0]).toBe(previous.messages[0]);
+    expect(merged.messages[1]).toBe(recent.messages[1]);
+    expect(merged.olderCursor).toBeNull();
+  });
+
+  it("still merges retained pages when history is preserved", () => {
+    const previous: RichHistory = {
+      threadId: "thread",
+      messages: [rich("m1", 1, "hello"), rich("m2", 2, "old")],
+      olderCursor: 1,
+    };
+    const recent: RichHistory = {
+      threadId: "thread",
+      messages: [rich("m3", 3, "new")],
+      olderCursor: 3,
+    };
+
+    const merged = mergeThreadHistory(previous, recent, true);
+    expect(ids(merged.messages)).toEqual(["m1", "m2", "m3"]);
+    expect(merged.messages[0]).toBe(previous.messages[0]);
+    expect(merged.olderCursor).toBe(1);
   });
 });

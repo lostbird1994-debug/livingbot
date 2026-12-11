@@ -10,7 +10,7 @@ import { createWorkbenchApi } from "./http.ts";
 import type { CapabilityProvider } from "../../../packages/kernel-runtime/src/capabilities.ts";
 import { OpenClawMemory } from "../../../packages/kernel-runtime/src/memory.ts";
 import type { MemoryProvider } from "../../../packages/kernel-runtime/src/memory.ts";
-import type { Bot, Conversation, Message, Run, ScratchpadItem, StoredFeedback } from "../../../packages/workbench/src/contracts.ts";
+import type { Artifact, Bot, Conversation, Message, Run, ScratchpadItem, StoredFeedback, SubmissionRecord } from "../../../packages/workbench/src/contracts.ts";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Files } from "../../../packages/workbench/src/files.ts";
@@ -67,6 +67,21 @@ test("inventory and head reads never project transcripts and retain only the sel
     assert.equal(inventory.lastMessages, undefined);
     const head = await (await fetch(`${f.url}/api/snapshot?head=1`, { headers: f.headers })).json();
     assert.deepEqual(head, { cursor: f.store.cursor() });
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("a result notification is read by id, so a late click never depends on the snapshot page", async () => {
+  const f = await fixture();
+  try {
+    f.store.put("notifications", {
+      id: "notice-1", taskId: "task-1", runId: "run-1", botId: f.bot.id,
+      conversationId: f.conversation.id, messageId: "message-1", outcome: "completed", createdAt: 1,
+    });
+    const found = await fetch(`${f.url}/api/notifications/notice-1`, { headers: f.headers });
+    assert.equal(found.status, 200);
+    assert.equal(((await found.json()) as { conversationId: string }).conversationId, f.conversation.id);
+    const missing = await fetch(`${f.url}/api/notifications/unknown`, { headers: f.headers });
+    assert.equal(missing.status, 404);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -562,6 +577,21 @@ test("native product guidance injects private to-dos and the scratchpad tool sta
     const guidedContext = (await guidance.json()).context;
     assert.match(guidedContext, /Finish the report/);
     assert.match(guidedContext, /livingbot_deliver_file/);
+    // Each work method carries its own label so a rule can be told apart from a vague reminder;
+    // a line that loses its label stops being checkable, so the labels are what this pins down.
+    for (const label of [
+      "分清确知与猜测", "动手前先自检", "先定完成标准", "长任务先列粗清单",
+      "先查清单再动手", "先写预期再动手", "三次不成换方法", "和别的 Bot 协作",
+      "目标打架就摊开说", "做不完也要交", "收尾时反推一遍",
+    ]) assert.ok(guidedContext.includes(label), label);
+    // The stop thresholds must stay ordered: the first failure buys a re-read of the spec, and
+    // only what fails after that counts toward the three-attempt ceiling.
+    assert.match(guidedContext, /第一次失败就停下来[^。]*找出自己哪一步做错了；不要没读规范/);
+    assert.match(guidedContext, /读过规范、照它改过之后[^。]*再失败两次/);
+    assert.ok(
+      guidedContext.indexOf("先查清单再动手") < guidedContext.indexOf("三次不成换方法"),
+      "the failure rule has to follow the method rule it continues",
+    );
     const items = await postNative("/api/kernel/scratchpad", { operation: "list" });
     assert.equal((await items.json()).items.length, 1);
     const preference = await fetch(`${f.url}/api/preferences`, {
@@ -574,6 +604,55 @@ test("native product guidance injects private to-dos and the scratchpad tool sta
     const optedOutContext = (await optedOut.json()).context;
     assert.doesNotMatch(optedOutContext, /回复规范/);
     assert.match(optedOutContext, /livingbot_deliver_file/);
+    // User rules are edited while the app runs, so they are re-read every turn rather than baked
+    // into the resident prompt; a bot that misses them silently ignores what the user wrote.
+    const rules = await fetch(`${f.url}/api/preferences`, {
+      method: "POST",
+      headers: { ...f.headers, "content-type": "application/json" },
+      body: JSON.stringify({ "livingbot.sharedRules": "  口令只从钥匙串取，不问用户要。  " }),
+    });
+    assert.equal(rules.status, 200);
+    const ruled = await postNative("/api/kernel/product-guidance", {});
+    const ruledContext = (await ruled.json()).context;
+    assert.match(ruledContext, /口令只从钥匙串取，不问用户要。/);
+    assert.doesNotMatch(ruledContext, /^ {2}口令/m, "the section is trimmed");
+    // A workspace's own rules ride after the account's rules and reach only that workspace's
+    // bots. They are additive, so clearing the field has to return those bots to the account's
+    // set — anything else either silently drops the account rules or strands a stale copy.
+    const customerSpace = f.store.createSpace("客户项目");
+    const customerBot = f.store.createBot({
+      name: "客户 Bot", agentId: "bot-customer", spaceId: customerSpace.id,
+    });
+    const saveSpaceRules = (bySpace: Record<string, string>) => fetch(`${f.url}/api/preferences`, {
+      method: "POST",
+      headers: { ...f.headers, "content-type": "application/json" },
+      body: JSON.stringify({ "livingbot.spaceRules": JSON.stringify(bySpace) }),
+    });
+    assert.equal((await saveSpaceRules({ [customerSpace.id]: "  只读客户资料，不写入本地文件  " })).status, 200);
+    const guidanceFor = async (agentId: string, sessionKey: string, runId: string) => {
+      const response = await fetch(`${f.url}/api/kernel/product-guidance`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${nativeToolToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ agentId, sessionKey, runId }),
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+      return (await response.json()).context as string;
+    };
+    const customerConversation = f.store.privateConversation(customerBot.id).id;
+    const customerSession = f.store.engineSessionKey(customerConversation, customerBot.id);
+    const customerContext = await guidanceFor(customerBot.agentId, customerSession, "run-customer");
+    assert.match(customerContext, /## 本工作区规则（客户项目，[^\n]*）\n只读客户资料，不写入本地文件/);
+    assert.ok(customerContext.indexOf("## 共享规则") >= 0, "the account's rules stay in the turn");
+    assert.ok(
+      customerContext.indexOf("## 共享规则") < customerContext.indexOf("## 本工作区规则"),
+      "the workspace narrows the account's rules, so it follows them",
+    );
+    const elsewhere = await guidanceFor(f.bot.agentId, sessionKey, "run-elsewhere");
+    assert.doesNotMatch(elsewhere, /本工作区规则/, "another workspace never receives these rules");
+    assert.equal((await saveSpaceRules({})).status, 200);
+    const cleared = await guidanceFor(customerBot.agentId, customerSession, "run-cleared");
+    assert.doesNotMatch(cleared, /本工作区规则/, "clearing returns the workspace to following");
+    assert.match(cleared, /口令只从钥匙串取/, "and keeps the account's rules");
     const group = f.store.createConversation("group", [f.bot.id], "Synthetic group");
     const groupSessionKey = f.store.engineSessionKey(group.id, f.bot.id);
     const groupCall = await fetch(`${f.url}/api/kernel/product-guidance`, {
@@ -581,7 +660,105 @@ test("native product guidance injects private to-dos and the scratchpad tool sta
       headers: { authorization: `Bearer ${nativeToolToken}`, "content-type": "application/json" },
       body: JSON.stringify({ agentId: f.bot.agentId, sessionKey: groupSessionKey, runId: "run-group" }),
     });
-    assert.doesNotMatch((await groupCall.json()).context, /Finish the report/);
+    const groupContext = (await groupCall.json()).context;
+    assert.doesNotMatch(groupContext, /Finish the report/);
+    // Global means global: a group turn gets the user's rules too.
+    assert.match(groupContext, /口令只从钥匙串取/);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("a turn handed a local Office file is told which skill owes it, at the end of the turn", async () => {
+  const nativeToken = randomBytes(32).toString("hex");
+  const f = await fixture(undefined, nativeToken);
+  try {
+    const task = await f.service.submit({
+      submissionId: "office-guidance", botId: f.bot.id,
+      conversationId: f.conversation.id, message: "把合计补齐，按「补充表.csv」的口径",
+    });
+    const sessionKey = f.store.engineSessionKey(f.conversation.id, f.bot.id);
+    const source = f.store.get<SubmissionRecord>("submissions", "office-guidance")!;
+    f.store.put<Artifact>("artifacts", {
+      id: "office-attachment", botId: f.bot.id, conversationId: f.conversation.id,
+      name: "费用明细.xlsx", path: "/synthetic/费用明细.xlsx",
+      mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      bytes: 2048, digest: "0".repeat(64), createdAt: Date.now(), origin: "attachment",
+    });
+    f.store.put<SubmissionRecord>("submissions", {
+      ...source, engineRunId: "office-run", attachmentIds: ["office-attachment"],
+    });
+    f.store.put<Run>("runs", {
+      id: "office-run", taskId: task.id, sessionKey,
+      generation: 1, state: "running", lastSequence: -1, createdAt: Date.now(),
+    });
+    const body = await (await fetch(`${f.url}/api/kernel/product-guidance`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${nativeToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ agentId: f.bot.agentId, sessionKey, runId: "office-run" }),
+    })).json();
+    // The catalogue lists all five Office skills without saying which extension belongs to
+    // which, so the turn is told; guessing produced hand-written workbooks that lost formulas.
+    assert.match(body.append, /local-office-tables/);
+    assert.match(body.append, /费用明细\.xlsx、补充表\.csv/);
+    // The work methods stay where they were: this turn's file is added, nothing is replaced.
+    assert.match(body.context, /先查清单再动手/);
+    assert.doesNotMatch(body.context, /local-office-tables/);
+    assert.notEqual(body.placement, "append");
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("a scheduled daily review gets its batch at the end of the turn, not in the system prompt", async () => {
+  const nativeToken = randomBytes(32).toString("hex");
+  const f = await fixture(undefined, nativeToken);
+  try {
+    const task = await f.service.submit({
+      submissionId: "review-guidance", botId: f.bot.id,
+      conversationId: f.conversation.id, message: "Ship the invoice set",
+    });
+    const messages = f.store.visibleMessages(f.conversation.id);
+    const covered = messages[messages.length - 1]!;
+    f.store.put("tasks", {
+      ...task,
+      dailyReview: {
+        routineId: `builtin:daily-review:${f.bot.id}`, botId: f.bot.id,
+        from: { at: 0, id: "" }, to: { at: covered.createdAt, id: covered.id },
+        messageIds: [covered.id], truncated: false,
+      },
+    });
+    const response = await fetch(`${f.url}/api/kernel/product-guidance`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${nativeToken}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        agentId: f.bot.agentId,
+        sessionKey: f.store.engineSessionKey(f.conversation.id, f.bot.id),
+        runId: "review-guidance",
+      }),
+    });
+    const body = await response.json();
+    // Placed in the system prompt, a full batch read as background and the review answered
+    // with the empty-batch line; the material belongs next to the routine prompt instead.
+    assert.equal(body.placement, "append");
+    assert.match(body.context, /本批待复盘内容（1 条）/);
+    assert.match(body.context, /Ship the invoice set/);
+    assert.doesNotMatch(body.context, /回复规范/);
+    // A review run is handed its batch and the review prompt; resident work methods pasted in
+    // here would be read as review material and analysed instead of the messages.
+    assert.doesNotMatch(body.context, /先查清单再动手|三次不成换方法|目标打架就摊开说/);
+    // The user's rules are not review material: they stay in force on the scheduled turn too.
+    await fetch(`${f.url}/api/preferences`, {
+      method: "POST",
+      headers: { ...f.headers, "content-type": "application/json" },
+      body: JSON.stringify({ "livingbot.sharedRules": "复盘也只说结论。" }),
+    });
+    const ruled = await fetch(`${f.url}/api/kernel/product-guidance`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${nativeToken}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        agentId: f.bot.agentId,
+        sessionKey: f.store.engineSessionKey(f.conversation.id, f.bot.id),
+        runId: "review-guidance",
+      }),
+    });
+    assert.match((await ruled.json()).context, /复盘也只说结论/);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -1899,27 +2076,6 @@ test("scheduled task control URLs decode identity before stopping or continuing 
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
-test("native health inspection credentials cannot read user reports or approve modifications", async () => {
-  const nativeToken = randomBytes(32).toString("hex");
-  const f = await fixture(undefined, nativeToken, resolve("local/test-fixtures/health-authority-unused"));
-  const report = { id: "bot-health:test", botId: f.bot.id, version: "bot-health-v2", revision: "v1",
-    state: "reported", summary: "未发现问题", complete: true, issues: [], gaps: [] };
-  f.store.put("settings", report);
-  const endpoint = `${f.url}/api/bots/${f.bot.id}/health-reports/${encodeURIComponent(report.id)}`;
-  const nativeHeaders = { authorization: `Bearer ${nativeToken}`, "content-type": "application/json" };
-  try {
-    assert.equal((await fetch(endpoint, { headers: f.headers })).status, 200);
-    assert.equal((await fetch(endpoint, { headers: nativeHeaders })).status, 401);
-    assert.equal((await fetch(endpoint + "/apply", { method: "POST", headers: nativeHeaders,
-      body: JSON.stringify({ revision: "v1", actionIds: ["pretend-plan"] }) })).status, 401);
-    assert.equal((await fetch(endpoint + "/decisions", { method: "POST", headers: nativeHeaders,
-      body: JSON.stringify({ revision: "v1", submissionId: "pretend-batch", decisions: [] }) })).status, 401);
-    assert.equal((await fetch(`${f.url}/api/kernel/bot-health`, { method: "POST", headers: f.headers,
-      body: JSON.stringify({ operation: "begin" }) })).status, 401);
-    assert.deepEqual(f.store.get("settings", report.id), report);
-  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
-});
-
 test("feedback rates only a bot reply and only the reasons it can aggregate", async () => {
   const root = await mkdtemp("local/test-fixtures/feedback-");
   const store = new WorkbenchStore(":memory:");
@@ -1961,6 +2117,12 @@ test("feedback rates only a bot reply and only the reasons it can aggregate", as
     assert.deepEqual(stored?.reasons, ["code_error"]);
     assert.equal(stored?.note, "没跑通");
 
+    // A reopened transcript reads the verdict back, so the thumbs it was given still shows.
+    const snapshot = (await (
+      await fetch(`${origin}/api/snapshot?conversationId=${conversation.id}`, { headers })
+    ).json()) as { feedback?: { messageId: string; sentiment: string }[] };
+    assert.deepEqual(snapshot.feedback, [{ messageId: "bot-reply", sentiment: "down" }]);
+
     // A reader's own message has no answer quality to judge, exactly as the product API decides.
     const ownMessage = await rate("user-line", { sentiment: "up", reasons: [] });
     assert.equal(ownMessage.status, 400);
@@ -1970,5 +2132,10 @@ test("feedback rates only a bot reply and only the reasons it can aggregate", as
     assert.equal((await rate("bot-reply", { sentiment: "down", reasons: ["made_up"] })).status, 400);
     assert.equal((await rate("bot-reply", { sentiment: "meh" })).status, 400);
     assert.equal((await rate("missing-message", { sentiment: "up" })).status, 404);
+
+    // Taking the verdict back removes it rather than leaving a rating nobody still holds.
+    const withdrawn = await rate("bot-reply", { sentiment: null });
+    assert.equal(withdrawn.status, 200);
+    assert.equal(store.get("feedback", "feedback:bot-reply"), undefined);
   } finally { await api.close(); service.detach(); store.close(); }
 });

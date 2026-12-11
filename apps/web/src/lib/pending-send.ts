@@ -9,6 +9,9 @@ export type PendingSendAttachment = {
   size: number;
   /** The picked file, so the thumbnail needs no uploaded copy and a retry keeps its source. */
   file: File;
+  /** The picture's own pixels, read when it was picked, so its bubble never resizes. */
+  width?: number;
+  height?: number;
 };
 
 /** A mention chip in the shape the send call takes it. */

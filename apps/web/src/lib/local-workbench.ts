@@ -1,23 +1,31 @@
-import { setUiLocale } from "./i18n";
-import { UI_LOCALES } from "./ui-locale";
-import type { UiLocale } from "./ui-locale";
+import type {
+  AppBootstrap,
+  Group,
+  MessageBlock,
+  ProductEvent,
+  ReplyPreview,
+  Run,
+  ThreadMessage,
+  ThreadSnapshot,
+} from "@livingbot/contracts";
+import {
+  AppBootstrapSchema,
+  BotSchema,
+  CreateBotInput,
+  CreateGroupInput,
+  GroupSchema,
+  readSpaceRules,
+  SPACE_RULES_PREFERENCE,
+  UpdateBotInput,
+  UpdateGroupInput,
+} from "@livingbot/contracts";
+import {
+  createRefreshCoalescer,
+  previewMessageText,
+  runThreadSubscription,
+  truncatedPlainText,
+} from "@livingbot/core";
 import { toast } from "@livingbot/ui-web";
-import { hydrateLocalUiPreferences, uiPreferenceRevision } from "./local-ui-preferences";
-import { hydrateConclusionFirstPreference } from "./conclusion-first-preference";
-import { setUiAppearance } from "./ui-appearance";
-import { setToolActivityPreference } from "./tool-activity-preference";
-import { setResponseStreamingPreference } from "./response-streaming";
-import { setChatAvatarVisible } from "./chat-avatar-preference";
-import { setTurnTitleCount, setTurnTitlesEnabled } from "./turn-rail-preference";
-import { setRemoteImagesPreference } from "./remote-images-preference";
-import { setComposerEnterToSend } from "./composer-enter-to-send-pref";
-import type { AppTextSize, ChatWidth } from "./reading-prefs";
-import { setAppTextSize, setChatWidth } from "./reading-prefs";
-import type { FileOpenMode, LinkOpenMode } from "./opening-prefs";
-import { setFileOpenMode, setLinkOpenMode } from "./opening-prefs";
-import { setBotsSidebarDensity } from "./bots-sidebar-density-pref";
-import type { AppearancePreference } from "./ui-appearance";
-import { APPEARANCE_PREFERENCES } from "./ui-appearance";
 /**
  * Local-service boundary for the desktop build.
  *
@@ -27,37 +35,40 @@ import { APPEARANCE_PREFERENCES } from "./ui-appearance";
  * components render real local data instead of a mock or an empty list.
  */
 import { useEffect, useRef, useState } from "react";
-import {
-  createRefreshCoalescer,
-  previewMessageText,
-  runThreadSubscription,
-  truncatedPlainText,
-} from "@livingbot/core";
 import type {
-  AppBootstrap,
-  MessageBlock,
-  ProductEvent,
-  ThreadMessage,
-  ThreadSnapshot,
-  Run,
-  Group,
-} from "@livingbot/contracts";
-import { AppBootstrapSchema, BotSchema, GroupSchema, CreateGroupInput, UpdateGroupInput, CreateBotInput, UpdateBotInput } from "@livingbot/contracts";
-import type { ReplyPreview } from "@livingbot/contracts";
-import type {
+  Artifact,
+  Conversation,
   Interaction,
   InteractionAnswer,
   Message,
-  Artifact,
-  Conversation,
-  Task,
   Run as NativeRun,
+  Task,
 } from "../../../../packages/workbench/src/contracts";
+import type { Routine as NativeRoutine } from "../../../../packages/workbench/src/routines";
+import { setBotsSidebarDensity } from "./bots-sidebar-density-pref";
+import { setChatAvatarVisible } from "./chat-avatar-preference";
+import { setComposerEnterToSend } from "./composer-enter-to-send-pref";
+import { hydrateConclusionFirstPreference } from "./conclusion-first-preference";
 import { desktopBridge } from "./desktop";
+import { setUiLocale } from "./i18n";
+import { localAbilitiesRpc } from "./local-abilities";
 import { handleLocalModelSettings, readLocalModelDefaults } from "./local-model-settings";
 import { createLocalRoutinesHandler, productLocalRoutine } from "./local-routines";
-import type { Routine as NativeRoutine } from "../../../../packages/workbench/src/routines";
-import { localAbilitiesRpc } from "./local-abilities";
+import { hydrateLocalUiPreferences, uiPreferenceRevision } from "./local-ui-preferences";
+import type { FileOpenMode, LinkOpenMode } from "./opening-prefs";
+import { setFileOpenMode, setLinkOpenMode } from "./opening-prefs";
+import type { AppTextSize, ChatWidth } from "./reading-prefs";
+import { setAppTextSize, setChatWidth } from "./reading-prefs";
+import { setRemoteImagesPreference } from "./remote-images-preference";
+import { setResponseStreamingPreference } from "./response-streaming";
+import { hydrateSharedRules } from "./shared-rules";
+import { hydrateSpaceRules } from "./space-rules";
+import { setToolActivityPreference } from "./tool-activity-preference";
+import { setTurnTitleCount, setTurnTitlesEnabled } from "./turn-rail-preference";
+import type { AppearancePreference } from "./ui-appearance";
+import { APPEARANCE_PREFERENCES, setUiAppearance } from "./ui-appearance";
+import type { UiLocale } from "./ui-locale";
+import { UI_LOCALES } from "./ui-locale";
 import { hydrateBotVoicePreferences } from "./voice-assistant-pref";
 
 type Connection = { origin: string; token: string; spaceId?: string };
@@ -88,9 +99,17 @@ let resolved: Connection | null = null;
 const interactions = new Map<string, Interaction>();
 type LocalHistory = { messages: LocalMessage[]; artifacts?: Artifact[]; cursor: number };
 const histories = new Map<string, { value?: LocalHistory; pending?: Promise<LocalHistory> }>();
-const productMessages = new WeakMap<LocalMessage, {
-  seq: number; botId: string; artifacts: string; parent?: LocalMessage; value: ThreadMessage;
-}>();
+const productMessages = new WeakMap<
+  LocalMessage,
+  {
+    seq: number;
+    botId: string;
+    artifacts: string;
+    parent?: LocalMessage;
+    feedback?: "up" | "down";
+    value: ThreadMessage;
+  }
+>();
 
 /** Copy for messages that carry no text of their own; only these words are ever shown. */
 const REPLY_PREVIEW_COPY = { photo: "Photo", attachment: "Attachment", message: "Message" };
@@ -109,7 +128,10 @@ function replyPreviewOf(parent: LocalMessage, artifacts: Artifact[]): ReplyPrevi
 }
 
 /** Cursor deltas retain unchanged message objects across live updates. */
-async function threadHistory(connection: Connection, conversationId: string): Promise<LocalHistory> {
+async function threadHistory(
+  connection: Connection,
+  conversationId: string,
+): Promise<LocalHistory> {
   const key = `${connection.origin}:${conversationId}`;
   let cached = histories.get(key);
   if (!cached) {
@@ -126,18 +148,29 @@ async function threadHistory(connection: Connection, conversationId: string): Pr
   entry.pending = request<LocalHistory & { reset?: boolean; removedMessageIds?: string[] }>(
     connection,
     `/api/conversations/${encodeURIComponent(conversationId)}/messages${previous ? `?after=${previous.cursor}` : ""}`,
-  ).then((delta) => {
-    const rows = new Map((delta.reset === false ? previous?.messages ?? [] : []).map((message) => [message.id, message]));
-    for (const id of delta.removedMessageIds ?? []) rows.delete(id);
-    for (const message of delta.messages) rows.set(message.id, message);
-    const value = {
-      messages: [...rows.values()].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
-      artifacts: delta.artifacts ?? previous?.artifacts,
-      cursor: delta.cursor,
-    };
-    entry.value = value;
-    return value;
-  }).finally(() => { entry.pending = undefined; });
+  )
+    .then((delta) => {
+      const rows = new Map(
+        (delta.reset === false ? (previous?.messages ?? []) : []).map((message) => [
+          message.id,
+          message,
+        ]),
+      );
+      for (const id of delta.removedMessageIds ?? []) rows.delete(id);
+      for (const message of delta.messages) rows.set(message.id, message);
+      const value = {
+        messages: [...rows.values()].sort(
+          (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+        ),
+        artifacts: delta.artifacts ?? previous?.artifacts,
+        cursor: delta.cursor,
+      };
+      entry.value = value;
+      return value;
+    })
+    .finally(() => {
+      entry.pending = undefined;
+    });
   return entry.pending;
 }
 
@@ -221,32 +254,45 @@ export function forgetConnection(): void {
 
 /** Connect the existing desktop notification click to its retained conversation. */
 export function subscribeLocalResults(open: (route: string) => void): () => void {
-  const bridge = (window as Window & { livingbotDesktop?: {
-    onOpenResult?: (receive: (id: string) => void) => () => void;
-  } }).livingbotDesktop;
-  return bridge?.onOpenResult?.((id) => {
-    void (async () => {
-      const connection = await localConnection();
-      if (!connection) return;
-      const snapshot = await request<LocalSnapshot & {
-        notifications: { id: string; conversationId: string; botId: string }[];
-      }>(connection, "/api/snapshot");
-      const notice = snapshot.notifications.find((item) => item.id === id);
-      if (!notice) return;
-      const conversation = snapshot.conversations.find((item) => item.id === notice.conversationId);
-      if (!conversation) return;
-      if (conversation.kind === "group") {
-        open(`/app/g/${conversation.id}`);
-      } else {
-        // A result produced by a task session opens that session, not the Bot's home
-        // thread, so the message the notification points at is actually there.
-        const main = await mainConversationId(connection, notice.botId).catch(() => "");
-        const session = conversation.id === main ? "" : conversation.id;
-        open(`/app/${notice.botId}${session ? `?task=${encodeURIComponent(session)}` : ""}`);
-      }
-      await request(connection, `/api/notifications/${encodeURIComponent(id)}/read`, { method: "POST" });
-    })().catch(console.error);
-  }) ?? (() => {});
+  const bridge = (
+    window as Window & {
+      livingbotDesktop?: {
+        onOpenResult?: (receive: (id: string) => void) => () => void;
+      };
+    }
+  ).livingbotDesktop;
+  return (
+    bridge?.onOpenResult?.((id) => {
+      void (async () => {
+        const connection = await localConnection();
+        if (!connection) return;
+        // Read the row itself: a click can arrive long after the notification fired, and the
+        // snapshot only carries the most recent results.
+        const notice = await request<{ conversationId: string; botId: string }>(
+          connection,
+          `/api/notifications/${encodeURIComponent(id)}`,
+        ).catch(() => null);
+        if (!notice) return;
+        const conversation = await request<Conversation>(
+          connection,
+          `/api/conversations/${encodeURIComponent(notice.conversationId)}`,
+        ).catch(() => null);
+        if (!conversation) return;
+        if (conversation.kind === "group") {
+          open(`/app/g/${conversation.id}`);
+        } else {
+          // A result produced by a task session opens that session, not the Bot's home
+          // thread, so the message the notification points at is actually there.
+          const main = await mainConversationId(connection, notice.botId).catch(() => "");
+          const session = conversation.id === main ? "" : conversation.id;
+          open(`/app/${notice.botId}${session ? `?task=${encodeURIComponent(session)}` : ""}`);
+        }
+        await request(connection, `/api/notifications/${encodeURIComponent(id)}/read`, {
+          method: "POST",
+        });
+      })().catch(console.error);
+    }) ?? (() => {})
+  );
 }
 
 /** Desktop asks the preload; a browser uses the pair from the address bar. */
@@ -261,8 +307,10 @@ export function localConnection(): Promise<Connection | null> {
     }
     const addressed = readAddressConnection();
     if (addressed) return addressed;
-    const bridge = (window as Window & { livingbotDesktop?: { connect?: () => Promise<Connection | null> } }).livingbotDesktop
-      ?? desktopBridge() as { connect?: () => Promise<Connection | null> } | undefined;
+    const bridge =
+      (window as Window & { livingbotDesktop?: { connect?: () => Promise<Connection | null> } })
+        .livingbotDesktop ??
+      (desktopBridge() as { connect?: () => Promise<Connection | null> } | undefined);
     const fromDesktop = await bridge?.connect?.().catch(() => null);
     if (fromDesktop?.origin && fromDesktop.token) {
       resolved = { origin: fromDesktop.origin, token: fromDesktop.token };
@@ -312,9 +360,18 @@ type LocalMessage = Message;
 type LocalSnapshot = {
   bots: LocalBot[];
   conversations: Conversation[];
-  tasks: { id: string; botId: string; conversationId: string; status: string; updatedAt?: number; createdAt?: number }[];
+  tasks: {
+    id: string;
+    botId: string;
+    conversationId: string;
+    status: string;
+    updatedAt?: number;
+    createdAt?: number;
+  }[];
   interactions: Interaction[];
   artifacts?: Artifact[];
+  /** Verdicts the reader already gave, so a reopened thread shows them rated. */
+  feedback?: { messageId: string; sentiment: "up" | "down" }[];
   settings?: { model?: unknown };
   readState?: { conversationId: string; lastReadSeq: number; unread: boolean }[];
   lastMessageSeq?: Record<string, number>;
@@ -335,7 +392,7 @@ function lastMessageLine(
 }
 
 /** Our product records keep text, thinking, tools, questions and files; keep them all. */
-function toProductBlocks(
+export function toProductBlocks(
   blocks: LocalMessage["blocks"],
   artifacts: Artifact[] = [],
 ): MessageBlock[] {
@@ -346,9 +403,15 @@ function toProductBlocks(
     steps = [];
   };
   for (const block of blocks) {
-    if (block.kind === "health_check") {
+    if (block.kind === "file_change") {
       flushSteps();
-      output.push({ kind: "ask", text: block.summary, healthCheck: { reportId: block.reportId, botId: block.botId } });
+      output.push({
+        kind: "file_change",
+        path: block.path,
+        ...(block.backup ? { backup: block.backup } : {}),
+        before: block.before,
+        after: block.after,
+      });
       continue;
     }
     if (block.kind === "voice_call" || block.kind === "call_request") {
@@ -359,7 +422,11 @@ function toProductBlocks(
     }
     if (block.kind === "widget") {
       flushSteps();
-      output.push({kind:"text",text:`${block.title}（交互预览）`,preview:{blockId:block.id,title:block.title}});
+      output.push({
+        kind: "text",
+        text: `${block.title}（交互预览）`,
+        preview: { blockId: block.id, title: block.title },
+      });
       continue;
     }
     if (block.kind === "figure") {
@@ -369,8 +436,12 @@ function toProductBlocks(
     }
     if (block.kind === "text") {
       flushSteps();
-      if (block.text) output.push({ kind: "text", text: block.text,
-        ...(block.voicePlayback ? { voicePlayback: block.voicePlayback } : {}) });
+      if (block.text)
+        output.push({
+          kind: "text",
+          text: block.text,
+          ...(block.voicePlayback ? { voicePlayback: block.voicePlayback } : {}),
+        });
       continue;
     }
     if (block.kind === "reasoning") {
@@ -394,14 +465,24 @@ function toProductBlocks(
       continue;
     }
     if (block.kind === "file") {
-      // A delivered file keeps its real identity so the shell can open or download it.
-      output.push({
-        kind: "file",
-        artifactId: block.artifactId ?? block.id ?? "",
-        name: block.name ?? "交付文件",
-        mimeType: block.mediaType ?? "application/octet-stream",
-        size: artifacts.find((file) => file.id === block.artifactId)?.bytes ?? 0,
-      });
+      // A delivered file keeps its real identity so the shell can open or download it. A
+      // delivered picture is shown as the picture itself: the reader wanted to see it, and a
+      // screenshot wrapped as a download card is not the same thing.
+      const artifactId = block.artifactId ?? block.id ?? "";
+      const name = block.name ?? "交付文件";
+      const mimeType = block.mediaType ?? "application/octet-stream";
+      const image = imageMediaType(mimeType, name);
+      output.push(
+        image
+          ? { kind: "image", artifactId, name, mimeType: image }
+          : {
+              kind: "file",
+              artifactId,
+              name,
+              mimeType,
+              size: artifacts.find((file) => file.id === artifactId)?.bytes ?? 0,
+            },
+      );
     }
   }
   flushSteps();
@@ -426,32 +507,50 @@ const USER_ID = "local-owner";
  * Bot's own thread, so listing it here would duplicate it and hide the restorable
  * rows that live in the "deleted" filter.
  */
-async function privateSessions(
-  connection: Connection, botId: string,
-): Promise<TaskSessionRow[]> {
+async function privateSessions(connection: Connection, botId: string): Promise<TaskSessionRow[]> {
   const [snapshot, main] = await Promise.all([
-    request<LocalSnapshot>(connection, `/api/snapshot?inventory=1&botId=${encodeURIComponent(botId)}`),
+    request<LocalSnapshot>(
+      connection,
+      `/api/snapshot?inventory=1&botId=${encodeURIComponent(botId)}`,
+    ),
     mainConversationId(connection, botId).catch(() => ""),
   ]);
   return (snapshot.conversations ?? [])
     .filter((entry) => entry.kind === "private" && (entry.botIds ?? []).includes(botId))
     .filter((entry) => entry.id !== main)
-    .sort((a, b) =>
-      Number(Boolean(a.archivedAt)) - Number(Boolean(b.archivedAt)) || a.createdAt - b.createdAt
-      || a.id.localeCompare(b.id))
+    .sort(
+      (a, b) =>
+        Number(Boolean(a.archivedAt)) - Number(Boolean(b.archivedAt)) ||
+        a.createdAt - b.createdAt ||
+        a.id.localeCompare(b.id),
+    )
     .map((entry) => taskSessionRow(entry, botId, main || entry.id, snapshot));
 }
 
 type TaskSessionRow = {
-  id: string; botId: string; threadId: string; mainThreadId: string; title: string;
-  modelProvider: string | null; modelId: string | null; thinkingLevel: string | null;
-  createdAt: string; updatedAt: string; archivedAt: string | null;
-  unread: boolean; latestRunId: string | null; status: string; resourceWaitReason: string | null;
+  id: string;
+  botId: string;
+  threadId: string;
+  mainThreadId: string;
+  title: string;
+  modelProvider: string | null;
+  modelId: string | null;
+  thinkingLevel: string | null;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+  unread: boolean;
+  latestRunId: string | null;
+  status: string;
+  resourceWaitReason: string | null;
 };
 
 /** One session row in the original complete schema, including its live task state. */
 function taskSessionRow(
-  entry: Conversation, botId: string, mainThreadId: string, snapshot: LocalSnapshot,
+  entry: Conversation,
+  botId: string,
+  mainThreadId: string,
+  snapshot: LocalSnapshot,
 ): TaskSessionRow {
   const tasks = (snapshot.tasks ?? []).filter((task) => task.conversationId === entry.id);
   const active = tasks
@@ -476,7 +575,7 @@ function taskSessionRow(
       read && (read.unread || (typeof messages === "number" && read.lastReadSeq < messages)),
     ),
     latestRunId: latest ? latest.id : null,
-    status: latest ? taskSessionStatus(latest.status) : (tasks.length ? "completed" : "queued"),
+    status: latest ? taskSessionStatus(latest.status) : tasks.length ? "completed" : "queued",
     resourceWaitReason: latest?.status === "stopping" ? "stopping" : null,
   };
 }
@@ -490,9 +589,13 @@ function taskSessionStatus(status: string): string {
 /** The Bot's own conversation, created on first use by the local service. */
 async function mainConversationId(connection: Connection, botId: string): Promise<string> {
   if (!botId) throw new Error("缺少 Bot 标识");
-  return (await request<{ id: string }>(
-    connection, `/api/bots/${encodeURIComponent(botId)}/private-conversation`, { method: "POST" },
-  )).id;
+  return (
+    await request<{ id: string }>(
+      connection,
+      `/api/bots/${encodeURIComponent(botId)}/private-conversation`,
+      { method: "POST" },
+    )
+  ).id;
 }
 
 /**
@@ -503,31 +606,48 @@ async function mainConversationId(connection: Connection, botId: string): Promis
 type ThreadTargetInput = { botId?: string; groupId?: string; taskSessionId?: string };
 
 async function resolveTarget(
-  connection: Connection, input: ThreadTargetInput,
+  connection: Connection,
+  input: ThreadTargetInput,
 ): Promise<{ conversationId: string; botId: string; groupId?: string }> {
   const groupId = input.groupId ? String(input.groupId) : undefined;
   if (groupId) {
-    const snapshot = await request<LocalSnapshot>(connection, `/api/snapshot?conversationId=${encodeURIComponent(groupId)}`);
-    const group = snapshot.conversations.find((entry) => entry.id === groupId && entry.kind === "group");
-    if (!group || (group.spaceId ?? "local") !== selectedLocalSpaceId(connection)) throw new Error("群聊不存在");
-    return { conversationId: groupId, botId: String(input.botId ?? group.botIds[0] ?? ""), groupId };
+    const snapshot = await request<LocalSnapshot>(
+      connection,
+      `/api/snapshot?conversationId=${encodeURIComponent(groupId)}`,
+    );
+    const group = snapshot.conversations.find(
+      (entry) => entry.id === groupId && entry.kind === "group",
+    );
+    if (!group || (group.spaceId ?? "local") !== selectedLocalSpaceId(connection))
+      throw new Error("群聊不存在");
+    return {
+      conversationId: groupId,
+      botId: String(input.botId ?? group.botIds[0] ?? ""),
+      groupId,
+    };
   }
   const botId = String(input.botId ?? "");
   if (!botId) throw new Error("缺少 Bot 标识");
-  const snapshot = await request<LocalSnapshot>(connection, `/api/snapshot?inventory=1&botId=${encodeURIComponent(botId)}`);
-  const owner = snapshot
-    .bots.find((bot) => bot.id === botId);
-  if (owner && (owner.spaceId ?? "local") !== selectedLocalSpaceId(connection)) throw new Error("Bot 不属于当前空间");
+  const snapshot = await request<LocalSnapshot>(
+    connection,
+    `/api/snapshot?inventory=1&botId=${encodeURIComponent(botId)}`,
+  );
+  const owner = snapshot.bots.find((bot) => bot.id === botId);
+  if (owner && (owner.spaceId ?? "local") !== selectedLocalSpaceId(connection))
+    throw new Error("Bot 不属于当前空间");
   const sessionId = input.taskSessionId ? String(input.taskSessionId) : undefined;
   if (!sessionId) return { conversationId: await mainConversationId(connection, botId), botId };
   const session = snapshot.conversations.find((entry) => entry.id === sessionId);
-  if (!session || session.kind !== "private" || !session.botIds.includes(botId) ||
-    (session.spaceId ?? owner?.spaceId ?? "local") !== selectedLocalSpaceId(connection)) {
+  if (
+    !session ||
+    session.kind !== "private" ||
+    !session.botIds.includes(botId) ||
+    (session.spaceId ?? owner?.spaceId ?? "local") !== selectedLocalSpaceId(connection)
+  ) {
     throw new Error("会话不存在或不属于这个 Bot");
   }
   return { conversationId: sessionId, botId };
 }
-
 
 /** One session in the same shape, after a rename or archive. */
 async function sessionProduct(connection: Connection, botId: string, id: string) {
@@ -539,7 +659,10 @@ async function sessionProduct(connection: Connection, botId: string, id: string)
 
 type KernelUsage = {
   usageReport?: { state: string };
-  input?: number | null; output?: number | null; cacheRead?: number | null; cacheWrite?: number | null;
+  input?: number | null;
+  output?: number | null;
+  cacheRead?: number | null;
+  cacheWrite?: number | null;
   totalTokens?: number | null;
   messageCounts?: { assistant?: number; total?: number };
   latency?: { count?: number; avgMs?: number };
@@ -549,9 +672,22 @@ type KernelUsage = {
 type UsageResponse = {
   sessions?: { key?: string; usage?: KernelUsage | null }[];
   totals?: KernelUsage | null;
-  timeseries?: { points?: { timestamp: number; input?: number; output?: number; cacheRead?: number;
-    cacheWrite?: number; totalTokens?: number }[] } | null;
-  latestRun?: { id: string; status: string; startedAt: number | null; completedAt: number | null } | null;
+  timeseries?: {
+    points?: {
+      timestamp: number;
+      input?: number;
+      output?: number;
+      cacheRead?: number;
+      cacheWrite?: number;
+      totalTokens?: number;
+    }[];
+  } | null;
+  latestRun?: {
+    id: string;
+    status: string;
+    startedAt: number | null;
+    completedAt: number | null;
+  } | null;
   latestCalls?: KernelUsage[] | null;
   latestModelRequestDurationMs?: number | null;
 };
@@ -571,7 +707,9 @@ function usageTotals(row: KernelUsage | null | undefined, options?: { callsFallb
   const output = reported ? known(row?.output) : null;
   const cacheRead = reported ? known(row?.cacheRead) : null;
   const cacheWrite = reported ? known(row?.cacheWrite) : null;
-  const measured = [input, output, cacheRead, cacheWrite].filter((value): value is number => value !== null);
+  const measured = [input, output, cacheRead, cacheWrite].filter(
+    (value): value is number => value !== null,
+  );
   const knownTokens = measured.reduce((sum, value) => sum + value, 0);
   const modelCalls = (row?.modelUsage ?? []).reduce((sum, entry) => sum + (entry.count ?? 0), 0);
   const calls = known(row?.latency?.count) ?? (modelCalls || (options?.callsFallback ?? 0));
@@ -585,20 +723,22 @@ function usageTotals(row: KernelUsage | null | undefined, options?: { callsFallb
   const modelDurationMs = duration !== null && duration > 0 ? duration : null;
   // A call the kernel logged without tokens is not a zero-token call, and an empty
   // "reported" count would hide a column that does have tokens behind it.
-  const measuredCalls = reportedCalls > 0
-    ? reportedCalls
-    : (measured.length > 0 ? Math.max(1, calls) : 0);
+  const measuredCalls =
+    reportedCalls > 0 ? reportedCalls : measured.length > 0 ? Math.max(1, calls) : 0;
   return {
     calls,
     reportedCalls: Math.min(measuredCalls, Math.max(calls, measuredCalls)),
-    tokens: (reported ? known(row?.totalTokens) : null) ?? (measured.length === 4 ? knownTokens : null),
+    tokens:
+      (reported ? known(row?.totalTokens) : null) ?? (measured.length === 4 ? knownTokens : null),
     knownTokens,
     inputTokens: input === null || cacheRead === null || cacheWrite === null ? null : prompt,
     outputTokens: output,
     cacheReadTokens: cacheRead,
     cacheHitRate: cacheRead !== null && prompt > 0 ? cacheRead / prompt : null,
-    tokensPerSecond: output !== null && known(row?.generationDurationMs) !== null && row!.generationDurationMs! > 0
-      ? (output * 1000) / row!.generationDurationMs! : null,
+    tokensPerSecond:
+      output !== null && known(row?.generationDurationMs) !== null && row!.generationDurationMs! > 0
+        ? (output * 1000) / row!.generationDurationMs!
+        : null,
     modelDurationMs,
   };
 }
@@ -611,48 +751,64 @@ export function conversationUsage(threadId: string, raw: UsageResponse) {
   if (!Array.isArray(raw.sessions)) throw new Error("用量接口返回了未知结构");
   const merge = (rows: KernelUsage[]) => {
     const totals = rows.map((row) => usageTotals(row));
-    const sum = (key: keyof ReturnType<typeof usageTotals>) => totals.every((row) => row[key] !== null)
-      ? totals.reduce((value, row) => value + Number(row[key]), 0) : null;
+    const sum = (key: keyof ReturnType<typeof usageTotals>) =>
+      totals.every((row) => row[key] !== null)
+        ? totals.reduce((value, row) => value + Number(row[key]), 0)
+        : null;
     const inputTokens = sum("inputTokens");
     const cacheReadTokens = sum("cacheReadTokens");
     // Reuse 1.0's all-calls-measured rule, including its positive-time guard.
-    const generation = rows.every((row) =>
-      known(row.generationDurationMs) !== null && row.generationDurationMs! > 0)
-      ? rows.reduce((value, row) => value + row.generationDurationMs!, 0) : null;
+    const generation = rows.every(
+      (row) => known(row.generationDurationMs) !== null && row.generationDurationMs! > 0,
+    )
+      ? rows.reduce((value, row) => value + row.generationDurationMs!, 0)
+      : null;
     const outputTokens = sum("outputTokens");
     return {
       calls: totals.reduce((value, row) => value + row.calls, 0),
       reportedCalls: totals.reduce((value, row) => value + row.reportedCalls, 0),
-      tokens: sum("tokens"), knownTokens: sum("knownTokens") ?? 0, inputTokens, outputTokens, cacheReadTokens,
+      tokens: sum("tokens"),
+      knownTokens: sum("knownTokens") ?? 0,
+      inputTokens,
+      outputTokens,
+      cacheReadTokens,
       cacheHitRate: inputTokens && cacheReadTokens !== null ? cacheReadTokens / inputTokens : null,
-      tokensPerSecond: generation && outputTokens !== null ? outputTokens * 1000 / generation : null,
+      tokensPerSecond:
+        generation && outputTokens !== null ? (outputTokens * 1000) / generation : null,
       modelDurationMs: sum("modelDurationMs"),
     };
   };
-  const total = merge(raw.sessions.length
-    ? raw.sessions.map((entry) => entry.usage ?? {}) : [raw.totals ?? {}]);
+  const total = merge(
+    raw.sessions.length ? raw.sessions.map((entry) => entry.usage ?? {}) : [raw.totals ?? {}],
+  );
   const points = raw.timeseries?.points ?? [];
   // The server selects the latest run with native usage, retaining the previous
   // reading while a new run has no ledger entries. No cross-thread cache here.
   const run = raw.latestRun;
   // Old fixtures can use the official timeseries while it still has individual
   // points. The live endpoint supplies raw native calls, avoiding its 200-point bins.
-  const calls = raw.latestCalls !== undefined ? raw.latestCalls :
-    run?.startedAt !== null && run?.startedAt !== undefined && points.length < 200
-      ? points.filter((point) => point.timestamp >= run.startedAt! &&
-          (run.completedAt === null || point.timestamp <= run.completedAt))
+  const calls =
+    raw.latestCalls !== undefined
+      ? raw.latestCalls
+      : run?.startedAt !== null && run?.startedAt !== undefined && points.length < 200
+        ? points.filter(
+            (point) =>
+              point.timestamp >= run.startedAt! &&
+              (run.completedAt === null || point.timestamp <= run.completedAt),
+          )
+        : null;
+  const latest =
+    calls?.length && run
+      ? {
+          runId: run.id,
+          status: run.status,
+          startedAt: run.startedAt === null ? null : new Date(run.startedAt).toISOString(),
+          completedAt: run.completedAt === null ? null : new Date(run.completedAt).toISOString(),
+          ...merge(calls.map((call) => ({ ...call, latency: { count: 1 } }))),
+          // Native model_call_ended measures the request, not token generation.
+          modelRequestDurationMs: known(raw.latestModelRequestDurationMs),
+        }
       : null;
-  const latest = calls?.length && run
-    ? {
-        runId: run.id,
-        status: run.status,
-        startedAt: run.startedAt === null ? null : new Date(run.startedAt).toISOString(),
-        completedAt: run.completedAt === null ? null : new Date(run.completedAt).toISOString(),
-        ...merge(calls.map((call) => ({ ...call, latency: { count: 1 } }))),
-        // Native model_call_ended measures the request, not token generation.
-        modelRequestDurationMs: known(raw.latestModelRequestDurationMs),
-      }
-    : null;
   return { threadId, total, latest, context: null };
 }
 
@@ -727,6 +883,7 @@ function productMessage(
   botId: string,
   artifacts: Artifact[],
   parent?: LocalMessage,
+  feedback?: "up" | "down",
 ): ThreadMessage {
   const blocks = message.blocks.flatMap((block): MessageBlock[] => {
     if (block.kind !== "approval" && block.kind !== "question")
@@ -752,18 +909,23 @@ function productMessage(
         text: prompt.questions.map((field) => field.question).join("\n\n") || prompt.title,
         approvalRequestId: prompt.id,
         externalRequestKind: prompt.kind === "approval" ? "permission" : "question",
-        ...(prompt.secureInput ? {
-          input: "secret" as const, purpose: "api_key" as const,
-          text: prompt.secureInput.connection ? prompt.title : prompt.secureInput.name,
-          detail: prompt.secureInput.connection
-            ? prompt.secureInput.connection.fields.map((field) => field.key).join(", ")
-            : prompt.secureInput.allowedHosts.join(", "),
-          ...(prompt.secureInput.connection ? {
-            secureConnection: prompt.secureInput.connection.name,
-            loginFields: prompt.secureInput.connection.fields.map((field) => field.label),
-          } : {}),
-          ...(answered && prompt.status !== "answered" ? { dismissed: true as const } : {}),
-        } : {}),
+        ...(prompt.secureInput
+          ? {
+              input: "secret" as const,
+              purpose: "api_key" as const,
+              text: prompt.secureInput.connection ? prompt.title : prompt.secureInput.name,
+              detail: prompt.secureInput.connection
+                ? prompt.secureInput.connection.fields.map((field) => field.key).join(", ")
+                : prompt.secureInput.allowedHosts.join(", "),
+              ...(prompt.secureInput.connection
+                ? {
+                    secureConnection: prompt.secureInput.connection.name,
+                    loginFields: prompt.secureInput.connection.fields.map((field) => field.label),
+                  }
+                : {}),
+              ...(answered && prompt.status !== "answered" ? { dismissed: true as const } : {}),
+            }
+          : {}),
         status: answered ? "answered" : "pending",
         ...(answered
           ? {
@@ -808,6 +970,7 @@ function productMessage(
     ...(message.replyQuote ? { replyQuote: message.replyQuote } : {}),
     ...(parent ? { replyPreview: replyPreviewOf(parent, artifacts) } : {}),
     ...(message.turnTitle ? { turnTitle: message.turnTitle } : {}),
+    ...(feedback ? { feedback } : {}),
     createdAt: new Date(message.createdAt).toISOString(),
   };
 }
@@ -849,15 +1012,23 @@ async function attachLocalFile(connection: Connection, body: AttachmentUpload, f
   if (body.taskSessionId?.startsWith("draft:")) {
     if (!body.botId || body.groupId) throw new Error("新会话缺少所属 Bot");
     const created = await request<{ id: string }>(connection, "/api/conversations", {
-      method: "POST", body: JSON.stringify({ kind: "private", botIds: [body.botId],
-        title: body.draftTitle?.trim() || "新会话", clientNonce: body.taskSessionId }),
+      method: "POST",
+      body: JSON.stringify({
+        kind: "private",
+        botIds: [body.botId],
+        title: body.draftTitle?.trim() || "新会话",
+        clientNonce: body.taskSessionId,
+      }),
     });
     target = { botId: body.botId, taskSessionId: created.id };
   }
-  const conversationId = body.conversationId ??
-    (await resolveTarget(connection, target)).conversationId;
-  const group = body.groupId ? (await request<LocalSnapshot>(connection, "/api/snapshot"))
-    .conversations.find((entry) => entry.id === body.groupId && entry.kind === "group") : undefined;
+  const conversationId =
+    body.conversationId ?? (await resolveTarget(connection, target)).conversationId;
+  const group = body.groupId
+    ? (await request<LocalSnapshot>(connection, "/api/snapshot")).conversations.find(
+        (entry) => entry.id === body.groupId && entry.kind === "group",
+      )
+    : undefined;
   const attachmentBotId = body.botId ?? group?.botIds[0] ?? "";
   // A picked file can carry no type at all (a .md or .ts from Finder); the caller's inferred
   // type is the one the transcript will render it by.
@@ -878,7 +1049,9 @@ async function attachLocalFile(connection: Connection, body: AttachmentUpload, f
     },
   );
   if (!response.ok) {
-    const failure = await response.json().catch(() => undefined) as { error?: string } | undefined;
+    const failure = (await response.json().catch(() => undefined)) as
+      | { error?: string }
+      | undefined;
     throw new Error(failure?.error || "附件上传失败");
   }
   return productArtifact((await response.json()) as Artifact, body.groupId);
@@ -903,9 +1076,13 @@ async function threadSnapshot(
   const { conversationId, botId, groupId } = target;
   const [history, snapshot] = await Promise.all([
     threadHistory(connection, conversationId),
-    request<LocalSnapshot>(connection, `/api/snapshot?conversationId=${encodeURIComponent(conversationId)}`),
+    request<LocalSnapshot>(
+      connection,
+      `/api/snapshot?conversationId=${encodeURIComponent(conversationId)}`,
+    ),
   ]);
-  const clearedAt = snapshot.conversations.find((entry) => entry.id === conversationId)?.clearedAt ?? 0;
+  const clearedAt =
+    snapshot.conversations.find((entry) => entry.id === conversationId)?.clearedAt ?? 0;
   for (const prompt of snapshot.interactions ?? []) interactions.set(prompt.id, prompt);
   const tasks = snapshot.tasks.filter(
     (task) =>
@@ -922,32 +1099,68 @@ async function threadSnapshot(
   ).filter((run): run is Run => Boolean(run));
   const messages = [
     ...history.messages,
+    // A question stands on its own only while it waits: the reply that asked it keeps growing, so
+    // a card left behind after answering would sit under content that came later and read as a new
+    // reply. What was chosen stays visible in the run's own ask step.
     ...(snapshot.interactions ?? [])
-      .filter((prompt) => prompt.conversationId === conversationId && prompt.createdAt >= clearedAt)
-      .map((prompt) => interactionMessage(prompt, snapshot.tasks.find((task) => task.id === prompt.taskId)?.botId ?? botId)),
+      .filter(
+        (prompt) =>
+          prompt.conversationId === conversationId &&
+          prompt.createdAt >= clearedAt &&
+          (prompt.status === "pending" || prompt.status === "answering"),
+      )
+      .map((prompt) =>
+        interactionMessage(
+          prompt,
+          snapshot.tasks.find((task) => task.id === prompt.taskId)?.botId ?? botId,
+        ),
+      ),
   ].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
-  const group = groupId ? snapshot.conversations.find((entry) => entry.id === groupId && entry.kind === "group") : undefined;
+  const group = groupId
+    ? snapshot.conversations.find((entry) => entry.id === groupId && entry.kind === "group")
+    : undefined;
   const artifacts = history.artifacts ?? snapshot.artifacts ?? [];
   const artifactRevision = JSON.stringify(artifacts);
   const localById = new Map(messages.map((message) => [message.id, message]));
+  const verdicts = new Map(
+    (snapshot.feedback ?? []).map((entry) => [entry.messageId, entry.sentiment]),
+  );
   return {
     threadId: conversationId,
     ...(groupId ? { groupId } : { botId }),
-    ...(group ? { groupName: group.title, members: productGroup(group, snapshot.bots).members } : {}),
+    ...(group
+      ? { groupName: group.title, members: productGroup(group, snapshot.bots).members }
+      : {}),
     cursor: history.cursor,
     olderCursor: null,
     messages: messages.map((message, index) => {
-      const parent = message.replyToMessageId
-        ? localById.get(message.replyToMessageId)
-        : undefined;
+      const parent = message.replyToMessageId ? localById.get(message.replyToMessageId) : undefined;
+      const feedback = verdicts.get(message.id);
       const cached = productMessages.get(message);
-      if (cached && cached.seq === index && cached.botId === botId && cached.artifacts === artifactRevision && cached.parent === parent)
+      if (
+        cached &&
+        cached.seq === index &&
+        cached.botId === botId &&
+        cached.artifacts === artifactRevision &&
+        cached.parent === parent &&
+        cached.feedback === feedback
+      )
         return cached.value;
-      const value = productMessage(message, index, botId, artifacts, parent);
-      productMessages.set(message, { seq: index, botId, artifacts: artifactRevision, parent, value });
+      const value = productMessage(message, index, botId, artifacts, parent, feedback);
+      productMessages.set(message, {
+        seq: index,
+        botId,
+        artifacts: artifactRevision,
+        parent,
+        feedback,
+        value,
+      });
       return value;
     }),
-    run: runs.find((run) => run.status === "running" || run.status === "waiting_input") ?? runs[0] ?? null,
+    run:
+      runs.find((run) => run.status === "running" || run.status === "waiting_input") ??
+      runs[0] ??
+      null,
     activeRuns: runs,
   };
 }
@@ -963,8 +1176,7 @@ async function latestRun(connection: Connection, taskId: string): Promise<LocalR
 function botStatus(tasks: { botId: string; status: string }[], botId: string) {
   const running = tasks.filter(
     (task) =>
-      task.botId === botId &&
-      ["queued", "running", "waiting", "stopping"].includes(task.status),
+      task.botId === botId && ["queued", "running", "waiting", "stopping"].includes(task.status),
   );
   if (running.some((task) => task.status === "running" || task.status === "stopping"))
     return "running";
@@ -1047,7 +1259,16 @@ function productGroup(
     threadId: group.id,
     members: group.botIds.flatMap((id) => {
       const member = bots.find((entry) => entry.id === id);
-      return member ? [{ botId: id, name: member.name, color: member.color ?? "teal", avatarSet: member.avatarSet }] : [];
+      return member
+        ? [
+            {
+              botId: id,
+              name: member.name,
+              color: member.color ?? "teal",
+              avatarSet: member.avatarSet,
+            },
+          ]
+        : [];
     }),
     preview: latest?.preview ?? "",
     unread,
@@ -1057,11 +1278,19 @@ function productGroup(
 }
 
 /** The stored preference row, projected onto the fields the shell reads from `me`. */
-function productPreferences(row: Record<string, unknown>): { avatarStyle?: string; timezone?: string | null } {
+function productPreferences(row: Record<string, unknown>): {
+  avatarStyle?: string;
+  timezone?: string | null;
+} {
   const avatarStyle = typeof row.avatarStyle === "string" ? row.avatarStyle : undefined;
-  const timezone = row.timezone === null || typeof row.timezone === "string"
-    ? (row.timezone as string | null) : undefined;
-  return { ...(avatarStyle ? { avatarStyle } : {}), ...(timezone !== undefined ? { timezone } : {}) };
+  const timezone =
+    row.timezone === null || typeof row.timezone === "string"
+      ? (row.timezone as string | null)
+      : undefined;
+  return {
+    ...(avatarStyle ? { avatarStyle } : {}),
+    ...(timezone !== undefined ? { timezone } : {}),
+  };
 }
 
 /** The shell's one bootstrap call, built from the local snapshot. */
@@ -1073,30 +1302,51 @@ async function bootstrap(
 ): Promise<AppBootstrap> {
   const [allSnapshot, spaceResult] = await Promise.all([
     request<LocalSnapshot>(connection, "/api/snapshot"),
-    request<{ spaces: {
-      id: string; name: string; createdAt: number; isDefault: boolean; canRename: boolean; canDelete: boolean;
-      hasContent: boolean; botCount: number; bots: LocalBot[]; groups: Conversation[];
-      botSections: { id: string; name: string; position: number }[];
-    }[] }>(connection, "/api/spaces"),
+    request<{
+      spaces: {
+        id: string;
+        name: string;
+        createdAt: number;
+        isDefault: boolean;
+        canRename: boolean;
+        canDelete: boolean;
+        hasContent: boolean;
+        botCount: number;
+        bots: LocalBot[];
+        groups: Conversation[];
+        botSections: { id: string; name: string; position: number }[];
+      }[];
+    }>(connection, "/api/spaces"),
   ]);
   const spaces = spaceResult.spaces;
   const selectedSpaceId = selectedLocalSpaceId(connection);
   const activeSpace = spaces.find((space) => space.id === selectedSpaceId) ?? spaces[0]!;
   const activeBots = allSnapshot.bots.filter((bot) => (bot.spaceId ?? "local") === activeSpace.id);
-  const activeConversations = allSnapshot.conversations
-    .filter((chat) => (chat.spaceId ?? "local") === activeSpace.id);
+  const activeConversations = allSnapshot.conversations.filter(
+    (chat) => (chat.spaceId ?? "local") === activeSpace.id,
+  );
   const activeConversationIds = new Set(activeConversations.map((chat) => chat.id));
   const snapshot: LocalSnapshot = {
     ...allSnapshot,
     bots: activeBots,
     conversations: activeConversations,
     tasks: allSnapshot.tasks.filter((task) => activeConversationIds.has(task.conversationId)),
-    interactions: allSnapshot.interactions.filter((interaction) => activeConversationIds.has(interaction.conversationId)),
-    readState: allSnapshot.readState?.filter((read) => activeConversationIds.has(read.conversationId)),
-    lastMessageSeq: Object.fromEntries(Object.entries(allSnapshot.lastMessageSeq ?? {})
-      .filter(([id]) => activeConversationIds.has(id))),
-    lastMessages: Object.fromEntries(Object.entries(allSnapshot.lastMessages ?? {})
-      .filter(([id]) => activeConversationIds.has(id))),
+    interactions: allSnapshot.interactions.filter((interaction) =>
+      activeConversationIds.has(interaction.conversationId),
+    ),
+    readState: allSnapshot.readState?.filter((read) =>
+      activeConversationIds.has(read.conversationId),
+    ),
+    lastMessageSeq: Object.fromEntries(
+      Object.entries(allSnapshot.lastMessageSeq ?? {}).filter(([id]) =>
+        activeConversationIds.has(id),
+      ),
+    ),
+    lastMessages: Object.fromEntries(
+      Object.entries(allSnapshot.lastMessages ?? {}).filter(([id]) =>
+        activeConversationIds.has(id),
+      ),
+    ),
   };
   const modelDefaults = rosterOnly
     ? { needsModel: true, defaultProvider: null, defaultModel: null }
@@ -1106,28 +1356,55 @@ async function bootstrap(
     : await request<{ routines: NativeRoutine[] }>(connection, "/api/routines");
   const preferenceRevision = uiPreferenceRevision();
   const preferences = await request<Record<string, unknown>>(connection, "/api/preferences");
-  hydrateLocalUiPreferences(preferences, (patch) =>
-    request(connection, "/api/preferences", { method: "POST", body: JSON.stringify(patch) }),
+  hydrateLocalUiPreferences(
+    preferences,
+    (patch) =>
+      request(connection, "/api/preferences", { method: "POST", body: JSON.stringify(patch) }),
     (key, value) => {
-      if (key === "livingbot.conclusionFirst" && ["on", "off"].includes(value)) hydrateConclusionFirstPreference(value);
-      if (key === "rakazo.uiLocale" && UI_LOCALES.includes(value as UiLocale)) void setUiLocale(value as UiLocale);
-      if (key === "rakazo.uiAppearance" && APPEARANCE_PREFERENCES.includes(value as AppearancePreference)) setUiAppearance(value as AppearancePreference);
-      if (key === "rakazo.showToolActivity" && ["on", "off"].includes(value)) setToolActivityPreference(value as "on" | "off");
-      if (key === "rakazo.responseStreaming" && ["on", "off"].includes(value)) setResponseStreamingPreference(value as "on" | "off");
-      if (key === "rakazo.loadRemoteImages" && ["on", "off"].includes(value)) setRemoteImagesPreference(value as "on" | "off");
-      if (key === "rakazo.composerEnterToSend" && ["1", "0"].includes(value)) setComposerEnterToSend(value === "1");
-      if (key === "rakazo.chatAvatar" && ["on", "off"].includes(value)) setChatAvatarVisible(value === "on");
-      if (key === "rakazo.showTurnTitles" && ["on", "off"].includes(value)) setTurnTitlesEnabled(value === "on");
+      if (key === "livingbot.conclusionFirst" && ["on", "off"].includes(value))
+        hydrateConclusionFirstPreference(value);
+      if (key === "livingbot.sharedRules") hydrateSharedRules(value);
+      if (key === "livingbot.spaceRules")
+        hydrateSpaceRules(readSpaceRules({ [SPACE_RULES_PREFERENCE]: value }));
+      if (key === "rakazo.uiLocale" && UI_LOCALES.includes(value as UiLocale))
+        void setUiLocale(value as UiLocale);
+      if (
+        key === "rakazo.uiAppearance" &&
+        APPEARANCE_PREFERENCES.includes(value as AppearancePreference)
+      )
+        setUiAppearance(value as AppearancePreference);
+      if (key === "rakazo.showToolActivity" && ["on", "off"].includes(value))
+        setToolActivityPreference(value as "on" | "off");
+      if (key === "rakazo.responseStreaming" && ["on", "off"].includes(value))
+        setResponseStreamingPreference(value as "on" | "off");
+      if (key === "rakazo.loadRemoteImages" && ["on", "off"].includes(value))
+        setRemoteImagesPreference(value as "on" | "off");
+      if (key === "rakazo.composerEnterToSend" && ["1", "0"].includes(value))
+        setComposerEnterToSend(value === "1");
+      if (key === "rakazo.chatAvatar" && ["on", "off"].includes(value))
+        setChatAvatarVisible(value === "on");
+      if (key === "rakazo.showTurnTitles" && ["on", "off"].includes(value))
+        setTurnTitlesEnabled(value === "on");
       if (key === "rakazo.turnTitleCount") setTurnTitleCount(Number(value));
-      if (key === "rakazo.botsSidebarDensity" && ["compact", "comfortable"].includes(value)) setBotsSidebarDensity(value as "compact" | "comfortable");
-      if (key === "rakazo.appTextSize" && ["small", "default", "large", "largest"].includes(value)) setAppTextSize(value as AppTextSize);
-      if (key === "rakazo.chatWidth" && ["narrow", "default", "wide"].includes(value)) setChatWidth(value as ChatWidth);
-      if (key === "rakazo.linkOpenMode" && ["system", "in-app"].includes(value)) setLinkOpenMode(value as LinkOpenMode);
-      if (key === "rakazo.fileOpenMode" && ["preview", "system"].includes(value)) setFileOpenMode(value as FileOpenMode);
-    }, () => toast.error("设置未保存，请重试"), preferenceRevision);
+      if (key === "rakazo.botsSidebarDensity" && ["compact", "comfortable"].includes(value))
+        setBotsSidebarDensity(value as "compact" | "comfortable");
+      if (key === "rakazo.appTextSize" && ["small", "default", "large", "largest"].includes(value))
+        setAppTextSize(value as AppTextSize);
+      if (key === "rakazo.chatWidth" && ["narrow", "default", "wide"].includes(value))
+        setChatWidth(value as ChatWidth);
+      if (key === "rakazo.linkOpenMode" && ["system", "in-app"].includes(value))
+        setLinkOpenMode(value as LinkOpenMode);
+      if (key === "rakazo.fileOpenMode" && ["preview", "system"].includes(value))
+        setFileOpenMode(value as FileOpenMode);
+    },
+    () => toast.error("设置未保存，请重试"),
+    preferenceRevision,
+  );
   hydrateBotVoicePreferences(preferences, (patch) =>
-    request(connection, "/api/preferences", { method: "POST", body: JSON.stringify(patch) }));
-  const bots = (snapshot.bots ?? []).filter((bot) => bot.archivedAt === undefined)
+    request(connection, "/api/preferences", { method: "POST", body: JSON.stringify(patch) }),
+  );
+  const bots = (snapshot.bots ?? [])
+    .filter((bot) => bot.archivedAt === undefined)
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
   const chosen = includeThread ? (input.botId ?? bots[0]?.id) : undefined;
   // The endpoint creates the private conversation on first use, so it is a POST.
@@ -1152,16 +1429,22 @@ async function bootstrap(
       snapshot,
     );
   });
-  const productGroups = groups.filter((group) => group.archivedAt === undefined)
+  const productGroups = groups
+    .filter((group) => group.archivedAt === undefined)
     .map((group) => productGroup(group, bots, conversationUnread(snapshot, group.id), snapshot));
-  const archivedGroups = groups.filter((group) => group.archivedAt !== undefined)
+  const archivedGroups = groups
+    .filter((group) => group.archivedAt !== undefined)
     .map((group) => productGroup(group, bots, conversationUnread(snapshot, group.id), snapshot));
   const productSections = sections.sections.map((section) => ({
     id: section.id,
     name: section.name,
     position: section.position,
-    createdAt: new Date(Number((section as { createdAt?: number }).createdAt ?? Date.now())).toISOString(),
-    updatedAt: new Date(Number((section as { updatedAt?: number }).updatedAt ?? Date.now())).toISOString(),
+    createdAt: new Date(
+      Number((section as { createdAt?: number }).createdAt ?? Date.now()),
+    ).toISOString(),
+    updatedAt: new Date(
+      Number((section as { updatedAt?: number }).updatedAt ?? Date.now()),
+    ).toISOString(),
   }));
   return AppBootstrapSchema.parse({
     me: {
@@ -1188,20 +1471,35 @@ async function bootstrap(
     bots: productBots,
     groups: productGroups,
     botSections: productSections,
-    archivedBots: snapshot.bots.filter((entry) => entry.archivedAt !== undefined).map((entry) => bot(entry)),
+    archivedBots: snapshot.bots
+      .filter((entry) => entry.archivedAt !== undefined)
+      .map((entry) => bot(entry)),
     archivedGroups,
     routines: localRoutines.filter((routine) => routine.botId === chosen).map(productLocalRoutine),
     spaces: spaces.map((space) => {
-      const spaceBots = space.bots.filter((bot) => bot.archivedAt === undefined)
+      const spaceBots = space.bots
+        .filter((bot) => bot.archivedAt === undefined)
         .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
         .map((entry) => {
           const threadId = allSnapshot.conversations.find(
-            (chat) => chat.kind === "private" && chat.botIds.includes(entry.id) && (chat.spaceId ?? "local") === space.id,
+            (chat) =>
+              chat.kind === "private" &&
+              chat.botIds.includes(entry.id) &&
+              (chat.spaceId ?? "local") === space.id,
           )?.id;
-          return botFrom(entry, threadId, botStatus(allSnapshot.tasks, entry.id), conversationUnread(allSnapshot, threadId), allSnapshot);
+          return botFrom(
+            entry,
+            threadId,
+            botStatus(allSnapshot.tasks, entry.id),
+            conversationUnread(allSnapshot, threadId),
+            allSnapshot,
+          );
         });
-      const spaceGroups = space.groups.filter((group) => group.archivedAt === undefined)
-        .map((group) => productGroup(group, space.bots, conversationUnread(allSnapshot, group.id), allSnapshot));
+      const spaceGroups = space.groups
+        .filter((group) => group.archivedAt === undefined)
+        .map((group) =>
+          productGroup(group, space.bots, conversationUnread(allSnapshot, group.id), allSnapshot),
+        );
       return {
         id: space.id,
         name: space.name,
@@ -1214,41 +1512,70 @@ async function bootstrap(
         groups: spaceGroups,
         externalConversations: [],
         botSections: space.botSections.map((section) => ({
-          id: section.id, name: section.name, position: section.position,
-          createdAt: new Date(Number((section as { createdAt?: number }).createdAt ?? Date.now())).toISOString(),
-          updatedAt: new Date(Number((section as { updatedAt?: number }).updatedAt ?? Date.now())).toISOString(),
+          id: section.id,
+          name: section.name,
+          position: section.position,
+          createdAt: new Date(
+            Number((section as { createdAt?: number }).createdAt ?? Date.now()),
+          ).toISOString(),
+          updatedAt: new Date(
+            Number((section as { updatedAt?: number }).updatedAt ?? Date.now()),
+          ).toISOString(),
         })),
       };
     }),
     // The bootstrap thread must carry the same run facts as a later snapshot.
-    thread: chosen ? await threadSnapshot(connection, { conversationId: conversation!.id, botId: chosen }) : null,
+    thread: chosen
+      ? await threadSnapshot(connection, { conversationId: conversation!.id, botId: chosen })
+      : null,
   });
 }
 
 /** The file a message actually delivered, matched by id, name or trailing path. */
 function matchMessageFile(
-  messages: LocalMessage[], artifacts: Artifact[], messageId: string, reference: string,
+  messages: LocalMessage[],
+  artifacts: Artifact[],
+  messageId: string,
+  reference: string,
 ): { artifactId: string; name: string; bytes: number | undefined; mediaType: string } | undefined {
   const base = reference.split("/").at(-1) ?? reference;
-  const candidates = messages.filter((message) => message.id === messageId)
-    .flatMap((message) => message.blocks.flatMap((block) => (block.kind === "file" ? [block] : [])));
-  const found = candidates.find((block) =>
-    block.artifactId === reference || block.name === reference || block.name === base ||
-    block.artifactId.split("/").at(-1) === base);
+  const candidates = messages
+    .filter((message) => message.id === messageId)
+    .flatMap((message) =>
+      message.blocks.flatMap((block) => (block.kind === "file" ? [block] : [])),
+    );
+  const found = candidates.find(
+    (block) =>
+      block.artifactId === reference ||
+      block.name === reference ||
+      block.name === base ||
+      block.artifactId.split("/").at(-1) === base,
+  );
   if (!found) return undefined;
   // The block carries identity and name; the artifact record carries the real size.
   const artifact = artifacts.find((entry) => entry.id === found.artifactId);
   return {
-    artifactId: found.artifactId, name: found.name,
-    bytes: artifact?.bytes, mediaType: found.mediaType,
+    artifactId: found.artifactId,
+    name: found.name,
+    bytes: artifact?.bytes,
+    mediaType: found.mediaType,
   };
 }
 
 /** One raw search row from the local service. */
 type LocalSearchHit = {
-  messageId: string; conversationId: string; kind: "private" | "group"; role: string;
-  createdAt: number; seq: number; botId?: string; botName?: string;
-  groupId?: string; groupName?: string; title: string; text: string;
+  messageId: string;
+  conversationId: string;
+  kind: "private" | "group";
+  role: string;
+  createdAt: number;
+  seq: number;
+  botId?: string;
+  botName?: string;
+  groupId?: string;
+  groupName?: string;
+  title: string;
+  text: string;
 };
 
 /** The shell's search hit: it always names the exact conversation the message lives in. */
@@ -1256,10 +1583,12 @@ function searchHit(hit: LocalSearchHit, snapshot?: LocalSnapshot) {
   // The service returns conversation ids; the sidebar needs the Bot or group name and
   // must be able to reopen the exact session, not the Bot's main thread.
   const conversation = snapshot?.conversations.find((entry) => entry.id === hit.conversationId);
-  const botId = hit.botId ?? (conversation?.kind === "private" ? conversation.botIds[0] : undefined);
+  const botId =
+    hit.botId ?? (conversation?.kind === "private" ? conversation.botIds[0] : undefined);
   const botName = hit.botName ?? snapshot?.bots.find((entry) => entry.id === botId)?.name;
   const groupId = hit.groupId ?? (conversation?.kind === "group" ? conversation.id : undefined);
-  const groupName = hit.groupName ?? (conversation?.kind === "group" ? conversation.title : undefined);
+  const groupName =
+    hit.groupName ?? (conversation?.kind === "group" ? conversation.title : undefined);
   return {
     kind: "message" as const,
     ...(groupId ? { groupId, groupName: groupName ?? "" } : {}),
@@ -1276,28 +1605,82 @@ function searchHit(hit: LocalSearchHit, snapshot?: LocalSnapshot) {
 }
 
 type FindItem =
-  | { kind: "message"; id: string; messageId: string; seq: number; role: "user" | "bot";
-      senderName: string; createdAt: string; snippet: string }
-  | { kind: "file"; id: string; messageId: string; seq: number; role: "user" | "bot";
-      senderName: string; createdAt: string; name: string; mimeType: string; size?: number;
-      artifactId?: string; path?: string };
+  | {
+      kind: "message";
+      id: string;
+      messageId: string;
+      seq: number;
+      role: "user" | "bot";
+      senderName: string;
+      createdAt: string;
+      snippet: string;
+    }
+  | {
+      kind: "file";
+      id: string;
+      messageId: string;
+      seq: number;
+      role: "user" | "bot";
+      senderName: string;
+      createdAt: string;
+      name: string;
+      mimeType: string;
+      size?: number;
+      artifactId?: string;
+      path?: string;
+    };
+
+const imageMediaTypes: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  heic: "image/heic",
+  bmp: "image/bmp",
+  svg: "image/svg+xml",
+};
+
+/**
+ * What this file is a picture of, whatever the sender declared: a delivered screenshot often
+ * arrives as a generic binary type, and a picture must still be shown as one.
+ */
+function imageMediaType(mediaType: string, name: string): string | undefined {
+  if (mediaType.startsWith("image/")) return mediaType;
+  return imageMediaTypes[/\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? ""];
+}
 
 /** The sidebar's file filter groups by what the file is, not by its extension list. */
-function fileTypeOf(mediaType: string, name: string): "document" | "spreadsheet" | "image" | "other" {
-  if (mediaType.startsWith("image/")) return "image";
-  if (mediaType.includes("spreadsheet") || mediaType.includes("csv") || /\.(csv|xlsx?|numbers)$/i.test(name))
+function fileTypeOf(
+  mediaType: string,
+  name: string,
+): "document" | "spreadsheet" | "image" | "other" {
+  if (imageMediaType(mediaType, name)) return "image";
+  if (
+    mediaType.includes("spreadsheet") ||
+    mediaType.includes("csv") ||
+    /\.(csv|xlsx?|numbers)$/i.test(name)
+  )
     return "spreadsheet";
-  if (mediaType.startsWith("text/") || /\.(md|txt|pdf|docx?|pages|json)$/i.test(name)) return "document";
+  if (mediaType.startsWith("text/") || /\.(md|txt|pdf|docx?|pages|json)$/i.test(name))
+    return "document";
   return "other";
 }
 
 /** Which procedure paths this adapter can answer. Everything else stays unhandled. */
-export async function localRpc(procedure: string, input: unknown, spaceId?: string | null): Promise<unknown> {
+export async function localRpc(
+  procedure: string,
+  input: unknown,
+  spaceId?: string | null,
+): Promise<unknown> {
   // oRPC addresses procedures with slashes ("threads/send"); the switches below read dotted names.
   const path = procedure.replace(/^\//, "").replaceAll("/", ".");
   const currentConnection = await localConnection();
   if (!currentConnection) throw new Error("本机服务未连接");
-  const connection = spaceId === undefined ? currentConnection : { ...currentConnection, spaceId: spaceId ?? "local" };
+  const connection =
+    spaceId === undefined
+      ? currentConnection
+      : { ...currentConnection, spaceId: spaceId ?? "local" };
   if (path === "bootstrap") return bootstrap(connection, (input ?? {}) as { botId?: string });
   if (path === "memory.loadedContext") {
     const body = (input ?? {}) as { botId?: string };
@@ -1305,23 +1688,34 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     return request(connection, `/api/bots/${encodeURIComponent(body.botId)}/loaded-context`);
   }
   if (path === "memory.updateContextDocument") {
-    const body = input as { botId: string; scope: "bot" | "user"; name: string; content: string; expectedContent: string };
+    const body = input as {
+      botId: string;
+      scope: "bot" | "user";
+      name: string;
+      content: string;
+      expectedContent: string;
+    };
     if (!body.botId) throw new Error("缺少 Bot 标识");
     return request(connection, `/api/bots/${encodeURIComponent(body.botId)}/context-document`, {
-      method: "POST", body: JSON.stringify(body),
+      method: "POST",
+      body: JSON.stringify(body),
     });
   }
   if (path === "usage.thread") {
     const body = (input ?? {}) as ThreadTargetInput;
     const target = await resolveTarget(connection, body);
-    const query = new URLSearchParams({ botId: target.botId, conversationId: target.conversationId });
+    const query = new URLSearchParams({
+      botId: target.botId,
+      conversationId: target.conversationId,
+    });
     const raw = await request<Record<string, unknown>>(connection, `/api/usage?${query}`);
     return conversationUsage(target.conversationId, raw);
   }
   if (path === "usage.summary") {
     const spaceId = selectedLocalSpaceId(connection);
     const raw = await request<UsageResponse & { runs: number }>(
-      connection, `/api/usage?${new URLSearchParams({ spaceId })}`,
+      connection,
+      `/api/usage?${new URLSearchParams({ spaceId })}`,
     );
     if (!Number.isInteger(raw.runs) || raw.runs < 0) throw new Error("用量接口返回了未知运行次数");
     const { total } = conversationUsage(spaceId, raw);
@@ -1337,7 +1731,10 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
   }
   if (path === "preferences.update") {
     const body = (input ?? {}) as Record<string, unknown>;
-    await request<unknown>(connection, "/api/preferences", { method: "POST", body: JSON.stringify(body) });
+    await request<unknown>(connection, "/api/preferences", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
     return (await bootstrap(connection, {}, false)).me;
   }
   if (path.startsWith("autoReview.") || path.startsWith("approvalRules.")) {
@@ -1345,12 +1742,16 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     const scope = body.scope === "space" ? "?scope=space" : "";
     if (path === "autoReview.get") return request(connection, `/api/approval-settings${scope}`);
     if (path === "approvalRules.list") return request(connection, `/api/approval-rules${scope}`);
-    if (path === "autoReview.set") return request(connection, `/api/approval-settings${scope}`, {
-      method: "POST", body: JSON.stringify(body),
-    });
-    if (path === "approvalRules.remove") return request(connection, `/api/approval-rules/remove${scope}`, {
-      method: "POST", body: JSON.stringify({ id: body.id }),
-    });
+    if (path === "autoReview.set")
+      return request(connection, `/api/approval-settings${scope}`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+    if (path === "approvalRules.remove")
+      return request(connection, `/api/approval-rules/remove${scope}`, {
+        method: "POST",
+        body: JSON.stringify({ id: body.id }),
+      });
     throw new Error("原生授权可撤销，新增授权请通过执行时的审批卡片确认");
   }
   if (path === "search.query") {
@@ -1361,26 +1762,39 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
       request<{ hits: LocalSearchHit[] }>(connection, `/api/search?q=${encodeURIComponent(query)}`),
       request<LocalSnapshot>(connection, "/api/snapshot"),
     ]);
-    const visible = new Set(snapshot.conversations
-      .filter((conversation) => (conversation.spaceId ?? "local") === selectedLocalSpaceId(connection))
-      .map((conversation) => conversation.id));
+    const visible = new Set(
+      snapshot.conversations
+        .filter(
+          (conversation) => (conversation.spaceId ?? "local") === selectedLocalSpaceId(connection),
+        )
+        .map((conversation) => conversation.id),
+    );
     return {
-      hits: result.hits.filter((hit) => visible.has(hit.conversationId))
-        .slice(0, 25).map((hit) => searchHit(hit, snapshot)),
+      hits: result.hits
+        .filter((hit) => visible.has(hit.conversationId))
+        .slice(0, 25)
+        .map((hit) => searchHit(hit, snapshot)),
     };
   }
   if (path === "threads.find") {
     const body = (input ?? {}) as ThreadTargetInput & {
-      mode?: string; query?: string; sender?: string; from?: string; to?: string;
-      fileType?: string; before?: number;
+      mode?: string;
+      query?: string;
+      sender?: string;
+      from?: string;
+      to?: string;
+      fileType?: string;
+      before?: number;
     };
     const target = await resolveTarget(connection, body);
     const mode = body.mode === "files" ? "files" : "messages";
     const query = String(body.query ?? "").trim();
     const before = typeof body.before === "number" ? body.before : undefined;
     const [history, snapshot] = await Promise.all([
-      request<{ messages: LocalMessage[]; artifacts?: Artifact[] }>(connection,
-        `/api/conversations/${encodeURIComponent(target.conversationId)}/messages`),
+      request<{ messages: LocalMessage[]; artifacts?: Artifact[] }>(
+        connection,
+        `/api/conversations/${encodeURIComponent(target.conversationId)}/messages`,
+      ),
       request<LocalSnapshot>(connection, "/api/snapshot"),
     ]);
     const files = history.artifacts ?? snapshot.artifacts ?? [];
@@ -1389,34 +1803,54 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     const sender = body.sender ?? "all";
     const wantedType = body.fileType ?? "all";
     const items: FindItem[] = [];
-    const messages = history.messages
-      .map((message, seq) => ({ message, seq }))
-      .reverse();
+    const messages = history.messages.map((message, seq) => ({ message, seq })).reverse();
     for (const { message, seq } of messages) {
       if (before !== undefined && seq >= before) continue;
       if (sender !== "all" && (sender === "user") !== (message.role === "user")) continue;
       if (from !== undefined && message.createdAt < from) continue;
       if (to !== undefined && message.createdAt > to) continue;
-      const role = message.role === "user" ? "user" as const : "bot" as const;
-      const senderName = role === "user" ? "你" :
-        snapshot.bots.find((bot) => bot.id === message.botId)?.name ?? "Bot";
-      const common = { messageId: message.id, seq, role, senderName,
-        createdAt: new Date(message.createdAt).toISOString() };
+      const role = message.role === "user" ? ("user" as const) : ("bot" as const);
+      const senderName =
+        role === "user"
+          ? "你"
+          : (snapshot.bots.find((bot) => bot.id === message.botId)?.name ?? "Bot");
+      const common = {
+        messageId: message.id,
+        seq,
+        role,
+        senderName,
+        createdAt: new Date(message.createdAt).toISOString(),
+      };
       if (mode === "messages") {
-        const text = message.blocks.flatMap((block) => block.kind === "text" ? [block.text] : []).join("\n");
-        if (!text || (query && !text.toLocaleLowerCase().includes(query.toLocaleLowerCase()))) continue;
+        const text = message.blocks
+          .flatMap((block) => (block.kind === "text" ? [block.text] : []))
+          .join("\n");
+        if (!text || (query && !text.toLocaleLowerCase().includes(query.toLocaleLowerCase())))
+          continue;
         items.push({
-          ...common, kind: "message", id: message.id, snippet: text.slice(0, 400),
+          ...common,
+          kind: "message",
+          id: message.id,
+          snippet: text.slice(0, 400),
         });
       } else {
         for (const block of message.blocks) {
           if (block.kind !== "file") continue;
           const file = files.find((entry) => entry.id === block.artifactId);
-          if (wantedType !== "all" && fileTypeOf(block.mediaType, block.name) !== wantedType) continue;
-          if (query && !block.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())) continue;
-          items.push({ ...common, kind: "file", id: `${message.id}:${block.artifactId}`,
-            name: block.name, mimeType: block.mediaType, size: file?.bytes,
-            artifactId: block.artifactId, path: block.name });
+          if (wantedType !== "all" && fileTypeOf(block.mediaType, block.name) !== wantedType)
+            continue;
+          if (query && !block.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+            continue;
+          items.push({
+            ...common,
+            kind: "file",
+            id: `${message.id}:${block.artifactId}`,
+            name: block.name,
+            mimeType: block.mediaType,
+            size: file?.bytes,
+            artifactId: block.artifactId,
+            path: block.name,
+          });
         }
       }
     }
@@ -1428,28 +1862,43 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
   if (path === "threads.markRead") {
     const body = (input ?? {}) as ThreadTargetInput;
     const target = await resolveTarget(connection, body);
-    const result = await request<{ ok: true; unreadAfterSeq: number | null }>(connection,
-      `/api/conversations/${encodeURIComponent(target.conversationId)}/read-state`, {
-        method: "POST", body: JSON.stringify({}),
-      });
+    const result = await request<{ ok: true; unreadAfterSeq: number | null }>(
+      connection,
+      `/api/conversations/${encodeURIComponent(target.conversationId)}/read-state`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+      },
+    );
     return { ok: true, unreadAfterSeq: result.unreadAfterSeq ?? null };
   }
   if (path === "threads.markUnread") {
     const body = (input ?? {}) as ThreadTargetInput & { messageId?: string };
     const target = await resolveTarget(connection, body);
-    await request<unknown>(connection, `/api/conversations/${encodeURIComponent(target.conversationId)}/read-state`, {
-      method: "POST",
-      body: JSON.stringify({ unread: true, ...(body.messageId ? { messageId: body.messageId } : {}) }),
-    });
+    await request<unknown>(
+      connection,
+      `/api/conversations/${encodeURIComponent(target.conversationId)}/read-state`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          unread: true,
+          ...(body.messageId ? { messageId: body.messageId } : {}),
+        }),
+      },
+    );
     return { ok: true };
   }
   if (path === "threads.feedback") {
     const body = (input ?? {}) as ThreadTargetInput & {
-      messageId?: string; sentiment?: string; reasons?: string[]; note?: string;
+      messageId?: string;
+      sentiment?: string | null;
+      reasons?: string[];
+      note?: string;
     };
     const messageId = String(body.messageId ?? "");
-    const sentiment = String(body.sentiment ?? "");
-    if (!messageId || !sentiment) throw new Error("缺少消息或评价");
+    const sentiment = body.sentiment ?? null;
+    if (!messageId || (sentiment !== null && sentiment !== "up" && sentiment !== "down"))
+      throw new Error("缺少消息或评价");
     await request<unknown>(connection, `/api/messages/${encodeURIComponent(messageId)}/feedback`, {
       method: "POST",
       body: JSON.stringify({
@@ -1460,9 +1909,15 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     });
     return { ok: true };
   }
-  if (path === "threads.fileInfo" || path === "threads.filePreview" || path === "threads.fileAction") {
+  if (
+    path === "threads.fileInfo" ||
+    path === "threads.filePreview" ||
+    path === "threads.fileAction"
+  ) {
     const body = (input ?? {}) as ThreadTargetInput & {
-      messageId?: string; path?: string; action?: "open" | "reveal";
+      messageId?: string;
+      path?: string;
+      action?: "open" | "reveal";
     };
     const target = await resolveTarget(connection, body);
     const reference = String(body.path ?? "");
@@ -1470,30 +1925,53 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     if (!body.messageId) throw new Error("缺少消息标识");
     // The reference comes from the message text; it is matched to the file that
     // message actually owns in this conversation, never read from the host disk.
-    const history = await request<{ messages: LocalMessage[]; artifacts?: Artifact[] }>(connection,
-      `/api/conversations/${encodeURIComponent(target.conversationId)}/messages`);
-    const file = matchMessageFile(history.messages, history.artifacts ?? [], body.messageId, reference);
-    if (!file) throw new Error("这条消息没有交付该文件");
+    // A path the reply only mentions is drawn as plain text, so this is reached only
+    // for a file the reply carried and no longer does.
+    const history = await request<{ messages: LocalMessage[]; artifacts?: Artifact[] }>(
+      connection,
+      `/api/conversations/${encodeURIComponent(target.conversationId)}/messages`,
+    );
+    const file = matchMessageFile(
+      history.messages,
+      history.artifacts ?? [],
+      body.messageId,
+      reference,
+    );
+    if (!file) throw new Error("这个文件没有随这条回复交付，无法在这里打开");
     const artifactId = file.artifactId;
     if (path === "threads.fileAction") {
       // The shell only needs to know the action ran; the service may answer with
       // the file's own body, so the receipt is the product's, not the transport's.
-      const response = await fetch(`${connection.origin}/api/files/${encodeURIComponent(artifactId)}/action`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${connection.token}`, "content-type": "application/json" },
-        body: JSON.stringify({ action: body.action ?? "open" }),
-      });
+      const response = await fetch(
+        `${connection.origin}/api/files/${encodeURIComponent(artifactId)}/action`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${connection.token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ action: body.action ?? "open" }),
+        },
+      );
       if (!response.ok) throw new Error("文件动作未执行");
       return { ok: true as const };
     }
-    const metadata = file.bytes !== undefined ? file : await request<{ id: string; name: string; bytes: number; mediaType: string }>(
-      connection, `/api/files/${encodeURIComponent(artifactId)}?metadata=1`);
+    const metadata =
+      file.bytes !== undefined
+        ? file
+        : await request<{ id: string; name: string; bytes: number; mediaType: string }>(
+            connection,
+            `/api/files/${encodeURIComponent(artifactId)}?metadata=1`,
+          );
     if (path === "threads.fileInfo") {
       return { path: reference, name: metadata.name, size: metadata.bytes };
     }
-    const response = await fetch(`${connection.origin}/api/files/${encodeURIComponent(artifactId)}`, {
-      headers: { authorization: `Bearer ${connection.token}` },
-    });
+    const response = await fetch(
+      `${connection.origin}/api/files/${encodeURIComponent(artifactId)}`,
+      {
+        headers: { authorization: `Bearer ${connection.token}` },
+      },
+    );
     if (!response.ok) throw new Error("文件读取失败");
     return { name: metadata.name, text: await response.text() };
   }
@@ -1506,15 +1984,17 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     const result = await handleLocalModelSettings(path, input, connection, request);
     if (result.handled) return result.value;
   }
-  if (path.startsWith("routines.")) return createLocalRoutinesHandler(connection, request)(path, input);
-  if (path.startsWith("voice.")) return request(connection, `/api/voice/rpc/${path.slice(6)}`, {
-    method: "POST", body: JSON.stringify({ ...(input ?? {}) as object, spaceId: selectedLocalSpaceId(connection) }),
-  });
-  if (
-    path === "computer.files" ||
-    path === "computer.fileAction" ||
-    path === "computer.readFile"
-  ) {
+  if (path.startsWith("routines."))
+    return createLocalRoutinesHandler(connection, request)(path, input);
+  if (path.startsWith("voice."))
+    return request(connection, `/api/voice/rpc/${path.slice(6)}`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...((input ?? {}) as object),
+        spaceId: selectedLocalSpaceId(connection),
+      }),
+    });
+  if (path === "computer.files" || path === "computer.fileAction" || path === "computer.readFile") {
     const body = (input ?? {}) as { botId?: string; path?: string; action?: "open" | "reveal" };
     const botId = encodeURIComponent(body.botId ?? "");
     const root = `bots/${body.botId ?? ""}`;
@@ -1525,7 +2005,8 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     if (path === "computer.files") {
       const query = new URLSearchParams({ path: relativePath });
       const entries = await request<{ path: string; kind: "file" | "dir"; size: number }[]>(
-        connection, `/api/bots/${botId}/workspace-files?${query}`,
+        connection,
+        `/api/bots/${botId}/workspace-files?${query}`,
       );
       return entries.map((entry) => ({ ...entry, path: `${root}/${entry.path}` }));
     }
@@ -1533,36 +2014,67 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     if (path === "computer.readFile") {
       const query = new URLSearchParams({ path: relativePath });
       return request<{ path: string; content: string }>(
-        connection, `/api/bots/${botId}/workspace-files/content?${query}`,
+        connection,
+        `/api/bots/${botId}/workspace-files/content?${query}`,
       );
     }
     return request(connection, `/api/bots/${botId}/workspace-files/action`, {
-      method: "POST", body: JSON.stringify({ path: relativePath, action: body.action }),
+      method: "POST",
+      body: JSON.stringify({ path: relativePath, action: body.action }),
     });
   }
   if (path.startsWith("scratchpad.")) {
-    const body = (input ?? {}) as { botId?: string; itemId?: string; title?: string; status?: string; notes?: string; includeDone?: boolean };
+    const body = (input ?? {}) as {
+      botId?: string;
+      itemId?: string;
+      title?: string;
+      status?: string;
+      notes?: string;
+      includeDone?: boolean;
+    };
     if (path === "scratchpad.list") {
-      const query = new URLSearchParams({ botId: body.botId ?? "", ...(body.includeDone ? { includeDone: "1" } : {}) });
+      const query = new URLSearchParams({
+        botId: body.botId ?? "",
+        ...(body.includeDone ? { includeDone: "1" } : {}),
+      });
       return request(connection, `/api/scratchpad?${query}`);
     }
     if (path === "scratchpad.create")
       return request(connection, "/api/scratchpad", { method: "POST", body: JSON.stringify(body) });
     if (path === "scratchpad.update")
-      return request(connection, `/api/scratchpad/${encodeURIComponent(body.itemId ?? "")}/update`, {
-        method: "PATCH", body: JSON.stringify(body),
-      });
+      return request(
+        connection,
+        `/api/scratchpad/${encodeURIComponent(body.itemId ?? "")}/update`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        },
+      );
     if (path === "scratchpad.remove")
-      return request(connection, `/api/scratchpad/${encodeURIComponent(body.itemId ?? "")}/remove`, {
-        method: "DELETE",
-      });
+      return request(
+        connection,
+        `/api/scratchpad/${encodeURIComponent(body.itemId ?? "")}/remove`,
+        {
+          method: "DELETE",
+        },
+      );
   }
   if (path === "taskSessions.capabilities") return { enabled: true, concurrency: 2 };
-  if (path === "taskSessions.list" || path === "taskSessions.start" || path === "taskSessions.rename"
-    || path === "taskSessions.archive" || path === "taskSessions.delete") {
+  if (
+    path === "taskSessions.list" ||
+    path === "taskSessions.start" ||
+    path === "taskSessions.rename" ||
+    path === "taskSessions.archive" ||
+    path === "taskSessions.delete"
+  ) {
     const body = (input ?? {}) as {
-      botId?: string; taskSessionId?: string; title?: string; archived?: boolean;
-      text?: string; clientNonce?: string; artifactIds?: string[];
+      botId?: string;
+      taskSessionId?: string;
+      title?: string;
+      archived?: boolean;
+      text?: string;
+      clientNonce?: string;
+      artifactIds?: string[];
     };
     const botId = String(body.botId ?? "");
     const sessions = await privateSessions(connection, botId);
@@ -1576,38 +2088,67 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
       // its id, so it never shares context with the Bot's main conversation. The nonce
       // pins that conversation, so a retried acceptance cannot open a second session.
       const title = (body.title ?? body.text ?? "新会话").trim().slice(0, 100) || "新会话";
-      const submissionId = body.clientNonce ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const created = await request<{ id: string; title: string }>(connection, "/api/conversations", {
-        method: "POST", body: JSON.stringify({ kind: "private", botIds: [botId], title, clientNonce: submissionId }),
-      });
+      const submissionId =
+        body.clientNonce ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const created = await request<{ id: string; title: string }>(
+        connection,
+        "/api/conversations",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            kind: "private",
+            botIds: [botId],
+            title,
+            clientNonce: submissionId,
+          }),
+        },
+      );
       let task: { id: string; conversationId: string };
       let requestMatched = true;
       try {
-        task = await request<{ id: string; conversationId: string }>(connection, "/api/submissions", {
-          method: "POST", body: JSON.stringify({
-            submissionId, conversationId: created.id, botId,
-            message: body.text ?? "", attachmentIds: body.artifactIds,
-          }),
-        });
+        task = await request<{ id: string; conversationId: string }>(
+          connection,
+          "/api/submissions",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              submissionId,
+              conversationId: created.id,
+              botId,
+              message: body.text ?? "",
+              attachmentIds: body.artifactIds,
+            }),
+          },
+        );
       } catch (error) {
         // The same nonce with different text is not a retry: the first acceptance stands
         // and the caller keeps the edited text as a draft on that task.
         if (!/conflict/i.test(String(error))) throw error;
         const snapshot = await request<{ tasks: { id: string; conversationId: string }[] }>(
-          connection, "/api/snapshot");
+          connection,
+          "/api/snapshot",
+        );
         const accepted = snapshot.tasks.find((entry) => entry.conversationId === created.id);
         if (!accepted) throw error;
         task = accepted;
         requestMatched = false;
       }
       const detail = await request<{ run: { id: string } | null }>(
-        connection, `/api/tasks/${encodeURIComponent(task.id)}`).catch(() => ({ run: null }));
+        connection,
+        `/api/tasks/${encodeURIComponent(task.id)}`,
+      ).catch(() => ({ run: null }));
       const history = await request<{ messages: LocalMessage[] }>(
-        connection, `/api/conversations/${encodeURIComponent(created.id)}/messages`).catch(() => ({ messages: [] }));
+        connection,
+        `/api/conversations/${encodeURIComponent(created.id)}/messages`,
+      ).catch(() => ({ messages: [] }));
       return {
         session: await sessionProduct(connection, botId, created.id),
-        taskId: task.id, runId: detail?.run?.id ?? task.id,
-        seq: Math.max(0, history.messages.findIndex((message) => message.id === `input:${submissionId}`)),
+        taskId: task.id,
+        runId: detail?.run?.id ?? task.id,
+        seq: Math.max(
+          0,
+          history.messages.findIndex((message) => message.id === `input:${submissionId}`),
+        ),
         requestMatched,
       };
     }
@@ -1615,74 +2156,125 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     if (!id) throw new Error("缺少会话标识");
     if (path === "taskSessions.rename") {
       await request<unknown>(connection, `/api/conversations/${encodeURIComponent(id)}`, {
-        method: "PATCH", body: JSON.stringify({ title: body.title ?? "会话" }),
+        method: "PATCH",
+        body: JSON.stringify({ title: body.title ?? "会话" }),
       });
       return sessionProduct(connection, botId, id);
     }
     // Archive and delete both keep the messages: the conversation is marked, never dropped.
     await request<unknown>(connection, `/api/conversations/${encodeURIComponent(id)}`, {
       method: path === "taskSessions.delete" ? "DELETE" : "PATCH",
-      ...(path === "taskSessions.delete" ? {} : { body: JSON.stringify({ archived: body.archived !== false }) }),
+      ...(path === "taskSessions.delete"
+        ? {}
+        : { body: JSON.stringify({ archived: body.archived !== false }) }),
     });
     return sessionProduct(connection, botId, id);
   }
 
   if (path === "taskSessions.activeRuns") {
-    const snapshot = await request<{ tasks: Task[]; runs: NativeRun[] }>(connection, "/api/snapshot");
-    return snapshot.tasks.filter((task) => task.botId === (input as { botId: string }).botId &&
-      !["completed", "failed", "cancelled"].includes(task.status)).flatMap((task) => {
+    const snapshot = await request<{ tasks: Task[]; runs: NativeRun[] }>(
+      connection,
+      "/api/snapshot",
+    );
+    return snapshot.tasks
+      .filter(
+        (task) =>
+          task.botId === (input as { botId: string }).botId &&
+          !["completed", "failed", "cancelled"].includes(task.status),
+      )
+      .flatMap((task) => {
         const run = snapshot.runs.findLast((run) => run.taskId === task.id);
         // The dialog lists which session each active run belongs to, so stopping it
         // from the list keeps the session identity instead of collapsing to null.
-        return run ? [{
-          id: run.id, threadId: task.conversationId, taskSessionId: task.conversationId,
-          title: task.title, status: productRun(run, task.botId, task.conversationId, task.id).status,
-        }] : [];
+        return run
+          ? [
+              {
+                id: run.id,
+                threadId: task.conversationId,
+                taskSessionId: task.conversationId,
+                title: task.title,
+                status: productRun(run, task.botId, task.conversationId, task.id).status,
+              },
+            ]
+          : [];
       });
   }
   if (path === "taskSessions.stopAll") {
     const body = input as { botId: string; runIds: string[] };
-    const snapshot = await request<{ tasks: Task[]; runs: NativeRun[] }>(connection, "/api/snapshot");
+    const snapshot = await request<{ tasks: Task[]; runs: NativeRun[] }>(
+      connection,
+      "/api/snapshot",
+    );
     let stopped = 0;
     for (const run of snapshot.runs.filter((run) => body.runIds.includes(run.id))) {
-      const task = snapshot.tasks.find((task) => task.id === run.taskId && task.botId === body.botId);
+      const task = snapshot.tasks.find(
+        (task) => task.id === run.taskId && task.botId === body.botId,
+      );
       if (!task) throw new Error("任务不属于当前 Bot");
-      await request(connection, `/api/tasks/${encodeURIComponent(task.id)}/cancel`, { method: "POST", body: "{}" });
+      await request(connection, `/api/tasks/${encodeURIComponent(task.id)}/cancel`, {
+        method: "POST",
+        body: "{}",
+      });
       stopped++;
     }
     return { stopped };
   }
   if (/^(agentSkills|capabilities|connections|mcp|abilities|marketplace)\./.test(path)) {
-    const result = await localAbilitiesRpc(path, input, (url, init) => request(connection, url, init));
+    const result = await localAbilitiesRpc(path, input, (url, init) =>
+      request(connection, url, init),
+    );
     if (result !== undefined) return result;
   }
   if (path === "runs.list") {
-    const snapshot = await request<{ bots: LocalBot[]; tasks: Task[]; runs: NativeRun[]; conversations: Conversation[] }>(connection, "/api/snapshot");
+    // History asks for its own page: the live snapshot carries only work still in flight.
+    const snapshot = await request<{
+      bots: LocalBot[];
+      tasks: Task[];
+      runs: NativeRun[];
+      conversations: Conversation[];
+    }>(connection, "/api/runs?limit=200");
     const active = (input as { filter: string }).filter === "active";
-    const visibleBotIds = new Set(snapshot.bots
-      .filter((bot) => (bot.spaceId ?? "local") === selectedLocalSpaceId(connection))
-      .map((bot) => bot.id));
-    const runs = (snapshot.runs ?? []).flatMap((run) => {
-      const task = snapshot.tasks.find((task) => task.id === run.taskId);
-      if (!task || !visibleBotIds.has(task.botId)) return [];
-      const terminal = ["completed", "failed", "cancelled"].includes(run.state);
-      if (active === terminal) return [];
-      const group = snapshot.conversations.find((chat) => chat.id === task.conversationId && chat.kind === "group");
-      return [{
-        runId: run.id, botId: task.botId,
-        botName: snapshot.bots.find((bot) => bot.id === task.botId)?.name ?? task.botId,
-        groupId: group?.id ?? null, groupName: group?.title ?? null, threadId: task.conversationId,
-        status: run.state === "interrupted" ? "waiting_input" : productRun(run, task.botId, task.conversationId, task.id).status,
-        trigger: task.routine ? "routine" : "user", notificationsEnabled: true,
-        promptSnippet: task.title, agentMessage: null,
-        updatedAt: new Date(run.endedAt ?? task.updatedAt).toISOString(),
-      }];
-    }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const visibleBotIds = new Set(
+      snapshot.bots
+        .filter((bot) => (bot.spaceId ?? "local") === selectedLocalSpaceId(connection))
+        .map((bot) => bot.id),
+    );
+    const runs = (snapshot.runs ?? [])
+      .flatMap((run) => {
+        const task = snapshot.tasks.find((task) => task.id === run.taskId);
+        if (!task || !visibleBotIds.has(task.botId)) return [];
+        const terminal = ["completed", "failed", "cancelled"].includes(run.state);
+        if (active === terminal) return [];
+        const group = snapshot.conversations.find(
+          (chat) => chat.id === task.conversationId && chat.kind === "group",
+        );
+        return [
+          {
+            runId: run.id,
+            botId: task.botId,
+            botName: snapshot.bots.find((bot) => bot.id === task.botId)?.name ?? task.botId,
+            groupId: group?.id ?? null,
+            groupName: group?.title ?? null,
+            threadId: task.conversationId,
+            status:
+              run.state === "interrupted"
+                ? "waiting_input"
+                : productRun(run, task.botId, task.conversationId, task.id).status,
+            trigger: task.routine ? "routine" : "user",
+            notificationsEnabled: true,
+            promptSnippet: task.title,
+            agentMessage: null,
+            updatedAt: new Date(run.endedAt ?? task.updatedAt).toISOString(),
+          },
+        ];
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return { runs: active ? runs : runs.slice(0, 100) };
   }
   if (path === "spaces.list") {
     const seed = await bootstrap(connection, {}, false, true);
-    const current = seed.spaces.find((space) => space.id === selectedLocalSpaceId(connection)) ?? seed.spaces[0]!;
+    const current =
+      seed.spaces.find((space) => space.id === selectedLocalSpaceId(connection)) ?? seed.spaces[0]!;
     return {
       current: {
         id: current.id,
@@ -1697,22 +2289,34 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
   }
   if (path === "spaces.create") {
     const created = await request<{ id: string; name: string }>(connection, "/api/spaces", {
-      method: "POST", body: JSON.stringify(input),
+      method: "POST",
+      body: JSON.stringify(input),
     });
     return {
-      ...created, isDefault: false, hasContent: false, canRename: true, canDelete: true,
-      botCount: 0, bots: [], groups: [], externalConversations: [], botSections: [],
+      ...created,
+      isDefault: false,
+      hasContent: false,
+      canRename: true,
+      canDelete: true,
+      botCount: 0,
+      bots: [],
+      groups: [],
+      externalConversations: [],
+      botSections: [],
     };
   }
   if (path === "spaces.rename") {
     const body = input as { spaceId: string; name: string };
     return request(connection, `/api/spaces/${encodeURIComponent(body.spaceId)}`, {
-      method: "PATCH", body: JSON.stringify({ name: body.name }),
+      method: "PATCH",
+      body: JSON.stringify({ name: body.name }),
     });
   }
   if (path === "spaces.remove") {
     const body = input as { spaceId: string };
-    return request(connection, `/api/spaces/${encodeURIComponent(body.spaceId)}`, { method: "DELETE" });
+    return request(connection, `/api/spaces/${encodeURIComponent(body.spaceId)}`, {
+      method: "DELETE",
+    });
   }
   if (path === "groups.create") {
     const body = CreateGroupInput.parse(input);
@@ -1726,22 +2330,29 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
   if (path === "groups.update") {
     const { groupId, name, ...patch } = UpdateGroupInput.parse(input);
     const updated = await request<Conversation>(
-      connection, `/api/conversations/${encodeURIComponent(groupId)}`, {
-        method: "PATCH", body: JSON.stringify({ ...patch, ...(name !== undefined ? { title: name } : {}) }),
-      });
+      connection,
+      `/api/conversations/${encodeURIComponent(groupId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ ...patch, ...(name !== undefined ? { title: name } : {}) }),
+      },
+    );
     const snapshot = await request<LocalSnapshot>(connection, "/api/snapshot");
     return productGroup(updated, snapshot.bots);
   }
   if (path === "groups.list" || path === "groups.listArchived" || path === "groups.get") {
     const snapshot = await request<LocalSnapshot>(connection, "/api/snapshot");
-    const groups = snapshot.conversations.filter((entry) => entry.kind === "group" &&
-      (entry.spaceId ?? "local") === selectedLocalSpaceId(connection));
+    const groups = snapshot.conversations.filter(
+      (entry) =>
+        entry.kind === "group" && (entry.spaceId ?? "local") === selectedLocalSpaceId(connection),
+    );
     if (path === "groups.get") {
       const group = groups.find((entry) => entry.id === (input as { groupId: string }).groupId);
       if (!group) throw new Error("群聊不存在");
       return productGroup(group, snapshot.bots);
     }
-    return groups.filter((entry) => (entry.archivedAt !== undefined) === (path === "groups.listArchived"))
+    return groups
+      .filter((entry) => (entry.archivedAt !== undefined) === (path === "groups.listArchived"))
       .map((entry) => productGroup(entry, snapshot.bots));
   }
   if (path === "groups.remove" || path === "groups.archive" || path === "groups.restore") {
@@ -1757,60 +2368,110 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     const seed = await bootstrap(connection, {}, false, true);
     if (path === "bots.list") return seed.bots;
     if (path === "bots.listArchived") return seed.archivedBots;
-    const found = [...seed.bots, ...seed.archivedBots].find((entry) => entry.id === (body.botId ?? body.id));
+    const found = [...seed.bots, ...seed.archivedBots].find(
+      (entry) => entry.id === (body.botId ?? body.id),
+    );
     if (!found) throw new Error("Bot 不存在");
     return found;
   }
   if (path === "bots.create" || path === "bots.duplicate") {
-    const body = path === "bots.duplicate"
-      ? await localRpc("bots.get", input) as Record<string, unknown>
-      : CreateBotInput.parse(input);
+    const body =
+      path === "bots.duplicate"
+        ? ((await localRpc("bots.get", input)) as Record<string, unknown>)
+        : CreateBotInput.parse(input);
     const created = await request<LocalBot>(connection, "/api/bots", {
-      method: "POST", body: JSON.stringify({
-        ...(path === "bots.create" ? body : { ...body, id: undefined, spawnKey: undefined, name: `${body.name} 副本` }),
+      method: "POST",
+      body: JSON.stringify({
+        ...(path === "bots.create"
+          ? body
+          : { ...body, id: undefined, spawnKey: undefined, name: `${body.name} 副本` }),
         spaceId: selectedLocalSpaceId(connection),
         identity: body.instructions ?? "",
       }),
     });
-    const chat = await request<{ id: string }>(connection, `/api/bots/${encodeURIComponent(created.id)}/private-conversation`, { method: "POST" });
+    const chat = await request<{ id: string }>(
+      connection,
+      `/api/bots/${encodeURIComponent(created.id)}/private-conversation`,
+      { method: "POST" },
+    );
     return bot(created, chat.id);
   }
   if (path === "bots.reorder") {
-    await request(connection, "/api/bots/reorder", { method: "POST", body: JSON.stringify({
-      ids: (input as { botIds: string[] }).botIds, spaceId: selectedLocalSpaceId(connection),
-    }) });
+    await request(connection, "/api/bots/reorder", {
+      method: "POST",
+      body: JSON.stringify({
+        ids: (input as { botIds: string[] }).botIds,
+        spaceId: selectedLocalSpaceId(connection),
+      }),
+    });
     return { ok: true };
   }
   if (path === "bots.remove") {
     const body = input as { botId: string; deleteMemories?: boolean };
     return request(connection, `/api/bots/${encodeURIComponent(body.botId)}/remove`, {
-      method: "POST", body: JSON.stringify({ deleteMemories: body.deleteMemories === true }),
+      method: "POST",
+      body: JSON.stringify({ deleteMemories: body.deleteMemories === true }),
     });
   }
   if (path === "bots.archive" || path === "bots.restore") {
-    await request(connection, `/api/bots/${encodeURIComponent((input as { botId: string }).botId)}/${path.split(".")[1]}`, { method: "POST", body: "{}" });
+    await request(
+      connection,
+      `/api/bots/${encodeURIComponent((input as { botId: string }).botId)}/${path.split(".")[1]}`,
+      { method: "POST", body: "{}" },
+    );
     return { ok: true };
   }
   if (path.startsWith("botSections.")) {
-    const body = (input ?? {}) as { sectionId?: string; name?: string; botId?: string; groupId?: string };
-    if (path === "botSections.list") return (await request<{ sections: Record<string, unknown>[] }>(connection, `/api/bot-sections?spaceId=${encodeURIComponent(selectedLocalSpaceId(connection))}`)).sections.map((section) => ({ ...section, spaceId: selectedLocalSpaceId(connection) }));
+    const body = (input ?? {}) as {
+      sectionId?: string;
+      name?: string;
+      botId?: string;
+      groupId?: string;
+    };
+    if (path === "botSections.list")
+      return (
+        await request<{ sections: Record<string, unknown>[] }>(
+          connection,
+          `/api/bot-sections?spaceId=${encodeURIComponent(selectedLocalSpaceId(connection))}`,
+        )
+      ).sections.map((section) => ({ ...section, spaceId: selectedLocalSpaceId(connection) }));
     if (path === "botSections.create") {
-      const section = await request<{ id: string }>(connection, "/api/bot-sections", { method: "POST", body: JSON.stringify({ name: body.name, spaceId: selectedLocalSpaceId(connection) }) });
+      const section = await request<{ id: string }>(connection, "/api/bot-sections", {
+        method: "POST",
+        body: JSON.stringify({ name: body.name, spaceId: selectedLocalSpaceId(connection) }),
+      });
       if (body.botId) await localRpc("bots.update", { botId: body.botId, sectionId: section.id });
-      if (body.groupId) await localRpc("groups.update", { groupId: body.groupId, sectionId: section.id });
+      if (body.groupId)
+        await localRpc("groups.update", { groupId: body.groupId, sectionId: section.id });
       return { ...section, spaceId: selectedLocalSpaceId(connection) };
     }
-    if (path === "botSections.update") return {
-      ...await request<Record<string, unknown>>(connection, `/api/bot-sections/${encodeURIComponent(body.sectionId ?? "")}`, { method: "PATCH", body: JSON.stringify({ name: body.name }) }), spaceId: selectedLocalSpaceId(connection),
-    };
+    if (path === "botSections.update")
+      return {
+        ...(await request<Record<string, unknown>>(
+          connection,
+          `/api/bot-sections/${encodeURIComponent(body.sectionId ?? "")}`,
+          { method: "PATCH", body: JSON.stringify({ name: body.name }) },
+        )),
+        spaceId: selectedLocalSpaceId(connection),
+      };
     if (path === "botSections.remove") {
       const snapshot = await request<LocalSnapshot>(connection, "/api/snapshot");
-      await request(connection, `/api/bot-sections/${encodeURIComponent(body.sectionId ?? "")}`, { method: "DELETE" });
-      return { id: body.sectionId,
-        releasedBots: snapshot.bots.filter((bot) => bot.sectionId === body.sectionId &&
-          (bot.spaceId ?? "local") === selectedLocalSpaceId(connection)).length,
-        releasedGroups: snapshot.conversations.filter((chat) => chat.sectionId === body.sectionId &&
-          (chat.spaceId ?? "local") === selectedLocalSpaceId(connection)).length };
+      await request(connection, `/api/bot-sections/${encodeURIComponent(body.sectionId ?? "")}`, {
+        method: "DELETE",
+      });
+      return {
+        id: body.sectionId,
+        releasedBots: snapshot.bots.filter(
+          (bot) =>
+            bot.sectionId === body.sectionId &&
+            (bot.spaceId ?? "local") === selectedLocalSpaceId(connection),
+        ).length,
+        releasedGroups: snapshot.conversations.filter(
+          (chat) =>
+            chat.sectionId === body.sectionId &&
+            (chat.spaceId ?? "local") === selectedLocalSpaceId(connection),
+        ).length,
+      };
     }
   }
   if (path === "bots.update") {
@@ -1821,16 +2482,27 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     if (body.crossSpaceCommunication !== undefined || body.fleetManagement !== undefined)
       throw new Error("本机模式暂不支持跨工作区通信或伙伴管理权限设置");
     const id = body.botId;
-    const chat = await request<{ id: string }>(connection, `/api/bots/${encodeURIComponent(id)}/private-conversation`, { method: "POST" });
+    const chat = await request<{ id: string }>(
+      connection,
+      `/api/bots/${encodeURIComponent(id)}/private-conversation`,
+      { method: "POST" },
+    );
     return bot(
       await request<LocalBot>(connection, `/api/bots/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        body: JSON.stringify({ ...body, ...(body.instructions !== undefined ? { identity: body.instructions } : {}) }),
+        body: JSON.stringify({
+          ...body,
+          ...(body.instructions !== undefined ? { identity: body.instructions } : {}),
+        }),
       }),
       chat.id,
     );
   }
-  if (path === "threads.send" || path === "threads.sendWithRoutines" || path === "threads.followUp") {
+  if (
+    path === "threads.send" ||
+    path === "threads.sendWithRoutines" ||
+    path === "threads.followUp"
+  ) {
     const body = (input ?? {}) as ThreadTargetInput & {
       text?: string;
       artifactIds?: string[];
@@ -1845,31 +2517,44 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     // A group turn goes through the group submission flow: the service decides who
     // receives it, and each recipient gets its own task in this one conversation.
     if (groupId) {
-      const snapshot = await request<{ conversations: { id: string; kind: string; botIds: string[] }[] }>(
-        connection, "/api/snapshot");
+      const snapshot = await request<{
+        conversations: { id: string; kind: string; botIds: string[] }[];
+      }>(connection, "/api/snapshot");
       const group = (snapshot.conversations ?? []).find((entry) => entry.id === groupId);
       if (!group || group.kind !== "group") throw new Error("群聊不存在");
-      const submissionId = body.clientNonce ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const submissionId =
+        body.clientNonce ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const receipt = await request<{
         outcomes: { botId: string; task: { id: string }; accepted: boolean; runId?: string }[];
         seq: number;
-      }>(
-        connection, "/api/group-submissions", {
-          method: "POST",
-          body: JSON.stringify({ submissionId, conversationId: groupId, botIds: group.botIds,
-            message: body.text ?? "", attachmentIds: body.artifactIds,
-            queueMode: path === "threads.followUp" ? "steer" : body.queueMode,
-            ...(body.replyToMessageId ? { replyToMessageId: body.replyToMessageId } : {}),
-            ...(body.replyQuote ? { replyQuote: body.replyQuote } : {}) }),
-        });
+      }>(connection, "/api/group-submissions", {
+        method: "POST",
+        body: JSON.stringify({
+          submissionId,
+          conversationId: groupId,
+          botIds: group.botIds,
+          message: body.text ?? "",
+          attachmentIds: body.artifactIds,
+          queueMode: path === "threads.followUp" ? "steer" : body.queueMode,
+          ...(body.replyToMessageId ? { replyToMessageId: body.replyToMessageId } : {}),
+          ...(body.replyQuote ? { replyQuote: body.replyQuote } : {}),
+        }),
+      });
       const accepted = receipt.outcomes.filter((outcome) => outcome.accepted);
       const first = accepted[0];
       if (!first) throw new Error("群内没有 Bot 接收这条消息");
       // The receipt already names the run, the message and its place; nothing else is needed.
-      const groupSend = { taskId: first.task.id, runId: first.runId ?? first.task.id, seq: receipt.seq,
-        messageId: `group-input:${submissionId}` };
-      return path === "threads.sendWithRoutines" ? { routineRunIds: [], send: groupSend }
-        : path === "threads.followUp" ? { ok: true } : groupSend;
+      const groupSend = {
+        taskId: first.task.id,
+        runId: first.runId ?? first.task.id,
+        seq: receipt.seq,
+        messageId: `group-input:${submissionId}`,
+      };
+      return path === "threads.sendWithRoutines"
+        ? { routineRunIds: [], send: groupSend }
+        : path === "threads.followUp"
+          ? { ok: true }
+          : groupSend;
     }
     // A follow-up in a task session stays in that session; only an untargeted send
     // addresses the Bot's main conversation.
@@ -1898,13 +2583,22 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
       },
     );
     // A submission already rejected keeps its task without a run, as before.
-    const send = { taskId: task.id, runId: task.runId ?? task.id, seq: task.seq,
-      messageId: `input:${submissionId}` };
-    return path === "threads.sendWithRoutines" ? { routineRunIds: [], send } : path === "threads.followUp" ? { ok: true } : send;
+    const send = {
+      taskId: task.id,
+      runId: task.runId ?? task.id,
+      seq: task.seq,
+      messageId: `input:${submissionId}`,
+    };
+    return path === "threads.sendWithRoutines"
+      ? { routineRunIds: [], send }
+      : path === "threads.followUp"
+        ? { ok: true }
+        : send;
   }
   if (path === "threads.get" || path === "threads.head" || path === "threads.messages") {
     const body = (input ?? {}) as ThreadTargetInput & {
-      before?: number; around?: { messageId?: string; seq?: number };
+      before?: number;
+      around?: { messageId?: string; seq?: number };
     };
     const target = await resolveTarget(connection, body);
     if (path === "threads.head") {
@@ -1954,7 +2648,8 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
   }
   if (["threads.answerCall", "threads.declineCall", "threads.endCall"].includes(path)) {
     return request(connection, `/api/calls/${path.slice(8)}`, {
-      method: "POST", body: JSON.stringify(input ?? {}),
+      method: "POST",
+      body: JSON.stringify(input ?? {}),
     });
   }
   if (path === "threads.answer") {
@@ -1977,23 +2672,38 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     // An answer belongs to the session that asked; a card opened from another
     // session must not resolve it silently.
     const target = await resolveTarget(connection, body);
-    if (interaction.conversationId !== target.conversationId) throw new Error("这张卡片不属于当前会话");
+    if (interaction.conversationId !== target.conversationId)
+      throw new Error("这张卡片不属于当前会话");
     const resolutionId = body.clientNonce ?? crypto.randomUUID();
     if (interaction.secureInput) {
       const binding = interaction.secureInput.connection;
-      if (binding && !body.dismiss && (!body.fields || body.fields.length !== binding.fields.length ||
-        binding.fields.some((field, index) => body.fields?.[index]?.label !== field.label))) {
+      if (
+        binding &&
+        !body.dismiss &&
+        (!body.fields ||
+          body.fields.length !== binding.fields.length ||
+          binding.fields.some((field, index) => body.fields?.[index]?.label !== field.label))
+      ) {
         throw new Error("请填写全部凭证字段");
       }
-      await request(connection,
-        `/api/tasks/${encodeURIComponent(interaction.taskId)}/interactions/${encodeURIComponent(interaction.id)}/credential`, {
+      await request(
+        connection,
+        `/api/tasks/${encodeURIComponent(interaction.taskId)}/interactions/${encodeURIComponent(interaction.id)}/credential`,
+        {
           method: "POST",
-          body: JSON.stringify(body.dismiss
-            ? { resolutionId: interaction.resolutionId ?? resolutionId, cancel: true }
-            : binding
-              ? { values: Object.fromEntries(binding.fields.map((field, index) => [field.key, body.fields![index]!.value])) }
-              : { resolutionId: interaction.resolutionId ?? resolutionId, value: body.answer }),
-        });
+          body: JSON.stringify(
+            body.dismiss
+              ? { resolutionId: interaction.resolutionId ?? resolutionId, cancel: true }
+              : binding
+                ? {
+                    values: Object.fromEntries(
+                      binding.fields.map((field, index) => [field.key, body.fields![index]!.value]),
+                    ),
+                  }
+                : { resolutionId: interaction.resolutionId ?? resolutionId, value: body.answer },
+          ),
+        },
+      );
       return { ok: true };
     }
     const question = interaction.questions[0];
@@ -2058,7 +2768,12 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
       request<LocalSnapshot>(connection, "/api/snapshot"),
     ]);
     const items = page.files.map((file) => ({
-      ...productArtifact(file, snapshot.conversations.find((chat) => chat.id === file.conversationId && chat.kind === "group")?.id),
+      ...productArtifact(
+        file,
+        snapshot.conversations.find(
+          (chat) => chat.id === file.conversationId && chat.kind === "group",
+        )?.id,
+      ),
       versionCount: 1,
     }));
     return path === "artifacts.list" ? items : { items, nextCursor: page.next ?? null };
@@ -2070,14 +2785,32 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
       `/api/files/${encodeURIComponent(body.artifactId ?? body.familyId ?? "")}?metadata=1`,
     );
     if (path === "artifacts.fileInfo")
-      return { sourcePath: metadata.localPath ?? null, size: metadata.bytes };
-    return [{ id: metadata.id, name: metadata.name, version: 1, createdAt: new Date(metadata.createdAt).toISOString() }];
+      // The file the reply named comes first: this path is what "copy path" copies and what
+      // Finder reveals, and the receipt under tasks/ is the workspace's own storage rather
+      // than where the product lives. An attachment has no such path and answers with its own.
+      return {
+        sourcePath: metadata.sourcePath ?? metadata.localPath ?? null,
+        size: metadata.bytes,
+      };
+    return [
+      {
+        id: metadata.id,
+        name: metadata.name,
+        version: 1,
+        createdAt: new Date(metadata.createdAt).toISOString(),
+      },
+    ];
   }
   if (path === "artifacts.fileAction" || path === "artifacts.remove") {
-    const body = input as { artifactId: string; action?: string };
-    return request(connection, `/api/files/${encodeURIComponent(body.artifactId)}/${path === "artifacts.remove" ? "trash" : "action"}`, {
-      method: "POST", body: JSON.stringify({ action: body.action }),
-    });
+    const body = input as { artifactId: string; action?: string; version?: string };
+    return request(
+      connection,
+      `/api/files/${encodeURIComponent(body.artifactId)}/${path === "artifacts.remove" ? "trash" : "action"}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ action: body.action, version: body.version }),
+      },
+    );
   }
   if (path === "artifacts.get" || path === "artifacts.getById") {
     const body = (input ?? {}) as { artifactId?: string; id?: string };
@@ -2107,19 +2840,28 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     if (body.groupId) throw new Error("群聊不支持重试这一轮");
     if (!body.messageId) throw new Error("缺少消息标识");
     const target = await resolveTarget(connection, body);
-    return request(connection, `/api/conversations/${encodeURIComponent(target.conversationId)}/retry`, {
-      method: "POST",
-      body: JSON.stringify({ botId: target.botId, messageId: body.messageId }),
-    });
+    return request(
+      connection,
+      `/api/conversations/${encodeURIComponent(target.conversationId)}/retry`,
+      {
+        method: "POST",
+        body: JSON.stringify({ botId: target.botId, messageId: body.messageId }),
+      },
+    );
   }
   if (path === "threads.clear") {
     // Clearing is recoverable: the transcript leaves the view and the same
     // conversation keeps working, so nothing on disk is dropped.
     const body = (input ?? {}) as ThreadTargetInput;
     const target = await resolveTarget(connection, body);
-    await request<unknown>(connection, `/api/conversations/${encodeURIComponent(target.conversationId)}/clear`, {
-      method: "POST", body: "{}",
-    });
+    await request<unknown>(
+      connection,
+      `/api/conversations/${encodeURIComponent(target.conversationId)}/clear`,
+      {
+        method: "POST",
+        body: "{}",
+      },
+    );
     return { ok: true };
   }
   if (path === "export.bot") {
@@ -2127,9 +2869,10 @@ export async function localRpc(procedure: string, input: unknown, spaceId?: stri
     const botId = String(body.botId ?? body.botIds?.[0] ?? "");
     if (!botId) throw new Error("缺少 Bot 标识");
     // The reviewed exporter already knows how to package a Bot; reuse it verbatim.
-    const exported = await request<{ files: { name: string; contentBase64: string }[]; name?: string }>(
-      connection, `/api/marketplace/export`, { method: "POST", body: JSON.stringify({ botId }) },
-    );
+    const exported = await request<{
+      files: { name: string; contentBase64: string }[];
+      name?: string;
+    }>(connection, `/api/marketplace/export`, { method: "POST", body: JSON.stringify({ botId }) });
     return exported;
   }
   if (path === "threads.file" || path === "artifacts.content") {
@@ -2159,33 +2902,52 @@ export async function* localThreadSubscription(
   const target = await resolveTarget(connection, input);
   const known = new Map<string, string>();
   let artifacts: Artifact[] = [];
-  const loaded = await threadHistory(connection, target.conversationId)
-    .catch(() => ({ messages: [] as LocalMessage[], artifacts: [] as Artifact[], cursor: undefined }));
+  const loaded = await threadHistory(connection, target.conversationId).catch(() => ({
+    messages: [] as LocalMessage[],
+    artifacts: [] as Artifact[],
+    cursor: undefined,
+  }));
   artifacts = loaded.artifacts ?? [];
   let coveredCursor = Math.max(input.cursor ?? 0, loaded.cursor ?? 0);
   for (const message of loaded.messages) known.set(message.id, messageFingerprint(message));
   for await (const stored of openLocalThreadEvents(signal, input.cursor ?? 0)) {
-    if (stored.type === "thread.call.ended" && stored.data.conversationId === target.conversationId) {
+    if (
+      stored.type === "thread.call.ended" &&
+      stored.data.conversationId === target.conversationId
+    ) {
       yield {
-        id: `local:${stored.cursor}:call`, spaceId: selectedLocalSpaceId(), botId: target.botId,
-        threadId: target.conversationId, seq: stored.cursor, type: "thread.call.ended",
-        createdAt: new Date().toISOString(), payload: stored.data,
+        id: `local:${stored.cursor}:call`,
+        spaceId: selectedLocalSpaceId(),
+        botId: target.botId,
+        threadId: target.conversationId,
+        seq: stored.cursor,
+        type: "thread.call.ended",
+        createdAt: new Date().toISOString(),
+        payload: stored.data,
       };
       continue;
     }
     if (stored.type === "heartbeat") {
       yield {
-        id: "local:heartbeat", spaceId: selectedLocalSpaceId(), botId: target.botId,
-        threadId: target.conversationId, seq: 0, type: "heartbeat",
-        createdAt: new Date().toISOString(), payload: {},
+        id: "local:heartbeat",
+        spaceId: selectedLocalSpaceId(),
+        botId: target.botId,
+        threadId: target.conversationId,
+        seq: 0,
+        type: "heartbeat",
+        createdAt: new Date().toISOString(),
+        payload: {},
       };
       continue;
     }
     if (!localThreadEventTypes.has(stored.type)) continue;
     if (!localThreadEventMatches(stored, target.conversationId, target.botId)) continue;
     if (stored.type !== "journal.reset" && stored.cursor <= coveredCursor) continue;
-    const history = await threadHistory(connection, target.conversationId)
-      .catch(() => ({ messages: [] as LocalMessage[], artifacts: [] as Artifact[], cursor: undefined }));
+    const history = await threadHistory(connection, target.conversationId).catch(() => ({
+      messages: [] as LocalMessage[],
+      artifacts: [] as Artifact[],
+      cursor: undefined,
+    }));
     coveredCursor = Math.max(coveredCursor, history.cursor ?? stored.cursor);
     if (history.artifacts) artifacts = history.artifacts;
     for (const message of history.messages) {
@@ -2226,18 +2988,37 @@ export async function* localThreadSubscription(
     }
     artifacts = history.artifacts ?? artifacts;
     yield {
-      id: `local:${stored.cursor}:meta`, spaceId: selectedLocalSpaceId(), botId: target.botId,
-      threadId: target.conversationId, seq: stored.cursor, type: "thread.meta",
-      createdAt: new Date().toISOString(), payload: { localJournalType: stored.type },
+      id: `local:${stored.cursor}:meta`,
+      spaceId: selectedLocalSpaceId(),
+      botId: target.botId,
+      threadId: target.conversationId,
+      seq: stored.cursor,
+      type: "thread.meta",
+      createdAt: new Date().toISOString(),
+      payload: { localJournalType: stored.type },
     };
   }
 }
 
 const localThreadEventTypes = new Set([
-  "messages.changed", "conversations.changed", "tasks.changed", "runs.changed", "interactions.changed",
-  "conversations.cleared", "conversations.main", "artifacts.changed", "bots.changed", "bots.removed",
-  "thread.call.ended", "history.reconciled", "kernel.phase", "kernel.ready",
-  "kernel.disconnected", "kernel.exit", "kernel.generation", "journal.reset",
+  "messages.changed",
+  "conversations.changed",
+  "tasks.changed",
+  "runs.changed",
+  "interactions.changed",
+  "conversations.cleared",
+  "conversations.main",
+  "artifacts.changed",
+  "bots.changed",
+  "bots.removed",
+  "thread.call.ended",
+  "history.reconciled",
+  "kernel.phase",
+  "kernel.ready",
+  "kernel.disconnected",
+  "kernel.exit",
+  "kernel.generation",
+  "journal.reset",
 ]);
 
 /** Scope record-backed journal updates before reading a conversation again. */
@@ -2247,17 +3028,24 @@ export function localThreadEventMatches(
   botId: string,
 ): boolean {
   if (event.type === "journal.reset") return true;
-  if (event.type === "bots.changed" || event.type === "bots.removed") return event.data.id === botId;
+  if (event.type === "bots.changed" || event.type === "bots.removed")
+    return event.data.id === botId;
   if (!localThreadEventTypes.has(event.type)) return false;
   if (event.type.startsWith("conversations.") && typeof event.data.id === "string")
     return event.data.id === conversationId;
   if (typeof event.data.conversationId === "string")
-    return event.data.conversationId === conversationId || event.data.reportConversationId === conversationId;
+    return (
+      event.data.conversationId === conversationId ||
+      event.data.reportConversationId === conversationId
+    );
   if (event.type === "runs.changed" && typeof event.data.sessionKey === "string") {
     const key = event.data.sessionKey;
     // Native cron/delegation sessions have no conversation suffix; keep those updates.
     if (key.includes(":explicit:livingbot-") || key.includes(":livingbot:group:"))
-      return key.endsWith(`:explicit:livingbot-${conversationId}`) || key.endsWith(`:livingbot:group:${conversationId}`);
+      return (
+        key.endsWith(`:explicit:livingbot-${conversationId}`) ||
+        key.endsWith(`:livingbot:group:${conversationId}`)
+      );
   }
   return true;
 }
@@ -2285,15 +3073,22 @@ export function localBotEventMatches(event: LocalJournalRecord, botId: string): 
 }
 
 export function useLocalJournalRefresh(
-  types: string[], refresh: () => void | Promise<void>,
+  types: string[],
+  refresh: () => void | Promise<void>,
   accept?: (event: LocalJournalRecord) => boolean,
 ): void {
   // Reuse the inventory feed's current cursor and reconnect handling. Starting
   // from zero replays the entire history and can close a busy feed on backpressure.
-  useLocalInventoryUpdates(async () => { await refresh(); }, types, accept);
+  useLocalInventoryUpdates(
+    async () => {
+      await refresh();
+    },
+    types,
+    accept,
+  );
 }
 
-/** True when a local connection was already handed to this page (URL or preload). */export function localConnected(): boolean {
+/** True when a local connection was already handed to this page (URL or preload). */ export function localConnected(): boolean {
   if (resolved) return true;
   try {
     if (window.sessionStorage.getItem(STORAGE_KEY)) return true;
@@ -2304,10 +3099,19 @@ export function useLocalJournalRefresh(
 }
 
 /** Reuse 1.0's reconnect loop for native journal updates outside the open chat. */
-export function useLocalInventoryUpdates(onChange: (types: ReadonlySet<string>) => Promise<void>, eventTypes = [
-  "tasks.changed", "bots.changed", "botSections.changed", "conversations.changed",
-  "artifacts.changed", "routines.changed", "notifications.changed",
-], accept?: (event: LocalJournalRecord) => boolean): void {
+export function useLocalInventoryUpdates(
+  onChange: (types: ReadonlySet<string>) => Promise<void>,
+  eventTypes = [
+    "tasks.changed",
+    "bots.changed",
+    "botSections.changed",
+    "conversations.changed",
+    "artifacts.changed",
+    "routines.changed",
+    "notifications.changed",
+  ],
+  accept?: (event: LocalJournalRecord) => boolean,
+): void {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const acceptRef = useRef(accept);
@@ -2326,31 +3130,47 @@ export function useLocalInventoryUpdates(onChange: (types: ReadonlySet<string>) 
     });
     let head: { threadId: string; cursor: number } | null = null;
     const load = async () => {
-      head = await localRpc("events.head", {}) as { threadId: string; cursor: number };
+      head = (await localRpc("events.head", {})) as { threadId: string; cursor: number };
       return head;
     };
     void runThreadSubscription({
-      signal: controller.signal, loadInitial: load, loadHead: load,
+      signal: controller.signal,
+      loadInitial: load,
+      loadHead: load,
       refresh: async () => {
         pendingTypes.add("journal.reset");
         await refresh.invalidate();
         await load();
       },
       currentSnapshot: () => head,
-      subscribe: async (cursor, signal) => (async function* () {
-        for await (const event of openLocalThreadEvents(signal, cursor)) yield {
-          id: `local-inventory:${event.cursor}`, spaceId: selectedLocalSpaceId(), botId: "local-inventory",
-          threadId: "local-inventory", seq: event.cursor,
-          type: event.type === "heartbeat" ? "heartbeat" as const : "thread.meta" as const,
-          createdAt: new Date().toISOString(), payload: { localJournalType: event.type, localJournalData: event.data },
-        };
-      })(),
-      applyEvent: (event) => { head = { threadId: "local-inventory", cursor: event.seq }; },
+      subscribe: async (cursor, signal) =>
+        (async function* () {
+          for await (const event of openLocalThreadEvents(signal, cursor))
+            yield {
+              id: `local-inventory:${event.cursor}`,
+              spaceId: selectedLocalSpaceId(),
+              botId: "local-inventory",
+              threadId: "local-inventory",
+              seq: event.cursor,
+              type: event.type === "heartbeat" ? ("heartbeat" as const) : ("thread.meta" as const),
+              createdAt: new Date().toISOString(),
+              payload: { localJournalType: event.type, localJournalData: event.data },
+            };
+        })(),
+      applyEvent: (event) => {
+        head = { threadId: "local-inventory", cursor: event.seq };
+      },
       onEvent: (event) => {
         const type = String(event.payload.localJournalType);
-        if (wanted.has(type) && (type === "journal.reset" || !acceptRef.current || acceptRef.current({
-          type, data: (event.payload.localJournalData ?? {}) as Record<string, unknown>,
-        }))) {
+        if (
+          wanted.has(type) &&
+          (type === "journal.reset" ||
+            !acceptRef.current ||
+            acceptRef.current({
+              type,
+              data: (event.payload.localJournalData ?? {}) as Record<string, unknown>,
+            }))
+        ) {
           pendingTypes.add(type);
           void refresh.invalidate().catch(() => undefined);
         }
@@ -2489,13 +3309,24 @@ export async function* openLocalThreadEvents(
 
 /** Reuse the native preview transport without exposing connection credentials to components. */
 export const localPreviewClient = {
-  get origin(): string { return resolved?.origin ?? ""; },
+  get origin(): string {
+    return resolved?.origin ?? "";
+  },
   async request<T>(path: string, body?: unknown): Promise<T> {
     const connection = await localConnection();
     if (!connection) throw new Error("本机服务未连接");
-    return request<T>(connection,path,body === undefined ? undefined : {method:"POST",body:JSON.stringify(body)});
+    return request<T>(
+      connection,
+      path,
+      body === undefined ? undefined : { method: "POST", body: JSON.stringify(body) },
+    );
   },
-  send(input: {submissionId:string;conversationId:string;botId:string;message:string}): Promise<unknown> {
-    return this.request("/api/submissions",{...input,queueMode:"steer"});
+  send(input: {
+    submissionId: string;
+    conversationId: string;
+    botId: string;
+    message: string;
+  }): Promise<unknown> {
+    return this.request("/api/submissions", { ...input, queueMode: "steer" });
   },
 };

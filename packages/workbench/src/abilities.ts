@@ -35,13 +35,18 @@ export class Abilities {
     });
     const capabilities = await this.provider.readGlobal(known);
     const botIds = this.store.list<Bot>("bots").map((bot) => bot.id);
+    const uses = this.store.toolInvocationsSince(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const abilities = capabilities.map((capability): Ability => {
       const { enabled, ready, manageable, reason } = capability;
       const sharedAccess = { enabled, ready, manageable, ...(reason ? { reason } : {}) };
+      // A tool that is enabled and ready but never called is the case this count exists
+      // to expose, so zero is a real answer rather than a missing one.
+      const recentUses = capability.kind === "tool" ? uses.get(capability.nativeName) ?? 0 : undefined;
       return {
         id: `native:global:${capability.id}`, name: capability.name, description: capability.description,
         kind: capability.kind, source: capability.source, version: "native", permissions: [],
         botIds: enabled ? botIds : [], state: enabled ? "enabled" : "disabled",
+        ...(recentUses === undefined ? {} : { recentUses }),
         configuration: {
           sharedAccess,
           native: {

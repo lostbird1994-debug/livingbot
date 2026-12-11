@@ -258,11 +258,7 @@ export function ShellSidePanel({
         </div>
       ) : null}
       {open && panel !== "find" && !tabsShown ? (
-        <div
-          className={`rk-scroll h-full w-full overflow-y-auto px-5 pb-[17px] ${
-            panel === "create-group" || panel === "import-agent" ? "py-[17px]" : ""
-          }`}
-        >
+        <div className="rk-scroll h-full w-full overflow-y-auto px-5 pb-[17px]">
           {panel === "create-group" ? (
             <CreateGroupForm
               bots={bots}

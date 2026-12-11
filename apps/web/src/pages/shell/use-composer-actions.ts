@@ -25,6 +25,7 @@ import { uploadAttachment } from "../../lib/attachment-upload";
 import { requestBrowserNotificationPermission } from "../../lib/browser-notifications";
 import { setComposerUnsavedWork } from "../../lib/composer-draft";
 import { scheduleFocusPrompt } from "../../lib/focus-prompt";
+import { measureImageFile, rememberImageSize } from "../../lib/image-size";
 import {
   revokePendingAttachmentPreviews,
   usePendingAttachmentPreviewCleanup,
@@ -145,6 +146,17 @@ export function useComposerActions({
   }, []);
   const pendingAttachmentsRef = useRef(pendingAttachments);
   pendingAttachmentsRef.current = pendingAttachments;
+  // A bubble carries its files from the moment it appears, so the composer lets go of them
+  // then instead of when the receipt lands. They stay in the draft above until the message is
+  // accepted, which is what puts them back if the draft is restored.
+  const filesInSends = useMemo(
+    () => new Set(pendingSends.flatMap((send) => send.attachments.map(({ file }) => file))),
+    [pendingSends],
+  );
+  const composerAttachments = useMemo(
+    () => activePendingAttachments.filter((attachment) => !filesInSends.has(attachment.file)),
+    [activePendingAttachments, filesInSends],
+  );
   const sendThreadKey = inGroup ? groupId : activeId;
   const visiblePendingSends = useMemo(
     () => pendingSendsIn(pendingSends, sendThreadKey, activeSnapshot?.messages ?? []),
@@ -268,7 +280,7 @@ export function useComposerActions({
   const submitFeedback = useCallback(
     async (
       message: ThreadMessage,
-      sentiment: FeedbackSentiment,
+      sentiment: FeedbackSentiment | null,
       reasons: FeedbackReason[],
       note: string,
     ): Promise<boolean> => {
@@ -316,12 +328,19 @@ export function useComposerActions({
           skipped.push(file.name);
           continue;
         }
-        next.push({
-          id: `${file.name}-${file.size}-${file.lastModified}-${next.length}`,
-          threadKey,
-          file,
-          previewUrl: mimeType.startsWith("image/") ? URL.createObjectURL(file) : undefined,
-        });
+        const id = `${file.name}-${file.size}-${file.lastModified}-${next.length}`;
+        const previewUrl = mimeType.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+        next.push({ id, threadKey, file, previewUrl });
+        // The picture's own pixels, read now so its bubble is drawn at its final size and
+        // stops growing the moment the message lands in the transcript.
+        if (previewUrl) {
+          void measureImageFile(file).then((size) => {
+            if (!size) return;
+            setPendingAttachments((current) =>
+              current.map((item) => (item.id === id ? { ...item, ...size } : item)),
+            );
+          });
+        }
       }
       if (next.length) setPendingAttachments((current) => [...current, ...next]);
       setAttachmentNotice(skipped.length ? t`Skipped ${skipped.join(", ")}` : null);
@@ -371,6 +390,14 @@ export function useComposerActions({
               uploadAttachment(rpc, send.request.target, file, attachment.mimeType),
             );
             uploaded.set(attachment.file, artifact.id);
+            // The transcript's copy of this picture is a new artifact, so carry the size over:
+            // the bubble that replaces this one then keeps exactly the box it already had.
+            if (attachment.width && attachment.height) {
+              rememberImageSize(artifact.id, {
+                width: attachment.width,
+                height: attachment.height,
+              });
+            }
             return artifact.id;
           }),
         );
@@ -457,6 +484,8 @@ export function useComposerActions({
                 "application/octet-stream",
               size: pending.file.size,
               file: pending.file,
+              width: pending.width,
+              height: pending.height,
             })),
             status: "sending",
             createdAt: new Date().toISOString(),
@@ -772,6 +801,7 @@ export function useComposerActions({
 
   return {
     activePendingAttachments,
+    composerAttachments,
     pendingSends: visiblePendingSends,
     settleSendOutcome,
     retryPendingSend,

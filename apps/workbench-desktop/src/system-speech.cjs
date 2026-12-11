@@ -4,14 +4,16 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __export = (target, all) => {
-  for (var name in all)
-    __defProp(target, name, { get: all[name], enumerable: true });
+  for (var name in all) __defProp(target, name, { get: all[name], enumerable: true });
 };
 var __copyProps = (to, from, except, desc) => {
-  if (from && typeof from === "object" || typeof from === "function") {
-    for (let key of __getOwnPropNames(from))
+  if ((from && typeof from === "object") || typeof from === "function") {
+    for (const key of __getOwnPropNames(from))
       if (!__hasOwnProp.call(to, key) && key !== except)
-        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+        __defProp(to, key, {
+          get: () => from[key],
+          enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable,
+        });
   }
   return to;
 };
@@ -21,14 +23,20 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var system_speech_exports = {};
 __export(system_speech_exports, {
   SPEECH_EVENT_CHANNEL: () => SPEECH_EVENT_CHANNEL,
-  createSystemSpeech: () => createSystemSpeech
+  createSystemSpeech: () => createSystemSpeech,
 });
 module.exports = __toCommonJS(system_speech_exports);
 
 // apps/desktop/src/app-frame.ts
 function fromAppFrame(target, event) {
   try {
-    if (!target || target.webContents.isDestroyed() || event.sender !== target.webContents || event.senderFrame !== event.sender.mainFrame || !event.senderFrame)
+    if (
+      !target ||
+      target.webContents.isDestroyed() ||
+      event.sender !== target.webContents ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !event.senderFrame
+    )
       return false;
     const origin = new URL(target.url).origin;
     return origin !== "null" && new URL(event.senderFrame.url).origin === origin;
@@ -47,13 +55,19 @@ var ERROR_CODES = /* @__PURE__ */ new Set([
   "network",
   "no-speech",
   "not-allowed",
-  "service-not-allowed"
+  "service-not-allowed",
 ]);
 var MAX_LINE_CHARS = 64 * 1024;
 function createSystemSpeech(getTarget, spawnRecognizer) {
   let active = null;
   const watched = /* @__PURE__ */ new WeakSet();
-  const owner = (event, session) => active !== null && active.session === session && active.sender === event.sender && fromAppFrame(getTarget(), event) ? active : null;
+  const owner = (event, session) =>
+    active !== null &&
+    active.session === session &&
+    active.sender === event.sender &&
+    fromAppFrame(getTarget(), event)
+      ? active
+      : null;
   function close(listening, pageGone = false) {
     if (active === listening) active = null;
     if (pageGone) listening.cancel();
@@ -61,7 +75,14 @@ function createSystemSpeech(getTarget, spawnRecognizer) {
   }
   return {
     start(event, language, session) {
-      if (!fromAppFrame(getTarget(), event) || typeof language !== "string" || language.length > 35 || !LANGUAGE_TAG.test(language) || !Number.isSafeInteger(session) || session <= 0)
+      if (
+        !fromAppFrame(getTarget(), event) ||
+        typeof language !== "string" ||
+        language.length > 35 ||
+        !LANGUAGE_TAG.test(language) ||
+        !Number.isSafeInteger(session) ||
+        session <= 0
+      )
         return false;
       if (active) close(active);
       const sender = event.sender;
@@ -89,7 +110,7 @@ function createSystemSpeech(getTarget, spawnRecognizer) {
         child,
         cancel: () => {
           ended = true;
-        }
+        },
       };
       active = listening;
       if (!watched.has(sender)) {
@@ -149,11 +170,12 @@ function createSystemSpeech(getTarget, spawnRecognizer) {
     abort(event, session) {
       const listening = owner(event, session);
       if (listening) close(listening);
-    }
+    },
   };
 }
 // Annotate the CommonJS export names for ESM import in node:
-0 && (module.exports = {
-  SPEECH_EVENT_CHANNEL,
-  createSystemSpeech
-});
+0 &&
+  (module.exports = {
+    SPEECH_EVENT_CHANNEL,
+    createSystemSpeech,
+  });

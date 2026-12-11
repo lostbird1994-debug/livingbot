@@ -19,7 +19,6 @@ export const DE_MESSAGES: Record<string, string> = {
   Download: "Herunterladen",
   Enabled: "Aktiviert",
   Expand: "Erweitern",
-  "Finished, no update": "Abgeschlossen, keine Neuigkeiten",
   "How other bots see it": "So sehen andere Bots ihn",
   "Share to": "Teilen mit",
   "{count} files": "{count} Dateien",

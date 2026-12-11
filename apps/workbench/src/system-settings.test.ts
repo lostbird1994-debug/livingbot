@@ -180,22 +180,14 @@ test("fixed audit instructions create one native schedule, update it and remove 
     assert.equal(schedules.removed, 1);
     assert.equal(schedules.rows.size, 0);
     assert.equal(settings.read().enabled, false);
-    assert.equal(settings.read().routineId, undefined);
+    // Switching off stops the schedule; it must not unlink it, or re-enabling cannot tell that
+    // the task was merely stopped rather than never created.
+    const stopped = settings.read();
+    assert.ok(stopped.routineId);
+    assert.equal(stopped.routine?.state, "removed");
     await settings.save(input);
     assert.equal(schedules.created, 2);
     assert.equal(schedules.rows.size, 1);
-    const target = store.createBot({ name: "Writer", agentId: "writer" });
-    await assert.rejects(settings.save(input, target.id), /确认体检/);
-    const own = await settings.save({ ...input, scopeConfirmed: true }, target.id);
-    assert.equal(own.routine?.state, "ready");
-    const routine = store.get<any>("routines", own.routineId!);
-    assert.equal(routine.botId, target.id);
-    assert.equal(routine.name, "Bot 体检");
-    assert.notEqual(routine.message, CAPABILITY_AUDIT_INSTRUCTIONS);
-    assert.equal(settings.read(target.id).enabled, true);
-    await settings.save({ ...input, enabled: false }, target.id);
-    assert.equal(settings.read(target.id).enabled, false);
-    assert.equal(settings.read().enabled, true);
   } finally {
     service.detach();
     store.close();

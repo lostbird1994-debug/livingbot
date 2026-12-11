@@ -38,17 +38,7 @@ import {
   Switch,
   Textarea,
 } from "@livingbot/ui-web";
-import {
-  ChevronLeft,
-  Clock,
-  Eye,
-  GitBranch,
-  Globe,
-  MessageSquare,
-  Plus,
-  SlidersHorizontal,
-  X,
-} from "lucide-react";
+import { Clock, Eye, GitBranch, Globe, MessageSquare, Plus, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { cronLabels } from "../lib/cron";
 import {
@@ -63,6 +53,7 @@ import { rpc } from "../lib/rpc";
 import { errorText } from "../lib/user-error";
 import { RoutineRunHistory } from "./RoutineRunHistory";
 import { RoutineSchedule } from "./RoutineSchedule";
+import { PanelHeader, SystemBadge } from "./shell/panel-header";
 
 function toDatetimeLocalValue(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -517,23 +508,33 @@ export function RoutineEditor({
   if (editing?.builtinKind)
     return (
       <div className="space-y-5">
-        <Button variant="ghost" onClick={onBack}>
-          <ChevronLeft />
-          <Trans>Back</Trans>
-        </Button>
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="font-medium">{editing.name}</span>
-            <Badge variant="secondary">
+        <PanelHeader
+          onBack={onBack}
+          title={editing.name}
+          badge={
+            <SystemBadge>
               <Trans>System</Trans>
-            </Badge>
-          </div>
-          <Switch
-            aria-label={t`Active`}
-            checked={draft.active}
-            onCheckedChange={(active) => onChange({ ...draft, active })}
-          />
-        </div>
+            </SystemBadge>
+          }
+          actions={
+            <>
+              <Switch
+                aria-label={t`Active`}
+                checked={draft.active}
+                onCheckedChange={(active) => onChange({ ...draft, active })}
+              />
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t`Close`}
+                onClick={onClose}
+                className="rounded-md text-muted-foreground"
+              >
+                <X size={16} />
+              </Button>
+            </>
+          }
+        />
         {editing.usageTrigger ? (
           <p className="text-sm text-muted-foreground">{t`Every ${editing.usageTrigger.count} human messages`}</p>
         ) : null}
@@ -567,31 +568,23 @@ export function RoutineEditor({
 
   return (
     <div>
-      <div className="mb-5 flex items-center justify-between">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={onBack}
-          className="text-muted-foreground"
-          aria-label={t`Back`}
-        >
-          <ChevronLeft />
-        </Button>
-        <div className="text-[15.5px] font-medium text-foreground">
-          <Trans>Routine</Trans>
-        </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={onClose}
-          className="text-muted-foreground"
-          aria-label={t`Close`}
-        >
-          <X />
-        </Button>
-      </div>
+      <PanelHeader
+        onBack={onBack}
+        title={<Trans>Routine</Trans>}
+        actions={
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            className="rounded-md text-muted-foreground"
+            aria-label={t`Close`}
+          >
+            <X size={16} />
+          </Button>
+        }
+      />
 
-      <div className="mb-5 flex items-center justify-between gap-3">
+      <div className="mt-5 mb-5 flex items-center justify-between gap-3">
         <label
           htmlFor={`${fieldId}-active`}
           className="flex items-center gap-2.5 text-sm text-foreground/75"

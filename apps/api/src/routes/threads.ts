@@ -243,7 +243,7 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,
         });
-        return threadSnapshot(deps, target);
+        return threadSnapshot(deps, target, context.actor.userId);
       }),
       nameTurns: authed.threads.nameTurns.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
@@ -285,6 +285,7 @@ export function threadsRoutes(ctx: RouterContext) {
           input.around,
           input.includePeerRuns,
           input.includePeerReceipts,
+          context.actor.userId,
         );
       }),
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {

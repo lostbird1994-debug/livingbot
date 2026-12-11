@@ -196,6 +196,8 @@ function replyBlockText(block: MessageBlock): string {
     case "image":
     case "file":
       return block.name || blocksToAgentHistoryText([block]);
+    case "file_change":
+      return block.path;
   }
 }
 

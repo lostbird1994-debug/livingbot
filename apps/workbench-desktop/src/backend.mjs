@@ -20,17 +20,30 @@ async function stop() {
   return closing;
 }
 process.on("message", (message) => {
-  if (message?.type === "stop") void stop().catch(() => { process.exitCode = 1; });
+  if (message?.type === "stop")
+    void stop().catch(() => {
+      process.exitCode = 1;
+    });
 });
-process.once("SIGTERM", () => { void stop(); });
-process.once("SIGINT", () => { void stop(); });
-process.once("disconnect", () => { void stop(); });
+process.once("SIGTERM", () => {
+  void stop();
+});
+process.once("SIGINT", () => {
+  void stop();
+});
+process.once("disconnect", () => {
+  void stop();
+});
 
 try {
   const [root, kernelEntry, webRoot] = process.argv.slice(2);
-  if (!process.send || !root || !kernelEntry || !webRoot) throw new Error("Desktop backend requires its parent");
+  if (!process.send || !root || !kernelEntry || !webRoot)
+    throw new Error("Desktop backend requires its parent");
   instance = await launchWorkbench({
-    root, nodeExecutable: process.execPath, kernelEntry, webRoot,
+    root,
+    nodeExecutable: process.execPath,
+    kernelEntry,
+    webRoot,
   });
   if (closing || !process.connected) {
     await instance.close();

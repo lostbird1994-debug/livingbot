@@ -96,6 +96,16 @@ async function skillDigest(directory: string): Promise<string> {
   return hash.digest("hex");
 }
 
+// A Bot's own workspace is never a shared skill root: what a Bot keeps there is
+// its exclusive skill, not something every other Bot may read or call.
+function shareableRoot(config: RecordValue, directory: string): boolean {
+  if (!isAbsolute(directory)) return false;
+  return Object.values(object(object(config.agents).entries))
+    .map((entry) => text(object(entry).workspace))
+    .filter((workspace) => isAbsolute(workspace))
+    .every((workspace) => !containsPath(workspace, directory) && !containsPath(directory, workspace));
+}
+
 const methodLabels: Record<string, string> = {
   "livingbot-text-revisions": "精确文本修订",
   "livingbot-batch-work": "批量处理",
@@ -148,9 +158,13 @@ export class OpenClawCapabilities implements CapabilityProvider {
     const config = object(snapshot.config);
     const existing = strings(object(object(config.skills).load).extraDirs);
     const inheritance = sharedInheritance(config);
-    const directories = new Set(existing);
+    // Older imports registered each Bot's own skill directory here, which made
+    // every Bot's exclusive skills shared. Refreshing the shared inventory is
+    // the one place that owns this key, so it drops those roots as it runs.
+    const directories = new Set(existing.filter((directory) => shareableRoot(config, directory)));
     for (const directory of skillDirectories) {
       if (!isAbsolute(directory)) throw new Error("Shared skill directory must be absolute");
+      if (!shareableRoot(config, directory)) throw new Error("Bot 工作区里的技能目录不能作为公共目录");
       const info = await lstat(directory).catch((error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return undefined;
         throw error;
@@ -159,7 +173,8 @@ export class OpenClawCapabilities implements CapabilityProvider {
       if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("请检查共享技能安装目录");
       directories.add(directory);
     }
-    if (directories.size !== new Set(existing).size) {
+    const added = [...directories].some((directory) => !existing.includes(directory));
+    if (added) {
       // Native discovery supplies canonical names/skillKeys and the winning
       // package paths. Include every existing agent before changing precedence.
       const inventories = await Promise.all(Object.keys(object(object(config.agents).entries)).map((agentId) =>
@@ -178,23 +193,24 @@ export class OpenClawCapabilities implements CapabilityProvider {
         }
       }
     }
-    const addedDirectories = directories.size !== new Set(existing).size;
-    if (addedDirectories || inheritance.replacePaths.length) {
+    const changed = added || directories.size !== existing.length;
+    if (changed || inheritance.replacePaths.length) {
       if (!text(snapshot.hash)) throw new Error("Configuration revision is unavailable");
       await this.gateway.request("config.patch", {
         baseHash: snapshot.hash,
         raw: JSON.stringify({
           ...inheritance.patch,
-          ...(addedDirectories ? { skills: { load: { extraDirs: [...directories] } } } : {}),
+          ...(changed ? { skills: { load: { extraDirs: [...directories] } } } : {}),
         }),
         replacePaths: [
           ...inheritance.replacePaths,
-          ...(addedDirectories ? ["skills.load.extraDirs"] : []),
+          ...(changed ? ["skills.load.extraDirs"] : []),
         ], response: "summary",
       });
       const confirmed = await this.gateway.request<RecordValue>("config.get", {});
       const applied = strings(object(object(object(confirmed.config).skills).load).extraDirs);
-      if (![...directories].every((directory) => applied.includes(directory))) {
+      if (![...directories].every((directory) => applied.includes(directory)) ||
+        applied.some((directory) => !directories.has(directory))) {
         throw new Error("公共技能目录配置尚未确认，请刷新后重试");
       }
       if (sharedInheritance(object(confirmed.config)).replacePaths.length) {
@@ -260,6 +276,10 @@ export class OpenClawCapabilities implements CapabilityProvider {
       const matching = notices.filter((notice) =>
         strings(notice.servers).includes(name) || notice.id === `mcp-server-diagnostic:${name}`);
       if (matching.some((notice) => notice.id === `mcp-server-diagnostic:${name}`)) return "服务暂不可用，请检查连接或授权";
+      // A shared inventory runs no turn, so no MCP server can be connected there:
+      // "not connected yet" describes this page, not the connection. Reporting it
+      // as a gap marked every working connection as needing configuration.
+      if (global && matching.some((notice) => notice.id === "mcp-not-yet-connected")) return undefined;
       if (matching.some((notice) => notice.id === "mcp-stale-catalog")) return "配置已更新，等待下次任务重新连接";
       if (matching.some((notice) => notice.id === "mcp-not-yet-listed")) return "已连接，等待读取能力";
       if (matching.some((notice) => notice.id === "mcp-not-yet-connected")) return "已配置，尚未连接";
@@ -273,10 +293,10 @@ export class OpenClawCapabilities implements CapabilityProvider {
       const availableTools = activeTools.some((tool) =>
         tool.source === "mcp" && tool.mcpServer === name && tool.deniedBySession !== true);
       const reason = !globalEnabled ? "已在公共连接设置中停用" : !enabled ? "未为这位伙伴启用" : serverReason(name) ??
-        (!availableTools ? "尚未发现可用工具" : undefined);
+        (!availableTools && !global ? "尚未发现可用工具" : undefined);
       result.push({
         id: `service:mcp:${name}`, name, description: "", kind: "service", source: "mcp",
-        enabled, ready: enabled && availableTools && !reason, manageable: global || globalEnabled,
+        enabled, ready: enabled && !reason && (global || availableTools), manageable: global || globalEnabled,
         ...(reason ? { reason } : {}),
         nativeName: name, nativeKind: "service", nativeSource: "mcp", ...(global ? { global: true } : {}),
       });
@@ -287,7 +307,8 @@ export class OpenClawCapabilities implements CapabilityProvider {
       const blocked = skill.disabled === true || skill.blockedByAllowlist === true;
       const source = text(skill.source);
       const localSkill = source === "openclaw-workspace" || source === "agents-skills-project";
-      const sharedRoots = strings(object(object(object(snapshot.config).skills).load).extraDirs);
+      const sharedRoots = strings(object(object(object(snapshot.config).skills).load).extraDirs)
+        .filter((root) => shareableRoot(object(snapshot.config), root));
       const unshared = global && (source === "openclaw-workshop" || localSkill &&
         !sharedRoots.some((root) => isAbsolute(root) && text(skill.baseDir) && containsPath(root, text(skill.baseDir))));
       if (unshared) continue;

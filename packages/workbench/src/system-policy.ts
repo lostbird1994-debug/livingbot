@@ -4,7 +4,7 @@ export const CAPABILITY_AUDIT_VERSION = "capability-audit-v1";
 export const CAPABILITY_AUDIT_INSTRUCTIONS = `共享能力审计 · v1
 目标：检查所有 Bot 共用的能力是否重复、失效、缺少必要工具或验证步骤，产出可核对的审计报告。
 使用 livingbot_admin 获取能力清单及来源，阅读对应 SKILL.md、引用文档和脚本；必要时检查 Bot 的实际使用记录。按任务范围、执行流程、依赖可用性、验证与恢复、来源可信度五项逐项说明证据。
-不能仅凭名字、关键词或篇幅判定重复或质量。已核对的校准示例：livingbot-tables 与 local-office-tables 的表格职责重叠，后者覆盖完整执行与验证，可替代前者；livingbot-text-revisions 只做纯文本唯一锚点修订，与 DOCX 编辑分工不同；livingbot-batch-work 负责逐项记录和失败重试，不因调用同一 Office 工具而判为重复。同名而来源或权限不同须先查明。
+不能仅凭名字、关键词或篇幅判定重复或质量。已核对的校准示例：表格职责只由 local-office-tables 承担——此前的 livingbot-tables 因执行与验证被完整覆盖，已作为重复项移除；livingbot-text-revisions 只做纯文本唯一锚点修订，与 DOCX 编辑分工不同；livingbot-batch-work 负责逐项记录和失败重试，不因调用同一 Office 工具而判为重复。同名而来源或权限不同须先查明。
 列出：当前问题、证据路径、建议保留项、替代关系、受影响的 Bot、需要用户决定的事项。发现不确定或无法验证的依赖，标为未验证，不得记为通过。
 本任务只做审计，不自动安装、禁用、修改或移除任何能力，不执行来源不明的脚本，不修改其他 Bot 的文件与记忆。不要输出密钥、凭据或私人内容原文。
 将报告保存到自己的 tasks/capability-audit/ 目录，并在回复中附上最终报告。若没有新问题且与上次报告无变化，输出整个 NO_REPLY，不发送空消息。`;
@@ -22,10 +22,6 @@ export type AuditSettingsInput = {
   minute: number;
   weekday: number;
   timezone: string;
-  /** Bot health only; shared capability audits keep their existing behavior. */
-  mode?: "confirm" | "silent";
-  consolidateVersions?: boolean;
-  scopeConfirmed?: boolean;
 };
 export type CapabilityAuditSettingsView = AuditSettingsInput & {
   id: string;

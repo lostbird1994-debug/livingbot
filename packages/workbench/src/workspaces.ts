@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { copyFile, lstat, mkdir, open, readdir, realpath, stat } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, open, readdir, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
 import type { Artifact } from "./contracts.ts";
 
 const areas = ["profile", "memory", "skills", "projects", "tasks", "shared", "inbox", "archive"] as const;
@@ -10,34 +12,11 @@ export type WorkspaceFile = { path: string; bytes: number; kind: "file" | "link"
 
 export const workspaceInstructions = `# LivingBot workspace
 
-Keep work on this local computer and use these locations consistently:
-- profile/: durable identity references and working preferences.
-- memory/: durable notes with sources; keep private information scoped to its Bot.
-- skills/: reusable methods and their reference files.
-- projects/<project>/: ongoing project sources and materials.
-- tasks/<task>/: current task work, intermediate files and completed deliverables.
-- inbox/: original user attachments; preserve them unchanged.
-- shared/: material explicitly shared for the current audience.
-- archive/: retained completed work, moved only when the user asks.
-
+Keep work on this local computer.
 OpenClaw's root AGENTS.md, SOUL.md, USER.md, IDENTITY.md, TOOLS.md and MEMORY.md
 are native identity and memory files; preserve their supported locations.
-Avoid creating loose output files at the workspace root. Use a short descriptive
-project or task folder and stable filenames; preserve existing files on conflict.
-Deliver completed files with livingbot_deliver_file so the user receives a real
-preview/download card. A path in a message alone does not establish delivery.
 Use livingbot_conversations to recall permitted conversation sources; never
 infer access to another Bot's private conversations.
-
-Never permanently delete user files, outputs, libraries, caches or fixtures.
-When deletion is requested, move the exact selected item to macOS Trash and
-report its original and recovery paths. If Trash is unavailable, stop and
-explain. Never automatically migrate, replace, move or clean a production
-database or another Bot's workspace.
-
-用简体中文和用户交流，你自己的思考过程也必须用简体中文。
-每次调用工具时，用一句简短的中文动宾短语说明你在做什么，例如「查看目录结构」「统计文件数量」。
-这一句会直接显示在界面上，不要写英文，不要贴命令原文或 JSON。
 `;
 
 function inside(root: string, path: string): boolean {
@@ -131,13 +110,37 @@ export class Workspaces {
     };
   }
 
-  async copyInto(agentId: string, area: WorkspaceArea, name: string, source: string): Promise<string> {
+  /**
+   * A second path to the same bytes, not a second copy of them. On APFS a clone shares its
+   * extents until one side is written, so a receipt costs nothing to keep while staying a
+   * fully independent file: editing or removing the product cannot reach it. Volumes without
+   * clonefile(2) fall back to a plain copy, which is what every platform did before.
+   */
+  async cloneInto(agentId: string, area: WorkspaceArea, name: string, source: string): Promise<string> {
     const metadata = await lstat(source);
-    if (!metadata.isFile() || metadata.isSymbolicLink()) throw new Error("Only regular files can be imported");
+    if (!metadata.isFile() || metadata.isSymbolicLink()) throw new Error("Only regular files can be copied");
     const target = await this.resolve(agentId, area, name);
-    await copyFile(source, target, constants.COPYFILE_EXCL);
-    if ((await stat(target)).size !== metadata.size) throw new Error("Imported file size mismatch");
+    const exists = await lstat(target).then(() => true, () => false);
+    if (!exists) {
+      try {
+        if (process.platform === "darwin") await promisify(execFile)("/bin/cp", ["-c", "-n", source, target]);
+        else await copyFile(source, target, constants.COPYFILE_EXCL);
+      } catch {
+        // A failed clone can still leave a stub behind; the fallback must not find it.
+        await rm(target, { force: true });
+        await copyFile(source, target, constants.COPYFILE_EXCL).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "EEXIST") throw error;
+        });
+      }
+      await chmod(target, 0o600);
+    }
+    const copied = await stat(target);
+    if (!copied.isFile() || copied.size !== metadata.size) throw new Error("Copied file does not match its source");
     return target;
+  }
+
+  async copyInto(agentId: string, area: WorkspaceArea, name: string, source: string): Promise<string> {
+    return this.cloneInto(agentId, area, name, source);
   }
 
   async read(agentId: string, name: string, maxBytes: number): Promise<Buffer> {

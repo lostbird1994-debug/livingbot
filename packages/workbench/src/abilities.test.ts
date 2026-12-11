@@ -3,6 +3,7 @@ import test from "node:test";
 import { Abilities } from "./abilities.ts";
 import type { CapabilityProvider, KernelCapability } from "../../kernel-runtime/src/capabilities.ts";
 import { OpenClawCapabilities } from "../../kernel-runtime/src/capabilities.ts";
+import type { Ability } from "./contracts.ts";
 import { WorkbenchStore } from "./store.ts";
 
 test("an unfinished package update fences only its Bot admission until the reviewed update completes", async () => {
@@ -47,15 +48,15 @@ test("shared ability inventory retains distinct per-Bot access and waits for nat
   };
   const abilities = new Abilities(store, provider);
   await Promise.all([abilities.refresh(first.id), abilities.refresh(second.id)]);
-  assert.equal(store.snapshot().abilities.length, 1);
-  assert.equal(store.snapshot().abilities[0].botIds.length, 2);
+  assert.equal(store.list<Ability>("abilities").length, 1);
+  assert.equal(store.list<Ability>("abilities")[0].botIds.length, 2);
   await abilities.setEnabled("native:shared-read", first.id, false);
-  const current = store.snapshot().abilities[0];
+  const current = store.list<Ability>("abilities")[0];
   assert.equal(current.access?.[first.id].enabled, false);
   assert.equal(current.access?.[second.id].enabled, true);
   fail = true;
   await assert.rejects(abilities.setEnabled(current.id, first.id, true), /revision changed/);
-  assert.equal(store.snapshot().abilities[0].access?.[first.id].enabled, false);
+  assert.equal(store.list<Ability>("abilities")[0].access?.[first.id].enabled, false);
   assert.ok(requests.every((key) => key.includes(":explicit:livingbot-")));
   store.close();
 });
@@ -305,4 +306,46 @@ test("public refresh removes old MCP overrides from all known conversations whil
     await reopened.setSharedEnabled(result[0].id, true);
     assert.ok((await reopened.listShared())[0].botIds.includes(added.id));
   } finally { store.close(); }
+});
+
+test("shared tool inventory reports recent use and counts one call once", async () => {
+  const store = new WorkbenchStore(":memory:");
+  try {
+    store.createBot({ name: "First", agentId: "first" });
+    const provider: CapabilityProvider = {
+      read: async () => [],
+      setEnabled: async () => {},
+      readGlobal: async () => [
+        {
+          id: "tool:plugin:browser:browser", name: "操作浏览器", description: "", kind: "tool",
+          source: "browser", enabled: true, ready: true, manageable: true,
+          nativeName: "browser", nativeKind: "tool",
+        } satisfies KernelCapability,
+        {
+          id: "tool:core:core:read", name: "读取文件", description: "", kind: "tool",
+          source: "core", enabled: true, ready: true, manageable: true,
+          nativeName: "read", nativeKind: "tool",
+        } satisfies KernelCapability,
+      ],
+    };
+    const now = Date.now();
+    store.put("messages", {
+      id: "message-1", conversationId: "conversation", role: "assistant", final: true,
+      createdAt: now, updatedAt: now,
+      blocks: [
+        { id: "block-1", kind: "tool", name: "read", title: "读取文件", phase: "start" },
+        { id: "block-2", kind: "tool", name: "read", title: "读取文件", phase: "result" },
+        { id: "block-3", kind: "text", text: "读取完成" },
+      ],
+    });
+    const listed = await new Abilities(store, provider).listShared();
+    // Enabled and ready but never called is the case the count has to make visible.
+    assert.equal(listed.find((item) => item.id === "native:global:tool:plugin:browser:browser")?.recentUses, 0);
+    // One call writes a start and a result block; only the start is an invocation.
+    assert.equal(listed.find((item) => item.id === "native:global:tool:core:core:read")?.recentUses, 1);
+    // A skill or service has no tool name to count.
+    assert.equal(listed.some((item) => item.kind !== "tool" && item.recentUses !== undefined), false);
+  } finally {
+    store.close();
+  }
 });

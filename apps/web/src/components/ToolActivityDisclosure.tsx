@@ -229,7 +229,7 @@ export function ToolActivityDisclosure({
       <CollapsibleTrigger className="flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded-md py-0.5 pe-1.5 text-[15px] text-muted-foreground outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
         {live ? (
           <span className="flex items-center gap-2">
-            <span>
+            <span className="text-shimmer">
               <Trans>Working…</Trans>
             </span>
             <span>
@@ -282,10 +282,11 @@ function firstSentence(text: string): string {
 }
 
 export function ReasoningActivity({ text, live }: { text: string; live: boolean }) {
-  // The step's narration stays on the timeline; the raw reasoning waits behind this
-  // row so a working turn reads like a sequence of actions, not a transcript of
-  // the model thinking to itself.
-  const [open, setOpen] = useState(false);
+  // Open while the model thinks, so the person can watch it arrive; folded once the thought
+  // ends, so a finished turn reads like a sequence of actions, not a transcript of the
+  // model thinking to itself.
+  const [open, setOpen] = useState(live);
+  useEffect(() => setOpen(live), [live]);
   // Collapsed, the row still says what this thought was about, so six of them in a
   // long turn do not read as six empty headings.
   const summary = firstSentence(text);
@@ -302,7 +303,7 @@ export function ReasoningActivity({ text, live }: { text: string; live: boolean 
   return (
     <Collapsible open={open} onOpenChange={setOpen} data-testid="reasoning-activity">
       <CollapsibleTrigger className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-1 rounded-md text-start text-[15px] leading-7 text-muted-foreground outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring">
-        <span className={`shrink-0 ${live ? "motion-safe:animate-pulse" : ""}`}>
+        <span className={`shrink-0 ${live ? "text-shimmer" : ""}`}>
           <Trans>Deep thought</Trans>
         </span>
         {open ? null : (

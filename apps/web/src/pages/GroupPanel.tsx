@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { errorText } from "../lib/user-error";
 import { DeleteItemDialog } from "./shell/dialogs";
+import { PanelHeader } from "./shell/panel-header";
 
 function validSelection(name: string, selected: readonly string[]) {
   return (
@@ -171,26 +172,26 @@ export function CreateGroupForm({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="mb-4 flex items-center justify-between">
-        <span className="text-sm text-muted-foreground">
-          <Trans>New group</Trans>
-        </span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t`Cancel new group`}
-          onClick={onCancel}
-          className="text-muted-foreground"
-        >
-          <X />
-        </Button>
-      </div>
+      <PanelHeader
+        title={<Trans>New group</Trans>}
+        actions={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t`Cancel new group`}
+            onClick={onCancel}
+            className="rounded-md text-muted-foreground"
+          >
+            <X size={16} />
+          </Button>
+        }
+      />
       {error ? (
-        <p role="alert" className="mb-3 text-sm text-destructive">
+        <p role="alert" className="mt-4 mb-3 text-sm text-destructive">
           {error}
         </p>
       ) : null}
-      <label htmlFor={nameId} className="block text-sm text-muted-foreground">
+      <label htmlFor={nameId} className="mt-4 block text-sm text-muted-foreground">
         <Trans>Name</Trans>
         <Input
           id={nameId}
@@ -311,26 +312,27 @@ export function GroupSettings({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="mb-4 flex items-center justify-between">
-        <span className="text-sm text-muted-foreground">
-          <Trans>Group settings</Trans>
-        </span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t`Close panel`}
-          disabled={saving}
-          onClick={onClose}
-        >
-          <X size={16} strokeWidth={1.8} />
-        </Button>
-      </div>
+      <PanelHeader
+        title={<Trans>Group settings</Trans>}
+        actions={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t`Close panel`}
+            disabled={saving}
+            onClick={onClose}
+            className="rounded-md text-muted-foreground"
+          >
+            <X size={16} />
+          </Button>
+        }
+      />
       {error ? (
-        <p role="alert" className="mb-3 text-sm text-destructive">
+        <p role="alert" className="mt-4 mb-3 text-sm text-destructive">
           {error}
         </p>
       ) : null}
-      <label htmlFor={nameId} className="block text-sm text-muted-foreground">
+      <label htmlFor={nameId} className="mt-4 block text-sm text-muted-foreground">
         <Trans>Name</Trans>
         <Input
           id={nameId}

@@ -109,27 +109,79 @@ it.each(["sending", "failed", "accepted"] as const)(
   },
 );
 
-it("shows the text and both files with an image preview trigger", () => {
+it("shows the picture itself, the text and the file chip", () => {
   render(pending());
 
   const bubble = container.querySelector("[data-testid='pending-message-bubble']");
   expect(bubble?.textContent).toContain("look at this");
-  expect(bubble?.textContent).toContain("photo.png");
   expect(bubble?.textContent).toContain("notes.txt");
-  expect(
-    [...bubble!.querySelectorAll("button")].some((button) => button.textContent === "photo.png"),
-  ).toBe(true);
+  // The picture is shown, so its file name no longer takes up the bubble.
+  expect(bubble?.querySelector("img")?.getAttribute("src")).toBe("blob:photo");
+  expect(bubble?.textContent).not.toContain("photo.png");
 });
 
 it("opens the local image at full size before it has been uploaded", () => {
   render(pending());
-  const trigger = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "photo.png",
+  const trigger = container.querySelector<HTMLButtonElement>(
+    "[data-testid='pending-message-bubble'] button",
   );
+  expect(trigger?.querySelector("img")).not.toBeNull();
   act(() => trigger?.click());
   const preview = document.body.querySelector("[role='dialog'] img");
   expect(preview?.getAttribute("src")).toBe("blob:photo");
   expect(preview?.getAttribute("alt")).toBe("photo.png");
+});
+
+it("lays a picture out at its final size before its bytes have painted", () => {
+  render(
+    pending({
+      text: "",
+      attachments: [
+        {
+          id: "tall",
+          name: "tall.png",
+          mimeType: "image/png",
+          size: 3,
+          file: new File(["png"], "tall.png", { type: "image/png" }),
+          width: 1170,
+          height: 2532,
+        },
+      ],
+    }),
+  );
+
+  const trigger = container.querySelector<HTMLButtonElement>(
+    "[data-testid='pending-message-bubble'] button",
+  )!;
+  // 1170x2532 fitted into 320x240 is 111x240, so the bubble never grows after the send.
+  expect(trigger.style.width).toBe("111px");
+  expect(trigger.style.aspectRatio).toBe("111 / 240");
+});
+
+it("holds the whole placeholder box while a picture of unknown size loads", () => {
+  render(
+    pending({
+      text: "",
+      attachments: [
+        {
+          id: "unknown",
+          name: "unknown.png",
+          mimeType: "image/png",
+          size: 3,
+          file: new File(["png"], "unknown.png", { type: "image/png" }),
+        },
+      ],
+    }),
+  );
+
+  const trigger = container.querySelector<HTMLButtonElement>(
+    "[data-testid='pending-message-bubble'] button",
+  )!;
+  // The <img> fills a box that already has its final size, so it cannot collapse to its own
+  // unloaded height and spring back open.
+  expect(trigger.style.width).toBe("240px");
+  expect(trigger.style.aspectRatio).toBe("240 / 180");
+  expect(trigger.querySelector("img")).not.toBeNull();
 });
 
 it("offers file submission for an image confirmation on the original failed message", () => {
@@ -142,9 +194,10 @@ it("offers file submission for an image confirmation on the original failed mess
   expect(retry).toHaveBeenCalledWith("nonce-1", "file");
 });
 
-it("marks the message as still in flight until the server accepts it", () => {
+it("waits without a spinner: the message itself is the sign it was taken", () => {
   render(pending());
-  expect(container.querySelector("[data-slot='spinner']")).not.toBeNull();
+  expect(container.querySelector("[data-slot='spinner']")).toBeNull();
+  expect(container.querySelector("[data-testid='pending-message-bubble']")).not.toBeNull();
 
   render(pending({ status: "accepted", messageId: "input:nonce-1" }));
   expect(container.querySelector("[data-slot='spinner']")).toBeNull();
@@ -154,10 +207,11 @@ it("keeps a failed message in place and offers to send it again", () => {
   const onRetry = vi.fn();
   render(pending({ status: "failed", error: "Could not reach the server" }), onRetry);
 
-  // The text and both files are still there, so nothing has been lost.
+  // The text, the picture and the other file are still there, so nothing has been lost.
   const bubble = container.querySelector("[data-testid='pending-message-bubble']");
   expect(bubble?.textContent).toContain("look at this");
-  expect(bubble?.textContent).toContain("photo.png");
+  expect(bubble?.querySelector("img")?.getAttribute("src")).toBe("blob:photo");
+  expect(bubble?.textContent).toContain("notes.txt");
   const failure = container.querySelector("[data-testid='pending-message-failure']");
   expect(failure?.textContent).toContain("Could not reach the server");
   expect(container.querySelector("[data-slot='spinner']")).toBeNull();

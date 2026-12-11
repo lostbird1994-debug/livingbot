@@ -1,5 +1,6 @@
 import { nativeMessageBlocks, mergeNativeMessage } from "./native-message-blocks.ts";
 import { createHash, randomUUID } from "node:crypto";
+import { basename } from "node:path";
 import type { Acceptance, GatewayRequests, HistoryPage, RuntimeObservation, Submission } from "../../kernel-runtime/src/contracts.ts";
 import { fileLimits } from "./contracts.ts";
 import type { Bot, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, Run, SubmissionRecord, Task } from "./contracts.ts";
@@ -16,6 +17,7 @@ import type { MemoryProvider } from "../../kernel-runtime/src/memory.ts";
 import type { CapabilityProvider } from "../../kernel-runtime/src/capabilities.ts";
 import { Processes } from "./processes.ts";
 import { isSilentReply } from "./reply-content.ts";
+import { answerFileReferences, mediaPathOf, nativeMediaPaths } from "./reply-media.ts";
 import { Routines } from "./routines.ts";
 import type { NativeScheduledRun } from "./routines.ts";
 import type { RoutineProvider } from "../../kernel-runtime/src/routines.ts";
@@ -95,6 +97,10 @@ export class WorkbenchService {
         const task = run && this.store.get<Task>("tasks", run.taskId);
         if (task?.fileBatchId) void this.advanceFileBatch(task.fileBatchId)
           .catch((error: unknown) => this.diagnostic("file-batch-advance", error, task.fileBatchId));
+        if (run) {
+          this.scheduleReplyMedia(`engine:${run.id}`);
+          this.scheduleNativeMedia(`engine:${run.id}`, nativeMediaPaths(asObject(observation.frame.payload?.message).content));
+        }
       }
       this.interactions.observe(observation);
       this.processes.observe(observation);
@@ -128,7 +134,10 @@ export class WorkbenchService {
       if (observation.type === "ready" || observation.type === "gap") {
         // Recovery is triggered by a connection fact, never by a polling clock.
         void this.reconcile().catch((error: unknown) => this.diagnostic("recovery", error));
-        if (this.routines) void this.routines.reconcile().then(() => this.reconcile())
+        // System routines exist before the native inventory is read, so a fresh
+        // install and an upgraded one both end with the same schedules.
+        if (this.routines) void this.routines.ensureBuiltinRoutines()
+          .then(() => this.routines!.reconcile()).then(() => this.reconcile())
           .catch((error: unknown) => this.diagnostic("schedules", error));
       }
     };
@@ -588,11 +597,13 @@ export class WorkbenchService {
     const sessions = new Set([
       ...this.store.list<SubmissionRecord>("submissions").map((submission) => submission.sessionKey),
       ...this.store.list<Run>("runs").map((run) => run.sessionKey),
-      ...(this.routines?.list() ?? []).filter((routine) => routine.nativeId)
+      ...(this.routines?.list() ?? []).filter((routine) => routine.nativeId && this.reachable(routine))
         .map((routine) => this.store.engineSessionKey(routine.conversationId, routine.botId)),
     ]);
     await Promise.all([...sessions].map((sessionKey) => this.reconcileSession(sessionKey)));
-    await Promise.all((this.routines?.list() ?? []).map((routine) => this.reconcileRoutine(routine.id)));
+    await this.backfillReplyMedia();
+    await Promise.all((this.routines?.list() ?? []).filter((routine) => this.reachable(routine))
+      .map((routine) => this.reconcileRoutine(routine.id)));
     // Retrying the exact accepted-input identity is safe under the Gateway's
     // durable receipt contract, including after a lost acknowledgment.
     await Promise.all(this.store.list<SubmissionRecord>("submissions")
@@ -614,6 +625,11 @@ export class WorkbenchService {
     await Promise.all(this.store.list<Task>("tasks")
       .filter((task) => task.stopRequestedAt !== undefined && !["completed", "failed", "cancelled"].includes(task.status))
       .map((task) => this.cancelOne(task.id)));
+  }
+
+  /** A schedule whose conversation no longer holds its Bot has no session left to reach. */
+  private reachable(routine: { conversationId: string; botId: string }): boolean {
+    return this.store.get<Conversation>("conversations", routine.conversationId)?.botIds.includes(routine.botId) === true;
   }
 
   reconcileSession(sessionKey: string): Promise<void> {
@@ -813,11 +829,16 @@ export class WorkbenchService {
       const now = Date.now();
       this.store.put<Message>("messages", { ...existing, id, conversationId: task.conversationId,
         botId: task.botId, taskId: task.id, runId: knownRun.id, role: "assistant", blocks,
+        ...(task.routine ? { routine: true } : {}),
         ...(record.role === "assistant" && record.stopReason === "stop" ? { nativeFinalMessageId: sourceId } : {}),
         final: existing?.final ?? ["completed", "failed", "cancelled"].includes(knownRun.state),
         createdAt: existing?.createdAt ?? (typeof record.timestamp === "number" ? record.timestamp : now), updatedAt: now });
       if (task.reportConversationId !== task.conversationId && existing?.final) {
         this.store.put<Message>("messages", { ...this.store.get<Message>("messages", id)!, id: `report:${task.id}`, conversationId: task.reportConversationId });
+      }
+      if (record.role === "assistant") {
+        this.scheduleReplyMedia(id);
+        this.scheduleNativeMedia(id, nativeMediaPaths(record.content));
       }
       if (!allowTerminal || record.role === "toolResult" || record.stopReason !== "stop") return;
     }
@@ -839,6 +860,134 @@ export class WorkbenchService {
       blocks: [...nativeMessageBlocks(record, sourceId), ...nativeWidgets(record, sessionKey)], final: true,
       createdAt: typeof record.timestamp === "number" ? record.timestamp : now, updatedAt: now,
     });
+    if (record.role === "assistant") {
+      this.scheduleReplyMedia(projected?.id ?? `history:${sessionKey}:${sourceId}`);
+      this.scheduleNativeMedia(projected?.id ?? `history:${sessionKey}:${sourceId}`, nativeMediaPaths(record.content));
+    }
+  }
+
+  /**
+   * A reply whose picture the kernel split into its own content item. That item is the
+   * hand-over, so it is delivered like one — the alternative is a reply that mentions
+   * nothing and shows nothing.
+   */
+  private scheduleNativeMedia(messageId: string, paths: string[]): void {
+    if (!this.files || !paths.length) return;
+    queueMicrotask(() => {
+      void (async () => {
+        const message = this.store.get<Message>("messages", messageId);
+        const run = message?.runId ? this.store.get<Run>("runs", message.runId) : undefined;
+        const task = run && this.store.get<Task>("tasks", run.taskId);
+        const bot = task && this.store.get<Bot>("bots", task.botId);
+        if (!run || !task || !bot) return;
+        for (const path of paths) await this.deliverReplyMedia(bot, task, run, path);
+      })();
+    });
+  }
+
+  private scheduleReplyMedia(messageId: string): void {
+    queueMicrotask(() => {
+      void this.attachReplyMedia(messageId)
+        .catch((error: unknown) => this.diagnostic("reply-media", error, messageId));
+    });
+  }
+
+  /**
+   * Replies written before this hand-over existed still name their picture instead of
+   * carrying it. One pass turns those into pictures; after it, every reply is handled as
+   * it arrives.
+   */
+  private async backfillReplyMedia(): Promise<void> {
+    if (!this.files || this.store.get("settings", "reply-files-backfill")) return;
+    // Every reply, not the store's default page: the oldest thousand no longer reach back far enough.
+    const pending = this.store.list<Message>("messages", -1).filter((message) => {
+      if (message.role !== "assistant" || !message.runId || message.removedAt !== undefined) return false;
+      const { pointers, references } = this.replyFiles(message);
+      return pointers.length > 0 || references.length > 0;
+    });
+    for (const message of pending) {
+      await this.attachReplyMedia(message.id).catch((error: unknown) => this.diagnostic("reply-media", error, message.id));
+    }
+    this.store.put("settings", { id: "reply-files-backfill", completedAt: Date.now(), replies: pending.length });
+  }
+
+  /**
+   * The paths a reply names without carrying them. A pointer is a line that is nothing but the
+   * path; a reference is a path inside the final answer's sentences. Each is carried when the
+   * file is there, so the reader's click finds a file. A pointer counts even once its file is
+   * carried, because its line has to go; a reference that is carried has nothing left to do.
+   */
+  private replyFiles(message: Message): { pointers: string[]; references: string[] } {
+    const carried = new Set(message.blocks.flatMap((block) => block.kind === "file" ? [block.name] : []));
+    const pointers = message.blocks.flatMap((block) => block.kind === "text"
+      ? block.text.split("\n").flatMap((line) => {
+        const path = mediaPathOf(line);
+        return path ? [path] : [];
+      })
+      : []);
+    // Only a finished turn has an answer; mid-turn, its streamed text is still commentary.
+    const references = message.final
+      ? answerFileReferences(message.blocks, message.nativeFinalMessageId).filter((path) => !carried.has(basename(path)))
+      : [];
+    return { pointers, references };
+  }
+
+  /**
+   * A reply that names a file instead of carrying it reached the reader as a link that could only
+   * fail — the Bot had already written the file, so there was nothing left to do but show it.
+   * The file is delivered as itself. A line that is nothing but the pointer is dropped, since the
+   * card beside it says the same thing; a path inside the final answer keeps its sentence.
+   * A path the file is not at stays in the reply, because the Bot's own words about it are all
+   * there is.
+   */
+  private async attachReplyMedia(messageId: string): Promise<void> {
+    if (!this.files) return;
+    const message = this.store.get<Message>("messages", messageId);
+    if (!message?.runId) return;
+    const run = this.store.get<Run>("runs", message.runId);
+    const task = run && this.store.get<Task>("tasks", run.taskId);
+    const bot = task && this.store.get<Bot>("bots", task.botId);
+    if (!run || !task || !bot) return;
+    const { pointers, references } = this.replyFiles(message);
+    // A path inside a sentence is delivered in place: the sentence stays, and its link now opens the file.
+    for (const path of references) await this.deliverReplyMedia(bot, task, run, path);
+    if (!pointers.length) return;
+    const texts = message.blocks.flatMap((block) =>
+      block.kind === "text" ? [{ id: block.id, text: block.text }] : []);
+    const updates = new Map<string, string>();
+    for (const block of texts) {
+      const kept: string[] = [];
+      for (const line of block.text.split("\n")) {
+        const path = mediaPathOf(line);
+        if (!path) {
+          kept.push(line);
+          continue;
+        }
+        if (!await this.deliverReplyMedia(bot, task, run, path)) kept.push(line);
+      }
+      updates.set(block.id, kept.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd());
+    }
+    const current = this.store.get<Message>("messages", messageId);
+    if (!current) return;
+    this.store.put<Message>("messages", {
+      ...current, updatedAt: Math.max(Date.now(), current.updatedAt + 1),
+      blocks: current.blocks.map((block) => block.kind === "text" && updates.has(block.id)
+        ? { ...block, text: updates.get(block.id)! } : block),
+    });
+  }
+
+  /** True when the reply already carries that file, or now does after delivering it. */
+  private async deliverReplyMedia(bot: Bot, task: Task, run: Run, path: string): Promise<boolean> {
+    const name = basename(path);
+    const carries = (id: string) => this.store.get<Message>("messages", id)?.blocks
+      .some((block) => block.kind === "file" && block.name === name) === true;
+    if (carries(`engine:${run.id}`) || carries(`report:${task.id}`)) return true;
+    try {
+      await this.files!.deliverFromReply({ botId: bot.id, taskId: task.id, runId: run.id, sourcePath: path });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private restoreScheduledResult(sessionKey: string, entry: Record<string, unknown>, record: Record<string, unknown>, sourceId: string): boolean {
@@ -867,7 +1016,7 @@ export class WorkbenchService {
     else blocks.push({ id: `automation:${sourceId}`, kind: "text", text });
     const message: Message = {
       id: `engine:${run.id}`, conversationId: task.conversationId, botId: task.botId, role: "assistant",
-      taskId: task.id, runId: run.id, final: true, blocks, silent,
+      taskId: task.id, runId: run.id, final: true, blocks, silent, routine: true,
       createdAt: existing?.createdAt ?? (typeof record.timestamp === "number" ? record.timestamp : now), updatedAt: now,
     };
     this.store.put("messages", message);

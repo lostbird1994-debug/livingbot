@@ -39,14 +39,3 @@ export function CollaborationMarker({
     </div>
   );
 }
-
-/** What the current run is doing, such as its current tool call. */
-export function WorkingIndicator({ label }: { label: string }) {
-  return (
-    <div role="status" className="flex min-h-10 min-w-0 items-center gap-2.5 px-1">
-      <span dir="auto" className="min-w-0 truncate text-[15px] text-muted-foreground text-shimmer">
-        {label}
-      </span>
-    </div>
-  );
-}

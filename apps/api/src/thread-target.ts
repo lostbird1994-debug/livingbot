@@ -465,6 +465,7 @@ export async function threadHead(prisma: PrismaClient, target: ThreadTarget) {
 export async function threadSnapshot(
   deps: { prisma: PrismaClient },
   target: ThreadTarget,
+  viewerId?: string,
 ): Promise<ThreadSnapshot> {
   // Lock the thread row so messages, the event cursor, active runs, and live
   // progress are read from one consistent commit. A torn Promise.all can
@@ -481,7 +482,16 @@ export async function threadSnapshot(
         async (tx) => {
           await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
           const [messagePage, last, activeRuns, busyOrFailed] = await Promise.all([
-            loadMessagePage(tx, target.threadId, undefined, THREAD_MESSAGE_PAGE_SIZE),
+            loadMessagePage(
+              tx,
+              target.threadId,
+              undefined,
+              THREAD_MESSAGE_PAGE_SIZE,
+              undefined,
+              false,
+              false,
+              viewerId,
+            ),
             tx.event.findFirst({
               where: { threadId: target.threadId },
               orderBy: { seq: "desc" },
@@ -575,7 +585,16 @@ export async function threadSnapshot(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
       const [messagePage, last, activeRuns, recentTerminals] = await Promise.all([
-        loadMessagePage(tx, target.threadId, undefined, THREAD_MESSAGE_PAGE_SIZE),
+        loadMessagePage(
+              tx,
+              target.threadId,
+              undefined,
+              THREAD_MESSAGE_PAGE_SIZE,
+              undefined,
+              false,
+              false,
+              viewerId,
+            ),
         tx.event.findFirst({
           where: { threadId: target.threadId },
           orderBy: { seq: "desc" },
@@ -1405,9 +1424,19 @@ export async function retryThreadTurn(
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
       const source = await tx.message.findFirst({
         where: { id: input.messageId, threadId: target.threadId },
-        select: { id: true, seq: true, role: true, blocks: true },
+        select: { id: true, seq: true, role: true, blocks: true, runId: true },
       });
       if (!source) throw new ORPCError("NOT_FOUND", { message: "找不到这条消息" });
+      // A reply carries the run that produced it. A routine answers its schedule rather
+      // than a question, so nothing here can run it again.
+      const sourceRun = source.runId
+        ? await tx.run.findFirst({
+            where: { id: source.runId },
+            select: { trigger: true },
+          })
+        : null;
+      if (sourceRun?.trigger === "routine")
+        throw new ORPCError("BAD_REQUEST", { message: "定时任务的回复不在这里重跑" });
       // The button sits on a reply, but a turn is defined by the question that opened it.
       const question =
         source.role === "user"
@@ -1449,9 +1478,18 @@ export async function retryThreadTurn(
       });
       if (!previousTask) throw new ORPCError("BAD_REQUEST", { message: "这一轮没有可以重试的回答" });
 
-      // Everything the turn already said goes away; the question itself stays as it was sent.
+      // Everything this turn already said goes away; the question itself stays as it was
+      // sent. Another run's work that landed in between — a routine's review — stays.
+      const turnRuns = await tx.run.findMany({
+        where: { threadId: target.threadId, botId: target.botId, sourceMessageId: question.id },
+        select: { id: true },
+      });
       await tx.message.deleteMany({
-        where: { threadId: target.threadId, role: "bot", seq: { gt: question.seq } },
+        where: {
+          threadId: target.threadId,
+          role: "bot",
+          runId: { in: turnRuns.length ? turnRuns.map((run) => run.id) : [previous.id] },
+        },
       });
       const task = await tx.task.create({
         data: {

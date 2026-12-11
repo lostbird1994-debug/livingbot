@@ -225,10 +225,6 @@ msgstr "{count} jaar"
 msgid "{days}d ago"
 msgstr "{days}d geleden"
 
-#: src/components/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} van {total} rijen"
-
 #: src/lib/cron.ts
 msgid "{fromName} to {toName}"
 msgstr "{fromName} tot {toName}"
@@ -1128,6 +1124,7 @@ msgstr "bot"
 #: src/pages/Shell.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 #: src/pages/shell/message-view.tsx
+#: src/pages/shell/pending-message.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Bot"
 msgstr "Bot"
@@ -1513,6 +1510,11 @@ msgstr "Bezig met wissen…"
 msgid "Close"
 msgstr "Sluiten"
 
+#. placeholder {0}: tab.label
+#: src/pages/shell/panel-tab-strip.tsx
+msgid "Close {0}"
+msgstr ""
+
 #: src/pages/shell/message-cards.tsx
 msgid "Close chart"
 msgstr "Grafiek sluiten"
@@ -1547,12 +1549,11 @@ msgstr "Navigatie sluiten"
 
 #: src/pages/GroupPanel.tsx
 #: src/pages/shell/bot-panel.tsx
-#: src/pages/shell/side-panel.tsx
+#: src/pages/shell/panel-bar.tsx
 msgid "Close panel"
 msgstr "Paneel sluiten"
 
 #: src/components/ArtifactFileCard.tsx
-#: src/pages/shell/task-tabs.tsx
 msgid "Close preview"
 msgstr "Voorbeeld sluiten"
 
@@ -1830,10 +1831,6 @@ msgstr ""
 #: src/pages/shell/import-status.ts
 msgid "Contains code to run"
 msgstr "Bevat code om uit te voeren"
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Context"
-msgstr ""
 
 #: src/pages/shell/composer-usage.tsx
 msgid "Context ≈"
@@ -2116,8 +2113,10 @@ msgstr "Sluiten mislukt"
 msgid "Could not dismiss this server"
 msgstr "Deze server sluiten mislukt"
 
+#. placeholder {0}: document.name
 #. placeholder {0}: props.name
 #: src/components/ArtifactFileCard.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Could not download {0}. Try again."
 msgstr "{0} downloaden mislukt. Probeer het opnieuw."
 
@@ -2176,6 +2175,10 @@ msgstr "Bots laden mislukt. Herlaad om het opnieuw te proberen."
 msgid "Could not load credentials."
 msgstr "Gegevens laden mislukt."
 
+#: src/pages/DailyReviewSettings.tsx
+msgid "Could not load daily review settings"
+msgstr ""
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not load integrations"
 msgstr "Integraties laden mislukt"
@@ -2225,6 +2228,7 @@ msgstr "Deze chat laden mislukt."
 
 #: src/components/ArtifactFileCard.tsx
 #: src/components/MarkdownDocumentView.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Could not load this file."
 msgstr "Dit bestand laden mislukt."
 
@@ -2353,6 +2357,10 @@ msgstr "Opslaan mislukt"
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Could not save Auto Review"
 msgstr "Auto Review opslaan mislukt"
+
+#: src/pages/DailyReviewSettings.tsx
+msgid "Could not save daily review settings"
+msgstr ""
 
 #: src/pages/shell/use-composer-actions.ts
 msgid "Could not save feedback"
@@ -2656,6 +2664,11 @@ msgstr ""
 msgid "Daily check, or earlier after 30 messages or a large summary. At least 6 hours between checks."
 msgstr ""
 
+#: src/pages/DailyReviewSettings.tsx
+#: src/pages/settings-nav.ts
+msgid "Daily review"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
 msgid "Dark"
@@ -2947,6 +2960,7 @@ msgstr ""
 #: src/components/markdown-copy.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Download"
 msgstr "Downloaden"
 
@@ -3049,6 +3063,10 @@ msgstr "{0} inschakelen"
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Enable automatic organization"
+msgstr ""
+
+#: src/pages/DailyReviewSettings.tsx
+msgid "Enabled"
 msgstr ""
 
 #: src/pages/BillingSettingsPanel.tsx
@@ -3180,6 +3198,10 @@ msgstr ""
 #: src/pages/PluginsOverlay.tsx
 msgid "Executor token"
 msgstr "Executor-token"
+
+#: src/pages/shell/panel-bar.tsx
+msgid "Exit full screen"
+msgstr ""
 
 #: src/components/markdown-copy.tsx
 #: src/pages/shell/message-cards.tsx
@@ -3322,10 +3344,6 @@ msgstr "Rond de abonnementsaanmelding af en test daarna opnieuw."
 msgid "finished"
 msgstr "voltooid"
 
-#: src/pages/RoutineRunHistory.tsx
-msgid "Finished, no update"
-msgstr ""
-
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
 msgid "Finished."
@@ -3387,6 +3405,10 @@ msgstr ""
 msgid "Full original archive"
 msgstr ""
 
+#: src/pages/shell/panel-bar.tsx
+msgid "Full screen"
+msgstr ""
+
 #: src/pages/WindowChrome.tsx
 msgid "Fullscreen"
 msgstr "Volledig scherm"
@@ -3431,7 +3453,6 @@ msgstr ""
 #: src/lib/identity-display.ts
 #: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/shell/chat-header.tsx
-#: src/pages/shell/side-panel.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Group"
 msgstr "Groep"
@@ -3502,6 +3523,10 @@ msgstr "Verbergen"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Hide new to-do"
+msgstr ""
+
+#: src/pages/shell/chat-header.tsx
+msgid "Hide panel"
 msgstr ""
 
 #: src/components/I18nBootstrap.tsx
@@ -3968,6 +3993,7 @@ msgstr ""
 
 #: src/components/ArtifactFileCard.tsx
 #: src/components/MarkdownDocumentView.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Loading preview…"
 msgstr "Voorbeeld laden…"
 
@@ -3984,6 +4010,7 @@ msgstr "Spraakanbieders laden…"
 #: src/components/PageLoading.tsx
 #: src/pages/AdminAccessPage.tsx
 #: src/pages/Artifacts.tsx
+#: src/pages/DailyReviewSettings.tsx
 #: src/pages/IntegrationSetup.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/PeerMessagesOverlay.tsx
@@ -4522,10 +4549,6 @@ msgstr "Nieuw ticket"
 msgid "New to-do"
 msgstr ""
 
-#: src/components/markdown-copy.tsx
-msgid "Next page"
-msgstr "Volgende pagina"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "No apps match your search."
 msgstr "Geen apps komen overeen met je zoekopdracht."
@@ -4557,6 +4580,10 @@ msgstr "Geen bots gevonden"
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "No changes; model was not called"
+msgstr ""
+
+#: src/pages/DailyReviewSettings.tsx
+msgid "No daily review for this Bot yet."
 msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
@@ -4624,6 +4651,10 @@ msgstr "Geen OpenClaw-, Hermes- of agentdocument gevonden."
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "No organization runs yet"
+msgstr ""
+
+#: src/pages/shell/document-panel.tsx
+msgid "No preview for this file type. Download it to open it in another app."
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
@@ -4963,10 +4994,6 @@ msgstr ""
 msgid "Owner"
 msgstr "Eigenaar"
 
-#: src/components/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "Pagina {page} van {count}"
-
 #: src/pages/NotFound.tsx
 msgid "Page not found"
 msgstr "Pagina niet gevonden"
@@ -4977,6 +5004,10 @@ msgstr "PagerDuty-incident"
 
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Panel opacity"
+msgstr ""
+
+#: src/pages/shell/panel-tab-strip.tsx
+msgid "Panel tabs"
 msgstr ""
 
 #: src/pages/LoadedContextPanel.tsx
@@ -5177,10 +5208,6 @@ msgstr ""
 #: src/pages/Artifacts.tsx
 msgid "Preview isn't available for this file type — download it to view it."
 msgstr "Een voorbeeld is niet beschikbaar voor dit bestandstype — download het om het te bekijken."
-
-#: src/components/markdown-copy.tsx
-msgid "Previous page"
-msgstr "Vorige pagina"
 
 #: src/pages/Board.tsx
 msgid "Priority"
@@ -5655,6 +5682,7 @@ msgstr "Je werkruimte herstellen"
 #: src/components/PasskeySettings.tsx
 #: src/pages/AdminAccessPage.tsx
 #: src/pages/Auth.tsx
+#: src/pages/DailyReviewSettings.tsx
 #: src/pages/LoadedContextPanel.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/ModelRoleSettings.tsx
@@ -5893,6 +5921,10 @@ msgstr "Bezig met opslaan…"
 #: src/lib/call-session.ts
 msgid "Say yes or no, or answer in a sentence."
 msgstr "Zeg ja of nee, of antwoord in een zin."
+
+#: src/pages/DailyReviewSettings.tsx
+msgid "Schedule"
+msgstr ""
 
 #: src/components/ModelCredits.tsx
 msgid "Scheduled routines"
@@ -6160,6 +6192,10 @@ msgstr "Lijst tonen"
 #: src/pages/ScratchpadSection.tsx
 msgid "Show more"
 msgstr "Meer tonen"
+
+#: src/pages/shell/chat-header.tsx
+msgid "Show panel"
+msgstr ""
 
 #: src/components/I18nBootstrap.tsx
 msgid "Show password"
@@ -6500,10 +6536,6 @@ msgstr "Tabel"
 #: src/pages/shell/computer-overlay.tsx
 msgid "Take control"
 msgstr "Controle overnemen"
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Task list"
-msgstr "Takenlijst"
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -7401,10 +7433,6 @@ msgstr "Werkruimte"
 msgid "Workspace “{spaceName}” · shared by your bots"
 msgstr ""
 
-#: src/pages/shell/bot-panel.tsx
-msgid "Workspace files"
-msgstr "Werkruimtebestanden"
-
 #: src/pages/settings-nav.ts
 msgid "Workspace settings"
 msgstr ""
@@ -7442,6 +7470,7 @@ msgstr "Gisteren"
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
 #: src/pages/shell/message-view.tsx
+#: src/pages/shell/pending-message.tsx
 #: src/pages/shell/shell-sidebar.tsx
 msgid "You"
 msgstr "Jij"
@@ -7599,10 +7628,6 @@ msgstr "Listen all day"
 #: src/pages/shell/bili-whale-panel.tsx
 msgid "关掉就在评论区 @ 你；打开走私信（需要两个号互关）。两条路共用同一份额度。"
 msgstr "Off: @-mentions you in the comments. On: direct message (needs two mutual-follow accounts). Both share one quota."
-
-#: src/pages/shell/bot-panel.tsx
-msgid "养鱼"
-msgstr "Fish"
 
 #: src/pages/shell/bili-whale-panel.tsx
 msgid "凭据只写不读，留空保留原值"

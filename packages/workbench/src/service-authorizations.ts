@@ -1,10 +1,17 @@
 import type {
-  AuthorizationAttempt, AuthorizationProvider, McpAuthorization,
+  AuthorizationAttempt,
+  AuthorizationProvider,
+  McpAuthorization,
 } from "../../kernel-runtime/src/authorizations.ts";
 import type { WorkbenchStore } from "./store.ts";
 
-/** The last state OpenClaw itself reported, plus when this product read it. */
-export type ServiceAuthorizationView = McpAuthorization & { checkedAt: number };
+/**
+ * The last state OpenClaw itself reported, plus when this product read it.
+ * `ready` is the connection's own readiness from the shared capability list: a
+ * stored grant can still fail to connect (a token refresh that never landed),
+ * and the card must not promise the connection works when it does not.
+ */
+export type ServiceAuthorizationView = McpAuthorization & { checkedAt: number; ready?: boolean };
 
 type Receipt = ServiceAuthorizationView & { id: string };
 
@@ -19,23 +26,27 @@ export class ServiceAuthorizations {
   private readonly provider: AuthorizationProvider;
 
   constructor(store: WorkbenchStore, provider: AuthorizationProvider) {
-    this.store = store; this.provider = provider;
+    this.store = store;
+    this.provider = provider;
   }
 
   /** One authoritative read; also records the receipt each view came from. */
   async read(): Promise<ServiceAuthorizationView[]> {
     const items = await this.provider.read();
     const checkedAt = Date.now();
-    return this.store.transaction(() => items.map((item) => {
-      const receipt: Receipt = { ...item, checkedAt, id: `${receiptPrefix}${item.name}` };
-      this.store.put("settings", receipt);
-      return { ...item, checkedAt };
-    }));
+    return this.store.transaction(() =>
+      items.map((item) => {
+        const receipt: Receipt = { ...item, checkedAt, id: `${receiptPrefix}${item.name}` };
+        this.store.put("settings", receipt);
+        return { ...item, checkedAt };
+      }),
+    );
   }
 
   /** Persisted receipts: what was confirmed, without asking the kernel again. */
   receipts(): ServiceAuthorizationView[] {
-    return this.store.list<Receipt>("settings")
+    return this.store
+      .list<Receipt>("settings")
       .filter((item) => item.id.startsWith(receiptPrefix))
       .map(({ id, ...view }) => view)
       .sort((left, right) => left.name.localeCompare(right.name));

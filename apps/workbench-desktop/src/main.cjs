@@ -1,8 +1,16 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } = require("electron");
 const { resultNotifications } = require("./notifications.cjs");
+const { createRendererDiagnostics } = require("./renderer-diagnostics.cjs");
 const { fork, spawn } = require("node:child_process");
 const { createSystemSpeech } = require("./system-speech.cjs");
-const { mkdirSync, openSync, closeSync, writeFileSync, appendFileSync, existsSync } = require("node:fs");
+const {
+  mkdirSync,
+  openSync,
+  closeSync,
+  writeFileSync,
+  appendFileSync,
+  existsSync,
+} = require("node:fs");
 const { join, isAbsolute } = require("node:path");
 
 app.setName("LivingBot 2");
@@ -21,15 +29,25 @@ let stopped = false;
 let backendExited;
 let exitCode = 0;
 const desktopNotices = resultNotifications({
-  Notification, getWindow: () => window,
+  BrowserWindow,
+  ipcMain,
+  screen,
+  getWindow: () => window,
+  getOrigin: () => connection?.origin,
   openResult: (id) => window.webContents.send("livingbot:open-result", id),
 });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => { window?.show(); window?.focus(); });
-  app.on("activate", () => { window?.show(); window?.focus(); });
+  app.on("second-instance", () => {
+    window?.show();
+    window?.focus();
+  });
+  app.on("activate", () => {
+    window?.show();
+    window?.focus();
+  });
   app.on("before-quit", (event) => {
     if (stopped || !child) return;
     event.preventDefault();
@@ -42,21 +60,37 @@ if (!app.requestSingleInstanceLock()) {
     if (child.connected) child.send({ type: "stop" });
     else child.kill("SIGTERM");
     // Leave the kernel time to persist its queue and final writes.
-    void backendExited.then(() => { stopped = true; app.exit(exitCode); });
+    void backendExited.then(() => {
+      stopped = true;
+      app.exit(exitCode);
+    });
   });
-  app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
-  void app.whenReady().then(start).catch((error) => {
-    console.error(error);
-    try {
-      mkdirSync(join(dataRoot, "logs"), { recursive: true, mode: 0o700 });
-      appendFileSync(join(dataRoot, "logs", "desktop-main.log"),
-        `${new Date().toISOString()}\n${error instanceof Error ? error.stack : String(error)}\n`, { mode: 0o600 });
-    } catch { /* stderr remains available when the data directory is unwritable. */ }
-    if (!smokeRoot) dialog.showErrorBox("LivingBot 2", "启动失败，请查看应用资料目录中的日志。");
-    exitCode = 1;
-    if (!child) { app.exit(1); return; }
-    app.quit();
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
   });
+  void app
+    .whenReady()
+    .then(start)
+    .catch((error) => {
+      console.error(error);
+      try {
+        mkdirSync(join(dataRoot, "logs"), { recursive: true, mode: 0o700 });
+        appendFileSync(
+          join(dataRoot, "logs", "desktop-main.log"),
+          `${new Date().toISOString()}\n${error instanceof Error ? error.stack : String(error)}\n`,
+          { mode: 0o600 },
+        );
+      } catch {
+        /* stderr remains available when the data directory is unwritable. */
+      }
+      if (!smokeRoot) dialog.showErrorBox("LivingBot 2", "启动失败，请查看应用资料目录中的日志。");
+      exitCode = 1;
+      if (!child) {
+        app.exit(1);
+        return;
+      }
+      app.quit();
+    });
 }
 
 /**
@@ -67,15 +101,21 @@ function openLinkWindow(url) {
   const target = URL.parse(url);
   if (target?.protocol !== "https:" && target?.protocol !== "http:") return;
   const reader = new BrowserWindow({
-    width: 1080, height: 820, title: target.host,
+    width: 1080,
+    height: 820,
+    title: target.host,
     webPreferences: {
-      preload: "", contextIsolation: true, nodeIntegration: false, sandbox: true,
+      preload: "",
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
       partition: "persist:weblinks",
     },
   });
   reader.webContents.setWindowOpenHandler(({ url: next }) => {
     const parsed = URL.parse(next);
-    if (parsed?.protocol === "https:" || parsed?.protocol === "http:") void shell.openExternal(next);
+    if (parsed?.protocol === "https:" || parsed?.protocol === "http:")
+      void shell.openExternal(next);
     return { action: "deny" };
   });
   void reader.loadURL(url);
@@ -96,14 +136,20 @@ async function start() {
   const web = existsSync(join(overrideWeb, "index.html")) ? overrideWeb : join(resources, "web");
   mkdirSync(join(dataRoot, "logs"), { recursive: true, mode: 0o700 });
   const output = openSync(join(dataRoot, "logs", "desktop-backend.log"), "a", 0o600);
-  child = fork(join(runtime, "apps/workbench-desktop/src/backend.mjs"), [
-    join(dataRoot, "data"), join(runtime, "node_modules/openclaw/openclaw.mjs"), web,
-  ], {
-    execPath: join(resources, "bin/node"),
-    execArgv: [],
-    stdio: ["ignore", output, output, "ipc"],
-    env: { PATH: process.env.PATH, LANG: process.env.LANG, TMPDIR: process.env.TMPDIR },
+  const rendererDiagnostics = createRendererDiagnostics({
+    dataRoot,
+    metadata: { appVersion: app.getVersion(), electronVersion: process.versions.electron },
   });
+  child = fork(
+    join(runtime, "apps/workbench-desktop/src/backend.mjs"),
+    [join(dataRoot, "data"), join(runtime, "node_modules/openclaw/openclaw.mjs"), web],
+    {
+      execPath: join(resources, "bin/node"),
+      execArgv: [],
+      stdio: ["ignore", output, output, "ipc"],
+      env: { PATH: process.env.PATH, LANG: process.env.LANG, TMPDIR: process.env.TMPDIR },
+    },
+  );
   closeSync(output);
   backendExited = new Promise((resolve) => {
     child.once("exit", (code) => {
@@ -119,15 +165,23 @@ async function start() {
   });
   const ready = await new Promise((resolve, reject) => {
     child.on("message", (message) => {
-      if (message?.type === "result-notification" && !smokeRoot && !stopping) desktopNotices.receive(message);
+      if (message?.type === "result-notification" && !smokeRoot && !stopping)
+        desktopNotices.receive(message);
       if (message?.type === "failed") reject(new Error("Backend startup failed"));
       if (message?.type !== "ready") return;
       try {
         const origin = new URL(message.origin);
-        if (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1" ||
-            typeof message.token !== "string" || message.token.length < 32) throw new Error("Invalid local service");
+        if (
+          origin.protocol !== "http:" ||
+          origin.hostname !== "127.0.0.1" ||
+          typeof message.token !== "string" ||
+          message.token.length < 32
+        )
+          throw new Error("Invalid local service");
         resolve({ origin: origin.origin, token: message.token });
-      } catch (error) { reject(error); }
+      } catch (error) {
+        reject(error);
+      }
     });
     child.once("error", reject);
     child.once("exit", () => reject(new Error("Backend exited")));
@@ -143,29 +197,60 @@ async function start() {
     });
     const web = await fetch(ready.origin);
     const settings = await fetch(`${ready.origin}/api/model-settings`, { headers });
-    if (!web.ok || !settings.ok || snapshot.kernel.phase !== "ready") throw new Error("Smoke acceptance failed");
+    if (!web.ok || !settings.ok || snapshot.kernel.phase !== "ready")
+      throw new Error("Smoke acceptance failed");
     smokeReceipt = {
-      kernel: snapshot.kernel.phase, bots: snapshot.bots.length, web: web.status,
-      modelSettings: settings.status, electron: process.versions.electron,
+      kernel: snapshot.kernel.phase,
+      bots: snapshot.bots.length,
+      web: web.status,
+      modelSettings: settings.status,
+      electron: process.versions.electron,
       modelConfigured: (await settings.json()).configured,
     };
     smokeNotification = snapshot.notifications.find((notice) => notice.outcome === "completed");
   }
+  ipcMain.on("livingbot:renderer-diagnostic", (event, diagnostic) => {
+    if (
+      !window ||
+      event.sender !== window.webContents ||
+      event.senderFrame !== window.webContents.mainFrame
+    )
+      return;
+    try {
+      if (new URL(event.senderFrame.url).origin !== ready.origin) return;
+    } catch {
+      return;
+    }
+    rendererDiagnostics.receive(diagnostic);
+  });
   function requireOwnedFrame(event) {
-    if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
-        new URL(event.senderFrame.url).origin !== ready.origin || !connection) throw new Error("Connection unavailable");
+    if (
+      !window ||
+      event.sender !== window.webContents ||
+      event.senderFrame !== window.webContents.mainFrame ||
+      new URL(event.senderFrame.url).origin !== ready.origin ||
+      !connection
+    )
+      throw new Error("Connection unavailable");
   }
   ipcMain.handle("livingbot:connect", (event) => {
     requireOwnedFrame(event);
     return connection;
   });
   // Window controls act only on this window and only for the frame that owns it.
-  ipcMain.handle("desktop.window.close", (event) => { requireOwnedFrame(event); window?.close(); });
-  ipcMain.handle("desktop.window.minimize", (event) => { requireOwnedFrame(event); window?.minimize(); });
+  ipcMain.handle("desktop.window.close", (event) => {
+    requireOwnedFrame(event);
+    window?.close();
+  });
+  ipcMain.handle("desktop.window.minimize", (event) => {
+    requireOwnedFrame(event);
+    window?.minimize();
+  });
   ipcMain.handle("desktop.window.toggleMaximize", (event) => {
     requireOwnedFrame(event);
     if (!window) return;
-    if (window.isMaximized()) window.unmaximize(); else window.maximize();
+    if (window.isMaximized()) window.unmaximize();
+    else window.maximize();
   });
   ipcMain.handle("desktop.window.state", (event) => {
     requireOwnedFrame(event);
@@ -192,17 +277,24 @@ async function start() {
   });
   if (process.platform === "darwin") {
     const speech = createSystemSpeech(
-      () => window && !window.isDestroyed() ? { webContents: window.webContents, url: ready.origin } : null,
-      (language) => spawn(join(resources, "speech", "rakazo-speech"), [language], { stdio: "pipe" }),
+      () =>
+        window && !window.isDestroyed()
+          ? { webContents: window.webContents, url: ready.origin }
+          : null,
+      (language) =>
+        spawn(join(resources, "speech", "rakazo-speech"), [language], { stdio: "pipe" }),
     );
-    ipcMain.handle("desktop.speech.start", (event, language, session) => speech.start(event, language, session));
+    ipcMain.handle("desktop.speech.start", (event, language, session) =>
+      speech.start(event, language, session),
+    );
     ipcMain.handle("desktop.speech.stop", (event, session) => speech.stop(event, session));
     ipcMain.handle("desktop.speech.abort", (event, session) => speech.abort(event, session));
   }
   ipcMain.handle("livingbot:choose-migration-bundle", async (event) => {
     requireOwnedFrame(event);
     const result = await dialog.showOpenDialog(window, {
-      title: "选择伙伴迁移清单", properties: ["openFile"],
+      title: "选择伙伴迁移清单",
+      properties: ["openFile"],
       filters: [{ name: "LivingBot 迁移清单", extensions: ["json"] }],
     });
     requireOwnedFrame(event);
@@ -216,36 +308,56 @@ async function start() {
   };
   const template = [
     ...(mac
-      ? [{
-          label: app.name,
-          submenu: [
-            { role: "about" }, { type: "separator" },
-            { label: "设置…", accelerator: "CmdOrCtrl+,", click: () => sendCommand("settings") },
-            { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" },
-            { type: "separator" }, { role: "quit" },
-          ],
-        }]
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: "about" },
+              { type: "separator" },
+              { label: "设置…", accelerator: "CmdOrCtrl+,", click: () => sendCommand("settings") },
+              { type: "separator" },
+              { role: "hide" },
+              { role: "hideOthers" },
+              { role: "unhide" },
+              { type: "separator" },
+              { role: "quit" },
+            ],
+          },
+        ]
       : []),
     { role: "editMenu" },
     { role: "viewMenu" },
     { role: "windowMenu" },
     // A non-macOS window has no application menu of its own; keep the item reachable.
-    ...(mac ? [] : [{
-      label: "窗口",
-      submenu: [
-        { label: "设置…", accelerator: "CmdOrCtrl+,", click: () => sendCommand("settings") },
-        { type: "separator" }, { role: "minimize" }, { role: "close" },
-      ],
-    }]),
+    ...(mac
+      ? []
+      : [
+          {
+            label: "窗口",
+            submenu: [
+              { label: "设置…", accelerator: "CmdOrCtrl+,", click: () => sendCommand("settings") },
+              { type: "separator" },
+              { role: "minimize" },
+              { role: "close" },
+            ],
+          },
+        ]),
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   window = new BrowserWindow({
-    width: 1280, height: 860, minWidth: 700, minHeight: 500, show: false, title: "LivingBot 2",
+    width: 1280,
+    height: 860,
+    minWidth: 700,
+    minHeight: 500,
+    show: false,
+    title: "LivingBot 2",
     // The frontend draws its own title row, so the traffic lights sit inside it.
     ...(mac ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 16 } } : {}),
     webPreferences: {
-      preload: join(__dirname, "preload.cjs"), contextIsolation: true,
-      sandbox: true, nodeIntegration: false,
+      preload: join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
     },
   });
   // Reuse the 1.0 macOS close-to-hide behavior: routines and the kernel keep
@@ -257,6 +369,32 @@ async function start() {
       window.hide();
     }
   });
+  window.webContents.on("unresponsive", (_event, details) => {
+    rendererDiagnostics.lifecycle("unresponsive", {
+      reason: "renderer-unresponsive",
+      rendererPid: window?.webContents.getOSProcessId(),
+      visible: window?.isVisible() ?? false,
+      minimized: window?.isMinimized() ?? false,
+      ...(typeof details?.reason === "string" ? { chromiumReason: details.reason } : {}),
+    });
+  });
+  window.webContents.on("responsive", () => {
+    rendererDiagnostics.lifecycle("responsive", {
+      rendererPid: window?.webContents.getOSProcessId(),
+      visible: window?.isVisible() ?? false,
+      minimized: window?.isMinimized() ?? false,
+    });
+  });
+  window.webContents.on("render-process-gone", (_event, details) => {
+    rendererDiagnostics.lifecycle("render-process-gone", {
+      rendererPid: window?.webContents.getOSProcessId(),
+      reason: details?.reason,
+      exitCode: details?.exitCode,
+    });
+  });
+  window.webContents.on("did-fail-load", (_event, errorCode, _description, _url, isMainFrame) => {
+    if (isMainFrame) rendererDiagnostics.lifecycle("main-frame-load-failed", { errorCode });
+  });
   window.webContents.setWindowOpenHandler(({ url }) => {
     const target = URL.parse(url);
     if (target?.protocol === "https:" || target?.protocol === "http:") followLink(url);
@@ -265,14 +403,23 @@ async function start() {
   window.webContents.on("will-navigate", (event, url) => {
     if (new URL(url).origin !== ready.origin) event.preventDefault();
   });
-  window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
-    const fromApp = contents === window.webContents && new URL(contents.getURL()).origin === ready.origin;
-    // Copy actions write to the clipboard through the window's own origin; dictation
-    // additionally needs audio-only microphone access.
-    if (permission === "clipboard-sanitized-write") { callback(fromApp); return; }
-    callback(fromApp && permission === "media" &&
-      details.mediaTypes?.every((type) => type === "audio") === true);
-  });
+  window.webContents.session.setPermissionRequestHandler(
+    (contents, permission, callback, details) => {
+      const fromApp =
+        contents === window.webContents && new URL(contents.getURL()).origin === ready.origin;
+      // Copy actions write to the clipboard through the window's own origin; dictation
+      // additionally needs audio-only microphone access.
+      if (permission === "clipboard-sanitized-write") {
+        callback(fromApp);
+        return;
+      }
+      callback(
+        fromApp &&
+          permission === "media" &&
+          details.mediaTypes?.every((type) => type === "audio") === true,
+      );
+    },
+  );
   if (!smokeRoot) window.once("ready-to-show", () => window.show());
   await window.loadURL(ready.origin);
   if (smokeRoot) {
@@ -293,15 +440,22 @@ async function start() {
       }
       observer.observe(document.documentElement, { childList: true, subtree: true }); check();
     })`);
-    if (!renderer.preload || !renderer.legacyBridge || !renderer.nativeSpeech ||
-        !renderer.migrationPicker || !renderer.resultNotifications || window.isVisible()) {
+    if (
+      !renderer.preload ||
+      !renderer.legacyBridge ||
+      !renderer.nativeSpeech ||
+      !renderer.migrationPicker ||
+      !renderer.resultNotifications ||
+      window.isVisible()
+    ) {
       throw new Error("Hidden renderer acceptance failed");
     }
     if (smokeNotification) {
       // Exercise the real main/preload/renderer route against a retained result.
       // Smoke mode never displays an operating-system alert.
       window.webContents.send("livingbot:open-result", smokeNotification.id);
-      renderer.resultTarget = await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+      renderer.resultTarget =
+        await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
         const messageId = ${JSON.stringify(smokeNotification.messageId)};
         const observer = new MutationObserver(check);
         const timer = setTimeout(() => {
@@ -319,9 +473,19 @@ async function start() {
         check();
       })`);
     }
-    writeFileSync(join(dataRoot, "desktop-smoke.json"), JSON.stringify({
-      ...smokeReceipt, renderer, windowVisible: window.isVisible(),
-    }, null, 2), { mode: 0o600 });
+    writeFileSync(
+      join(dataRoot, "desktop-smoke.json"),
+      JSON.stringify(
+        {
+          ...smokeReceipt,
+          renderer,
+          windowVisible: window.isVisible(),
+        },
+        null,
+        2,
+      ),
+      { mode: 0o600 },
+    );
     app.quit();
   }
 }
