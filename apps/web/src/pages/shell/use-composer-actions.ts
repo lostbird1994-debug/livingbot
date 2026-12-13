@@ -22,11 +22,19 @@ import { toast } from "@livingbot/ui-web";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { uploadAttachment } from "../../lib/attachment-upload";
+import {
+  attachmentSignature,
+  forgetStoredAttachments,
+  readStoredAttachments,
+  writeStoredAttachments,
+} from "../../lib/attachment-store";
 import { requestBrowserNotificationPermission } from "../../lib/browser-notifications";
-import { setComposerUnsavedWork } from "../../lib/composer-draft";
+import { setComposerUnsavedWork, setComposerFileThreads } from "../../lib/composer-draft";
 import { scheduleFocusPrompt } from "../../lib/focus-prompt";
 import { measureImageFile, rememberImageSize } from "../../lib/image-size";
 import {
+  ATTACHMENT_THREAD_MEMORY,
+  recentThreadKeys,
   revokePendingAttachmentPreviews,
   usePendingAttachmentPreviewCleanup,
 } from "../../lib/pending-attachments";
@@ -107,6 +115,10 @@ export function useComposerActions({
     setComposerUnsavedWork(sending || pendingAttachments.length > 0);
     return () => setComposerUnsavedWork(false);
   }, [sending, pendingAttachments.length]);
+  // The sidebar marks a chat holding files, so leave it as soon as they are sent or removed.
+  useEffect(() => {
+    setComposerFileThreads(pendingAttachments.map((attachment) => attachment.threadKey));
+  }, [pendingAttachments]);
   const sendingRef = useRef(false);
   const [sendFailure, setSendFailure] = useState<{
     message: string;
@@ -233,17 +245,106 @@ export function useComposerActions({
 
   useEffect(() => () => cancelFocusPrompt(), []);
 
+  const rememberedThreads = useRef<string[]>([]);
   useEffect(() => {
     const threadKey = inGroup ? groupId : activeId;
+    // Switching chats only changes which attachments are shown. Files pasted in another chat
+    // stay with it, so coming back finds the picture still waiting to be sent.
+    rememberedThreads.current = recentThreadKeys(threadKey, rememberedThreads.current);
+    const keep = new Set(rememberedThreads.current);
     setPendingAttachments((current) => {
-      const stale = current.filter((attachment) => attachment.threadKey !== threadKey);
-      revokePendingAttachmentPreviews(stale);
-      return attachmentsForThread(current, threadKey);
+      const released = current.filter((attachment) => !keep.has(attachment.threadKey));
+      if (!released.length) return current;
+      revokePendingAttachmentPreviews(released);
+      return current.filter((attachment) => keep.has(attachment.threadKey));
     });
     clearReply();
     setAttachmentNotice(null);
     setSendError(null);
   }, [activeId, clearReply, groupId, inGroup]);
+
+  // A reload keeps the files waiting in each composer: they are written to the device as they
+  // are picked, so a picture pasted a moment ago is still there when the page comes back.
+  const restoredStoredAttachments = useRef(false);
+  const storedAttachmentSignatures = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (restoredStoredAttachments.current) return;
+    restoredStoredAttachments.current = true;
+    void readStoredAttachments().then((stored) => {
+      if (!stored.size) return;
+      // Only the chats the composer still remembers: the rest were released by opening others.
+      const remembered = [
+        ...rememberedThreads.current,
+        ...[...stored.keys()].filter((key) => !rememberedThreads.current.includes(key)),
+      ].slice(0, ATTACHMENT_THREAD_MEMORY);
+      rememberedThreads.current = remembered;
+      // Chats the composer no longer keeps are released from the device too, so an old draft
+      // cannot sit on disk forever.
+      for (const threadKey of stored.keys()) {
+        if (!remembered.includes(threadKey)) void forgetStoredAttachments(threadKey);
+      }
+      const restored: PendingAttachment[] = [];
+      for (const threadKey of remembered) {
+        const records = stored.get(threadKey);
+        if (!records?.length) continue;
+        storedAttachmentSignatures.current.set(threadKey, attachmentSignature(records));
+        for (const record of records) {
+          restored.push({
+            id: record.id,
+            threadKey,
+            file: record.file,
+            previewUrl: record.mimeType.startsWith("image/")
+              ? URL.createObjectURL(record.file)
+              : undefined,
+            ...(record.width && record.height
+              ? { width: record.width, height: record.height }
+              : {}),
+          });
+        }
+      }
+      if (!restored.length) return;
+      setPendingAttachments((current) => {
+        const present = new Set(
+          current.map((attachment) => `${attachment.threadKey}\n${attachment.id}`),
+        );
+        return [
+          ...current,
+          ...restored.filter((attachment) => !present.has(`${attachment.threadKey}\n${attachment.id}`)),
+        ];
+      });
+    });
+  }, []);
+
+  useEffect(() => {
+    const groups = new Map<string, PendingAttachment[]>();
+    for (const attachment of pendingAttachments) {
+      const list = groups.get(attachment.threadKey) ?? [];
+      list.push(attachment);
+      groups.set(attachment.threadKey, list);
+    }
+    for (const [threadKey, list] of groups) {
+      const signature = attachmentSignature(list);
+      if (storedAttachmentSignatures.current.get(threadKey) === signature) continue;
+      storedAttachmentSignatures.current.set(threadKey, signature);
+      void writeStoredAttachments(
+        threadKey,
+        list.map((attachment) => ({
+          id: attachment.id,
+          name: attachment.file.name,
+          mimeType: inferAttachmentMimeType(attachment.file.name, attachment.file.type) ?? "",
+          file: attachment.file,
+          ...(attachment.width && attachment.height
+            ? { width: attachment.width, height: attachment.height }
+            : {}),
+        })),
+      );
+    }
+    for (const threadKey of [...storedAttachmentSignatures.current.keys()]) {
+      if (groups.has(threadKey)) continue;
+      storedAttachmentSignatures.current.delete(threadKey);
+      void forgetStoredAttachments(threadKey);
+    }
+  }, [pendingAttachments]);
 
   const answerMessage = useCallback(
     async (

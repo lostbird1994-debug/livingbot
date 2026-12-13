@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { Acceptance, GatewayRequests, HistoryPage, RuntimeObservation, Submission } from "../../kernel-runtime/src/contracts.ts";
 import { fileLimits } from "./contracts.ts";
-import type { Bot, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, Run, SubmissionRecord, Task } from "./contracts.ts";
+import type { Artifact, Bot, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, Run, SubmissionRecord, Task } from "./contracts.ts";
 import { nativeTask } from "./authority.ts";
 import type { NativeAuthority } from "./authority.ts";
 import { EngineProjector } from "./projector.ts";
@@ -248,6 +248,128 @@ export class WorkbenchService {
           .findIndex((message) => message.id === started.messageId),
       ),
     };
+  }
+
+  /**
+   * Rewrites a question and starts over from there. The native session is cut back to the
+   * moment before those words, so the model never sees the turns the edit replaced; everything
+   * the transcript showed after it leaves the view, and files those turns delivered go to the
+   * macOS Trash (recoverable) rather than being deleted.
+   */
+  async editTurn(input: {
+    conversationId: string;
+    botId: string;
+    messageId: string;
+    text: string;
+  }): Promise<{ runId: string; messageId: string; seq: number }> {
+    if (this.kernel.maintenance) throw new Error("Kernel memory maintenance is in progress");
+    if (!input.text.trim()) throw new Error("改写后的内容不能为空");
+    // Everything the product can refuse is decided before the cut, because a session that was
+    // already shortened cannot be put back.
+    const question = this.store.editableTurn(input);
+    const bot = this.store.get<Bot>("bots", input.botId);
+    if (!bot) throw new Error("Unknown Bot");
+    // A question already rewritten once answers under that newer dispatch, so the entry the
+    // kernel holds is keyed by it rather than by the turn that first asked.
+    const submissionId = question.clientNonce ?? input.messageId.slice(6);
+    const sessionKey = this.store.engineSessionKey(input.conversationId, input.botId);
+    const page = await this.kernel.recoverHistory(sessionKey);
+    if (page.sessionInfo?.key !== sessionKey || page.sessionInfo.hasActiveRun !== false)
+      throw new Error("本轮还在生成，请先停止再改写");
+    // The question's native identity is the dispatch it came from, not its position: a
+    // conversation that was retried or restored still names the exact entry to cut at.
+    const entryId = (page.messages ?? []).flatMap((message) => {
+      const metadata = asObject(message.__openclaw);
+      const idempotencyKey = typeof metadata.idempotencyKey === "string"
+        ? metadata.idempotencyKey
+        : typeof message.idempotencyKey === "string" ? message.idempotencyKey : undefined;
+      return idempotencyKey === `${submissionId}:user` && typeof metadata.id === "string"
+        ? [metadata.id] : [];
+    })[0];
+    if (!entryId) throw new Error("这条消息不在会话历史里，无法从这里重新开始");
+    await this.kernel.request("sessions.rewind", { sessionKey, agentId: bot.agentId, entryId });
+    // A rewind writes a new native session identity, so the edited turn must bind to the one
+    // the cut left behind rather than to the session the first attempt used.
+    const rewound = await this.kernel.recoverHistory(sessionKey);
+    const started = this.store.beginTurnEdit({
+      ...input,
+      submissionId: `edit:${input.messageId}:${randomUUID()}`,
+      ...(rewound.sessionInfo?.sessionId ? { sessionId: rewound.sessionInfo.sessionId } : {}),
+      ...(rewound.sessionInfo?.activeLeafEntryId !== undefined
+        ? { expectedLeafEntryId: rewound.sessionInfo.activeLeafEntryId }
+        : {}),
+    });
+    // The cut transcript has no relation to the cursor of the one it replaced.
+    this.store.put("settings", {
+      id: `history:${sessionKey}`, sessionId: rewound.sessionInfo?.sessionId,
+    }, "history.rewound");
+    const task = await this.sendSubmission(started.submission).catch((error: unknown) => {
+      // The replaced turns are already out of view, so a turn that never started must not
+      // keep reporting itself as queued work.
+      this.store.updateTask(
+        started.task.id,
+        "failed",
+        error instanceof Error ? error.message : String(error),
+      );
+      throw error;
+    });
+    void this.retireArtifacts(started.retiredTaskIds);
+    void this.revertFileChanges(started.retiredTaskIds);
+    const run = this.store.find<Run>("runs", "taskId", task.id)[0];
+    return {
+      runId: run?.id ?? task.id,
+      messageId: started.messageId,
+      seq: Math.max(
+        0,
+        this.store
+          .visibleMessages(input.conversationId)
+          .findIndex((message) => message.id === started.messageId),
+      ),
+    };
+  }
+
+  /**
+   * The turns the edit replaced handed these files over, so they leave the deliverable list
+   * with them. They are moved to the macOS Trash, where the reader can still get them back.
+   */
+  private async retireArtifacts(taskIds: readonly string[]): Promise<void> {
+    if (!this.files || !taskIds.length) return;
+    const retired = new Set(taskIds);
+    for (const artifact of this.store.list<Artifact>("artifacts", -1)) {
+      if (artifact.origin !== "delivery" || artifact.trashedAt !== undefined ||
+        !artifact.taskId || !retired.has(artifact.taskId)) continue;
+      await this.files.trash(artifact.id)
+        .catch((error: unknown) => this.diagnostic("artifact-retire", error, artifact.id));
+    }
+  }
+
+  /**
+   * The turns the edit replaced also put back the files they changed. The earliest change to a
+   * path carries what that file looked like before the turn, so its copy is the one restored;
+   * later edits of the same path are already contained in it.
+   */
+  private async revertFileChanges(taskIds: readonly string[]): Promise<void> {
+    if (!this.files || !taskIds.length) return;
+    const retired = new Set(taskIds);
+    const first = new Map<string, { createdAt: number; path: string; backup?: string; agentId: string }>();
+    for (const message of this.store.list<Message>("messages", -1)) {
+      if (!message.taskId || !retired.has(message.taskId)) continue;
+      const botId = this.store.get<Task>("tasks", message.taskId)?.botId;
+      const agentId = botId ? this.store.get<Bot>("bots", botId)?.agentId : undefined;
+      if (!agentId) continue;
+      for (const block of message.blocks) {
+        if (block.kind !== "file_change") continue;
+        const seen = first.get(block.path);
+        if (seen && seen.createdAt <= message.createdAt) continue;
+        first.set(block.path, {
+          createdAt: message.createdAt, path: block.path, agentId,
+          ...(block.backup ? { backup: block.backup } : {}),
+        });
+      }
+    }
+    for (const change of first.values())
+      await this.files.revertWorkspaceFile(change.agentId, change)
+        .catch((error: unknown) => this.diagnostic("file-change-revert", error, change.path));
   }
 
   async submitGroup(input: GroupInput): Promise<GroupReceipt> {

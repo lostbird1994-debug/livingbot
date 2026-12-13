@@ -53,6 +53,44 @@ test("the space file listing filters by owner and Trash keeps original bytes rec
   }
 });
 
+test("the space listing narrows by what was typed and by the category asked for", async () => {
+  const f = await fixture();
+  try {
+    const deliveries = [
+      ["narrow-fixture-0001", "无锡-销售明细.xlsx", "application/octet-stream"],
+      ["narrow-fixture-0002", "无锡-汇报.pdf", "application/pdf"],
+      ["narrow-fixture-0003", "photo.PNG", "application/octet-stream"],
+      ["narrow-fixture-0004", "attachment-without-extension", "image/jpeg"],
+    ] as const;
+    for (const [id, name, mediaType] of deliveries) {
+      await f.files.attach({
+        id, botId: f.bot.id, conversationId: f.conversation.id, name, mediaType,
+        bytes: Buffer.from(id),
+      });
+    }
+    const names = (input: { query?: string; kind?: string }) =>
+      f.files.listSpace(input).files.map((file) => file.name).sort();
+
+    assert.deepEqual(names({ query: "无锡" }), ["无锡-汇报.pdf", "无锡-销售明细.xlsx"]);
+    // Typed in any case, matched the same way.
+    assert.deepEqual(names({ query: "PHOTO" }), ["photo.PNG"]);
+    // The extension decides first: an octet-stream .xlsx is still a sheet.
+    assert.deepEqual(names({ kind: "sheet" }), ["无锡-销售明细.xlsx"]);
+    // A delivered file with no trustable extension falls back to its media type.
+    assert.deepEqual(names({ kind: "image" }), ["attachment-without-extension", "photo.PNG"]);
+    assert.deepEqual(names({ kind: "file" }), []);
+
+    // The page is cut after the narrowing, so one match means one match — not one row of four.
+    const page = f.files.listSpace({ query: "无锡", limit: 1 });
+    assert.equal(page.files.length, 1);
+    assert.equal(page.next, page.files[0]!.id);
+
+    assert.throws(() => f.files.listSpace({ kind: "images" }), /Invalid file kind/);
+  } finally {
+    f.store.close();
+  }
+});
+
 test("attachment retries preserve one immutable file, scope and exact submission bytes", async () => {
   const f = await fixture();
   const sent: Submission[] = [];

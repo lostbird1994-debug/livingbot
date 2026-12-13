@@ -360,12 +360,30 @@ function createWindow(url: string, partition: string | null) {
       contextIsolation: true,
       sandbox: true,
       backgroundThrottling: false,
+      // A link the person opens inside the app is a page beside the chat, not a window of its own.
+      webviewTag: true,
       ...(partition === null ? {} : { partition }),
     },
   });
   win.on("unresponsive", () =>
     reportDesktopError(new Error("Renderer unresponsive"), "desktop.unresponsive"),
   );
+  // The page beside the chat brings its own content, so nothing of the app rides along.
+  win.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    if (safeExternalUrl(params.src ?? "") === null) event.preventDefault();
+  });
+  win.webContents.on("did-attach-webview", (_event, guest) => {
+    // A link opened from inside that page replaces it, staying where the person is reading.
+    guest.setWindowOpenHandler(({ url: childUrl }) => {
+      const external = safeExternalUrl(childUrl);
+      if (external !== null) void guest.loadURL(external);
+      return { action: "deny" };
+    });
+  });
   mainWindow = win;
   win.webContents.on("did-start-loading", () => voiceMode?.reset());
   win.on("closed", () => voiceMode?.reset());

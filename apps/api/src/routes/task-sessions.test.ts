@@ -43,6 +43,7 @@ function fixture() {
       ),
       findFirstOrThrow: vi.fn(async () => row),
       update: vi.fn(async ({ data }) => Object.assign(row, data)),
+      delete: vi.fn(async () => row),
     },
     run: {
       findFirst: vi.fn(async () => null),
@@ -50,7 +51,12 @@ function fixture() {
       count: vi.fn(async () => 0),
     },
     externalEffect: { findMany: vi.fn(async () => []) },
-    thread: { findUniqueOrThrow: vi.fn(async () => ({ unread: false })) },
+    thread: {
+      findUniqueOrThrow: vi.fn(async () => ({ unread: false })),
+      delete: vi.fn(async () => ({})),
+    },
+    taskSessionReceipt: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    $transaction: vi.fn(async (work: (tx: unknown) => unknown) => work(prisma)),
   };
   const procedures = new Proxy({}, { get: () => ({ handler: (fn: unknown) => fn }) });
   const routes = taskSessionsRoutes({
@@ -67,7 +73,7 @@ function fixture() {
 }
 
 describe("conversation management authorization", () => {
-  it("renames only the selected conversation and keeps deleted history restorable", async () => {
+  it("renames only the selected conversation and destroys it outright", async () => {
     const { call, row, prisma } = fixture();
     const target = { botId: "bot", taskSessionId: "session" };
     await call("rename", { ...target, title: "Travel plans" });
@@ -81,8 +87,13 @@ describe("conversation management authorization", () => {
       expect.anything(),
       expect.anything(),
       expect.objectContaining({ threadId: "task-thread", taskSessionId: "session" }),
-      { archiveTaskSession: true },
     );
+    // Deletion takes the session and its thread with it, receipts first.
+    expect(prisma.taskSessionReceipt.deleteMany).toHaveBeenCalledWith({
+      where: { taskSessionId: "session" },
+    });
+    expect(prisma.botTaskSession.delete).toHaveBeenCalledWith({ where: { id: "session" } });
+    expect(prisma.thread.delete).toHaveBeenCalledWith({ where: { id: "task-thread" } });
     Object.assign(row, { archivedAt: new Date() });
     await expect(resolveThreadTarget(prisma as never, fixture().actor, target)).rejects.toThrow();
     await call("archive", { ...target, archived: false });

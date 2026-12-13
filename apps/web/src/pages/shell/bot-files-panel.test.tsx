@@ -20,7 +20,7 @@ import type { OpenDocument } from "../../lib/document-tabs";
 import { SpaceRpcProvider } from "../../lib/space-rpc";
 import { BotFilesPanel } from "./bot-files-panel";
 
-it("previews a readable file beside the chat and hands the rest to macOS", async () => {
+it("previews what the panel can draw and hands the rest to macOS", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   files.mockReset();
   fileAction.mockReset();
@@ -32,6 +32,7 @@ it("previews a readable file beside the chat and hands the rest to macOS", async
     files.mockResolvedValueOnce([
       { path: "bots/bot-a/AGENTS.md", kind: "file", size: 10 },
       { path: "bots/bot-a/diagram.png", kind: "file", size: 20 },
+      { path: "bots/bot-a/bundle.zip", kind: "file", size: 30 },
     ]);
     await act(async () => root.render(
       <QueryClientProvider client={client}>
@@ -52,12 +53,55 @@ it("previews a readable file beside the chat and hands the rest to macOS", async
       botId: "bot-a", path: "bots/bot-a/AGENTS.md",
     }]);
     expect(fileAction).not.toHaveBeenCalled();
+    // A folder listing carries no MIME type; the name is all the panel has to go on.
     const image = host.querySelector<HTMLElement>('[title="bots/bot-a/diagram.png"]')!;
     await act(async () => image.click());
-    expect(opened).toHaveLength(1);
+    expect(opened.map((document) => document.name)).toEqual(["AGENTS.md", "diagram.png"]);
+    expect(fileAction).not.toHaveBeenCalled();
+    const archive = host.querySelector<HTMLElement>('[title="bots/bot-a/bundle.zip"]')!;
+    await act(async () => archive.click());
+    expect(opened).toHaveLength(2);
     expect(fileAction).toHaveBeenCalledWith({
-      botId: "bot-a", path: "bots/bot-a/diagram.png", action: "open",
+      botId: "bot-a", path: "bots/bot-a/bundle.zip", action: "open",
     });
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens a Word file in the panel instead of handing it to macOS", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  files.mockReset();
+  fileAction.mockReset();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 } } });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const opened: OpenDocument[] = [];
+  try {
+    files.mockResolvedValueOnce([
+      { path: "bots/bot-a/季度报告.docx", kind: "file", size: 30 },
+    ]);
+    await act(async () => root.render(
+      <QueryClientProvider client={client}>
+        <QueryUserProvider value="user-a">
+          <SpaceRpcProvider spaceId="space-a">
+            <DocumentTabsProvider value={(document) => opened.push(document)}>
+              <BotFilesPanel botId="bot-a" />
+            </DocumentTabsProvider>
+          </SpaceRpcProvider>
+        </QueryUserProvider>
+      </QueryClientProvider>,
+    ));
+    await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
+    const word = host.querySelector<HTMLElement>('[title="bots/bot-a/季度报告.docx"]')!;
+    await act(async () => word.click());
+    expect(opened).toEqual([{
+      kind: "workspace", name: "季度报告.docx", target: { botId: "bot-a" },
+      botId: "bot-a", path: "bots/bot-a/季度报告.docx",
+    }]);
+    expect(fileAction).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     client.clear();

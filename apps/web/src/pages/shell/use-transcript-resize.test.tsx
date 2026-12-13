@@ -156,19 +156,28 @@ it("leaves a reader further up in place when the composer resizes", () => {
   root = createRoot(host);
 });
 
-it("keeps the newest message above a composer that grows over the chat", () => {
+it("leaves the messages alone when the composer grows over the chat", () => {
   // Reading the tail: the last message sits on the bottom edge.
   scroller.scrollTop = 1400;
   scroller.dispatchEvent(new Event("scroll"));
   following.current = true;
-  // The draft wrapped: the composer took 60px of the viewport.
-  clientHeight = 540;
+  // The draft wrapped: the composer took 24px of the viewport.
+  clientHeight = 576;
   resize();
-  // Pinned to the end, which the browser clamps to the new last page. Left where
-  // it was, the message would sit 60px behind the composer until a refresh
-  // yanked the whole transcript back up.
-  expect(scroller.scrollTop).toBe(scrollHeight);
+  // A draft is not new content. Scrolling here lifted the whole conversation by a
+  // line every time the text wrapped; the rows stay where the reader last saw them
+  // and the draft covers the sliver of the tail it took.
+  expect(scroller.scrollTop).toBe(1400);
   expect(following.current).toBe(true);
+});
+
+it("ignores a composer that grows by a whole pasted block", () => {
+  scroller.scrollTop = 1400;
+  scroller.dispatchEvent(new Event("scroll"));
+  following.current = true;
+  clientHeight = 200;
+  resize();
+  expect(scroller.scrollTop).toBe(1400);
 });
 
 it("does not apply its previous anchor while transcript restoration owns the viewport", () => {

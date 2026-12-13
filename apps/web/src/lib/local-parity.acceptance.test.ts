@@ -9,14 +9,6 @@ const calls: { path: string; method: string; body: Record<string, unknown> }[] =
 const conversations = [
   { id: "main", kind: "private", botIds: ["bot-1"], title: "主会话", createdAt: 1 },
   { id: "session-a", kind: "private", botIds: ["bot-1"], title: "会话 A", createdAt: 2 },
-  {
-    id: "session-old",
-    kind: "private",
-    botIds: ["bot-1"],
-    title: "旧会话",
-    createdAt: 3,
-    archivedAt: 4,
-  },
 ];
 const message = {
   id: "message-1",
@@ -37,8 +29,11 @@ const message = {
   updatedAt: 2,
   final: true,
 };
+/** The history the stub serves, so one test can hand the adapter a specific conversation. */
+let stubMessages: unknown[] = [message];
 beforeEach(() => {
   calls.length = 0;
+  stubMessages = [message];
   forgetConnection();
   adoptConnection({ origin: "http://127.0.0.1:1234", token: "synthetic" });
   vi.stubGlobal(
@@ -58,7 +53,7 @@ beforeEach(() => {
           artifacts: [],
         });
       if (url.pathname.endsWith("/messages"))
-        return Response.json({ messages: [message], cursor: 1 });
+        return Response.json({ messages: stubMessages, cursor: 1 });
       if (url.pathname === "/api/search")
         return Response.json({
           hits: [
@@ -154,13 +149,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("lists restorable sessions in the original complete schema and keeps the main thread separate", async () => {
+it("lists sessions in the original complete schema and keeps the main thread separate", async () => {
   const sessions = (await localRpc("taskSessions.list", { botId: "bot-1" })) as unknown[];
   expect(sessions.every((session) => TaskSessionSchema.safeParse(session).success)).toBe(true);
-  expect(sessions.map((session) => (session as { id: string }).id)).toEqual([
-    "session-a",
-    "session-old",
-  ]);
+  expect(sessions.map((session) => (session as { id: string }).id)).toEqual(["session-a"]);
 });
 
 it("opens the selected private session instead of silently showing the Bot main thread", async () => {
@@ -310,4 +302,45 @@ it("filters before paging and preserves real message destinations for file hits"
     messageId: "message-0",
     artifactId: "artifact-1",
   });
+});
+
+it("splits a conversation's attachments and links the way the find window's tabs do", async () => {
+  stubMessages = [
+    {
+      id: "message-2",
+      conversationId: "main",
+      botId: "bot-1",
+      role: "assistant",
+      blocks: [
+        {
+          id: "text-2",
+          kind: "text",
+          text: "报价见 [官网](https://www.example.com/price)，说明在 https://docs.example.com/guide 。",
+        },
+        { id: "block-img", kind: "file", artifactId: "img-1", name: "截图.png", mediaType: "image/png" },
+        {
+          id: "block-sheet",
+          kind: "file",
+          artifactId: "sheet-1",
+          name: "报价单.xlsx",
+          mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        },
+      ],
+      createdAt: 3,
+      updatedAt: 3,
+      final: true,
+    },
+  ];
+  const find = async (mode: string) =>
+    (await localRpc("threads.find", { botId: "bot-1", mode })) as {
+      items: { name?: string; title?: string; host?: string }[];
+    };
+  expect((await find("media")).items.map((item) => item.name)).toEqual(["截图.png"]);
+  expect((await find("files")).items.map((item) => item.name)).toEqual(["报价单.xlsx"]);
+  const links = await find("links");
+  expect(links.items.map((item) => item.title)).toEqual([
+    "官网",
+    "https://docs.example.com/guide",
+  ]);
+  expect(links.items.map((item) => item.host)).toEqual(["example.com", "docs.example.com"]);
 });

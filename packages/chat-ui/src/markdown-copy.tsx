@@ -18,8 +18,6 @@ export type MarkdownCopy = {
   /** Scrollable regions and the expanded dialog's title. */
   table: string;
   markdownTable: string;
-  /** Gutter column header. */
-  row: string;
   noRows: string;
   copyRows: string;
   downloadCsv: string;
@@ -47,7 +45,6 @@ export const defaultMarkdownCopy: MarkdownCopy = {
   renderError: "This visual could not render.",
   table: "Table",
   markdownTable: "Markdown table",
-  row: "Row",
   noRows: "No rows",
   copyRows: "Copy rows",
   downloadCsv: "Download CSV",

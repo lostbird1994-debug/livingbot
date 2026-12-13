@@ -1,12 +1,11 @@
 /** The bot sections the panel can show as tabs. */
-export type PanelSection = "computer" | "loaded" | "skills" | "routines" | "settings" | "whale";
+export type PanelSection = "computer" | "loaded" | "skills" | "routines" | "whale";
 
 export const PANEL_SECTIONS: readonly PanelSection[] = [
   "computer",
   "loaded",
   "skills",
   "routines",
-  "settings",
   "whale",
 ];
 
@@ -15,9 +14,9 @@ export function isPanelSection(panel: Panel | null | undefined): panel is PanelS
 }
 
 export type Panel =
-  | "find"
   | "home"
   | "document"
+  | "web"
   | PanelSection
   | "routine"
   | "create-group"
@@ -34,13 +33,11 @@ export type RightPanelState = {
 
 /** Panels that are safe to remember across reloads. */
 const durablePanels: readonly Panel[] = [
-  "find",
   "home",
   "computer",
   "routines",
   "loaded",
   "skills",
-  "settings",
   "whale",
   "routine",
   "group-settings",

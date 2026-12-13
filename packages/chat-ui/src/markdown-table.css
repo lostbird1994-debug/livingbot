@@ -34,11 +34,10 @@
   color: var(--foreground);
 }
 
-/* Chrome is not table text: row numbers, the toolbar strip, the pager range,
-   and the empty state must stay out of text selections so a dragged excerpt
-   still matches the message's rendered text for quoting. */
+/* Chrome is not table text: the toolbar strip, the pager range, and the empty
+   state must stay out of text selections so a dragged excerpt still matches the
+   message's rendered text for quoting. */
 .rk-table-head,
-.rk-table-gutter,
 .rk-table-footer,
 .rk-table-empty {
   user-select: none;
@@ -125,11 +124,10 @@ button.rk-table-sort {
   color: var(--muted-foreground);
 }
 
+/* Cell text wraps instead of clipping: a truncated cell hides the answer, and
+   the card already scrolls both ways for genuinely wide tables. */
 .rk-table-cell-text {
   display: block;
-  max-width: 60ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .rk-table .rk-align-right {
@@ -137,20 +135,14 @@ button.rk-table-sort {
   font-variant-numeric: tabular-nums;
 }
 
-.rk-table .rk-align-center {
-  text-align: center;
+/* Numbers stay on one line; breaking a quantity mid-value reads as two values.
+   Prose columns, right-aligned or not, still wrap. */
+.rk-table .rk-table-num {
+  white-space: nowrap;
 }
 
-.rk-table-box .rk-table .rk-table-gutter {
-  width: 2.2em;
-  min-width: 2.2em;
+.rk-table .rk-align-center {
   text-align: center;
-  color: var(--muted-foreground);
-  background: transparent;
-  border-inline-end: 1px solid var(--border);
-  font-size: 0.85em;
-  padding-left: 0.3em;
-  padding-right: 0.3em;
 }
 
 .rk-align-right .rk-table-sort {
@@ -208,7 +200,9 @@ button.rk-table-sort {
 
 .rk-table-box .rk-table {
   display: table;
-  width: max-content;
+  /* Fill the card so prose columns share the width and wrap; min-widths on the
+     cells take over once a table is too wide for the card. */
+  width: 100%;
   min-width: 100%;
   /* Cancel the legacy .rk-chat-markdown table clamp so wide tables overflow
      into .rk-table-scroll instead of scrolling the <table> element itself. */
@@ -224,8 +218,8 @@ button.rk-table-sort {
   border: 0;
   border-bottom: 1px solid var(--border);
   padding: 0.35em 0.75em;
-  white-space: nowrap;
-  overflow-wrap: normal;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .rk-table-card:hover > .rk-table-head .rk-table-tool,

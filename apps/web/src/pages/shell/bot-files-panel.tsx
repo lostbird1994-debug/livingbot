@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Folder, FolderOpen, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { FileTypeIcon } from "../../components/FileTypeIcon";
-import { documentFormat, formatReadsText } from "../../lib/document-format";
+import { documentFormat, previewsInPanel } from "../../lib/document-format";
 import { useOpenDocument } from "../../lib/document-tabs";
 import { getFileOpenMode } from "../../lib/opening-prefs";
 import { useSpaceQueries } from "../../lib/query";
@@ -85,10 +85,10 @@ function BotDirectory({ botId }: { botId: string }) {
     }
   }
 
-  /** Readable files render beside the chat; everything else keeps the app that owns it. */
+  /** Anything the panel can draw renders beside the chat; the rest keeps the app that owns it. */
   function open(entry: Entry) {
     const name = entry.path.split("/").at(-1) ?? entry.path;
-    if (openDocument && getFileOpenMode() === "preview" && formatReadsText(documentFormat(name)))
+    if (openDocument && getFileOpenMode() === "preview" && previewsInPanel(documentFormat(name)))
       openDocument({ kind: "workspace", name, target: { botId }, botId, path: entry.path });
     else void act(entry, "open");
   }

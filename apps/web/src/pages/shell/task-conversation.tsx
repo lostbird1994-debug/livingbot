@@ -353,6 +353,18 @@ export function TaskConversation({
       setError(errorText(caught));
     }
   }
+  async function submitEdit(message: ThreadMessage, text: string) {
+    if (isDraft) return;
+    setError(null);
+    try {
+      await rpc.threads.edit({ ...target, messageId: message.id, text });
+      await refresh();
+      await onChanged();
+    } catch (caught) {
+      setError(errorText(caught));
+      throw caught;
+    }
+  }
   const title = session?.title ?? "新任务";
   const turnRail = useTurnRailPreference();
   const nameTurns = useCallback(
@@ -405,10 +417,6 @@ export function TaskConversation({
           onAnswer={answer}
           onReply={(message) => setReply({ message })}
           onQuote={(message, quote) => setReply({ message, quote })}
-          onMarkUnread={async (message) => {
-            await rpc.threads.markUnread({ ...target, messageId: message.id });
-            await onChanged();
-          }}
           onFeedback={async (message, sentiment, reasons, note) => {
             try {
               await rpc.threads.feedback({
@@ -436,6 +444,7 @@ export function TaskConversation({
           onSpeak={() => {}}
           onOpenComputer={onOpenComputer}
           onRetryTurn={retryTurn}
+          onSubmitEdit={submitEdit}
         />
       ) : (
         <div className="grid flex-1 place-items-center text-sm text-muted-foreground">
@@ -495,30 +504,25 @@ export function TaskConversation({
         />
         <ComposerUsage usage={usageQuery.data} failed={usageQuery.isError} />
       </div>
-      <Dialog open={findOpen} onOpenChange={setFindOpen}>
-        <DialogContent showCloseButton={false} className="h-[min(80dvh,48rem)] p-0 sm:max-w-xl">
-          <DialogHeader className="sr-only">
-            <DialogTitle>查找任务内容与文件</DialogTitle>
-          </DialogHeader>
-          <ConversationFindPanel
-            rpc={rpc}
-            target={artifactTarget}
-            open={findOpen}
-            onClose={() => setFindOpen(false)}
-            onJump={async (messageId) => {
-              const page = await rpc.threads.messages({ ...target, around: { messageId } });
-              if (snapshotRef.current)
-                commit({
-                  ...snapshotRef.current,
-                  messages: page.messages,
-                  olderCursor: page.olderCursor,
-                });
-              setScrollRequest({ messageId, nonce: Date.now() });
-              setFindOpen(false);
-            }}
-          />
-        </DialogContent>
-      </Dialog>
+      <ConversationFindPanel
+        rpc={rpc}
+        target={artifactTarget}
+        title={bot.name}
+        people={[{ id: bot.id, name: bot.name, color: bot.color, avatarSet: bot.avatarSet }]}
+        open={findOpen}
+        onClose={() => setFindOpen(false)}
+        onJump={async (messageId) => {
+          const page = await rpc.threads.messages({ ...target, around: { messageId } });
+          if (snapshotRef.current)
+            commit({
+              ...snapshotRef.current,
+              messages: page.messages,
+              olderCursor: page.olderCursor,
+            });
+          setScrollRequest({ messageId, nonce: Date.now() });
+          setFindOpen(false);
+        }}
+      />
       <Dialog open={modelOpen} onOpenChange={setModelOpen}>
         <DialogContent>
           <DialogHeader>

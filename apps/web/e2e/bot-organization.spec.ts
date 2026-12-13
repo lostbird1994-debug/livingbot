@@ -351,7 +351,7 @@ test("group chats share every context-menu action", async ({ page }, testInfo) =
     page.getByRole("alertdialog", { name: "Clear Group menu’s conversation?" }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "group-clear-conversation-confirmation");
-  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await page.getByRole("button", { name: "Delete permanently", exact: true }).click();
   await expect(
     page.getByRole("alertdialog", { name: "Clear Group menu’s conversation?" }),
   ).toHaveCount(0);

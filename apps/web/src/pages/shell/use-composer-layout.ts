@@ -9,22 +9,6 @@ const COMPOSER_CHIP_GAP_PX = 6;
 /** Narrower than the expand check so a draft at the edge cannot flip. */
 const COMPOSER_COLLAPSE_SLACK_PX = 16;
 
-type ComposerLayout = { barHeight: number; fieldX: number; fieldY: number };
-
-/** Screen coordinates; the bar grows upward from its bottom edge. */
-function readComposerLayout(
-  bar: HTMLElement | null,
-  field: HTMLElement | null,
-): ComposerLayout | null {
-  if (!bar || !field) return null;
-  const fieldBox = field.getBoundingClientRect();
-  return {
-    barHeight: bar.getBoundingClientRect().height,
-    fieldX: fieldBox.left,
-    fieldY: fieldBox.top,
-  };
-}
-
 /** Hides the scrollbar while measuring and leaves the height at 0. */
 function measureTextareaHeight(textarea: HTMLTextAreaElement, width?: number) {
   const { style } = textarea;
@@ -67,6 +51,15 @@ function syncMirror(textarea: HTMLTextAreaElement, mirror: HTMLElement | null) {
   mirror.scrollTop = textarea.scrollTop;
 }
 
+/**
+ * Grows the field to its text and decides whether the composer keeps one row or
+ * stacks its controls under the text.
+ *
+ * Every step runs in a layout effect, before the frame is painted, so a new line
+ * and a pasted block land at their final size in the same frame they arrive. An
+ * animated version of this grew the bar and slid the field at the same time, and
+ * the sliver of a frame where the two disagreed read as the whole box blinking.
+ */
 export function useComposerLayout(draft: string, hasChips: boolean) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
@@ -75,9 +68,6 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
   const composerActionsRef = useRef<HTMLDivElement>(null);
   const composerBarRef = useRef<HTMLDivElement>(null);
   const composerFieldRef = useRef<HTMLDivElement>(null);
-  const composerLayoutRef = useRef<ComposerLayout | null>(null);
-  const previousExpandedRef = useRef(false);
-  const composerAnimationsRef = useRef<Animation[]>([]);
   const expanded = composerExpanded || hasChips;
 
   useLayoutEffect(() => {
@@ -87,12 +77,6 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
     function syncHeight() {
       const textarea = textareaRef.current;
       if (!textarea) return;
-      const bar = composerBarRef.current;
-      // A chip can switch the grid in this commit; keep the previous box as the animation start.
-      if ((bar?.dataset.expanded === "true") === previousExpandedRef.current) {
-        const layout = readComposerLayout(bar, composerFieldRef.current);
-        if (layout) composerLayoutRef.current = layout;
-      }
       const contentHeight = measureTextareaHeight(textarea);
       textarea.style.height = `${contentHeight}px`;
       syncMirror(textarea, mirrorRef.current);
@@ -144,59 +128,6 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
     };
   }, [draft]);
 
-  useLayoutEffect(() => {
-    if (previousExpandedRef.current === expanded) return;
-    previousExpandedRef.current = expanded;
-    const bar = composerBarRef.current;
-    const field = composerFieldRef.current;
-    const textarea = textareaRef.current;
-    const start = composerLayoutRef.current;
-    if (!bar || !field || !textarea) return;
-    textarea.style.height = `${measureTextareaHeight(textarea)}px`;
-    syncMirror(textarea, mirrorRef.current);
-    const resting = readComposerLayout(bar, field);
-    // A send or a cleared draft snaps back; nothing is left to follow.
-    if (
-      !start ||
-      textarea.value === "" ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      if (resting) composerLayoutRef.current = resting;
-      return;
-    }
-    if (!resting) return;
-    composerLayoutRef.current = resting;
-    // Grow from the fixed bottom edge so the controls stay put.
-    const timing = { duration: 120, easing: "cubic-bezier(0.2, 0, 0, 1)" };
-    composerAnimationsRef.current = [
-      bar.animate(
-        [
-          { height: `${start.barHeight}px`, overflow: "hidden" },
-          { height: `${resting.barHeight}px`, overflow: "hidden" },
-        ],
-        timing,
-      ),
-      field.animate(
-        [
-          {
-            transform: `translate(${start.fieldX - resting.fieldX}px, ${start.fieldY - resting.fieldY}px)`,
-          },
-          { transform: "none" },
-        ],
-        timing,
-      ),
-    ];
-    return () => {
-      const animations = composerAnimationsRef.current;
-      // A chip removed mid-transition must shrink from the box on screen, not the finished target.
-      if (animations.some((animation) => animation.playState === "running")) {
-        const onScreen = readComposerLayout(composerBarRef.current, composerFieldRef.current);
-        if (onScreen) composerLayoutRef.current = onScreen;
-      }
-      for (const animation of animations) animation.cancel();
-      composerAnimationsRef.current = [];
-    };
-  }, [expanded]);
   return {
     textareaRef,
     mirrorRef,

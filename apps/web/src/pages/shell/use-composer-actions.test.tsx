@@ -5,10 +5,25 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  forgetStoredAttachments,
+  writeStoredAttachments,
+} from "../../lib/attachment-store";
 import type { createSpaceRpc } from "../../lib/rpc";
 import { useComposerActions } from "./use-composer-actions";
 
 vi.mock("@livingbot/ui-web", () => ({ toast: { success: vi.fn() } }));
+
+const storedAttachments = new Map<
+  string,
+  { id: string; name: string; mimeType: string; width?: number; height?: number; file: File }[]
+>();
+vi.mock("../../lib/attachment-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/attachment-store")>()),
+  readStoredAttachments: vi.fn(async () => new Map(storedAttachments)),
+  writeStoredAttachments: vi.fn(async () => undefined),
+  forgetStoredAttachments: vi.fn(async () => undefined),
+}));
 
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
@@ -78,6 +93,9 @@ async function flush() {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  storedAttachments.clear();
+  vi.mocked(writeStoredAttachments).mockClear();
+  vi.mocked(forgetStoredAttachments).mockClear();
   me = null;
   snapshot = null;
   navigate = vi.fn();
@@ -760,4 +778,65 @@ it("files a message sent to a mentioned group with that group, not the chat it w
   expect(navigate).toHaveBeenCalledWith("/app/g/group-2");
   // Coming back to this chat still shows nothing, because nothing was sent here.
   expect(latest.pendingSends).toEqual([]);
+});
+
+it("keeps a picked file on the device, so a reload finds it again", async () => {
+  const file = new File(["a"], "a.txt", { type: "text/plain" });
+  act(() => void latest.onAttachmentPick([file]));
+  await flush();
+
+  expect(writeStoredAttachments).toHaveBeenCalledTimes(1);
+  expect(writeStoredAttachments).toHaveBeenCalledWith("bot-1", [
+    expect.objectContaining({ name: "a.txt", mimeType: "text/plain", file }),
+  ]);
+});
+
+it("restores the files a reload left in the composer", async () => {
+  Object.defineProperty(URL, "createObjectURL", { value: () => "blob:restored", configurable: true });
+  const photo = new File(["png"], "photo.png", { type: "image/png" });
+  storedAttachments.set("bot-1", [
+    {
+      id: "photo.png-3-0-0",
+      name: "photo.png",
+      mimeType: "image/png",
+      width: 4,
+      height: 3,
+      file: photo,
+    },
+  ]);
+  // A fresh page: the shell reads the device before its first composer shows anything.
+  act(() => root.unmount());
+  root = createRoot(document.createElement("div"));
+  act(() => root.render(<Harness />));
+  await flush();
+
+  expect(latest.composerAttachments.map((attachment) => attachment.file)).toEqual([photo]);
+  expect(latest.composerAttachments[0]?.previewUrl).toBe("blob:restored");
+  expect(latest.composerAttachments[0]?.width).toBe(4);
+  // What was just read is not written straight back.
+  expect(writeStoredAttachments).not.toHaveBeenCalled();
+});
+
+it("takes a removed file off the device too", async () => {
+  const file = new File(["a"], "a.txt", { type: "text/plain" });
+  act(() => void latest.onAttachmentPick([file]));
+  await flush();
+  act(() => latest.removeAttachment(latest.composerAttachments[0]!));
+  await flush();
+
+  expect(forgetStoredAttachments).toHaveBeenCalledWith("bot-1");
+});
+
+it("leaves nothing behind once the message with its file is accepted", async () => {
+  const file = new File(["a"], "a.txt", { type: "text/plain" });
+  rpc.artifacts.create.mockResolvedValue({ id: "artifact-a.txt" });
+  rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1", messageId: "input:1" });
+  act(() => void latest.onAttachmentPick([file]));
+  await flush();
+
+  await send("with a file", []);
+  await flush();
+
+  expect(latest.composerAttachments).toEqual([]);
+  expect(forgetStoredAttachments).toHaveBeenCalledWith("bot-1");
 });

@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState } from "react";
+import { clearStoredAttachments } from "./attachment-store";
 import { authClient } from "./auth";
 import { endCallBeforeSignOut, forgetSignedInUser, sessionChangedUnderPage } from "./call-session";
 import { clearComposerDrafts } from "./composer-draft";
@@ -27,6 +28,8 @@ export async function signOut(destination: string): Promise<void> {
     forgetSignedInUser();
     clearSpaceSelection();
     clearComposerDrafts();
+    // Unsent files belong to this account too; the page leaves right after this.
+    await clearStoredAttachments();
     window.location.assign(destination);
   } else {
     try {
@@ -49,7 +52,10 @@ export function syncLogOutFailure(signedIn: boolean): void {
   } catch {
     return;
   }
-  if (!signedIn) clearComposerDrafts();
+  if (!signedIn) {
+    clearComposerDrafts();
+    void clearStoredAttachments();
+  }
   logOutFailed = signedIn;
 }
 

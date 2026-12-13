@@ -37,11 +37,14 @@ describe("system settings", () => {
     await act(async () => root.render(<SystemSettings />));
     const linkMode = host.querySelector<HTMLButtonElement>('[data-testid="link-open-system"]');
     const startAtLogin = host.querySelector<HTMLButtonElement>('[data-testid="start-at-login-toggle"]');
+    const keepAwake = host.querySelector<HTMLButtonElement>('[data-testid="keep-awake-toggle"]');
     expect(linkMode?.disabled).toBe(true);
     // The switch marks itself disabled the way the design system does, not with the raw attribute.
     expect(
       startAtLogin?.matches("[disabled], [data-disabled], [aria-disabled='true']"),
     ).toBe(true);
+    // Staying awake is a power assertion only a shell can hold, so the switch waits for one.
+    expect(keepAwake?.matches("[disabled], [data-disabled], [aria-disabled='true']")).toBe(true);
     // Previewing a file needs no shell, so that choice stays live.
     expect(host.querySelector<HTMLButtonElement>('[data-testid="file-open-preview"]')?.disabled).toBe(
       false,

@@ -1,10 +1,8 @@
 import type { RefObject } from "react";
 import { useLayoutEffect } from "react";
-import { recordTranscriptRestore } from "../../lib/performance";
-import { transcriptIsNearEnd } from "../../lib/transcript-scroll";
 
-/** Keep the reader's message in place when a rail changes the chat width, and keep the
- *  newest message above a composer that grows over the chat. */
+/** Keep the reader's message in place when a rail changes the chat width, and leave the
+ *  messages alone when a composer grows over the chat. */
 export function useTranscriptResize(
   scrollRef: RefObject<HTMLDivElement | null>,
   following: RefObject<boolean>,
@@ -121,28 +119,13 @@ export function useTranscriptResize(
           return;
         }
       } else if (element.clientHeight !== height) {
+        // The composer sits on the transcript's bottom edge and grows over it as the
+        // draft wraps. That height is not content: scrolling to the end here would
+        // lift every message by a line the moment a draft wraps, which reads as the
+        // page moving under your own typing. The rows keep the screen position the
+        // reader gave them, the draft covers as much of the tail as it takes, and
+        // sending is what brings the end back into view.
         height = element.clientHeight;
-        if (restoring?.current != null) return;
-        // The composer above the transcript's bottom edge grows and shrinks as the
-        // draft wraps. Its own height is not content: a reader watching the newest
-        // message follows that edge, so the last message is never swallowed and
-        // never has to be yanked back into view by a later refresh. A reader
-        // further up is left exactly where they are.
-        if (following.current && transcriptIsNearEnd(element) && !jumpScrolling.current) {
-          const from = element.scrollTop;
-          element.scrollTop = element.scrollHeight;
-          // The composer's edge moved while the reader was at the tail.
-          if (element.scrollTop !== from)
-            recordTranscriptRestore({
-              phase: "edge",
-              found: true,
-              from,
-              wanted: element.scrollHeight,
-              to: element.scrollTop,
-              height: element.scrollHeight,
-              viewport: element.clientHeight,
-            });
-        }
       }
       remember();
     });

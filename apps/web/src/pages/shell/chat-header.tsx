@@ -1,4 +1,4 @@
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@livingbot/contracts";
 import {
   Button,
@@ -8,6 +8,8 @@ import {
   DropdownMenuTrigger,
 } from "@livingbot/ui-web";
 import {
+  Download,
+  Eye,
   History,
   Menu,
   MoreHorizontal,
@@ -15,6 +17,7 @@ import {
   PanelRightOpen,
   Plus,
   Search,
+  Trash2,
 } from "lucide-react";
 
 /** The chat's title bar: a bare title and its rarer actions on the page background, with no rule under it. */
@@ -30,6 +33,9 @@ export function ChatHeader({
   onAllSessions,
   sessionCount,
   onFind,
+  onExportBot,
+  onClearConversation,
+  onShowAllMessages,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
@@ -43,9 +49,22 @@ export function ChatHeader({
   onAllSessions?: () => void;
   sessionCount?: number;
   onFind?: () => void;
+  /** Packages this bot as a downloadable file. */
+  onExportBot?: () => void;
+  /** Opens the confirmation that clears this chat's conversation. */
+  onClearConversation?: () => void;
+  /** Present while this device is hiding messages that the server still holds. */
+  onShowAllMessages?: () => void;
 }) {
   const { t } = useLingui();
-  const hasMenu = Boolean(onNewSession || onAllSessions || onFind);
+  const hasMenu = Boolean(
+    onNewSession ||
+      onAllSessions ||
+      onFind ||
+      onExportBot ||
+      onClearConversation ||
+      onShowAllMessages,
+  );
   return (
     <div className="app-drag relative z-10 flex items-center gap-2 px-3 py-2 md:px-[22px]">
       <Button
@@ -105,7 +124,7 @@ export function ChatHeader({
               {onNewSession ? (
                 <DropdownMenuItem onClick={onNewSession}>
                   <Plus />
-                  新会话
+                  新建会话
                 </DropdownMenuItem>
               ) : null}
               {onAllSessions ? (
@@ -122,7 +141,25 @@ export function ChatHeader({
               {onFind ? (
                 <DropdownMenuItem onClick={onFind}>
                   <Search />
-                  查找此对话
+                  查找聊天记录
+                </DropdownMenuItem>
+              ) : null}
+              {onExportBot ? (
+                <DropdownMenuItem onClick={onExportBot}>
+                  <Download />
+                  导出此 Bot
+                </DropdownMenuItem>
+              ) : null}
+              {onShowAllMessages ? (
+                <DropdownMenuItem onClick={onShowAllMessages}>
+                  <Eye />
+                  <Trans>Show all messages</Trans>
+                </DropdownMenuItem>
+              ) : null}
+              {onClearConversation ? (
+                <DropdownMenuItem onClick={onClearConversation} className="text-destructive">
+                  <Trash2 />
+                  清空对话
                 </DropdownMenuItem>
               ) : null}
             </DropdownMenuContent>

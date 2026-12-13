@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { artifactKind } from "@livingbot/contracts";
 import type {
   Actor,
   ConversationFindFilters,
@@ -7,6 +8,7 @@ import type {
 } from "@livingbot/contracts";
 import {
   inferAttachmentMimeType,
+  linksInText,
   localDocumentReferences,
   plainTextFromMarkdown,
   snippetAroundMatch,
@@ -25,11 +27,10 @@ function matches(text: string, query: string) {
     .split(/\s+/)
     .every((term) => normalized.includes(term));
 }
-function fileType(name: string, mime: string) {
-  if (mime.startsWith("image/")) return "image";
-  if (/\.(xlsx?|csv|tsv|ods)$/i.test(name)) return "spreadsheet";
-  if (/\.(docx?|pdf|pptx?|txt|md|html?|rtf|odt)$/i.test(name)) return "document";
-  return "other";
+/** The tabs split one attachment set by what a file is, so both sides answer from the same rule. */
+function isMedia(name: string, mimeType: string) {
+  const kind = artifactKind(mimeType, name);
+  return kind === "image" || kind === "video";
 }
 /** Keyset scans decrypted messages, so short Chinese terms and old encrypted history also match.
  * A bounded scan returns its continuation even when it found nothing; it never reports a false end. */
@@ -82,6 +83,7 @@ export async function findConversationHistory(
         messageId: row.id,
         seq: row.seq,
         role,
+        ...(row.botId ? { botId: row.botId } : {}),
         senderName: role === "user" ? "我" : (names.get(row.botId ?? "") ?? "Bot"),
         createdAt: row.createdAt.toISOString(),
       };
@@ -101,38 +103,44 @@ export async function findConversationHistory(
               ? snippetAroundMatch(text, input.query.trim())
               : text.slice(0, 240),
           });
+      } else if (input.mode === "links") {
+        const markdown = blocks
+          .filter((b) => b.kind === "text")
+          .map((b) => b.text)
+          .join("\n");
+        for (const [index, link] of linksInText(markdown).entries()) {
+          if (!matches(`${link.title} ${link.url}`, input.query)) continue;
+          items.push({ ...common, kind: "link", id: `${row.id}:${index}`, ...link });
+        }
       } else {
         const seen = new Set<string>();
         for (const [index, block] of blocks.entries()) {
           if (block.kind !== "file" && block.kind !== "image") continue;
           if (seen.has(block.artifactId)) continue;
           seen.add(block.artifactId);
-          if (
-            matches(block.name, input.query) &&
-            (input.fileType === "all" || fileType(block.name, block.mimeType) === input.fileType)
-          )
-            items.push({
-              ...common,
-              id: `${row.id}:${index}`,
-              kind: "file",
-              artifactId: block.artifactId,
-              name: block.name,
-              mimeType: block.mimeType,
-              ...(block.kind === "file" ? { size: block.size } : {}),
-            });
+          // The two tabs split the same attachments: pictures and clips on one side, everything else.
+          if (isMedia(block.name, block.mimeType) !== (input.mode === "media")) continue;
+          if (!matches(block.name, input.query)) continue;
+          items.push({
+            ...common,
+            id: `${row.id}:${index}`,
+            kind: "file",
+            artifactId: block.artifactId,
+            name: block.name,
+            mimeType: block.mimeType,
+            ...(block.kind === "file" ? { size: block.size } : {}),
+          });
         }
         // References and attachments are separate identities: never merge by filename.
-        for (const block of blocks) {
-          if (block.kind !== "text" || role !== "bot") continue;
-          for (const ref of localDocumentReferences(block.text)) {
-            if (seen.has(ref.path)) continue;
-            seen.add(ref.path);
-            const name = ref.path.split("/").at(-1)!;
-            const mimeType = inferAttachmentMimeType(name) ?? "application/octet-stream";
-            if (
-              matches(name, input.query) &&
-              (input.fileType === "all" || fileType(name, mimeType) === input.fileType)
-            )
+        if (input.mode === "files") {
+          for (const block of blocks) {
+            if (block.kind !== "text" || role !== "bot") continue;
+            for (const ref of localDocumentReferences(block.text)) {
+              if (seen.has(ref.path)) continue;
+              seen.add(ref.path);
+              const name = ref.path.split("/").at(-1)!;
+              const mimeType = inferAttachmentMimeType(name) ?? "application/octet-stream";
+              if (isMedia(name, mimeType) || !matches(name, input.query)) continue;
               items.push({
                 ...common,
                 id: `${row.id}:${ref.path}`,
@@ -141,6 +149,7 @@ export async function findConversationHistory(
                 name,
                 mimeType,
               });
+            }
           }
         }
       }

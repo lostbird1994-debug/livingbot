@@ -1,12 +1,12 @@
 import * as z from "zod";
 
 export const ConversationFindFilters = z.object({
-  mode: z.enum(["messages", "files"]),
+  /** One mode per tab: the whole record, files, pictures and videos, or the links replies carried. */
+  mode: z.enum(["messages", "files", "media", "links"]),
   query: z.string().max(200).default(""),
   sender: z.enum(["all", "user", "bot"]).default("all"),
   from: z.iso.datetime().optional(),
   to: z.iso.datetime().optional(),
-  fileType: z.enum(["all", "document", "spreadsheet", "image", "other"]).default("all"),
   before: z.number().int().nonnegative().optional(),
 });
 const common = {
@@ -14,6 +14,8 @@ const common = {
   messageId: z.string(),
   seq: z.number().int(),
   role: z.enum(["user", "bot"]),
+  /** Which Bot spoke, so a group can put the right face on each row. */
+  botId: z.string().optional(),
   senderName: z.string(),
   createdAt: z.iso.datetime(),
 };
@@ -27,6 +29,14 @@ export const ConversationFindItem = z.discriminatedUnion("kind", [
     size: z.number().nonnegative().optional(),
     artifactId: z.string().optional(),
     path: z.string().optional(),
+  }),
+  z.object({
+    ...common,
+    kind: z.literal("link"),
+    url: z.string(),
+    /** The anchor text, or the address itself when the message only pasted it. */
+    title: z.string(),
+    host: z.string(),
   }),
 ]);
 export type ConversationFindItem = z.infer<typeof ConversationFindItem>;

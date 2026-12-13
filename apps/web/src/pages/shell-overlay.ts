@@ -26,6 +26,7 @@ const SETTINGS_SECTIONS = [
   "space-confirmations",
   "space-vault",
   "bot-role",
+  "bot-appearance",
   "bot-model",
   "bot-memory",
   "bot-review",

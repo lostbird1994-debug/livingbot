@@ -10,7 +10,7 @@ sources:
   - label: "LivingBot self-hosting guide"
     href: "https://github.com/lostbird1994-debug/livingbot/blob/main/docs/self-host.md"
   - label: "Self-hosted AI agent"
-    href: "https://rakazo.com/self-hosted-ai-agent/"
+    href: "https://livingbot.example/self-hosted-ai-agent/"
   - label: "Self-host secrets checklist"
     href: "https://github.com/lostbird1994-debug/livingbot/blob/main/docs/self-host-secrets.md"
 related:
@@ -23,7 +23,7 @@ related:
   - href: "/hermes-alternative/"
     title: "Open source Hermes alternative"
     description: "Desktop and CLI setup next to LivingBot's installer."
-  - href: "/blog/openclaw-vs-hermes-vs-rakazo/"
+  - href: "/blog/openclaw-vs-hermes-vs-livingbot/"
     title: "OpenClaw vs Hermes Agent vs LivingBot"
     description: "Which shape is simplest depends on the product you want."
   - href: "/alternatives/"
@@ -91,8 +91,8 @@ A source checkout is different. It wants Node.js 22.22.2 or newer on the 22.x li
 From an empty directory on the machine that should run LivingBot:
 
 ```bash
-mkdir -p rakazo && cd rakazo &&
-curl -fsSLO https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose/install-images.sh &&
+mkdir -p livingbot && cd livingbot &&
+curl -fsSLO https://raw.githubusercontent.com/lostbird1994-debug/livingbot/main/infra/compose/install-images.sh &&
 bash install-images.sh
 ```
 
@@ -182,6 +182,6 @@ The desktop app's **This computer** option is the same published images, started
 
 ## How this sits next to other agents
 
-OpenClaw and Hermes Agent are also open source and can run on hardware you control. Their install docs describe a gateway or a desktop app and a CLI, plus config files under a home directory. LivingBot's published-image path is the script above, then chat. The [comparison of those three](/blog/openclaw-vs-hermes-vs-rakazo/) is about that difference in shape, not a race.
+OpenClaw and Hermes Agent are also open source and can run on hardware you control. Their install docs describe a gateway or a desktop app and a CLI, plus config files under a home directory. LivingBot's published-image path is the script above, then chat. The [comparison of those three](/blog/openclaw-vs-hermes-vs-livingbot/) is about that difference in shape, not a race.
 
 If the first chat on loopback is the goal, stay on the published images, create the owner account, and connect one model. If the goal is a public URL, budget time for TLS and the secrets checklist after the installer finishes.

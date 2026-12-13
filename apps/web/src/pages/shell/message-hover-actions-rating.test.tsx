@@ -55,7 +55,6 @@ async function mount(onFeedback: MessageFeedbackHandler, message: ThreadMessage 
         message={message}
         align="end"
         onReply={() => undefined}
-        onMarkUnread={() => undefined}
         onFeedback={onFeedback}
       />,
     );

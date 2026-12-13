@@ -125,7 +125,6 @@ function renderView(
         onOpenComputer={vi.fn()}
         showToolActivity={false}
         onReply={vi.fn()}
-        onMarkUnread={vi.fn()}
         onFeedback={vi.fn()}
         {...props}
       />,
@@ -320,7 +319,6 @@ it("keeps an edit made after a save when the saved status arrives late", async (
         onOpenComputer={vi.fn()}
         showToolActivity={false}
         onReply={vi.fn()}
-        onMarkUnread={vi.fn()}
         onFeedback={vi.fn()}
       />,
     );
@@ -435,4 +433,70 @@ it("on the desktop, a path the reply carries opens as a link", () => {
 it("away from the desktop, a path opens the file where it is", () => {
   renderView("bot", [{ kind: "text", text: `落盘：\`${workbook}\`` }]);
   expect(container.querySelector(`a[href="file://${workbook}"]`)).not.toBeNull();
+});
+
+it("rewrites a question in place and hands the new words to the turn that replaces it", async () => {
+  const onSubmitEdit = vi.fn(async () => undefined);
+  const question = (id: string) =>
+    act(() =>
+      root.render(
+        <MessageView
+          artifactTarget={{ botId: "parent" }}
+          canAnswer={false}
+          canDismiss={false}
+          message={{
+            id, threadId: "thread", seq: 1, role: "user", createdAt: new Date().toISOString(),
+            blocks: [{ kind: "text", text: "原来的问题" }],
+          }}
+          onAnswer={vi.fn()}
+          onOpenBot={vi.fn()}
+          onOpenPeerMessages={vi.fn()}
+          peerBot={existingBot}
+          onRefresh={vi.fn()}
+          onBotChanged={vi.fn()}
+          onAddRoutine={vi.fn()}
+          voiceReady={false}
+          speaking={false}
+          onSpeak={vi.fn()}
+          onOpenComputer={vi.fn()}
+          showToolActivity={false}
+          onReply={vi.fn()}
+          onFeedback={vi.fn()}
+          onSubmitEdit={onSubmitEdit}
+        />,
+      ),
+    );
+  question("input:turn-1");
+  const bubble = () => container.querySelector('[data-testid="message-user-bubble"]');
+  expect(bubble()?.textContent).toContain("原来的问题");
+
+  const edit = container.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!;
+  act(() => edit.click());
+  const editor = () => container.querySelector('[data-testid="message-question-editor"]');
+  // The question's own words are where the rewrite starts, and the bubble steps aside.
+  const field = editor()!.querySelector("textarea")!;
+  expect(field.value).toBe("原来的问题");
+  expect(container.textContent).toContain("Editing restarts the conversation here.");
+  expect(bubble()).toBeNull();
+
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "  改写后的问题  ");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const send = () => [...editor()!.querySelectorAll("button")].find((button) => button.textContent === "Send")!;
+  await act(async () => send().click());
+  expect(onSubmitEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "input:turn-1" }), "改写后的问题");
+  // The editor closes once the turn that carries the new words has been accepted.
+  expect(editor()).toBeNull();
+
+  // Backing out changes nothing.
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
+  act(() => [...editor()!.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!.click());
+  expect(editor()).toBeNull();
+  expect(onSubmitEdit).toHaveBeenCalledTimes(1);
+
+  // A question only the session's own history remembers has no dispatch to cut back to.
+  question("history:session-1:entry-1");
+  expect(container.querySelector('button[aria-label="Edit"]')).toBeNull();
+  expect(container.querySelector('button[aria-label="Copy"]')).not.toBeNull();
 });

@@ -1,12 +1,23 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  powerSaveBlocker,
+  screen,
+  shell,
+} = require("electron");
 const { resultNotifications } = require("./notifications.cjs");
 const { createRendererDiagnostics } = require("./renderer-diagnostics.cjs");
+const { createOfficePreview } = require("./office-preview.cjs");
 const { fork, spawn } = require("node:child_process");
 const { createSystemSpeech } = require("./system-speech.cjs");
 const {
   mkdirSync,
   openSync,
   closeSync,
+  readFileSync,
   writeFileSync,
   appendFileSync,
   existsSync,
@@ -22,12 +33,78 @@ app.setPath("userData", dataRoot);
 let child;
 let window;
 let connection;
+let officePreview;
 // Where http(s) links handed to the shell end up; the page picks, the shell acts.
 let linkOpenMode = "system";
 let stopping = false;
 let stopped = false;
 let backendExited;
 let exitCode = 0;
+/**
+ * Whether this computer may sleep while work is in flight. The page owns the preference,
+ * but only the shell can ask the system to stay awake, so the decision and the assertion
+ * both live here. The backend is the only reporter of how much work is running.
+ */
+const powerPreferencesPath = join(dataRoot, "desktop-preferences.json");
+const power = { keepAwake: true, activeTasks: 0, blockerId: null, mode: "off" };
+
+function readPowerPreferences() {
+  try {
+    const saved = JSON.parse(readFileSync(powerPreferencesPath, "utf8"));
+    if (typeof saved?.keepAwakeWhileRunning === "boolean")
+      power.keepAwake = saved.keepAwakeWhileRunning;
+  } catch {
+    // A first launch has no file; staying awake through its first task is the default.
+  }
+}
+
+function savePowerPreference() {
+  try {
+    writeFileSync(powerPreferencesPath, JSON.stringify({ keepAwakeWhileRunning: power.keepAwake }), {
+      mode: 0o600,
+    });
+  } catch {
+    // A preference that cannot be saved still governs this session.
+  }
+}
+
+function stopKeepingAwake() {
+  if (power.blockerId === null) return;
+  try {
+    if (powerSaveBlocker.isStarted(power.blockerId)) powerSaveBlocker.stop(power.blockerId);
+  } catch {
+    // A blocker the system already dropped needs no second release.
+  }
+  power.blockerId = null;
+}
+
+/** One assertion at a time, started only when the state it stands for changes. */
+function applyPowerMode() {
+  const wanted = power.keepAwake && power.activeTasks > 0 ? "prevent-app-suspension" : "off";
+  if (wanted === "off") {
+    stopKeepingAwake();
+    power.mode = "off";
+    return;
+  }
+  if (power.mode === wanted && power.blockerId !== null) return;
+  stopKeepingAwake();
+  try {
+    power.blockerId = powerSaveBlocker.start(wanted);
+    power.mode = wanted;
+  } catch (error) {
+    power.blockerId = null;
+    power.mode = "off";
+    console.error("This computer refused to stay awake", error);
+  }
+}
+
+function setActiveTasks(count) {
+  const next = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+  if (next === power.activeTasks) return;
+  power.activeTasks = next;
+  applyPowerMode();
+}
+
 const desktopNotices = resultNotifications({
   BrowserWindow,
   ipcMain,
@@ -53,7 +130,10 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault();
     if (stopping) return;
     stopping = true;
+    // Leaving with a live assertion would keep the computer awake after the app is gone.
+    setActiveTasks(0);
     desktopNotices.close();
+    void officePreview?.dispose();
     // Release renderer subscriptions before waiting for the HTTP service.
     // Otherwise its reconnect loop can keep shutdown connections alive.
     if (window && !window.isDestroyed()) window.destroy();
@@ -126,6 +206,12 @@ function followLink(url) {
   else void shell.openExternal(url);
 }
 
+/** Whether a page may be shown at all: the web, and nothing the shell itself can run. */
+function isWebUrl(value) {
+  const target = URL.parse(value ?? "");
+  return target?.protocol === "https:" || target?.protocol === "http:";
+}
+
 async function start() {
   const resources = process.resourcesPath;
   const runtime = join(resources, "runtime");
@@ -135,6 +221,7 @@ async function start() {
   const overrideWeb = join(dataRoot, "web");
   const web = existsSync(join(overrideWeb, "index.html")) ? overrideWeb : join(resources, "web");
   mkdirSync(join(dataRoot, "logs"), { recursive: true, mode: 0o700 });
+  readPowerPreferences();
   const output = openSync(join(dataRoot, "logs", "desktop-backend.log"), "a", 0o600);
   const rendererDiagnostics = createRendererDiagnostics({
     dataRoot,
@@ -153,6 +240,7 @@ async function start() {
   closeSync(output);
   backendExited = new Promise((resolve) => {
     child.once("exit", (code) => {
+      setActiveTasks(0);
       resolve(code);
       if (!stopping) {
         connection = undefined;
@@ -165,6 +253,7 @@ async function start() {
   });
   const ready = await new Promise((resolve, reject) => {
     child.on("message", (message) => {
+      if (message?.type === "active-tasks") setActiveTasks(message.count);
       if (message?.type === "result-notification" && !smokeRoot && !stopping)
         desktopNotices.receive(message);
       if (message?.type === "failed") reject(new Error("Backend startup failed"));
@@ -237,6 +326,14 @@ async function start() {
     requireOwnedFrame(event);
     return connection;
   });
+  // Office files are laid out by the local editor engine rather than the page. Null means this
+  // computer has no engine, and the page keeps its own download answer.
+  officePreview = createOfficePreview({ dataRoot });
+  ipcMain.handle("desktop.office.preview", async (event, file) => {
+    requireOwnedFrame(event);
+    if (typeof file?.name !== "string" || !(file.bytes instanceof Uint8Array)) return null;
+    return officePreview.preview(file.name, file.bytes);
+  });
   // Window controls act only on this window and only for the frame that owns it.
   ipcMain.handle("desktop.window.close", (event) => {
     requireOwnedFrame(event);
@@ -274,6 +371,19 @@ async function start() {
     app.setLoginItemSettings({ openAtLogin: enabled === true });
     // The system reports what it actually registered, which is what the switch should show.
     return app.getLoginItemSettings().openAtLogin;
+  });
+  // Staying awake is a system power assertion, so the page can read the preference and
+  // change it, but never force the assertion itself.
+  ipcMain.handle("desktop.power.keepAwake", (event) => {
+    requireOwnedFrame(event);
+    return power.keepAwake;
+  });
+  ipcMain.handle("desktop.power.setKeepAwake", (event, enabled) => {
+    requireOwnedFrame(event);
+    power.keepAwake = enabled === true;
+    savePowerPreference();
+    applyPowerMode();
+    return power.keepAwake;
   });
   if (process.platform === "darwin") {
     const speech = createSystemSpeech(
@@ -358,6 +468,8 @@ async function start() {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // A link opened inside the app is a page beside the chat, not a window of its own.
+      webviewTag: true,
     },
   });
   // Reuse the 1.0 macOS close-to-hide behavior: routines and the kernel keep
@@ -394,6 +506,21 @@ async function start() {
   });
   window.webContents.on("did-fail-load", (_event, errorCode, _description, _url, isMainFrame) => {
     if (isMainFrame) rendererDiagnostics.lifecycle("main-frame-load-failed", { errorCode });
+  });
+  // The page beside the chat brings its own content, so nothing of the app rides along.
+  window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    if (!isWebUrl(params.src)) event.preventDefault();
+  });
+  window.webContents.on("did-attach-webview", (_event, guest) => {
+    // A link opened from inside that page replaces it, staying where the person is reading.
+    guest.setWindowOpenHandler(({ url }) => {
+      if (isWebUrl(url)) void guest.loadURL(url);
+      return { action: "deny" };
+    });
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
     const target = URL.parse(url);

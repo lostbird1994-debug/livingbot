@@ -174,17 +174,19 @@ async function submitToolName(input: HTMLSelectElement, value: string) {
   await flush();
 }
 
-async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, currentBot = bot) {
+async function renderSettings(
+  onSave: (patch: SavePatch) => Promise<void>,
+  currentBot = bot,
+  page: ComponentProps<typeof BotSettings>["page"] = "role",
+) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={queryClient}>
         <BotSettings
-          focusModel={1}
+          page={page}
           bot={currentBot}
           memoryProviderConfigured={false}
           onSave={onSave}
-          onExport={async () => undefined}
-          onClear={() => undefined}
         />
       </QueryClientProvider>,
     );
@@ -193,282 +195,38 @@ async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, curre
 }
 
 describe("BotSettings help", () => {
-  it("shows the management subtitle without changing the management switch", async () => {
-    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
-    await renderSettings(onSave, { ...bot, fleetManagement: false });
-    const label = [...container.querySelectorAll("label")].find(
-      (entry) => entry.textContent === "Manage the bots it creates",
-    );
-    const toggle = document.getElementById(label?.htmlFor ?? "");
+  it("keeps the read-aloud row labelled by its switch", async () => {
+    await renderSettings(vi.fn(async () => undefined), bot, "voice");
     const speechToggle = container.querySelector<HTMLButtonElement>('[id$="-auto-speak"]');
     const speechRow = speechToggle?.closest("label");
     expect(speechRow?.htmlFor).toBe(speechToggle?.id);
     expect(speechRow?.firstElementChild?.textContent).toBe("Read replies aloud");
     expect(speechRow?.lastElementChild).toBe(speechToggle);
+  });
+
+  it("shows the management subtitle without changing the management switch", async () => {
+    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
+    await renderSettings(onSave, { ...bot, fleetManagement: false }, "tools");
+    const label = [...container.querySelectorAll("label")].find(
+      (entry) => entry.textContent === "Manage the bots it creates",
+    );
+    const toggle = document.getElementById(label?.htmlFor ?? "");
     expect(toggle?.getAttribute("aria-checked")).toBe("false");
     expect(container.querySelector('[aria-label="About Manage the bots it creates"]')).toBeNull();
-    expect(toggle?.getAttribute("aria-checked")).toBe("false");
     expect(onSave).not.toHaveBeenCalled();
     await act(async () => toggle?.click());
     expect(onSave).toHaveBeenCalledWith({ fleetManagement: true });
   });
 });
 
-describe("BotSettings disabled tools", () => {
-  it("omits the disabled-tool list from an unrelated save", async () => {
-    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
-    await renderSettings(onSave);
-
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.getAttribute("role") === "switch" && button.id.endsWith("-notify-finish"),
-    );
-    if (!save) throw new Error("Missing save button");
-    await act(async () => {
-      save.click();
-    });
-    await flush();
-
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("disabledBuiltinTools");
-  });
-
-  it("sends the disabled-tool list when that list changes", async () => {
-    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
-    await renderSettings(onSave);
-
-    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Enable Remember"]');
-    if (!toggle) throw new Error("Missing tool toggle");
-    await act(async () => {
-      toggle.click();
-    });
-    await flush();
-
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ disabledBuiltinTools: [] }));
-  });
-
-  it("uses a refreshed server list for the next addition and removal", async () => {
-    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
-    await renderSettings(onSave);
-    await renderSettings(onSave, { ...bot, disabledBuiltinTools: ["web_fetch"] });
-    expect(container.querySelector('[id$="-disabled-remember"]')).toBeNull();
-    const input = container.querySelector<HTMLSelectElement>('[id$="-disabled-tools"]')!;
-    await submitToolName(input, "web_search");
-    expect(onSave.mock.calls[0]?.[0].disabledBuiltinTools).toEqual(["web_fetch", "web_search"]);
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[id$="-disabled-web_fetch"]')!.click();
-    });
-    expect(onSave.mock.calls[1]?.[0].disabledBuiltinTools).toEqual(["web_search"]);
-  });
-
-  it.each([false, true])(
-    "rebases a refresh during an in-flight save (reject: %s)",
-    async (reject) => {
-      let release: (() => void) | undefined;
-      const onSave = vi
-        .fn<(patch: SavePatch) => Promise<void>>()
-        .mockImplementationOnce(async () => {
-          await new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          if (reject) throw new Error("Network failed");
-        })
-        .mockResolvedValue(undefined);
-      await renderSettings(onSave);
-      const input = container.querySelector<HTMLSelectElement>('[id$="-disabled-tools"]')!;
-      await submitToolName(input, "web_search");
-      await renderSettings(onSave, { ...bot, disabledBuiltinTools: ["web_fetch"] });
-      await act(async () => {
-        release?.();
-      });
-      await flush();
-      expect(container.querySelector('[id$="-disabled-remember"]')).toBeNull();
-      expect(container.querySelector('[id$="-disabled-web_fetch"]')).not.toBeNull();
-      if (reject) {
-        expect(container.querySelector('[id$="-disabled-web_search"]')).toBeNull();
-        await submitToolName(input, "web_search");
-      }
-      expect(onSave.mock.calls[1]?.[0].disabledBuiltinTools).toEqual(["web_fetch", "web_search"]);
-      expect(container.querySelector('[id$="-disabled-web_search"]')).not.toBeNull();
-    },
-  );
-
-  it("rebases queued edits and a removal on a refresh during a save", async () => {
-    let release: (() => void) | undefined;
-    const onSave = vi
-      .fn<(patch: SavePatch) => Promise<void>>()
-      .mockImplementationOnce(async () => {
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
-      })
-      .mockResolvedValue(undefined);
-    await renderSettings(onSave);
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[id$="-disabled-remember"]')!.click();
-    });
-    const input = container.querySelector<HTMLSelectElement>('[id$="-disabled-tools"]')!;
-    await submitToolName(input, "web_search");
-    await renderSettings(onSave, { ...bot, disabledBuiltinTools: ["remember", "web_fetch"] });
-    await act(async () => {
-      release?.();
-    });
-    await flush();
-    expect(onSave.mock.calls.map(([patch]) => patch.disabledBuiltinTools)).toEqual([
-      [],
-      ["web_fetch"],
-      ["web_fetch", "web_search"],
-    ]);
-    expect(container.querySelector('[id$="-disabled-remember"]')).toBeNull();
-    expect(container.querySelector('[id$="-disabled-web_fetch"]')).not.toBeNull();
-    expect(container.querySelector('[id$="-disabled-web_search"]')).not.toBeNull();
-  });
-
-  it("reconciles a fresh server list even when it matches the opening value", async () => {
-    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
-    await renderSettings(onSave);
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[id$="-disabled-remember"]')!.click();
-    });
-    expect(container.querySelector('[id$="-disabled-remember"]')).toBeNull();
-    await renderSettings(onSave, { ...bot, disabledBuiltinTools: ["remember"] });
-    expect(container.querySelector('[id$="-disabled-remember"]')).not.toBeNull();
-    const input = container.querySelector<HTMLSelectElement>('[id$="-disabled-tools"]')!;
-    await submitToolName(input, "web_search");
-    expect(onSave.mock.calls[1]?.[0].disabledBuiltinTools).toEqual(["remember", "web_search"]);
-  });
-
-  it("drops a failed disable so the same name can be saved again", async () => {
-    let fail = true;
-    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => {
-      if (fail) throw new Error("Network failed");
-    });
-    await renderSettings(onSave);
-
-    const input = container.querySelector<HTMLSelectElement>('[id$="-disabled-tools"]');
-    if (!input) throw new Error("Missing tool field");
-    await submitToolName(input, "web_search");
-
-    expect(container.textContent).toContain("Network failed");
-    expect(container.textContent).toContain("Remember");
-    expect(container.querySelector('[id$="-disabled-web_search"]')).toBeNull();
-
-    fail = false;
-    await submitToolName(input, "web_search");
-
-    expect(onSave).toHaveBeenCalledTimes(2);
-    expect(onSave.mock.calls[1]?.[0]).toEqual(
-      expect.objectContaining({ disabledBuiltinTools: ["remember", "web_search"] }),
-    );
-    expect(container.querySelector('[id$="-disabled-web_search"]')).not.toBeNull();
-    expect(container.textContent).not.toContain("Network failed");
-  });
-
-  it("restores a tool when turning it back on fails", async () => {
-    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => {
-      throw new Error("Network failed");
-    });
-    await renderSettings(onSave);
-
-    const toggle = container.querySelector<HTMLButtonElement>('[id$="-disabled-remember"]');
-    if (!toggle) throw new Error("Missing tool toggle");
-    await act(async () => {
-      toggle.click();
-    });
-    await flush();
-
-    expect(container.textContent).toContain("Network failed");
-    expect(container.querySelector('[id$="-disabled-remember"]')).not.toBeNull();
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ disabledBuiltinTools: [] }));
-  });
-
-  it("keeps a newer disable when an earlier save fails", async () => {
-    let releaseFirst: (() => void) | undefined;
-    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async (patch) => {
-      const tools = patch.disabledBuiltinTools ?? [];
-      if (tools.includes("web_search") && !tools.includes("web_fetch")) {
-        await new Promise<void>((resolve) => {
-          releaseFirst = resolve;
-        });
-        throw new Error("Network failed");
-      }
-    });
-    await renderSettings(onSave);
-
-    const input = container.querySelector<HTMLSelectElement>('[id$="-disabled-tools"]');
-    if (!input) throw new Error("Missing tool field");
-    await submitToolName(input, "web_search");
-    expect(releaseFirst).toBeTypeOf("function");
-    await submitToolName(input, "web_fetch");
-
-    expect(container.querySelector('[id$="-disabled-web_search"]')).not.toBeNull();
-    expect(container.querySelector('[id$="-disabled-web_fetch"]')).not.toBeNull();
-
-    await act(async () => {
-      releaseFirst?.();
-    });
-    await flush();
-    await flush();
-
-    expect(onSave).toHaveBeenCalledTimes(2);
-    expect(onSave.mock.calls[1]?.[0]).toEqual(
-      expect.objectContaining({
-        disabledBuiltinTools: ["remember", "web_search", "web_fetch"],
-      }),
-    );
-    expect(container.querySelector('[id$="-disabled-web_search"]')).not.toBeNull();
-    expect(container.querySelector('[id$="-disabled-web_fetch"]')).not.toBeNull();
-    expect(container.textContent).not.toContain("Network failed");
-  });
-
-  it("returns to the last saved list when a later disable also fails", async () => {
-    let releaseFirst: (() => void) | undefined;
-    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async (patch) => {
-      const tools = patch.disabledBuiltinTools ?? [];
-      if (tools.includes("web_search") && !tools.includes("web_fetch")) {
-        await new Promise<void>((resolve) => {
-          releaseFirst = resolve;
-        });
-      }
-      throw new Error("Network failed");
-    });
-    await renderSettings(onSave);
-
-    const input = container.querySelector<HTMLSelectElement>('[id$="-disabled-tools"]');
-    if (!input) throw new Error("Missing tool field");
-    await submitToolName(input, "web_search");
-    await submitToolName(input, "web_fetch");
-    await act(async () => {
-      releaseFirst?.();
-    });
-    await flush();
-    await flush();
-
-    expect(container.textContent).toContain("Network failed");
-    expect(container.querySelector('[id$="-disabled-remember"]')).not.toBeNull();
-    expect(container.querySelector('[id$="-disabled-web_search"]')).toBeNull();
-    expect(container.querySelector('[id$="-disabled-web_fetch"]')).toBeNull();
-  });
-
-  it("offers only known tools and excludes tools already disabled", async () => {
-    await renderSettings(vi.fn(async () => undefined));
-    const picker = container.querySelector<HTMLSelectElement>('[id$="-disabled-tools"]')!;
-    expect([...picker.options].map((option) => option.value)).toContain("web_search");
-    expect([...picker.options].find((option) => option.value === "web_search")?.textContent).toBe(
-      "Web search",
-    );
-    expect([...picker.options].map((option) => option.value)).not.toContain("remember");
-    await submitToolName(picker, "web_search");
-    expect([...picker.options].map((option) => option.value)).not.toContain("web_search");
-  });
-});
-
 it("omits projected identity values on unrelated saves but commits explicit inline edits", async () => {
   const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
-  await renderSettings(onSave, { ...bot, name: "Бот" });
+  await renderSettings(onSave, { ...bot, name: "Бот" }, "voice");
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[id$="-notify-finish"]')!.click(),
   );
   expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("name");
+  await renderSettings(onSave, { ...bot, name: "Бот" }, "role");
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[aria-label="Edit name"]')!.click(),
   );
@@ -480,21 +238,18 @@ it("omits projected identity values on unrelated saves but commits explicit inli
   expect(onSave.mock.calls[1]?.[0]).toMatchObject({ name: "SupportBot2026" });
 });
 
-it("groups notifications in a disclosure and keeps the model row label accessible", async () => {
-  await renderSettings(vi.fn(async () => undefined));
-  const heading = [...container.querySelectorAll("summary")].find(
-    (node) => node.textContent === "Voice and notifications",
-  );
-  expect(heading).toBeDefined();
+it("keeps the notification and model rows accessible on their own pages", async () => {
+  await renderSettings(vi.fn(async () => undefined), bot, "voice");
   const notification = container.querySelector('label[id$="-notify-finish-label"]');
   expect(notification?.textContent?.trim()).toBe("When it finishes or needs input");
+  await renderSettings(vi.fn(async () => undefined), bot, "model");
   const model = container.querySelector('label[for$="-model"]');
   expect(model?.className).toBe("sr-only");
 });
 
 it("treats cross-space communication as on unless turned off", async () => {
   const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
-  await renderSettings(onSave);
+  await renderSettings(onSave, bot, "tools");
   const toggle = container.querySelector<HTMLButtonElement>('[id$="-cross-space"]');
   expect(toggle?.getAttribute("aria-checked")).toBe("true");
   await act(async () => toggle?.click());
@@ -502,29 +257,11 @@ it("treats cross-space communication as on unless turned off", async () => {
   expect(onSave).toHaveBeenCalledWith({ crossSpaceCommunication: false });
 });
 
-it("disables unsupported computer sharing in local mode without submitting a change", async () => {
-  adoptConnection({ origin: "http://127.0.0.1:1234", token: "synthetic" });
-  const onSave = vi.fn(async () => undefined);
-  try {
-    await renderSettings(onSave);
-    const options = [...container.querySelectorAll<HTMLButtonElement>("button")].filter(
-      (button) => button.textContent === "Team" || button.textContent === "Private",
-    );
-    expect(options).toHaveLength(2);
-    expect(options.every((button) => button.disabled)).toBe(true);
-    await act(async () => options[0]!.click());
-    expect(onSave).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("本机模式使用独立工作目录。");
-  } finally {
-    forgetConnection();
-  }
-});
-
 it("hides unsupported cross-space and fleet permissions in local Bot settings", async () => {
   adoptConnection({ origin: "http://127.0.0.1:1234", token: "synthetic" });
   try {
     const onSave = vi.fn(async () => undefined);
-    await renderSettings(onSave);
+    await renderSettings(onSave, bot, "tools");
     expect(container.querySelector('[id$="-cross-space"]')).toBeNull();
     expect(container.querySelector('[id$="-fleet-management"]')).toBeNull();
     expect(onSave).not.toHaveBeenCalled();

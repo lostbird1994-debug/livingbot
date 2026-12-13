@@ -1,4 +1,9 @@
-import type { JobPublisher, ProductAnalytics, SandboxProvider } from "@livingbot/adapter-kit";
+import type {
+  ArtifactStore,
+  JobPublisher,
+  ProductAnalytics,
+  SandboxProvider,
+} from "@livingbot/adapter-kit";
 import { runContinueJob } from "@livingbot/adapter-kit";
 import { cancelComputerRunWork, screenLeaseIdForRun, toComputerRef } from "@livingbot/adapters";
 import type {
@@ -53,6 +58,7 @@ import {
   buildUserMessageBlocks,
   resolveGroupSendAttachments,
   resolveSendAttachments,
+  rewindArtifactsForRuns,
 } from "./artifacts.js";
 import { resolveBusyBotName, toComputerStatus } from "./computer-status.js";
 import { withSerializableRetry } from "./serializable-retry.js";
@@ -1555,6 +1561,173 @@ export async function retryThreadTurn(
   await deps.events.notify(target.threadId, committed.eventSeq).catch((error) => {
     // Subscribers catch up from the durable event cursor after a missed realtime wake.
     getLogger().error("thread retry realtime notification", error);
+  });
+  await enqueueRunsNeedingContinue(deps.jobs, [committed.run]);
+  return { runId: committed.run.id, messageId: committed.messageId, seq: committed.seq };
+}
+
+/** The one question body a user message carries, rewritten in place. */
+function withEditedText(blocks: MessageBlock[], text: string): MessageBlock[] {
+  const index = blocks.findIndex((block) => block.kind === "text");
+  if (index === -1) return [{ kind: "text", text }, ...blocks];
+  return blocks.map((block, i) => (i === index ? { ...block, text } : block));
+}
+
+/**
+ * Rewrites the question that opened a turn and starts over from there: every message after it is
+ * discarded, the files those runs wrote roll back to their earlier versions, and the turn runs
+ * again with the new text. The question keeps its seq, so readers drop the tail themselves.
+ */
+export async function editThreadTurn(
+  deps: {
+    prisma: PrismaClient;
+    events: ThreadEvents;
+    jobs: JobPublisher;
+    artifacts?: ArtifactStore;
+  },
+  actor: Actor,
+  target: Extract<ThreadTarget, { kind: "bot" }>,
+  input: { messageId: string; text: string },
+) {
+  const text = input.text.trim();
+  if (!text) throw new ORPCError("BAD_REQUEST", { message: "编辑后不能是空的" });
+
+  const committed = await withSerializableRetry(() =>
+    deps.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+      const question = await tx.message.findFirst({
+        where: { id: input.messageId, threadId: target.threadId, role: "user" },
+        select: { id: true, seq: true, blocks: true, runId: true },
+      });
+      if (!question) throw new ORPCError("NOT_FOUND", { message: "找不到这条消息" });
+
+      const active = await tx.run.findFirst({
+        where: { threadId: target.threadId, status: { in: [...ACTIVE_RUN_STATUSES] } },
+        select: { id: true },
+      });
+      if (active) throw new ORPCError("CONFLICT", { message: "这一轮还在生成，先停止再编辑" });
+
+      const parsed = MessageBlockSchema.array().safeParse(question.blocks);
+      if (!parsed.success)
+        throw new ORPCError("BAD_REQUEST", { message: "这条消息读不出来，无法编辑" });
+
+      // Rights of the discarded stretch: its messages, the runs that answered them, and the run
+      // that answered this question — all of it is what the edit replaces.
+      const discarded = await tx.message.findMany({
+        where: { threadId: target.threadId, seq: { gt: question.seq } },
+        select: { id: true, runId: true },
+      });
+      const discardedMessageIds = discarded.map((row) => row.id);
+      const discardedRunIds = new Set<string>();
+      for (const row of discarded) if (row.runId) discardedRunIds.add(row.runId);
+      if (question.runId) discardedRunIds.add(question.runId);
+      if (discardedMessageIds.length > 0) {
+        const startedBy = await tx.run.findMany({
+          where: { threadId: target.threadId, sourceMessageId: { in: discardedMessageIds } },
+          select: { id: true },
+        });
+        for (const run of startedBy) discardedRunIds.add(run.id);
+        await tx.taskSessionReceipt.deleteMany({
+          where: { messageId: { in: discardedMessageIds } },
+        });
+        // Steering rows and feedback cascade with the message itself.
+        await tx.message.deleteMany({ where: { id: { in: discardedMessageIds } } });
+      }
+
+      const blocks = withEditedText(parsed.data, text);
+      await tx.message.update({ where: { id: question.id }, data: { blocks } });
+
+      const previous = question.runId
+        ? await tx.run.findFirst({
+            where: { id: question.runId },
+            select: {
+              modelProvider: true,
+              modelId: true,
+              thinkingLevel: true,
+              modelPinned: true,
+              connectorScope: true,
+            },
+          })
+        : null;
+      const modelProvider = previous?.modelProvider ?? target.taskModel?.modelProvider ?? null;
+      const modelId = previous?.modelId ?? target.taskModel?.modelId ?? null;
+      const thinkingLevel = previous?.thinkingLevel ?? target.taskModel?.thinkingLevel ?? null;
+      const attachments = parsed.data.flatMap((block) =>
+        block.kind === "file" || block.kind === "image"
+          ? [{ name: block.name, mimeType: block.mimeType, size: block.kind === "file" ? block.size : 0 }]
+          : [],
+      );
+      const task = await tx.task.create({
+        data: {
+          spaceId: actor.spaceId,
+          botId: target.botId,
+          threadId: target.threadId,
+          userId: actor.userId,
+          prompt: buildSendPrompt(text, attachments),
+          status: "queued",
+        },
+      });
+      const run = await tx.run.create({
+        data: {
+          spaceId: actor.spaceId,
+          botId: target.botId,
+          threadId: target.threadId,
+          taskId: task.id,
+          userId: actor.userId,
+          status: "queued",
+          trigger: "user",
+          clientNonce: `edit:${question.id}:${crypto.randomUUID()}`,
+          sourceMessageId: question.id,
+          connectorScope: previous?.connectorScope ?? [],
+          ...(modelProvider && modelId
+            ? {
+                modelProvider,
+                modelId,
+                thinkingLevel,
+                modelPinned:
+                  previous?.modelPinned ??
+                  Boolean(target.taskModel?.modelProvider && target.taskModel?.modelId),
+              }
+            : {}),
+        },
+      });
+      await tx.message.update({ where: { id: question.id }, data: { runId: run.id } });
+      await cancelSupersededQueuedRuns(tx, {
+        threadId: target.threadId,
+        botIds: [target.botId],
+        keepRunIds: [run.id],
+      });
+
+      const event = await appendEventInTransaction(tx, {
+        spaceId: actor.spaceId,
+        threadId: target.threadId,
+        botId: target.botId,
+        type: "thread.message.updated",
+        runId: run.id,
+        payload: { messageId: question.id, role: "user", blocks, retryFromSeq: question.seq },
+      });
+      return {
+        run: { id: run.id, status: run.status },
+        messageId: question.id,
+        seq: question.seq,
+        eventSeq: event.seq,
+        rewindRunIds: [...discardedRunIds],
+      };
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
+
+  // Blobs go after the commit: a failed cleanup leaves an orphan file, never a lost message.
+  if (deps.artifacts && committed.rewindRunIds.length > 0) {
+    await rewindArtifactsForRuns(
+      { prisma: deps.prisma, artifacts: deps.artifacts },
+      actor,
+      committed.rewindRunIds,
+    ).catch((error) => {
+      getLogger().error("thread edit artifact rewind", error);
+    });
+  }
+  await deps.events.notify(target.threadId, committed.eventSeq).catch((error) => {
+    getLogger().error("thread edit realtime notification", error);
   });
   await enqueueRunsNeedingContinue(deps.jobs, [committed.run]);
   return { runId: committed.run.id, messageId: committed.messageId, seq: committed.seq };

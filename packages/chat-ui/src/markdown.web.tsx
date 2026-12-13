@@ -309,10 +309,19 @@ function holdExternalLink(
   event: MouseEvent<HTMLAnchorElement>,
   request: (url: string) => void,
   trustedSites: readonly string[],
+  open: ExternalLinkOpen,
+  confirm: boolean,
 ) {
   if (event.button !== 0 && event.button !== 1) return;
   const destination = event.currentTarget.href;
-  if (!destination || !markdownLinkNeedsPrompt(destination, pageOrigin(), trustedSites)) return;
+  if (!destination) return;
+  // A page beside the chat shows its address, so the person can see where they arrived.
+  if (!confirm) {
+    event.preventDefault();
+    open(destination);
+    return;
+  }
+  if (!markdownLinkNeedsPrompt(destination, pageOrigin(), trustedSites)) return;
   event.preventDefault();
   request(destination);
 }
@@ -329,11 +338,48 @@ function ExternalLinkUrl({ url }: { url: string }) {
   );
 }
 
-function openExternalLink(url: string) {
+/** Where a link in a reply goes. The app decides; the default leaves the page. */
+export type ExternalLinkOpen = (url: string) => void;
+
+const ExternalLinkOpenContext = createContext<ExternalLinkOpen | null>(null);
+/** True while the app should show the address before leaving for it. */
+const ExternalLinkConfirmContext = createContext(true);
+
+/**
+ * Hands links to the app, which can show them beside the chat instead of in a new window.
+ * `confirm` is false where that page's own address bar stands in for the question.
+ */
+export function ExternalLinkOpenProvider({
+  open,
+  confirm = true,
+  children,
+}: {
+  open: ExternalLinkOpen;
+  confirm?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <ExternalLinkOpenContext.Provider value={open}>
+      <ExternalLinkConfirmContext.Provider value={confirm}>
+        {children}
+      </ExternalLinkConfirmContext.Provider>
+    </ExternalLinkOpenContext.Provider>
+  );
+}
+
+function openInNewWindow(url: string) {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-function ExternalLinkAlert({ url, onDismiss }: { url: string; onDismiss: () => void }) {
+function ExternalLinkAlert({
+  url,
+  open,
+  onDismiss,
+}: {
+  url: string;
+  open: ExternalLinkOpen;
+  onDismiss: () => void;
+}) {
   const copy = useMarkdownLinkCopy();
   const { trust } = useMarkdownLinkTrust();
   const site = trust ? markdownLinkSite(url) : undefined;
@@ -358,7 +404,7 @@ function ExternalLinkAlert({ url, onDismiss }: { url: string; onDismiss: () => v
               variant="outline"
               className="h-auto min-h-8 shrink whitespace-normal break-all"
               onClick={() => {
-                openExternalLink(url);
+                open(url);
                 trust(url);
                 onDismiss();
               }}
@@ -368,7 +414,7 @@ function ExternalLinkAlert({ url, onDismiss }: { url: string; onDismiss: () => v
           ) : null}
           <AlertDialogAction
             onClick={() => {
-              openExternalLink(url);
+              open(url);
               onDismiss();
             }}
           >
@@ -382,16 +428,20 @@ function ExternalLinkAlert({ url, onDismiss }: { url: string; onDismiss: () => v
 
 function useExternalLinkConfirm() {
   const [url, setUrl] = useState<string | null>(null);
+  const open = useContext(ExternalLinkOpenContext) ?? openInNewWindow;
+  const confirm = useContext(ExternalLinkConfirmContext);
   const request = useCallback((destination: string) => {
     setUrl(destination);
   }, []);
-  const dialog = url ? <ExternalLinkAlert url={url} onDismiss={() => setUrl(null)} /> : null;
-  return { request, dialog };
+  const dialog = url ? (
+    <ExternalLinkAlert url={url} open={open} onDismiss={() => setUrl(null)} />
+  ) : null;
+  return { request, dialog, open, confirm };
 }
 
 /** Sends clicks on links drawn inside an element, such as a chart's SVG, through the prompt. */
 export function useLinkPrompt(container: RefObject<HTMLElement | null>): ReactNode {
-  const { request, dialog } = useExternalLinkConfirm();
+  const { request, dialog, open, confirm } = useExternalLinkConfirm();
   const { sites } = useMarkdownLinkTrust();
   useEffect(() => {
     const element = container.current;
@@ -403,8 +453,8 @@ export function useLinkPrompt(container: RefObject<HTMLElement | null>): ReactNo
       if (!href) return;
       event.preventDefault();
       const url = new URL(href, document.baseURI).href;
-      if (markdownLinkNeedsPrompt(url, pageOrigin(), sites)) request(url);
-      else openExternalLink(url);
+      if (confirm && markdownLinkNeedsPrompt(url, pageOrigin(), sites)) request(url);
+      else open(url);
     };
     element.addEventListener("click", hold);
     element.addEventListener("auxclick", hold);
@@ -412,12 +462,14 @@ export function useLinkPrompt(container: RefObject<HTMLElement | null>): ReactNo
       element.removeEventListener("click", hold);
       element.removeEventListener("auxclick", hold);
     };
-  }, [container, request, sites]);
+  }, [confirm, container, open, request, sites]);
   return dialog;
 }
 
 function ConfirmableAnchor({ href, ...props }: React.ComponentPropsWithoutRef<"a">) {
   const request = useContext(ConfirmLinkContext);
+  const open = useContext(ExternalLinkOpenContext) ?? openInNewWindow;
+  const confirm = useContext(ExternalLinkConfirmContext);
   const { sites } = useMarkdownLinkTrust();
   return (
     <a
@@ -425,8 +477,8 @@ function ConfirmableAnchor({ href, ...props }: React.ComponentPropsWithoutRef<"a
       href={href}
       target="_blank"
       rel="noreferrer noopener"
-      onClick={(event) => holdExternalLink(event, request, sites)}
-      onAuxClick={(event) => holdExternalLink(event, request, sites)}
+      onClick={(event) => holdExternalLink(event, request, sites, open, confirm)}
+      onAuxClick={(event) => holdExternalLink(event, request, sites, open, confirm)}
     />
   );
 }

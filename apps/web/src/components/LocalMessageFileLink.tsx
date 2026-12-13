@@ -3,7 +3,7 @@ import { Button } from "@livingbot/ui-web";
 import { FolderOpen } from "lucide-react";
 import { useState } from "react";
 import type { ArtifactTarget } from "../lib/artifact-open";
-import { documentFormat, formatReadsText } from "../lib/document-format";
+import { documentFormat, previewsInPanel } from "../lib/document-format";
 import { useOpenDocument } from "../lib/document-tabs";
 import { getFileOpenMode } from "../lib/opening-prefs";
 import { rpc } from "../lib/rpc";
@@ -47,10 +47,12 @@ export function LocalMessageFileLink({
         aria-disabled={busy}
         onClick={(event) => {
           event.preventDefault();
-          // The setting decides whether a click previews here or hands the file to the system.
-          if (getFileOpenMode() === "system") void act("open");
-          // Only text is readable from a message; other formats keep the system app.
-          else if (openDocument && formatReadsText(documentFormat(path))) {
+          // The setting decides; anything the panel can draw is drawn there.
+          if (
+            getFileOpenMode() === "preview" &&
+            openDocument &&
+            previewsInPanel(documentFormat(path))
+          ) {
             openDocument({
               kind: "message",
               name: path.split("/").at(-1) || path,

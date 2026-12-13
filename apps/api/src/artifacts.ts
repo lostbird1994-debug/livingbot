@@ -1,13 +1,16 @@
 import { createHash } from "node:crypto";
 import type { ArtifactStore, MessagingInboundAttachment } from "@livingbot/adapter-kit";
 import { createAdapterContext } from "@livingbot/adapter-kit";
-import type { Actor } from "@livingbot/contracts";
+import type { Actor, ArtifactKind } from "@livingbot/contracts";
 import {
+  ARTIFACT_KINDS,
   ARTIFACT_NAME_MAX_LENGTH,
   ATTACHMENT_MAX_BYTES,
   attachmentMaxCount,
   attachmentSizeLabel,
+  EXTENSION_KINDS,
   isAttachmentAudioMimeType,
+  MIME_KIND_RULES,
 } from "@livingbot/contracts";
 import {
   AttachmentValidationError,
@@ -319,6 +322,9 @@ type ArtifactListCursor = {
   botId: string | null;
   // Freezes the version set for this page sequence.
   asOf: string;
+  // The filters the sequence was started with, so a page cannot mix two different lists.
+  query: string | null;
+  kind: ArtifactKind | null;
 };
 
 const ARTIFACT_LIST_CURSOR_PREFIX = "v1.";
@@ -350,12 +356,21 @@ function decodeArtifactListCursor(value: string): ArtifactListCursor {
     throw new ArtifactListCursorError();
   }
   const botId = cursorBotId(record.botId);
+  const query = cursorQuery(record.query);
+  const kind = cursorKind(record.kind);
   const createdAt = new Date(record.createdAt);
   const asOf = new Date(record.asOf);
   if (Number.isNaN(createdAt.getTime()) || Number.isNaN(asOf.getTime())) {
     throw new ArtifactListCursorError();
   }
-  return { createdAt: createdAt.toISOString(), id: record.id, botId, asOf: asOf.toISOString() };
+  return {
+    createdAt: createdAt.toISOString(),
+    id: record.id,
+    botId,
+    asOf: asOf.toISOString(),
+    query,
+    kind,
+  };
 }
 
 function cursorBotId(value: unknown): string | null {
@@ -363,14 +378,98 @@ function cursorBotId(value: unknown): string | null {
   throw new ArtifactListCursorError();
 }
 
+/** A cursor written before the list could be searched carries neither filter. */
+function cursorQuery(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "string") return value;
+  throw new ArtifactListCursorError();
+}
+
+function cursorKind(value: unknown): ArtifactKind | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "string" && (ARTIFACT_KINDS as readonly string[]).includes(value)) {
+    return value as ArtifactKind;
+  }
+  throw new ArtifactListCursorError();
+}
+
+/**
+ * The kind a file is filtered by, as SQL. Derived from the same tables the list uses to draw the
+ * icon, so "image" here is the same set of files the row shows a picture badge for: the file's own
+ * extension first, the media type only when the name carries none.
+ */
+function kindFilter(kind: ArtifactKind): Prisma.Sql {
+  if (kind === "file") {
+    const others = ARTIFACT_KINDS.filter((other) => other !== "file").map(kindFilter);
+    return Prisma.sql`NOT (${Prisma.join(others, " OR ")})`;
+  }
+
+  // A name without a usable tail has "" rather than NULL, so every branch below stays a plain
+  // true or false: a NULL would leak through the OR and the NOT that "file" is built from.
+  const extension = Prisma.sql`COALESCE(lower(substring(latest.name from '\\.([A-Za-z0-9]{1,5})$')), '')`;
+  const known = Object.keys(EXTENSION_KINDS);
+  const extensions = Object.entries(EXTENSION_KINDS)
+    .filter(([, value]) => value === kind)
+    .map(([value]) => value);
+  const byExtension =
+    extensions.length > 0
+      ? Prisma.sql`${extension} IN (${Prisma.join(extensions)})`
+      : Prisma.sql`FALSE`;
+  // A name whose extension already names some kind never falls through to the media type.
+  return Prisma.sql`(
+    ${byExtension}
+    OR (NOT (${extension} IN (${Prisma.join(known)}))
+      AND (${mimeFilter(kind)}))
+  )`;
+}
+
+/** The media-type half of `kindFilter`, in the order `artifactKind` tries its rules. */
+function mimeFilter(kind: ArtifactKind): Prisma.Sql {
+  const mime = Prisma.sql`lower(latest."mimeType")`;
+  const clauses: Prisma.Sql[] = [];
+  for (const rule of MIME_KIND_RULES) {
+    if (rule.kind !== kind) continue;
+    if (rule.exact !== undefined) {
+      clauses.push(Prisma.sql`${mime} = ${rule.exact}`);
+      continue;
+    }
+    if (rule.prefix !== undefined) {
+      // A media type claimed by an exact rule under this prefix belongs to that earlier kind.
+      const claimed: string[] = [];
+      for (const other of MIME_KIND_RULES) {
+        if (other.exact?.startsWith(rule.prefix)) claimed.push(other.exact);
+      }
+      clauses.push(
+        claimed.length > 0
+          ? Prisma.sql`(${mime} LIKE ${`${rule.prefix}%`} AND NOT (${mime} IN (${Prisma.join(claimed)})))`
+          : Prisma.sql`${mime} LIKE ${`${rule.prefix}%`}`,
+      );
+      continue;
+    }
+    if (rule.contains !== undefined) clauses.push(Prisma.sql`${mime} LIKE ${`%${rule.contains}%`}`);
+  }
+  return clauses.length > 0 ? Prisma.sql`(${Prisma.join(clauses, " OR ")})` : Prisma.sql`FALSE`;
+}
+
+/** `%` and `_` in a search belong to the user's text, not to the pattern. */
+function likePattern(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
+}
+
 export async function listSpaceArtifacts(
   deps: { prisma: Pick<PrismaClient, "artifact" | "$queryRaw"> },
   actor: Actor,
-  input: { botId?: string; cursor?: string; limit?: number },
+  input: { botId?: string; cursor?: string; limit?: number; query?: string; kind?: ArtifactKind },
 ) {
   const take = Math.min(Math.max(input.limit ?? 30, 1), 60);
   const scopeBotId = input.botId ?? null;
   const botFilter = scopeBotId ? Prisma.sql`AND "botId" = ${scopeBotId}` : Prisma.empty;
+  const search = input.query?.trim() ? input.query.trim() : null;
+  const searchFilter = search
+    ? Prisma.sql`AND (latest.name ILIKE ${likePattern(search)} OR COALESCE(latest.description, '') ILIKE ${likePattern(search)})`
+    : Prisma.empty;
+  const kindScope = input.kind ?? null;
+  const kindSql = kindScope ? Prisma.sql`AND ${kindFilter(kindScope)}` : Prisma.empty;
 
   let asOf = new Date();
   let cursorFilter = Prisma.empty;
@@ -378,6 +477,8 @@ export async function listSpaceArtifacts(
     // Position is stored on the cursor so a deleted row cannot replay the first page.
     const cursor = decodeArtifactListCursor(input.cursor);
     if (cursor.botId !== scopeBotId) throw new ArtifactListCursorError();
+    if (cursor.query !== search) throw new ArtifactListCursorError();
+    if (cursor.kind !== kindScope) throw new ArtifactListCursorError();
     asOf = new Date(cursor.asOf);
     cursorFilter = Prisma.sql`AND (latest."createdAt", latest.id) < (${new Date(cursor.createdAt)}, ${cursor.id})`;
   }
@@ -405,7 +506,7 @@ export async function listSpaceArtifacts(
            counts."versionCount"
     FROM latest
     JOIN counts ON counts."familyId" = COALESCE(latest."rootArtifactId", latest.id)
-    WHERE true ${cursorFilter}
+    WHERE true ${cursorFilter} ${searchFilter} ${kindSql}
     ORDER BY latest."createdAt" DESC, latest.id DESC
     LIMIT ${take + 1}
   `);
@@ -436,6 +537,8 @@ export async function listSpaceArtifacts(
             id: last.id,
             botId: scopeBotId,
             asOf: asOf.toISOString(),
+            query: search,
+            kind: kindScope,
           })
         : null,
   };
@@ -469,6 +572,48 @@ export async function listArtifactVersions(
 }
 
 type ArtifactMember = { id: string; storageKey: string; botId: string | null };
+
+/**
+ * Undoes the files a discarded stretch of conversation wrote. Rows go newest version first, so a
+ * name that already existed keeps the version it had before that stretch; a family root is only
+ * removed once its later versions are gone, because deleting it cascades.
+ */
+export async function rewindArtifactsForRuns(
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  actor: Actor,
+  runIds: readonly string[],
+): Promise<number> {
+  if (runIds.length === 0) return 0;
+  const rows = await deps.prisma.artifact.findMany({
+    where: { spaceId: actor.spaceId, userId: actor.userId, runId: { in: [...runIds] } },
+    select: { id: true, storageKey: true, botId: true, rootArtifactId: true },
+    orderBy: [{ version: "desc" }, { createdAt: "desc" }],
+  });
+  let removed = 0;
+  // Children first: a root still holding another version is what the name falls back to.
+  const ordered = [
+    ...rows.filter((row) => row.rootArtifactId),
+    ...rows.filter((row) => !row.rootArtifactId),
+  ];
+  for (const row of ordered) {
+    if (!row.rootArtifactId) {
+      const child = await deps.prisma.artifact.findFirst({
+        where: { rootArtifactId: row.id },
+        select: { id: true },
+      });
+      if (child) continue;
+    }
+    const present = await deps.prisma.artifact.findUnique({
+      where: { id: row.id },
+      select: { id: true },
+    });
+    if (!present) continue;
+    await removeArtifactBlob(deps.artifacts, actor, row);
+    await deleteArtifactRowIfPresent(deps.prisma, row.id);
+    removed += 1;
+  }
+  return removed;
+}
 
 // Delete each blob before its row, and the root only while it has no versions.
 export async function deleteArtifactFamily(

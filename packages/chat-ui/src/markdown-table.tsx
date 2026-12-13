@@ -385,7 +385,6 @@ function TableView({
     <table className="rk-table" aria-label={copy.markdownTable}>
       <thead>
         <tr>
-          <th className="rk-table-gutter" scope="col" aria-label={copy.row} />
           {columns.map((column, i) => (
             <SortableColumnHeader
               key={i}
@@ -401,26 +400,27 @@ function TableView({
       <tbody>
         {rows.length === 0 ? (
           <tr>
-            <td colSpan={columns.length + 1} className="rk-table-empty">
+            <td colSpan={columns.length} className="rk-table-empty">
               {copy.noRows}
             </td>
           </tr>
         ) : (
-          rows.map((row, rowIndex) => (
+          rows.map((row) => (
             <tr key={rowKeys.get(row)}>
-              <td className="rk-table-gutter">{rowIndex + 1}</td>
               {columns.map((_, columnIndex) => {
                 const value = row[columnIndex] ?? "";
                 return (
                   <td
                     key={columnIndex}
                     style={{ minWidth: expanded ? undefined : minWidths[columnIndex] }}
-                    className={alignClass(columnIndex)}
+                    className={[
+                      alignClass(columnIndex),
+                      numericColumns.has(columnIndex) ? "rk-table-num" : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
                   >
-                    <span
-                      className="rk-table-cell-text"
-                      title={!expanded && value ? value : undefined}
-                    >
+                    <span className="rk-table-cell-text">
                       {renderedRows.get(row)?.[columnIndex] ?? value}
                     </span>
                   </td>

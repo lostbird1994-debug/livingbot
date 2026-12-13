@@ -1,9 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   beginComposerDraftSubmission,
   composerDraftBindingsKey,
   composerDraftStorageKey,
+  flushComposerDrafts,
+  composerDraftMarks,
+  queueComposerDraft,
+  setComposerFileThreads,
+  subscribeComposerDraftMarks,
   readComposerDraft,
   readComposerDraftBindings,
   settleComposerDraftSubmission,
@@ -13,6 +18,10 @@ import {
 function memoryStorage(initial: Record<string, string> = {}) {
   const map = new Map<string, string>(Object.entries(initial));
   return {
+    get length() {
+      return map.size;
+    },
+    key: (index: number) => [...map.keys()][index] ?? null,
     getItem: (key: string) => map.get(key) ?? null,
     setItem: (key: string, value: string) => {
       map.set(key, value);
@@ -96,6 +105,85 @@ describe("composer drafts", () => {
       settleComposerDraftSubmission("thread", accepted, true);
       expect(readComposerDraft("thread", storage)).toBe("");
       expect(storage.getItem(composerDraftBindingsKey("thread"))).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("saving what is being typed", () => {
+  beforeEach(() => {
+    flushComposerDrafts();
+  });
+
+  it("writes a burst of keys once, keeping the last text", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    vi.useFakeTimers();
+    try {
+      queueComposerDraft("thread", "h");
+      queueComposerDraft("thread", "he");
+      queueComposerDraft("thread", "hello");
+      // Nothing has reached the device yet: the burst is still being typed.
+      expect(readComposerDraft("thread", storage)).toBe("");
+      vi.advanceTimersByTime(500);
+      expect(readComposerDraft("thread", storage)).toBe("hello");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("writes at once when the page or the chat is about to change", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    try {
+      queueComposerDraft("thread", "half a thought");
+      flushComposerDrafts();
+      expect(readComposerDraft("thread", storage)).toBe("half a thought");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("settles a send against keys that were still waiting to be saved", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    try {
+      const submitted = beginComposerDraftSubmission("thread", "sent");
+      queueComposerDraft("thread", "typed while it sent");
+      settleComposerDraftSubmission("thread", submitted, true);
+      // The newer text owned the draft, so accepting the message must not clear it.
+      expect(readComposerDraft("thread", storage)).toBe("typed while it sent");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("draft marks for the sidebar", () => {
+  it("marks the chats holding saved text and the chats holding files", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    try {
+      let changes = 0;
+      const stop = subscribeComposerDraftMarks(() => {
+        changes += 1;
+      });
+      writeComposerDraft("bot:1", "unsent", storage);
+      expect(composerDraftMarks().text.has("bot:1")).toBe(true);
+
+      setComposerFileThreads(["group-9"]);
+      expect(composerDraftMarks().files.has("group-9")).toBe(true);
+      expect(changes).toBeGreaterThan(0);
+
+      // Sending or clearing the draft takes the mark away again.
+      writeComposerDraft("bot:1", "", storage);
+      expect(composerDraftMarks().text.has("bot:1")).toBe(false);
+
+      stop();
+      setComposerFileThreads([]);
+      expect(composerDraftMarks().files.size).toBe(0);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -3,6 +3,7 @@ import type { AccountSecurity } from "@livingbot/contracts";
 import { Button, Input, Label } from "@livingbot/ui-web";
 import { useEffect, useState } from "react";
 import { fetchAccountSecurity, requestAccountDeletionCode } from "../lib/account-security";
+import { clearStoredAttachments } from "../lib/attachment-store";
 import { authClient } from "../lib/auth";
 import { clearComposerDrafts } from "../lib/composer-draft";
 import { runSsoFlow } from "../lib/sso-flow";
@@ -168,6 +169,7 @@ export function AccountAccess({
                 if (result.error)
                   throw new Error(authErrorText(result.error, t`Could not continue`));
                 clearComposerDrafts();
+                await clearStoredAttachments();
                 window.location.assign("/sign-in");
               })
             }

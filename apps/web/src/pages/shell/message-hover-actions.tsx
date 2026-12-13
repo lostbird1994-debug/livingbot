@@ -1,7 +1,6 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { FeedbackReason, FeedbackSentiment, ThreadMessage } from "@livingbot/contracts";
 import { canRateThreadMessage } from "@livingbot/contracts";
-import { canMarkMessageUnread } from "@livingbot/core";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,8 +13,8 @@ import {
 } from "@livingbot/ui-web";
 import {
   Copy,
-  MessageSquareDot,
   MoreHorizontal,
+  Pencil,
   Reply,
   RotateCcw,
   Share,
@@ -34,21 +33,20 @@ export function MessageHoverActions({
   active = false,
   align,
   onReply,
-  onMarkUnread,
-  markedUnread = false,
   onFeedback,
+  onEdit,
   turnId,
   canRetry = false,
   onRetry,
 }: {
   message: ThreadMessage;
   active?: boolean;
-  /** The bubble edge the rail hugs, which is also the edge its menus open from. */
+  /** The bubble edge the rail hugs, which is also the edge its popovers open from. */
   align: "start" | "end";
   onReply: (message: ThreadMessage) => void;
-  onMarkUnread: (message: ThreadMessage) => void;
-  markedUnread?: boolean;
   onFeedback: MessageFeedbackHandler;
+  /** Rewrites this question and starts over from it; only a sent question can be edited. */
+  onEdit?: (message: ThreadMessage) => void;
   /** The question that opened this turn, which is what a shared snapshot covers. */
   turnId?: string;
   /** Only the newest turn offers a retry; history keeps no button at all. */
@@ -62,8 +60,11 @@ export function MessageHoverActions({
   const [retrying, setRetrying] = useState(false);
   const [verdict, setVerdict] = useState<FeedbackSentiment | null>(message.feedback ?? null);
 
-  // A live reply is incomplete; keep its action rail off the changing message.
-  if (active || message.id.startsWith("progress:")) return null;
+  // A live reply is incomplete; keep its action rail off the changing message, but keep the
+  // rail's space so the row does not change height when the reply lands.
+  if (active || message.id.startsWith("progress:")) {
+    return <MessageHoverMetadata align={align} reserved />;
+  }
 
   /** `null` withdraws the thumbs-up: pressing it again is how a reader takes it back. */
   async function rate(
@@ -93,24 +94,24 @@ export function MessageHoverActions({
     void navigator.clipboard.writeText(text).catch(() => undefined);
   }
 
-  function copyTurnId() {
+  /** The three ids a bug report or log line needs: what thread, which message, which run. */
+  function copyConversationIds() {
     const lines = [`thread: ${message.threadId}`, `message: ${message.id}`];
     if (message.runId) lines.push(`run: ${message.runId}`);
     setMoreOpen(false);
     if (!navigator.clipboard) return;
     void navigator.clipboard.writeText(lines.join("\n")).then(
-      () => toast.success(t`Conversation ID copied`),
-      () => undefined,
+      () => toast.success("已复制对话 ID"),
+      () => toast.error("复制失败"),
     );
   }
 
   async function shareTurn() {
-    setMoreOpen(false);
     const copied = await copyTurnSnapshot({
       turnId: turnId ?? message.id,
       title: turnSnapshotTitle(message),
     });
-    if (copied) toast.success(t`Single-file app copied`);
+    if (copied) toast.success(t`Copied this conversation`);
     else toast.error(t`Copy failed`);
   }
 
@@ -124,8 +125,45 @@ export function MessageHoverActions({
   /** Red marks the one verdict readers like to see acknowledged; a thumbs-down stays neutral. */
   const likedTone = "text-like hover:text-like";
 
+  // A question is yours to restate: copy it, or edit it and run the turn again from here.
+  if (message.role === "user") {
+    return (
+      <MessageHoverMetadata align={align}>
+        <div data-testid="message-hover-actions" className="flex items-center gap-0.5">
+          <time
+            dateTime={message.createdAt}
+            className="mr-1 text-[12px] tabular-nums text-muted-foreground"
+          >
+            {new Date(message.createdAt).toLocaleTimeString(undefined, {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </time>
+          <button
+            type="button"
+            aria-label={t`Copy`}
+            onClick={copyMessage}
+            className={`${iconButtonClass} ${idleTone}`}
+          >
+            <Copy size={15} strokeWidth={1.7} />
+          </button>
+          {onEdit ? (
+            <button
+              type="button"
+              aria-label={t`Edit`}
+              onClick={() => onEdit(message)}
+              className={`${iconButtonClass} ${idleTone}`}
+            >
+              <Pencil size={15} strokeWidth={1.7} />
+            </button>
+          ) : null}
+        </div>
+      </MessageHoverMetadata>
+    );
+  }
+
   return (
-    <MessageHoverMetadata pinned={moreOpen || feedbackOpen} align={align}>
+    <MessageHoverMetadata pinned={feedbackOpen || moreOpen} align={align}>
       <div data-testid="message-hover-actions" className="flex items-center gap-0.5">
         <button
           type="button"
@@ -209,34 +247,14 @@ export function MessageHoverActions({
         <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
           <DropdownMenuTrigger
             aria-label={t`More`}
-            className={`${iconButtonClass} ${idleTone}`}
+            className={`${iconButtonClass} ${idleTone} data-[state=open]:text-foreground`}
           >
             <MoreHorizontal size={15} strokeWidth={1.7} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align={align} className="w-auto">
-            <DropdownMenuItem
-              onClick={() => {
-                setMoreOpen(false);
-                onReply(message);
-              }}
-            >
-              <Reply size={14} strokeWidth={1.7} />
-              <Trans>Reply</Trans>
-            </DropdownMenuItem>
-            {canMarkMessageUnread(message) && !markedUnread ? (
-              <DropdownMenuItem
-                onClick={() => {
-                  setMoreOpen(false);
-                  onMarkUnread(message);
-                }}
-              >
-                <MessageSquareDot size={14} strokeWidth={1.7} />
-                <Trans>Mark as unread</Trans>
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem onClick={copyTurnId}>
+          <DropdownMenuContent align={align === "end" ? "start" : "end"} className="w-auto min-w-40">
+            <DropdownMenuItem onClick={copyConversationIds}>
               <Copy size={14} strokeWidth={1.7} />
-              <Trans>Copy conversation ID</Trans>
+              复制对话 ID
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

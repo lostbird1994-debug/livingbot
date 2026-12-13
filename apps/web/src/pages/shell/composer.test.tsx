@@ -42,7 +42,11 @@ vi.mock("../../lib/query", () => ({
   }),
 }));
 
-import { readComposerDraft, writeComposerDraft } from "../../lib/composer-draft";
+import {
+  flushComposerDrafts,
+  readComposerDraft,
+  writeComposerDraft,
+} from "../../lib/composer-draft";
 import { dictation } from "../../lib/dictation";
 import { Composer } from "./composer";
 
@@ -218,12 +222,19 @@ function pickAttachment() {
   act(() => input.dispatchEvent(new Event("change", { bubbles: true })));
 }
 
+/** Types as a keystroke does; the draft reaches storage within the composer's save window. */
 function type(textarea: HTMLTextAreaElement, value: string) {
   const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
   act(() => {
     setValue?.call(textarea, value);
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  settleDraft();
+}
+
+/** Lets the save window pass, for edits made without a keystroke (voice input). */
+function settleDraft() {
+  act(() => flushComposerDrafts());
 }
 
 function nativeDelete(
@@ -248,6 +259,52 @@ function nativeDelete(
 function pressEnter(textarea: HTMLTextAreaElement) {
   act(() => {
     textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+}
+
+function pressUndo(textarea: HTMLTextAreaElement, { shift = false } = {}) {
+  act(() => {
+    textarea.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "z", metaKey: true, shiftKey: shift, bubbles: true }),
+    );
+  });
+}
+
+/** A paste the browser handles itself: it reports where the text came from. */
+function pasteText(textarea: HTMLTextAreaElement, value: string) {
+  const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  act(() => {
+    setValue?.call(textarea, value);
+    textarea.setSelectionRange(value.length, value.length);
+    textarea.dispatchEvent(
+      new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }),
+    );
+  });
+  settleDraft();
+}
+
+const PNG_HEADER = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0];
+
+/** A file whose bytes say PNG, which is all a blank-name clipboard picture offers. */
+function pngFile(name: string, type = "") {
+  return new File([new Uint8Array(PNG_HEADER)], name, { type });
+}
+
+async function pasteInto(
+  textarea: HTMLTextAreaElement,
+  { files, text, html = "" }: { files: File[]; text: string; html?: string },
+) {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: {
+      files,
+      items: [],
+      getData: (type?: string) => (type === "text/html" ? html : text),
+    },
+  });
+  // Reading a file's bytes is a promise, so the handler settles after the event returns.
+  await act(async () => {
+    textarea.dispatchEvent(event);
   });
 }
 
@@ -286,6 +343,165 @@ it("does not restore a previous conversation's failed send into the active draft
   expect(outcomes.map(([, outcome]) => outcome)).toEqual(["kept"]);
   rerenderComposer({ draftKey: "bot:bot-1", artifactTarget: { botId: "bot-1" } });
   expect(textarea.value).toBe("First send");
+});
+
+it("takes only the picture when a spreadsheet region is pasted as picture and cells", async () => {
+  const onAttachmentPick = vi.fn(() => true);
+  const textarea = renderComposer(vi.fn(), { onAttachmentPick });
+  type(textarea, "已有草稿");
+  await pasteInto(textarea, {
+    files: [pngFile("image.png", "image/png")],
+    text: "指标\t数值\n不含税收入\t1234",
+  });
+  expect(onAttachmentPick).toHaveBeenCalledOnce();
+  // The picture already carries the cells; tab-separated text under it is noise.
+  expect(textarea.value).toBe("已有草稿");
+});
+
+it("takes a picture that exists only inside the pasted HTML", async () => {
+  const onAttachmentPick = vi.fn((_files: FileList | readonly File[] | null) => true);
+  const textarea = renderComposer(vi.fn(), { onAttachmentPick });
+  const inlined = `data:image/png;base64,${btoa(String.fromCharCode(...PNG_HEADER))}`;
+  // Copying a picture out of a browser or a document hands over no file, only markup.
+  await pasteInto(textarea, { files: [], text: "", html: `<img src="${inlined}">` });
+  expect(onAttachmentPick).toHaveBeenCalledOnce();
+  const picked = Array.from(onAttachmentPick.mock.calls[0]?.[0] ?? []);
+  expect(picked.map((file) => [file.name, file.type])).toEqual([["image.png", "image/png"]]);
+  expect(textarea.value).toBe("");
+});
+
+it("names a pasted file before anything is read from it", async () => {
+  const onAttachmentPick = vi.fn(() => true);
+  const textarea = renderComposer(vi.fn(), { onAttachmentPick });
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    // No name and no type: its bytes are what say this is a picture.
+    value: { files: [pngFile("clip-1")], items: [], getData: () => "" },
+  });
+  act(() => textarea.dispatchEvent(event));
+  // The file is on screen the moment it arrives, not after the read finishes.
+  const incoming = container?.querySelector('[data-testid="composer-incoming"]');
+  expect(incoming?.textContent).toContain("clip-1");
+  expect(incoming?.getAttribute("aria-busy")).toBe("true");
+  await act(async () => {});
+  expect(container?.querySelector('[data-testid="composer-incoming"]')).toBeNull();
+  expect(onAttachmentPick).toHaveBeenCalledOnce();
+});
+
+it("brings back a whole run of deletions with one undo", () => {
+  const textarea = renderComposer(async () => true);
+  for (const value of ["h", "he", "hel", "hell", "hello"]) type(textarea, value);
+  nativeDelete(textarea, [5, 5], [4, 5]);
+  nativeDelete(textarea, [4, 4], [3, 4]);
+  nativeDelete(textarea, [3, 3], [2, 3]);
+  expect(textarea.value).toBe("he");
+  // Backspacing over "llo" is one step, so one undo restores all three characters.
+  pressUndo(textarea);
+  expect(textarea.value).toBe("hello");
+  expect(textarea.selectionStart).toBe(5);
+  // The typing that came before it is a single earlier step.
+  pressUndo(textarea);
+  expect(textarea.value).toBe("");
+  pressUndo(textarea);
+  expect(textarea.value).toBe("");
+});
+
+it("walks forward again over the same steps", () => {
+  const textarea = renderComposer(async () => true);
+  type(textarea, "hi");
+  pressUndo(textarea);
+  expect(textarea.value).toBe("");
+  pressUndo(textarea, { shift: true });
+  expect(textarea.value).toBe("hi");
+});
+
+it("treats a pasted block as one step instead of merging it into typing", () => {
+  const textarea = renderComposer(async () => true);
+  type(textarea, "typing");
+  pasteText(textarea, "typing and more words");
+  pressUndo(textarea);
+  expect(textarea.value).toBe("typing");
+  pressUndo(textarea);
+  expect(textarea.value).toBe("");
+});
+
+it("does not carry undo steps into another conversation", () => {
+  writeComposerDraft("bot:bot-2", "Second draft");
+  const textarea = renderComposer(async () => true);
+  type(textarea, "First draft");
+  rerenderComposer({ draftKey: "bot:bot-2", artifactTarget: { botId: "bot-2" } });
+  pressUndo(textarea);
+  expect(textarea.value).toBe("Second draft");
+});
+
+it("does not bring a sent message back with undo", async () => {
+  const textarea = renderComposer(async () => true);
+  type(textarea, "Send me");
+  pressEnter(textarea);
+  await act(async () => {});
+  expect(textarea.value).toBe("");
+  pressUndo(textarea);
+  expect(textarea.value).toBe("");
+});
+
+it("still pastes the cells when the picture is refused", async () => {
+  const onAttachmentPick = vi.fn(() => false);
+  const textarea = renderComposer(vi.fn(), { onAttachmentPick });
+  await pasteInto(textarea, {
+    files: [pngFile("image.png", "image/png")],
+    text: "不含税收入",
+  });
+  expect(onAttachmentPick).toHaveBeenCalledOnce();
+  expect(textarea.value).toBe("不含税收入");
+});
+
+it("leaves a text-only paste to the editor", async () => {
+  const onAttachmentPick = vi.fn(() => true);
+  const textarea = renderComposer(vi.fn(), { onAttachmentPick });
+  await pasteInto(textarea, { files: [], text: "纯文本" });
+  expect(onAttachmentPick).not.toHaveBeenCalled();
+});
+
+it("opens a pasted picture at full size from its thumbnail", () => {
+  const file = new File(["png"], "image.png", { type: "image/png" });
+  renderComposer(vi.fn(), {
+    pendingAttachments: [{ id: "att-1", file, threadKey: "bot-1", previewUrl: "blob:preview-1" }],
+  });
+  const thumbnail = container?.querySelector<HTMLButtonElement>('[aria-label="Preview image.png"]');
+  expect(thumbnail).not.toBeNull();
+  act(() => thumbnail!.click());
+  const enlarged = [...document.querySelectorAll("img")].find(
+    (image) => image.src === "blob:preview-1" && image.className.includes("max-h-[85vh]"),
+  );
+  expect(enlarged).toBeDefined();
+});
+
+it("offers only the picture when the clipboard also carries an unnamed marker file", async () => {
+  const picked: string[] = [];
+  const onAttachmentPick = vi.fn((files: FileList | readonly File[] | null) => {
+    picked.push(...Array.from(files ?? []).map((file) => file.name));
+    return true;
+  });
+  const textarea = renderComposer(vi.fn(), { onAttachmentPick });
+  await pasteInto(textarea, {
+    files: [pngFile("image.png", "image/png"), new File(["x"], "MFulbEQ9foWlqDxcTvjcsMgmnOc")],
+    text: "",
+  });
+  // The nameless marker would otherwise be reported as "Skipped MFulb…".
+  expect(picked).toEqual(["image.png"]);
+  expect(textarea.value).toBe("");
+});
+
+it("recognizes a nameless picture a chat client put on the clipboard", async () => {
+  const picked: File[] = [];
+  const onAttachmentPick = vi.fn((files: FileList | readonly File[] | null) => {
+    picked.push(...Array.from(files ?? []));
+    return true;
+  });
+  const textarea = renderComposer(vi.fn(), { onAttachmentPick });
+  await pasteInto(textarea, { files: [pngFile("MFuIbEQ9foWlqDxcTvjcsMgmnOc")], text: "" });
+  // Feishu hands over the bytes with no name and no type; the bytes still say PNG.
+  expect(picked.map((file) => [file.name, file.type])).toEqual([["image.png", "image/png"]]);
 });
 
 it("takes a failed send back into the draft and says so", async () => {
@@ -904,6 +1120,7 @@ describe("Composer", () => {
     type(textarea, "hello");
     pressEnter(textarea);
     pickAttachment();
+    await act(async () => {});
     await act(async () => finishSend(false));
     expect(textarea.value).toBe("");
   });
@@ -1170,6 +1387,7 @@ it("inserts dictated words at the caret and never sends them automatically", () 
     expect(field.value).toBe("前文语音后文");
     expect(field.selectionStart).toBe(4);
     expect(send).not.toHaveBeenCalled();
+    settleDraft();
     expect(localStorage.getItem("rakazo.composerDraft.bot:bot-1")).toBe("前文语音后文");
   } finally {
     listen.mockRestore();
@@ -1205,9 +1423,7 @@ it("cancels dictation on Escape instead of a close button inside the bar", () =>
     type(field, "保留草稿");
     clickMicrophone();
     expect(container?.querySelector('button[aria-label="Cancel dictation"]')).toBeNull();
-    act(() =>
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
-    );
+    act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     act(() => final("不要插入"));
     expect(field.value).toBe("保留草稿");
   } finally {
@@ -1351,6 +1567,7 @@ it("invalidates confirmation on user text, attachment removal and replacement on
   act(() => container!.querySelector<HTMLButtonElement>('[aria-label="Remove old.txt"]')!.click());
   expect(onDraftEdited).toHaveBeenCalledTimes(2);
   pickAttachment();
+  await act(async () => {});
   expect(onDraftEdited).toHaveBeenCalledTimes(3);
   onDraftEdited.mockClear();
   await act(async () => pressEnter(textarea));
@@ -1393,7 +1610,7 @@ it("shows an image confirmation as a warning with file and model actions", () =>
   ).toBe(false);
 });
 
-it("accepts file drops in transparent padding only during file drags", () => {
+it("accepts file drops in transparent padding only during file drags", async () => {
   const onAttachmentPick = vi.fn(() => true);
   renderComposer(async () => true, { onAttachmentPick });
   const fieldset = container!.querySelector("fieldset")!;
@@ -1411,6 +1628,8 @@ it("accepts file drops in transparent padding only during file drags", () => {
   dispatchDrag(fieldset, "dragover", dataTransfer);
   expect(fieldset.dataset.dragging).toBe("files");
   dispatchDrag(fieldset, "drop", dataTransfer);
+  // Picking reads a blank file's header first, so the pick settles a microtask later.
+  await act(async () => {});
   expect(onAttachmentPick).toHaveBeenCalledExactlyOnceWith(files);
   expect(fieldset.classList.contains("pointer-events-none")).toBe(true);
   expect(fieldset.dataset.dragging).toBeUndefined();

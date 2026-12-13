@@ -19,8 +19,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../lib/artifact-open";
 import { downloadArtifact, downloadArtifactBytes, fetchArtifactBytes } from "../lib/artifact-open";
 import { copyText } from "../lib/copy-text";
-import { documentFormat, formatReadsText } from "../lib/document-format";
-import { isMarkdownFile, useOpenDocument } from "../lib/document-tabs";
+import { documentFormat, formatReadsText, previewsInPanel } from "../lib/document-format";
+import { useOpenDocument } from "../lib/document-tabs";
 import { getFileOpenMode } from "../lib/opening-prefs";
 import { rpc } from "../lib/rpc";
 import { errorText } from "../lib/user-error";
@@ -28,6 +28,7 @@ import { BuiCard } from "./ai/primitives";
 import { DeliveryFileCard } from "./DeliveryFileCard";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { IconTooltip } from "./IconTooltip";
+import { OfficeDocument } from "./OfficeDocument";
 import { PdfViewer } from "./PdfViewer";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
 
@@ -39,7 +40,8 @@ type ArtifactFileCardProps = {
   size?: number;
   compact?: boolean;
   sourceAvailable?: boolean;
-  preferPreview?: boolean;
+  /** The card shows a file from an earlier turn, so a click opens the copy that turn stored. */
+  opensStoredCopy?: boolean;
   nameHighlight?: string;
   wrapName?: boolean;
 };
@@ -49,7 +51,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const openDocument = useOpenDocument();
   const fileName = attachmentFileName(props.name, props.mimeType);
   // One answer to "can this be shown here" for the card, the dialog and the panel.
-  const previewable = documentFormat(fileName, props.mimeType) !== "unsupported";
+  const previewable = previewsInPanel(documentFormat(fileName, props.mimeType));
   const previewButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -86,7 +88,10 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
    * the card means "this turn's version", but the menu means "that file", so the two answer
    * with different targets and neither is silently the other.
    */
-  async function openOnThisMac(action: "open" | "reveal", version: "source" | "attachment" = "source") {
+  async function openOnThisMac(
+    action: "open" | "reveal",
+    version: "source" | "attachment" = "source",
+  ) {
     if (fileBusy) return;
     setFileBusy(true);
     setFileError("");
@@ -100,7 +105,8 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   }
 
   // History replays what that turn produced, so its click opens the copy it stored.
-  const fromHistory = props.preferPreview === true ? ("attachment" as const) : ("source" as const);
+  const fromHistory =
+    props.opensStoredCopy === true ? ("attachment" as const) : ("source" as const);
 
   if (props.compact)
     return (
@@ -112,17 +118,14 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
           nameHighlight={props.nameHighlight}
           wrapName={props.wrapName}
           onOpen={async () => {
-            // The setting decides whether a click previews here or hands the file to the system.
-            if (getFileOpenMode() === "system") await openOnThisMac("open", fromHistory);
-            else if (
-              previewable &&
-              (props.preferPreview || isMarkdownFile(fileName, props.mimeType))
-            )
-              preview();
+            // The setting decides, and any format the panel can draw is drawn there.
+            if (getFileOpenMode() === "preview" && previewable) preview();
             else await openOnThisMac("open", fromHistory);
           }}
           onOpenFile={() => openOnThisMac("open", "source")}
-          onReveal={props.sourceAvailable === false ? undefined : () => openOnThisMac("reveal", "source")}
+          onReveal={
+            props.sourceAvailable === false ? undefined : () => openOnThisMac("reveal", "source")
+          }
           onCopy={async () => {
             const { sourcePath } = await rpc.artifacts.fileInfo({
               artifactId: props.artifactId,
@@ -204,7 +207,10 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
             ref={previewButton}
             type="button"
             aria-label={t`Preview ${props.name}`}
-            onClick={preview}
+            onClick={() => {
+              if (getFileOpenMode() === "preview") preview();
+              else void openOnThisMac("open", fromHistory);
+            }}
             className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left hover:bg-accent"
           >
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-muted text-foreground">
@@ -362,6 +368,16 @@ function FilePreview({
           <VideoPreview bytes={state.bytes} name={name} />
         ) : mimeType === "application/pdf" ? (
           <PdfViewer bytes={state.bytes} title={name} />
+        ) : documentFormat(name, mimeType) === "office" ? (
+          <OfficeDocument
+            name={name}
+            bytes={state.bytes}
+            fallback={
+              <p className="m-5 text-sm text-muted-foreground">
+                {t`No preview for this file type. Download it to open it in another app.`}
+              </p>
+            }
+          />
         ) : state.text !== undefined ? (
           <article className="mx-auto w-full max-w-[760px] px-8 py-10 text-[16px] leading-7 text-foreground sm:px-12 sm:py-12">
             <ChatMarkdown>{state.text}</ChatMarkdown>

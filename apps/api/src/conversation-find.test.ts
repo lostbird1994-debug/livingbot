@@ -8,7 +8,6 @@ const input: ConversationFindFilters = {
   mode: "messages",
   query: "目标",
   sender: "all",
-  fileType: "all",
 };
 function message(
   seq: number,
@@ -110,7 +109,7 @@ describe("conversation history lookup", () => {
     expect(p.items).toHaveLength(35);
     expect(p.nextBefore).toBe(2);
   });
-  it("includes images and exact local references, filters by type, and deduplicates only exact repeats", async () => {
+  it("splits attachments between the file list and the pictures, and deduplicates only exact repeats", async () => {
     const f = fixture([
       message(1, [
         { kind: "image", artifactId: "img", name: "照片.png", mimeType: "image/png" },
@@ -120,11 +119,28 @@ describe("conversation history lookup", () => {
         },
       ]),
     ]);
-    expect((await f.run({ mode: "files", query: "", fileType: "image" })).items).toMatchObject([
-      { artifactId: "img" },
+    expect((await f.run({ mode: "media", query: "" })).items).toMatchObject([
+      { artifactId: "img", name: "照片.png" },
     ]);
-    const p = await f.run({ mode: "files", query: "", fileType: "document" });
+    const p = await f.run({ mode: "files", query: "" });
     expect(p.items).toHaveLength(2);
+    expect(p.items.every((item) => item.kind === "file" && item.name.endsWith(".docx"))).toBe(true);
+  });
+  it("lists the links a message carried, with their anchor text and host", async () => {
+    const f = fixture([
+      message(1, [
+        {
+          kind: "text",
+          text: "看这篇 [两种运营模式怎么选](https://example.com/ops?n=1&b=2)，还有 https://docs.example.cn/a。",
+        },
+      ]),
+    ]);
+    const p = await f.run({ mode: "links", query: "" });
+    expect(p.items).toMatchObject([
+      { kind: "link", url: "https://example.com/ops?n=1&b=2", title: "两种运营模式怎么选", host: "example.com" },
+      { kind: "link", url: "https://docs.example.cn/a", host: "docs.example.cn" },
+    ]);
+    expect((await f.run({ mode: "links", query: "运营" })).items).toHaveLength(1);
   });
   it("uses inclusive timestamps and refuses an inverted date range", async () => {
     const f = fixture([message(1), message(2)]);

@@ -792,3 +792,134 @@ html[data-rk-backdrop] .text-muted-foreground {
     transparent
   );
 }
+
+/* The session avatar's action ring: one arc hugging the circle's lower-right, cut into one
+   cell per action. The arc is drawn with a dash offset so it unrolls from the top end.
+   The dock itself is placed by its caller (`absolute` in the chat column): declaring
+   `position` on `.lb-dock` would win over that utility — this file loads after the
+   utilities — and drop the avatar back into the flow, pushing the whole chat down. */
+.lb-arc {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 0;
+}
+.lb-arc path,
+.lb-arc line {
+  fill: none;
+}
+/* Only the band gets round ends; the highlight and dividers sit inside it, so their ends
+   must stay square or they poke past the band's edge. */
+.lb-arc-edge,
+.lb-arc-face,
+.lb-arc-bridge {
+  stroke-linecap: round;
+}
+/* A 1px border sits under the face: 22 under 20 leaves half a pixel each side.
+   Both dash offsets clear the path's real length by a few units: a round cap turns any
+   leftover stub — however short — into a stray dot next to the avatar, and the easing
+   overshoots past the resting offset. */
+.lb-arc-edge {
+  stroke: var(--border);
+  stroke-width: 22;
+  stroke-dasharray: var(--lb-dash);
+  stroke-dashoffset: var(--lb-hide);
+  filter: drop-shadow(0 3px 8px rgb(15 23 42 / 0.16));
+  transition: stroke-dashoffset 0.46s cubic-bezier(0.2, 0.8, 0.3, 1.12);
+}
+.lb-arc-face {
+  stroke: var(--background);
+  stroke-width: 20;
+  stroke-dasharray: var(--lb-dash);
+  stroke-dashoffset: var(--lb-hide);
+  transition: stroke-dashoffset 0.46s cubic-bezier(0.2, 0.8, 0.3, 1.12);
+}
+/* Invisible, and only there so the pointer can cross the hairline gap onto the arc. */
+.lb-arc-bridge {
+  stroke: transparent;
+  stroke-width: 14;
+  stroke-dasharray: var(--lb-dash);
+  stroke-dashoffset: var(--lb-hide);
+  pointer-events: stroke;
+  transition: stroke-dashoffset 0.46s cubic-bezier(0.2, 0.8, 0.3, 1.12);
+}
+.lb-arc-cell {
+  stroke: var(--accent);
+  stroke-width: 19.5;
+  stroke-linecap: butt;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease-out;
+}
+.lb-arc-divider {
+  stroke: var(--border);
+  stroke-width: 2;
+  stroke-linecap: butt;
+  opacity: 0;
+  transition: opacity 0.2s ease-out;
+}
+.lb-dock:hover .lb-arc-edge,
+.lb-dock:hover .lb-arc-face,
+.lb-dock:hover .lb-arc-bridge,
+.lb-dock:focus-within .lb-arc-edge,
+.lb-dock:focus-within .lb-arc-face,
+.lb-dock:focus-within .lb-arc-bridge {
+  stroke-dashoffset: 0;
+}
+.lb-dock:hover .lb-arc-divider,
+.lb-dock:focus-within .lb-arc-divider {
+  opacity: 1;
+  transition-delay: 0.26s;
+}
+/* Which cell is lit comes from the component: three zones would need three :has() rules. */
+
+.lb-arc-zone {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.55);
+  /* At rest the cells must not catch clicks meant for the avatar underneath them. */
+  pointer-events: none;
+  transition:
+    opacity 0.16s ease-out,
+    transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1.12),
+    color 0.14s ease-out;
+}
+.lb-dock:hover .lb-arc-zone,
+.lb-dock:focus-within .lb-arc-zone {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition-delay: calc(180ms + var(--lb-i, 0) * 50ms);
+}
+.lb-arc-zone:hover,
+.lb-arc-zone:focus-visible {
+  color: var(--foreground);
+}
+.lb-arc-zone:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 0 0 4px var(--ring);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-arc-edge,
+  .lb-arc-face,
+  .lb-arc-bridge,
+  .lb-arc-zone,
+  .lb-arc-divider {
+    transition: none;
+  }
+}

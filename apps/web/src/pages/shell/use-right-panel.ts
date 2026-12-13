@@ -17,7 +17,6 @@ export function useRightPanel({
   searchParams: URLSearchParams;
   setSearchParams: SetURLSearchParams;
 }) {
-  const [modelFocusRequest, setModelFocusRequest] = useState(0);
   const [panel, setPanelState] = useState<Panel>(null);
   // Sections stay open as tabs even while another one is shown.
   const [openSections, setOpenSections] = useState<PanelSection[]>([]);
@@ -34,7 +33,6 @@ export function useRightPanel({
     pendingPanelRestore.current = null;
     pendingExplicitPanel.current = panelStorageKeyRef.current === null;
     setRestoredPanelKey(panelStorageKeyRef.current);
-    setModelFocusRequest(0);
     if (isPanelSection(next)) {
       setOpenSections((current) => (current.includes(next) ? current : [...current, next]));
     }
@@ -76,8 +74,6 @@ export function useRightPanel({
     closePanelSection,
     setPanelState,
     openPanelInChat,
-    modelFocusRequest,
-    setModelFocusRequest,
     restoredPanelKey,
     setRestoredPanelKey,
     panelStorageKeyRef,

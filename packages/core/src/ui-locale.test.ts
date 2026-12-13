@@ -21,7 +21,12 @@ describe("matchUiLocale", () => {
     expect(matchUiLocale("zh-Hant-HK", ALL)).toBe("zh-TW");
     expect(matchUiLocale("zh_MO", ALL)).toBe("zh-TW");
     expect(matchUiLocale("zh-Hans-TW", ALL)).toBe("zh-CN");
-    expect(matchUiLocale("zh-TW", FEW)).toBe("en");
+  });
+
+  it("serves a Chinese reader from the Chinese catalog the surface does ship", () => {
+    expect(matchUiLocale("zh-TW", FEW)).toBe("zh-CN");
+    expect(matchUiLocale("zh-Hant-MY-u-ca-chinese", FEW)).toBe("zh-CN");
+    expect(matchUiLocale("zh-CN", ["en", "zh-TW"])).toBe("zh-TW");
   });
 
   it.each([
@@ -47,7 +52,6 @@ describe("matchUiLocale", () => {
     expect(matchUiLocale("iw", FEW)).toBe("en");
     expect(matchUiLocale("zh-MY", ["en", "de"])).toBe("en");
     expect(matchUiLocale("zh-SG-u-ca-chinese", ["en", "de"])).toBe("en");
-    expect(matchUiLocale("zh-Hant-MY-u-ca-chinese", FEW)).toBe("en");
     expect(matchUiLocale("sv-SE", ALL)).toBe("en");
     expect(matchUiLocale("", ALL)).toBe("en");
     expect(matchUiLocale(null, ALL)).toBe("en");

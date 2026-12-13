@@ -25,6 +25,7 @@ import { findConversationHistory } from "../conversation-find.js";
 import {
   openLocalMessageFile,
   previewLocalMessageFile,
+  readLocalMessageFile,
   resolveLocalMessageFile,
 } from "../local-message-file.js";
 import { setMessageFeedback } from "../message-feedback.js";
@@ -41,6 +42,7 @@ import {
 } from "../thread-message-pages.js";
 import type { ThreadTarget } from "../thread-target.js";
 import {
+  editThreadTurn,
   markThreadRead,
   markThreadUnreadFrom,
   resolveThreadTarget,
@@ -208,6 +210,22 @@ export function threadsRoutes(ctx: RouterContext) {
           includeArchived: true,
         });
         return previewLocalMessageFile(
+          {
+            prisma: deps.prisma,
+            localHost: deps.env.sandboxProvider === "desktop",
+            resolveDocument: deps.botWorkspace?.resolveDocument
+              ? (reference) => deps.botWorkspace!.resolveDocument!(context.actor, reference)
+              : undefined,
+          },
+          target.threadId,
+          input,
+        );
+      }),
+      fileBytes: authed.threads.fileBytes.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        return readLocalMessageFile(
           {
             prisma: deps.prisma,
             localHost: deps.env.sandboxProvider === "desktop",
@@ -430,6 +448,12 @@ export function threadsRoutes(ctx: RouterContext) {
         if (target.kind !== "bot")
           throw new ORPCError("BAD_REQUEST", { message: "Only a bot conversation can retry a turn." });
         return retryThreadTurn(deps, context.actor, target, input);
+      }),
+      edit: authed.threads.edit.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        if (target.kind !== "bot")
+          throw new ORPCError("BAD_REQUEST", { message: "Only a bot conversation can edit a question." });
+        return editThreadTurn(deps, context.actor, target, input);
       }),
       clear: authed.threads.clear.handler(async ({ context, input }) => {
         if (input.taskSessionId)

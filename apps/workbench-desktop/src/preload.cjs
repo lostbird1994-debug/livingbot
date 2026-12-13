@@ -22,6 +22,10 @@ const bridge = Object.freeze({
     toggleMaximize: () => ipcRenderer.invoke("desktop.window.toggleMaximize"),
     state: () => ipcRenderer.invoke("desktop.window.state"),
   },
+  /** Word, Excel and PowerPoint read in the local editor engine; null when it is not installed. */
+  office: {
+    preview: (file) => ipcRenderer.invoke("desktop.office.preview", file),
+  },
   speech: {
     start: (language, session) => ipcRenderer.invoke("desktop.speech.start", language, session),
     stop: (session) => ipcRenderer.invoke("desktop.speech.stop", session),
@@ -47,6 +51,10 @@ const bridge = Object.freeze({
   system: {
     loginItem: () => ipcRenderer.invoke("desktop.system.loginItem"),
     setLoginItem: (enabled) => ipcRenderer.invoke("desktop.system.setLoginItem", enabled),
+    /** The shell holds the power assertion; the page only reads and sets the preference. */
+    keepAwakeWhileRunning: () => ipcRenderer.invoke("desktop.power.keepAwake"),
+    setKeepAwakeWhileRunning: (enabled) =>
+      ipcRenderer.invoke("desktop.power.setKeepAwake", enabled),
   },
 });
 

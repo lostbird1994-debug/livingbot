@@ -67,6 +67,11 @@ msgstr "{0, plural, one {# space} other {# spaces}}"
 msgid "{0, plural, one {# tool} other {# tools}}"
 msgstr "{0, plural, one {# tool} other {# tools}}"
 
+#. placeholder {0}: gone.length
+#: src/pages/Artifacts.tsx
+msgid "{0, plural, one {Deleted # file} other {Deleted # files}}"
+msgstr "{0, plural, one {Deleted # file} other {Deleted # files}}"
+
 #. placeholder {0}: pinned.length
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "{0, plural, one {Switch # bot to the space default?} other {Switch # bots to the space default?}}"
@@ -167,6 +172,11 @@ msgstr "{0} MB"
 msgid "{0} rollup hours"
 msgstr "{0} rollup hours"
 
+#. placeholder {0}: selection.size
+#: src/pages/Artifacts.tsx
+msgid "{0} selected"
+msgstr "{0} selected"
+
 #. placeholder {0}: parts.amount
 #: src/components/ArtifactFileCard.tsx
 msgid "{0} TB"
@@ -197,6 +207,10 @@ msgstr "{commandVariable} is reserved and cannot be used as a command variable. 
 msgid "{connectedCount, plural, one {# connected} other {# connected}}"
 msgstr "{connectedCount, plural, one {# connected} other {# connected}}"
 
+#: src/pages/Artifacts.tsx
+msgid "{count, plural, one {# file} other {# files}}"
+msgstr "{count, plural, one {# file} other {# files}}"
+
 #: src/pages/shell/message-view.tsx
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
@@ -220,6 +234,10 @@ msgstr "{count} weeks"
 #: src/lib/billing.ts
 msgid "{count} years"
 msgstr "{count} years"
+
+#: src/pages/Artifacts.tsx
+msgid "{count}+ files"
+msgstr "{count}+ files"
 
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
@@ -472,6 +490,7 @@ msgid "Access token (optional)"
 msgstr "Access token (optional)"
 
 #: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/settings-nav.ts
 msgid "Account"
 msgstr "Account"
 
@@ -671,6 +690,7 @@ msgstr "Adjust appearance"
 #: src/pages/Onboarding.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/RoutineSchedule.tsx
+#: src/pages/settings-nav.ts
 msgid "Advanced"
 msgstr "Advanced"
 
@@ -700,6 +720,10 @@ msgstr "All {credit} goes to model usage."
 msgid "All bots"
 msgstr "All bots"
 
+#: src/pages/Artifacts.tsx
+msgid "All categories"
+msgstr "All categories"
+
 #: src/components/integrations/space-availability.tsx
 msgid "All spaces"
 msgstr "All spaces"
@@ -707,10 +731,6 @@ msgstr "All spaces"
 #: src/pages/ActivityList.tsx
 msgid "All statuses"
 msgstr "All statuses"
-
-#: src/pages/Artifacts.tsx
-msgid "All time"
-msgstr "All time"
 
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Allow"
@@ -852,10 +872,11 @@ msgid "API keys"
 msgstr "API keys"
 
 #: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/settings-nav.ts
 msgid "Appearance"
 msgstr "Appearance"
 
-#: src/pages/shell/bot-panel.tsx
+#: src/pages/settings-nav.ts
 msgid "Appearance · this device"
 msgstr "Appearance · this device"
 
@@ -905,6 +926,7 @@ msgstr "Approving…"
 msgid "Apps"
 msgstr "Apps"
 
+#: src/pages/Artifacts.tsx
 #: src/pages/BotContextMenu.tsx
 msgid "Archive"
 msgstr "Archive"
@@ -961,6 +983,10 @@ msgstr "Attach file"
 #: src/pages/shell/chat-shared.ts
 msgid "Attachment"
 msgstr "Attachment"
+
+#: src/pages/Artifacts.tsx
+msgid "Audio"
+msgstr "Audio"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Authentication"
@@ -1052,8 +1078,7 @@ msgstr "Bilibili credentials"
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/NavLinkPage.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/RoutineEditor.tsx
-#: src/pages/shell/agent-import.tsx
+#: src/pages/shell/panel-header.tsx
 msgid "Back"
 msgstr "Back"
 
@@ -1125,6 +1150,7 @@ msgstr "bot"
 #: src/pages/shell/avatar-studio-popover.tsx
 #: src/pages/shell/message-view.tsx
 #: src/pages/shell/pending-message.tsx
+#: src/pages/shell/pending-reply.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Bot"
 msgstr "Bot"
@@ -1159,6 +1185,7 @@ msgid "Bot screen preview"
 msgstr "Bot screen preview"
 
 #: src/pages/settings-nav.ts
+#: src/pages/Shell.tsx
 msgid "Bot settings"
 msgstr "Bot settings"
 
@@ -1216,11 +1243,15 @@ msgstr "Building"
 msgid "Built-in"
 msgstr "Built-in"
 
+#: src/pages/Artifacts.tsx
+msgid "By bot"
+msgstr "By bot"
+
 #: src/pages/shell/composer-usage.tsx
 msgid "Cache hit"
 msgstr "Cache hit"
 
-#: src/pages/shell/composer.tsx
+#: src/pages/Shell.tsx
 msgid "Call"
 msgstr "Call"
 
@@ -1253,6 +1284,11 @@ msgstr "Calling…"
 msgid "Calls"
 msgstr "Calls"
 
+#. placeholder {0}: trashReceipt.recovery
+#: src/pages/Artifacts.tsx
+msgid "Can be recovered to: {0}"
+msgstr "Can be recovered to: {0}"
+
 #: src/App.tsx
 msgid "Can't reach the server."
 msgstr "Can't reach the server."
@@ -1284,6 +1320,7 @@ msgstr "Can't read images"
 #: src/pages/ScratchpadSection.tsx
 #: src/pages/shell/create-bot-dialog.tsx
 #: src/pages/shell/dialogs.tsx
+#: src/pages/shell/message-view.tsx
 #: src/pages/SpaceSettingSection.tsx
 msgid "Cancel"
 msgstr "Cancel"
@@ -1313,9 +1350,17 @@ msgstr "cancelled"
 msgid "Cancelled"
 msgstr "Cancelled"
 
+#: src/pages/settings-nav.ts
+msgid "Capabilities"
+msgstr "Capabilities"
+
 #: src/pages/Artifacts.tsx
 msgid "Card view"
 msgstr "Card view"
+
+#: src/pages/Artifacts.tsx
+msgid "Category"
+msgstr "Category"
 
 #: src/pages/ModelRoleSettings.tsx
 msgid "Change {name}"
@@ -1346,6 +1391,7 @@ msgid "Chart failed to render: {error}"
 msgstr "Chart failed to render: {error}"
 
 #: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/settings-nav.ts
 msgid "Chat"
 msgstr "Chat"
 
@@ -1477,7 +1523,6 @@ msgid "Claude subscription"
 msgstr "Claude subscription"
 
 #: src/components/AskCard.tsx
-#: src/pages/shell/dialogs.tsx
 msgid "Clear"
 msgstr "Clear"
 
@@ -1487,7 +1532,6 @@ msgid "Clear {0}’s conversation?"
 msgstr "Clear {0}’s conversation?"
 
 #: src/pages/BotContextMenu.tsx
-#: src/pages/shell/bot-panel.tsx
 msgid "Clear conversation"
 msgstr "Clear conversation"
 
@@ -1523,7 +1567,7 @@ msgstr "Close chart"
 msgid "Close computer"
 msgstr "Close computer"
 
-#: src/pages/shell/message-cards.tsx
+#: src/components/ImageLightbox.tsx
 msgid "Close image preview"
 msgstr "Close image preview"
 
@@ -1579,6 +1623,7 @@ msgstr "Cloud"
 
 #: src/components/AskCard.tsx
 #: src/components/ConfirmIdentityDialog.tsx
+#: src/pages/Artifacts.tsx
 msgid "Code"
 msgstr "Code"
 
@@ -1823,6 +1868,14 @@ msgstr "Connection test failed."
 msgid "Connection to {0} is still pending. You can close this and check again."
 msgstr "Connection to {0} is still pending. You can close this and check again."
 
+#: src/pages/settings-nav.ts
+msgid "Connections and accounts"
+msgstr "Connections and accounts"
+
+#: src/pages/settings-nav.ts
+msgid "Connections and devices"
+msgstr "Connections and devices"
+
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Connector"
 msgstr "Connector"
@@ -1869,14 +1922,6 @@ msgstr "Continue with {0}"
 msgid "Conversation"
 msgstr "Conversation"
 
-#: src/pages/shell/bot-panel.tsx
-msgid "Conversation data"
-msgstr "Conversation data"
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Conversation ID copied"
-msgstr "Conversation ID copied"
-
 #: src/pages/shell/composer-usage.tsx
 msgid "Conversation usage"
 msgstr "Conversation usage"
@@ -1899,8 +1944,25 @@ msgstr "Conversations"
 msgid "Copied"
 msgstr "Copied"
 
+#: src/pages/Artifacts.tsx
+msgid "Copied the contents"
+msgstr "Copied the contents"
+
+#: src/pages/Artifacts.tsx
+msgid "Copied the image"
+msgstr "Copied the image"
+
+#: src/pages/Artifacts.tsx
+msgid "Copied the path"
+msgstr "Copied the path"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Copied this conversation"
+msgstr "Copied this conversation"
+
 #: src/components/InviteDialog.tsx
 #: src/components/VaultSettings.tsx
+#: src/pages/Artifacts.tsx
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/shell/message-hover-actions.tsx
@@ -1915,10 +1977,6 @@ msgstr "Copy .env example"
 msgid "Copy code"
 msgstr "Copy code"
 
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Copy conversation ID"
-msgstr "Copy conversation ID"
-
 #: src/components/markdown-copy.tsx
 msgid "Copy diagram source"
 msgstr "Copy diagram source"
@@ -1926,6 +1984,10 @@ msgstr "Copy diagram source"
 #: src/pages/shell/message-hover-actions.tsx
 msgid "Copy failed"
 msgstr "Copy failed"
+
+#: src/pages/Artifacts.tsx
+msgid "Copy path"
+msgstr "Copy path"
 
 #: src/pages/shell/agent-import.tsx
 msgid "Copy prompt"
@@ -2196,6 +2258,10 @@ msgstr "Could not load memory organization settings"
 msgid "Could not load model settings"
 msgstr "Could not load model settings"
 
+#: src/pages/Artifacts.tsx
+msgid "Could not load more artifacts."
+msgstr "Could not load more artifacts."
+
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Could not load organization diary"
 msgstr "Could not load organization diary"
@@ -2217,10 +2283,6 @@ msgstr "Could not load skill"
 #: src/pages/ScratchpadSection.tsx
 msgid "Could not load tasks"
 msgstr "Could not load tasks"
-
-#: src/pages/Artifacts.tsx
-msgid "Could not load this artifact."
-msgstr "Could not load this artifact."
 
 #: src/pages/PeerMessagesOverlay.tsx
 msgid "Could not load this chat."
@@ -2251,6 +2313,10 @@ msgstr "Could not log out. Try again."
 msgid "Could not open billing"
 msgstr "Could not open billing"
 
+#: src/pages/Artifacts.tsx
+msgid "Could not open the folder."
+msgstr "Could not open the folder."
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Could not play a test clip"
 msgstr "Could not play a test clip"
@@ -2276,6 +2342,10 @@ msgstr "Could not reach the server"
 #: src/pages/shell/agent-import.tsx
 msgid "Could not read these files"
 msgstr "Could not read these files"
+
+#: src/pages/Artifacts.tsx
+msgid "Could not read this file."
+msgstr "Could not read this file."
 
 #: src/pages/PluginSubmissionsPanel.tsx
 msgid "Could not reject plugin"
@@ -2572,6 +2642,7 @@ msgid "Create your LivingBot"
 msgstr "Create your LivingBot"
 
 #: src/components/AskCard.tsx
+#: src/pages/Artifacts.tsx
 msgid "Created"
 msgstr "Created"
 
@@ -2642,6 +2713,7 @@ msgstr "Customer support"
 msgid "Customize"
 msgstr "Customize"
 
+#: src/pages/Shell.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Customize bot avatar"
 msgstr "Customize bot avatar"
@@ -2678,6 +2750,10 @@ msgstr "Dark"
 #: src/pages/PluginsOverlay.tsx
 msgid "Data"
 msgstr "Data"
+
+#: src/pages/settings-nav.ts
+msgid "Data and import"
+msgstr "Data and import"
 
 #: src/lib/billing.ts
 #: src/lib/cron.ts
@@ -2747,6 +2823,11 @@ msgstr "Delete"
 msgid "Delete \"{0}\"?"
 msgstr "Delete \"{0}\"?"
 
+#. placeholder {0}: selectedArtifacts.length
+#: src/pages/Artifacts.tsx
+msgid "Delete {0, plural, one {# selected file} other {# selected files}}?"
+msgstr "Delete {0, plural, one {# selected file} other {# selected files}}?"
+
 #. placeholder {0}: artifact.name
 #. placeholder {0}: bot.name
 #. placeholder {0}: group.name
@@ -2775,6 +2856,10 @@ msgstr "Delete group"
 msgid "Delete memories too"
 msgstr "Delete memories too"
 
+#: src/pages/shell/dialogs.tsx
+msgid "Delete permanently"
+msgstr "Delete permanently"
+
 #: src/pages/shell/sidebar-roster.tsx
 msgid "Delete section"
 msgstr "Delete section"
@@ -2790,6 +2875,10 @@ msgstr "Delete this workspace's credentials?"
 #: src/pages/shell/message-view.tsx
 msgid "deleted"
 msgstr "deleted"
+
+#: src/pages/shell/dialogs.tsx
+msgid "Deleting erases every message from the server and stops running work. It cannot be undone. Memory, routines, files and task history stay."
+msgstr "Deleting erases every message from the server and stops running work. It cannot be undone. Memory, routines, files and task history stay."
 
 #: src/components/PasskeySettings.tsx
 #: src/pages/Artifacts.tsx
@@ -2813,6 +2902,10 @@ msgstr "Deny"
 #: src/pages/shell/agent-import.tsx
 msgid "Description"
 msgstr "Description"
+
+#: src/pages/Artifacts.tsx
+msgid "Deselect all"
+msgstr "Deselect all"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Design"
@@ -2855,10 +2948,6 @@ msgstr "Dictation failed."
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Dim"
 msgstr "Dim"
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Disable a tool"
-msgstr "Disable a tool"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Disabled"
@@ -2935,6 +3024,10 @@ msgstr "Docker limits access to your computer for added security. Using {hostLab
 msgid "Docs"
 msgstr "Docs"
 
+#: src/pages/Artifacts.tsx
+msgid "Document"
+msgstr "Document"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "Document changed. Reopen to edit the latest version."
@@ -2958,7 +3051,6 @@ msgid "Downgrade at renewal"
 msgstr "Downgrade at renewal"
 
 #: src/components/markdown-copy.tsx
-#: src/pages/Artifacts.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/shell/document-panel.tsx
 msgid "Download"
@@ -2985,6 +3077,10 @@ msgstr "Download image"
 msgid "Downloading…"
 msgstr "Downloading…"
 
+#: src/pages/shell/sidebar-roster.tsx
+msgid "Draft"
+msgstr "Draft"
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Draft skill"
 msgstr "Draft skill"
@@ -3004,6 +3100,7 @@ msgstr "Each name can be used once."
 #: src/components/AskCard.tsx
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/McpServersOverlay.tsx
+#: src/pages/shell/message-hover-actions.tsx
 msgid "Edit"
 msgstr "Edit"
 
@@ -3014,6 +3111,10 @@ msgstr "Edit first"
 #: src/pages/KnowledgeSection.tsx
 msgid "Edit full document"
 msgstr "Edit full document"
+
+#: src/pages/shell/message-view.tsx
+msgid "Edit message"
+msgstr "Edit message"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Edit name"
@@ -3035,6 +3136,10 @@ msgstr "Editing a file"
 msgid "Editing files"
 msgstr "Editing files"
 
+#: src/pages/shell/message-view.tsx
+msgid "Editing restarts the conversation here. Later messages and files are removed."
+msgstr "Editing restarts the conversation here. Later messages and files are removed."
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "Edits affect your bots using this document in this workspace."
 msgstr "Edits affect your bots using this document in this workspace."
@@ -3055,11 +3160,6 @@ msgstr "Email me a code"
 #: src/lib/user-error.ts
 msgid "Email verification required"
 msgstr "Email verification required"
-
-#. placeholder {0}: humanizeTool(toolName)
-#: src/pages/shell/bot-panel.tsx
-msgid "Enable {0}"
-msgstr "Enable {0}"
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Enable automatic organization"
@@ -3222,7 +3322,6 @@ msgid "expired"
 msgstr "expired"
 
 #: src/components/AccountDataSettings.tsx
-#: src/pages/shell/bot-panel.tsx
 msgid "Export"
 msgstr "Export"
 
@@ -3288,6 +3387,7 @@ msgstr "Fields that mark a change"
 msgid "Fields to compare, e.g. id, modifiedTime (optional)"
 msgstr "Fields to compare, e.g. id, modifiedTime (optional)"
 
+#: src/pages/Artifacts.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "File"
@@ -3305,11 +3405,6 @@ msgstr "Files or folders, one per line"
 msgid "Filter bots"
 msgstr "Filter bots"
 
-#: src/pages/Artifacts.tsx
-msgid "Filter by date"
-msgstr "Filter by date"
-
-#: src/pages/Artifacts.tsx
 #: src/pages/shell/shell-sidebar.tsx
 msgid "Filters"
 msgstr "Filters"
@@ -3418,6 +3513,10 @@ msgstr "Fullscreen"
 msgid "Gateway ID"
 msgstr "Gateway ID"
 
+#: src/pages/settings-nav.ts
+msgid "General"
+msgstr "General"
+
 #: src/components/InviteDialog.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "Get a free month for each friend who starts a trial."
@@ -3521,6 +3620,10 @@ msgstr "Hidden"
 msgid "Hide"
 msgstr "Hide"
 
+#: src/pages/shell/dialogs.tsx
+msgid "Hide from view"
+msgstr "Hide from view"
+
 #: src/pages/ScratchpadSection.tsx
 msgid "Hide new to-do"
 msgstr "Hide new to-do"
@@ -3540,6 +3643,10 @@ msgstr "Hide transcript"
 #: src/pages/KnowledgeSection.tsx
 msgid "Hide versions"
 msgstr "Hide versions"
+
+#: src/pages/shell/dialogs.tsx
+msgid "Hiding only starts this device’s view empty: every message stays on the server, the bot still knows them, and other devices are unaffected."
+msgstr "Hiding only starts this device’s view empty: every message stays on the server, the bot still knows them, and other devices are unaffected."
 
 #: src/lib/ticket-priority.ts
 #: src/pages/model-settings/compatible-model-fields.tsx
@@ -3602,6 +3709,7 @@ msgid "Icon set"
 msgstr "Icon set"
 
 #: src/pages/BotRoleCardEditor.tsx
+#: src/pages/settings-nav.ts
 msgid "Identity"
 msgstr "Identity"
 
@@ -3612,6 +3720,10 @@ msgstr "If you heard that, voice is ready."
 #: src/pages/ExternalConversationSettings.tsx
 msgid "Ignore"
 msgstr "Ignore"
+
+#: src/pages/Artifacts.tsx
+msgid "Image"
+msgstr "Image"
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -3792,10 +3904,6 @@ msgstr "Invite link"
 msgid "Isolated"
 msgstr "Isolated"
 
-#: src/pages/Artifacts.tsx
-msgid "Isolated preview — no access to your account"
-msgstr "Isolated preview — no access to your account"
-
 #: src/pages/shell/shell-dialogs.tsx
 msgid "Its bots and groups are kept and leave the section."
 msgstr "Its bots and groups are kept and leave the section."
@@ -3832,6 +3940,10 @@ msgstr "Keep tool results whole"
 msgid "key"
 msgstr "key"
 
+#: src/pages/settings-nav.ts
+msgid "Keyboard shortcuts"
+msgstr "Keyboard shortcuts"
+
 #: src/components/LoginFields.tsx
 msgid "Label"
 msgstr "Label"
@@ -3839,6 +3951,10 @@ msgstr "Label"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Language"
 msgstr "Language"
+
+#: src/pages/settings-nav.ts
+msgid "Language and region"
+msgstr "Language and region"
 
 #. placeholder {0}: new Date(state.checkedAt).toLocaleString()
 #: src/pages/RoutineEditor.tsx
@@ -3949,10 +4065,6 @@ msgstr "LivingBot credits"
 msgid "Load earlier messages"
 msgstr "Load earlier messages"
 
-#: src/pages/Artifacts.tsx
-msgid "Load more"
-msgstr "Load more"
-
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/RoutineRunHistory.tsx
 msgid "Load older runs"
@@ -4007,6 +4119,7 @@ msgstr "Loading voice providers…"
 
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/integrations/skills-dialog.tsx
+#: src/components/OfficeDocument.tsx
 #: src/components/PageLoading.tsx
 #: src/pages/AdminAccessPage.tsx
 #: src/pages/Artifacts.tsx
@@ -4096,10 +4209,6 @@ msgstr "Manual setup required"
 msgid "Mark as Read"
 msgstr "Mark as Read"
 
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Mark as unread"
-msgstr "Mark as unread"
-
 #: src/pages/BotContextMenu.tsx
 msgid "Mark as Unread"
 msgstr "Mark as Unread"
@@ -4121,10 +4230,6 @@ msgstr "Max"
 #: src/lib/model-catalog.ts
 msgid "Max"
 msgstr "Max"
-
-#: src/pages/Artifacts.tsx
-msgid "Maximize"
-msgstr "Maximize"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
@@ -4334,10 +4439,6 @@ msgstr "Model \"{modelId}\" was not listed."
 msgid "Model and thinking"
 msgstr "Model and thinking"
 
-#: src/pages/shell/bot-panel.tsx
-msgid "Model connections"
-msgstr "Model connections"
-
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
 msgid "Model id"
@@ -4418,6 +4519,11 @@ msgstr "Move to"
 #: src/pages/ModelRoleSettings.tsx
 msgid "Move up"
 msgstr "Move up"
+
+#. placeholder {0}: trashReceipt.original
+#: src/pages/Artifacts.tsx
+msgid "Moved to the Trash: {0}"
+msgstr "Moved to the Trash: {0}"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Moving files"
@@ -4602,10 +4708,6 @@ msgstr "No longer active"
 msgid "No managed app catalog is configured on this deployment."
 msgstr "No managed app catalog is configured on this deployment."
 
-#: src/pages/Artifacts.tsx
-msgid "No matching artifacts on this page."
-msgstr "No matching artifacts on this page."
-
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
 #: src/pages/model-settings/role-model-picker.tsx
@@ -4653,6 +4755,7 @@ msgstr "No OpenClaw, Hermes or agent document found."
 msgid "No organization runs yet"
 msgstr "No organization runs yet"
 
+#: src/components/ArtifactFileCard.tsx
 #: src/pages/shell/document-panel.tsx
 msgid "No preview for this file type. Download it to open it in another app."
 msgstr "No preview for this file type. Download it to open it in another app."
@@ -4845,6 +4948,10 @@ msgstr "One-time"
 msgid "One-time purchase. Credits do not expire."
 msgstr "One-time purchase. Credits do not expire."
 
+#: src/pages/Artifacts.tsx
+msgid "Only a file on this Mac can show its folder."
+msgstr "Only a file on this Mac can show its folder."
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Only this bot's chat shows the picture. It stays on this device."
 msgstr "Only this bot's chat shows the picture. It stays on this device."
@@ -4894,10 +5001,6 @@ msgstr "Open external link?"
 #: src/components/LocalMessageFileLink.tsx
 msgid "Open folder"
 msgstr "Open folder"
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Open in Bot settings"
-msgstr "Open in Bot settings"
 
 #: src/pages/shell/computer-panel.tsx
 msgid "Open in full window"
@@ -4968,7 +5071,9 @@ msgstr "Original"
 msgid "Original message unavailable"
 msgstr "Original message unavailable"
 
+#: src/pages/Artifacts.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/settings-nav.ts
 msgid "Other"
 msgstr "Other"
 
@@ -5091,10 +5196,6 @@ msgstr "Pending"
 msgid "Permissions"
 msgstr "Permissions"
 
-#: src/pages/shell/bot-panel.tsx
-msgid "Permissions and collaboration"
-msgstr "Permissions and collaboration"
-
 #: src/pages/shell/agent-import.tsx
 msgid "Persona"
 msgstr "Persona"
@@ -5187,8 +5288,13 @@ msgid "POST to"
 msgstr "POST to"
 
 #: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/settings-nav.ts
 msgid "Preferences"
 msgstr "Preferences"
+
+#: src/pages/Artifacts.tsx
+msgid "Presentation"
+msgstr "Presentation"
 
 #: src/components/integrations/skills-dialog.tsx
 #: src/pages/KnowledgeSection.tsx
@@ -5196,18 +5302,16 @@ msgstr "Preferences"
 msgid "Preview"
 msgstr "Preview"
 
+#. placeholder {0}: attachment.file.name
 #. placeholder {0}: props.name
 #: src/components/ArtifactFileCard.tsx
+#: src/pages/shell/composer.tsx
 msgid "Preview {0}"
 msgstr "Preview {0}"
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "Preview for the current private-chat settings"
 msgstr "Preview for the current private-chat settings"
-
-#: src/pages/Artifacts.tsx
-msgid "Preview isn't available for this file type — download it to view it."
-msgstr "Preview isn't available for this file type — download it to view it."
 
 #: src/pages/Board.tsx
 msgid "Priority"
@@ -5220,6 +5324,10 @@ msgstr "Private"
 #: src/pages/shell/bot-picker.tsx
 msgid "Private workspace with its own bots and groups."
 msgstr "Private workspace with its own bots and groups."
+
+#: src/pages/shell/composer.tsx
+msgid "Processing"
+msgstr "Processing"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Productivity"
@@ -5938,6 +6046,7 @@ msgstr "Scopes (optional)"
 msgid "Screen not connected"
 msgstr "Screen not connected"
 
+#: src/pages/Artifacts.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
 #: src/pages/model-settings/providers-section.tsx
@@ -5957,8 +6066,8 @@ msgid "Search apps"
 msgstr "Search apps"
 
 #: src/pages/Artifacts.tsx
-msgid "Search artifacts…"
-msgstr "Search artifacts…"
+msgid "Search artifacts"
+msgstr "Search artifacts"
 
 #: src/pages/shell/command-palette.tsx
 msgid "Search bots, actions, and settings"
@@ -6018,6 +6127,7 @@ msgid "Secondary text"
 msgstr "Secondary text"
 
 #: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/settings-nav.ts
 msgid "Security"
 msgstr "Security"
 
@@ -6025,15 +6135,25 @@ msgstr "Security"
 msgid "Security & Ops"
 msgstr "Security & Ops"
 
+#. placeholder {0}: artifact.name
+#: src/pages/Artifacts.tsx
+msgid "Select {0}"
+msgstr "Select {0}"
+
 #: src/pages/shell/chat-header.tsx
 msgid "Select a bot"
 msgstr "Select a bot"
+
+#: src/pages/Artifacts.tsx
+msgid "Select all"
+msgstr "Select all"
 
 #: src/pages/memory-providers/ConnectionModeFields.tsx
 msgid "Self-hosted"
 msgstr "Self-hosted"
 
 #: src/pages/shell/composer.tsx
+#: src/pages/shell/message-view.tsx
 msgid "Send"
 msgstr "Send"
 
@@ -6163,6 +6283,10 @@ msgstr "Shared by your bots in this workspace. Summaries load automatically; oth
 msgid "Shared memory organizer"
 msgstr "Shared memory organizer"
 
+#: src/pages/settings-nav.ts
+msgid "Shared rules"
+msgstr "Shared rules"
+
 #: src/components/VaultSettings.tsx
 msgid "Show"
 msgstr "Show"
@@ -6170,6 +6294,10 @@ msgstr "Show"
 #: src/pages/GroupPanel.tsx
 msgid "Show all"
 msgstr "Show all"
+
+#: src/pages/shell/chat-header.tsx
+msgid "Show all messages"
+msgstr "Show all messages"
 
 #: src/pages/shell/sidebar-header.tsx
 msgid "Show bots"
@@ -6179,13 +6307,13 @@ msgstr "Show bots"
 msgid "Show in Finder"
 msgstr "Show in Finder"
 
+#: src/pages/Artifacts.tsx
+msgid "Show in folder"
+msgstr "Show in folder"
+
 #: src/pages/ScratchpadSection.tsx
 msgid "Show less"
 msgstr "Show less"
-
-#: src/pages/Artifacts.tsx
-msgid "Show list"
-msgstr "Show list"
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -6271,13 +6399,13 @@ msgstr "Sign up"
 msgid "Sign-in cancelled. Try again."
 msgstr "Sign-in cancelled. Try again."
 
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Single-file app copied"
-msgstr "Single-file app copied"
-
 #: src/components/VaultSettings.tsx
 msgid "Site"
 msgstr "Site"
+
+#: src/pages/Artifacts.tsx
+msgid "Size"
+msgstr "Size"
 
 #. placeholder {0}: skill.name
 #: src/pages/shell/composer.tsx
@@ -6328,6 +6456,10 @@ msgstr "Slack not enabled"
 #: src/components/composer/HoldToTalk.tsx
 msgid "Slide up to lock"
 msgstr "Slide up to lock"
+
+#: src/pages/Artifacts.tsx
+msgid "Some files could not be deleted. Try again."
+msgstr "Some files could not be deleted. Try again."
 
 #: src/components/integrations/skills-dialog.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -6387,6 +6519,10 @@ msgstr "Speaking"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Speech model"
 msgstr "Speech model"
+
+#: src/pages/Artifacts.tsx
+msgid "Spreadsheet"
+msgstr "Spreadsheet"
 
 #: src/components/AccountAccess.tsx
 msgid "SSO"
@@ -6525,6 +6661,7 @@ msgstr "Switching…"
 
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/settings-nav.ts
 #: src/pages/Shell.tsx
 msgid "System"
 msgstr "System"
@@ -6586,6 +6723,10 @@ msgstr "Testing"
 msgid "Testing…"
 msgstr "Testing…"
 
+#: src/pages/Artifacts.tsx
+msgid "Text"
+msgstr "Text"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "That image is too large"
 msgstr "That image is too large"
@@ -6601,6 +6742,10 @@ msgstr "The browser keeps dropping the microphone. Start dictation again to retr
 #: src/lib/model-connection-preflight.ts
 msgid "The connection timed out."
 msgstr "The connection timed out."
+
+#: src/pages/Artifacts.tsx
+msgid "The file goes to the macOS Trash and can be recovered."
+msgstr "The file goes to the macOS Trash and can be recovered."
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -6757,6 +6902,14 @@ msgstr "This deletes all {0} versions of this artifact. This can't be undone."
 msgid "This directory is loaded automatically; the listed documents are not loaded in full."
 msgstr "This directory is loaded automatically; the listed documents are not loaded in full."
 
+#: src/pages/Artifacts.tsx
+msgid "This file can't be copied."
+msgstr "This file can't be copied."
+
+#: src/pages/Artifacts.tsx
+msgid "This file has no path on this Mac."
+msgstr "This file has no path on this Mac."
+
 #: src/components/ArtifactFileCard.tsx
 #: src/components/MarkdownDocumentView.tsx
 msgid "This file is not valid UTF-8 text."
@@ -6765,6 +6918,10 @@ msgstr "This file is not valid UTF-8 text."
 #: src/lib/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
 msgstr "This import was already used. Choose the files again."
+
+#: src/pages/Artifacts.tsx
+msgid "This kind of file can't go on the clipboard. Copied its path instead."
+msgstr "This kind of file can't go on the clipboard. Copied its path instead."
 
 #: src/pages/HostComputerPrompt.tsx
 msgid "this Mac"
@@ -6784,17 +6941,9 @@ msgstr "This model cannot read images. Choose a model that supports images."
 msgid "This model's context window is too small. Choose another model."
 msgstr "This model's context window is too small. Choose another model."
 
-#: src/pages/Artifacts.tsx
-msgid "This month"
-msgstr "This month"
-
 #: src/components/AccountAccess.tsx
 msgid "This permanently deletes your account and data."
 msgstr "This permanently deletes your account and data."
-
-#: src/pages/shell/dialogs.tsx
-msgid "This permanently removes every message and stops current work. The chat remains available."
-msgstr "This permanently removes every message and stops current work. The chat remains available."
 
 #: src/lib/model-connection-preflight.ts
 msgid "This provider cannot be tested without saving."
@@ -6836,10 +6985,6 @@ msgstr "This subscription sign-in is not available in LivingBot yet. Use a deplo
 #: src/components/markdown-copy.tsx
 msgid "This visual could not render."
 msgstr "This visual could not render."
-
-#: src/pages/Artifacts.tsx
-msgid "This week"
-msgstr "This week"
 
 #: src/pages/SpaceSettingSection.tsx
 msgid "This workspace keeps its own copy; the global one is untouched."
@@ -6890,7 +7035,6 @@ msgstr "To-do list"
 msgid "To:"
 msgstr "To:"
 
-#: src/pages/Artifacts.tsx
 #: src/pages/shell/chat-context.tsx
 msgid "Today"
 msgstr "Today"
@@ -6916,9 +7060,12 @@ msgid "Tool name"
 msgstr "Tool name"
 
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/shell/bot-panel.tsx
 msgid "Tools"
 msgstr "Tools"
+
+#: src/pages/settings-nav.ts
+msgid "Tools and connections"
+msgstr "Tools and connections"
 
 #: src/pages/settings-nav.ts
 msgid "Tools and permissions"
@@ -6966,6 +7113,7 @@ msgid "Trusted sites"
 msgstr "Trusted sites"
 
 #: src/pages/ActivityList.tsx
+#: src/pages/Artifacts.tsx
 #: src/pages/Onboarding.tsx
 msgid "Try again"
 msgstr "Try again"
@@ -7168,6 +7316,11 @@ msgstr "Use up to 512 letters, digits, _ or -."
 msgid "Used"
 msgstr "Used"
 
+#. placeholder {0}: formatFileSize(usedBytes)
+#: src/pages/Artifacts.tsx
+msgid "Used {0}"
+msgstr "Used {0}"
+
 #: src/pages/BotRoleCardEditor.tsx
 msgid "User identity"
 msgstr "User identity"
@@ -7225,13 +7378,17 @@ msgstr "Verify and add"
 msgid "Verifying…"
 msgstr "Verifying…"
 
-#: src/pages/Artifacts.tsx
+#: src/pages/shell/document-panel.tsx
 msgid "Version"
 msgstr "Version"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Versions"
 msgstr "Versions"
+
+#: src/pages/Artifacts.tsx
+msgid "Video"
+msgstr "Video"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "View all"
@@ -7263,13 +7420,16 @@ msgid "Voice"
 msgstr "Voice"
 
 #: src/pages/settings-nav.ts
-#: src/pages/shell/bot-panel.tsx
 msgid "Voice and notifications"
 msgstr "Voice and notifications"
 
 #: src/components/composer/DictationInput.tsx
 msgid "Voice input"
 msgstr "Voice input"
+
+#: src/pages/settings-nav.ts
+msgid "Voice preferences"
+msgstr "Voice preferences"
 
 #: src/lib/tts.ts
 msgid "Voice request timed out."
@@ -7416,7 +7576,7 @@ msgstr "Working instructions"
 #: src/components/ToolActivityDisclosure.tsx
 #: src/lib/roster-status.ts
 #: src/pages/Auth.tsx
-#: src/pages/shell/transcript.tsx
+#: src/pages/shell/pending-reply.tsx
 msgid "Working…"
 msgstr "Working…"
 
@@ -7425,6 +7585,7 @@ msgid "Works with your ChatGPT or Claude plan."
 msgstr "Works with your ChatGPT or Claude plan."
 
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
+#: src/pages/settings-nav.ts
 #: src/pages/SettingsOverlay.tsx
 msgid "Workspace"
 msgstr "Workspace"

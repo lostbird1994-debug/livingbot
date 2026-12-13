@@ -31,6 +31,11 @@ function stubLocaleStorage() {
   return store;
 }
 
+type Messages = Record<string, string>;
+
+const SETTINGS: Messages = { Settings: "Settings" };
+const SETTINGS_ZH: Messages = { Settings: "设置" };
+
 describe("activateUiLocale", () => {
   beforeEach(() => {
     setCatalogLoadersForTests(null);
@@ -41,25 +46,13 @@ describe("activateUiLocale", () => {
 
   it("falls back to English when the preferred catalog fails to load", async () => {
     setCatalogLoadersForTests({
-      en: async () => ({ messages: { Settings: "Settings" } }),
-      de: async () => {
-        throw new Error("de catalog missing");
+      en: async () => ({ messages: SETTINGS }),
+      "zh-CN": async () => {
+        throw new Error("zh-CN catalog missing");
       },
-      ko: async () => ({ messages: { Settings: "설정" } }),
-      tr: async () => ({ messages: { Settings: "Ayarlar" } }),
-      hi: async () => ({ messages: { Settings: "सेटिंग्स" } }),
-      "pt-BR": async () => ({ messages: { Settings: "Configurações" } }),
-      "zh-CN": async () => ({ messages: { Settings: "设置" } }),
-      "zh-TW": async () => ({ messages: { Settings: "設定" } }),
-      es: async () => ({ messages: { Settings: "Configuración" } }),
-      ru: async () => ({ messages: { Settings: "Настройки" } }),
-      fr: async () => ({ messages: { Settings: "Paramètres" } }),
-      he: async () => ({ messages: { Settings: "הגדרות" } }),
-      nl: async () => ({ messages: { Settings: "Instellingen" } }),
-      ja: async () => ({ messages: { Settings: "設定" } }),
     });
 
-    const locale = await activateUiLocale("de");
+    const locale = await activateUiLocale("zh-CN");
     expect(locale).toBe("en");
     expect(getActiveUiLocale()).toBe("en");
     expect(i18n.locale).toBe("en");
@@ -71,116 +64,56 @@ describe("activateUiLocale", () => {
       en: async () => {
         throw new Error("en missing");
       },
-      de: async () => {
-        throw new Error("de missing");
-      },
-      ko: async () => {
-        throw new Error("ko missing");
-      },
-      tr: async () => {
-        throw new Error("tr missing");
-      },
-      hi: async () => {
-        throw new Error("hi missing");
-      },
-      "pt-BR": async () => {
-        throw new Error("pt-BR missing");
-      },
-      "zh-TW": async () => {
-        throw new Error("zh-TW missing");
-      },
       "zh-CN": async () => {
         throw new Error("zh-CN missing");
       },
-      es: async () => {
-        throw new Error("es missing");
-      },
-      ru: async () => {
-        throw new Error("ru missing");
-      },
-      fr: async () => {
-        throw new Error("fr missing");
-      },
-      he: async () => {
-        throw new Error("he missing");
-      },
-      nl: async () => {
-        throw new Error("nl missing");
-      },
-      ja: async () => {
-        throw new Error("ja missing");
-      },
     });
 
-    const locale = await activateUiLocale("ko");
+    const locale = await activateUiLocale("zh-CN");
     expect(locale).toBe("en");
     expect(i18n.locale).toBe("en");
   });
 
   it("lets the latest locale selection win under concurrency", async () => {
-    let resolveDe!: (value: { messages: Record<string, string> }) => void;
-    const dePromise = new Promise<{ messages: Record<string, string> }>((resolve) => {
-      resolveDe = resolve;
+    let resolveChinese!: (value: { messages: Messages }) => void;
+    const chinesePromise = new Promise<{ messages: Messages }>((resolve) => {
+      resolveChinese = resolve;
     });
 
     setCatalogLoadersForTests({
-      en: async () => ({ messages: { Settings: "Settings" } }),
-      de: async () => dePromise,
-      ko: async () => ({ messages: { Settings: "설정" } }),
-      tr: async () => ({ messages: { Settings: "Ayarlar" } }),
-      hi: async () => ({ messages: { Settings: "सेटिंग्स" } }),
-      "pt-BR": async () => ({ messages: { Settings: "Configurações" } }),
-      "zh-CN": async () => ({ messages: { Settings: "设置" } }),
-      "zh-TW": async () => ({ messages: { Settings: "設定" } }),
-      es: async () => ({ messages: { Settings: "Configuración" } }),
-      ru: async () => ({ messages: { Settings: "Настройки" } }),
-      fr: async () => ({ messages: { Settings: "Paramètres" } }),
-      he: async () => ({ messages: { Settings: "הגדרות" } }),
-      nl: async () => ({ messages: { Settings: "Instellingen" } }),
-      ja: async () => ({ messages: { Settings: "設定" } }),
+      en: async () => ({ messages: SETTINGS }),
+      "zh-CN": async () => chinesePromise,
     });
 
-    const first = activateUiLocale("de");
-    const second = activateUiLocale("ko");
-    resolveDe({ messages: { Settings: "Einstellungen" } });
+    const first = activateUiLocale("zh-CN");
+    const second = activateUiLocale("en");
+    resolveChinese({ messages: SETTINGS_ZH });
 
-    await expect(first).resolves.toBe("ko");
-    await expect(second).resolves.toBe("ko");
-    expect(getActiveUiLocale()).toBe("ko");
-    expect(i18n._({ id: "Settings", message: "Settings" })).toBe("설정");
+    await expect(first).resolves.toBe("en");
+    await expect(second).resolves.toBe("en");
+    expect(getActiveUiLocale()).toBe("en");
+    expect(i18n._({ id: "Settings", message: "Settings" })).toBe("Settings");
   });
 
   it("cancels a pending activation when re-selecting the already-active locale", async () => {
-    let resolveDe!: (value: { messages: Record<string, string> }) => void;
-    const dePromise = new Promise<{ messages: Record<string, string> }>((resolve) => {
-      resolveDe = resolve;
+    let resolveChinese!: (value: { messages: Messages }) => void;
+    const chinesePromise = new Promise<{ messages: Messages }>((resolve) => {
+      resolveChinese = resolve;
     });
 
     setCatalogLoadersForTests({
-      en: async () => ({ messages: { Settings: "Settings" } }),
-      de: async () => dePromise,
-      ko: async () => ({ messages: { Settings: "설정" } }),
-      tr: async () => ({ messages: { Settings: "Ayarlar" } }),
-      hi: async () => ({ messages: { Settings: "सेटिंग्स" } }),
-      "pt-BR": async () => ({ messages: { Settings: "Configurações" } }),
-      "zh-CN": async () => ({ messages: { Settings: "设置" } }),
-      "zh-TW": async () => ({ messages: { Settings: "設定" } }),
-      es: async () => ({ messages: { Settings: "Configuración" } }),
-      ru: async () => ({ messages: { Settings: "Настройки" } }),
-      fr: async () => ({ messages: { Settings: "Paramètres" } }),
-      he: async () => ({ messages: { Settings: "הגדרות" } }),
-      nl: async () => ({ messages: { Settings: "Instellingen" } }),
-      ja: async () => ({ messages: { Settings: "設定" } }),
+      en: async () => ({ messages: SETTINGS }),
+      "zh-CN": async () => chinesePromise,
     });
 
     await activateUiLocale("en");
     expect(getActiveUiLocale()).toBe("en");
 
-    const pendingDe = activateUiLocale("de");
+    const pendingChinese = activateUiLocale("zh-CN");
     const backToEn = activateUiLocale("en");
-    resolveDe({ messages: { Settings: "Einstellungen" } });
+    resolveChinese({ messages: SETTINGS_ZH });
 
-    await expect(pendingDe).resolves.toBe("en");
+    await expect(pendingChinese).resolves.toBe("en");
     await expect(backToEn).resolves.toBe("en");
     expect(getActiveUiLocale()).toBe("en");
     expect(i18n.locale).toBe("en");
@@ -189,37 +122,25 @@ describe("activateUiLocale", () => {
 
   it("does not let a stale setUiLocale fallback overwrite the latest stored locale", async () => {
     const store = stubLocaleStorage();
-    let resolveDe!: (value: { messages: Record<string, string> }) => void;
-    const dePromise = new Promise<{ messages: Record<string, string> }>((resolve) => {
-      resolveDe = resolve;
+    let resolveEnglish!: (value: { messages: Messages }) => void;
+    const englishPromise = new Promise<{ messages: Messages }>((resolve) => {
+      resolveEnglish = resolve;
     });
 
     setCatalogLoadersForTests({
-      en: async () => ({ messages: { Settings: "Settings" } }),
-      de: async () => dePromise,
-      ko: async () => ({ messages: { Settings: "설정" } }),
-      tr: async () => ({ messages: { Settings: "Ayarlar" } }),
-      hi: async () => ({ messages: { Settings: "सेटिंग्स" } }),
-      "pt-BR": async () => ({ messages: { Settings: "Configurações" } }),
-      "zh-CN": async () => ({ messages: { Settings: "设置" } }),
-      "zh-TW": async () => ({ messages: { Settings: "設定" } }),
-      es: async () => ({ messages: { Settings: "Configuración" } }),
-      ru: async () => ({ messages: { Settings: "Настройки" } }),
-      fr: async () => ({ messages: { Settings: "Paramètres" } }),
-      he: async () => ({ messages: { Settings: "הגדרות" } }),
-      nl: async () => ({ messages: { Settings: "Instellingen" } }),
-      ja: async () => ({ messages: { Settings: "設定" } }),
+      en: async () => englishPromise,
+      "zh-CN": async () => ({ messages: SETTINGS_ZH }),
     });
 
-    await activateUiLocale("en");
-    const pendingDe = setUiLocale("de");
-    const pendingKo = setUiLocale("ko");
-    expect(store.get(UI_LOCALE_STORAGE_KEY)).toBe("ko");
+    await activateUiLocale("zh-CN");
+    const pendingEn = setUiLocale("en");
+    const pendingChinese = setUiLocale("zh-CN");
+    expect(store.get(UI_LOCALE_STORAGE_KEY)).toBe("zh-CN");
 
-    resolveDe({ messages: { Settings: "Einstellungen" } });
-    await expect(pendingDe).resolves.toBe("ko");
-    await expect(pendingKo).resolves.toBe("ko");
-    expect(getActiveUiLocale()).toBe("ko");
-    expect(store.get(UI_LOCALE_STORAGE_KEY)).toBe("ko");
+    resolveEnglish({ messages: SETTINGS });
+    await expect(pendingEn).resolves.toBe("zh-CN");
+    await expect(pendingChinese).resolves.toBe("zh-CN");
+    expect(getActiveUiLocale()).toBe("zh-CN");
+    expect(store.get(UI_LOCALE_STORAGE_KEY)).toBe("zh-CN");
   });
 });

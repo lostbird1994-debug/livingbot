@@ -17,7 +17,7 @@ import {
 } from "@livingbot/ui-web";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import { MoreHorizontal, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { composerDraftBindingsKey, composerDraftStorageKey } from "../../lib/composer-draft";
 import {
@@ -275,13 +275,18 @@ export function useBotTaskTabs(
     [botId, scope, change, navigateTask],
   );
   const tasks = rows.botId === botId ? rows.tasks : [];
+  // A session that was listed and is gone was deleted: its tab goes with it. Sessions
+  // the list has never carried (a fresh route, a pending acceptance) stay open.
+  const seen = useRef(new Set<string>());
   useEffect(() => {
     if (rows.botId !== botId) return;
-    const deleted = new Set(rows.tasks.filter((task) => task.archivedAt).map((task) => task.id));
-    if (!current.opened.some((id) => deleted.has(id)) && !deleted.has(current.selected ?? ""))
-      return;
-    const opened = current.opened.filter((id) => !deleted.has(id));
-    const selected = deleted.has(current.selected ?? "") ? (opened[0] ?? null) : current.selected;
+    const known = new Set(rows.tasks.map((task) => task.id));
+    for (const id of known) seen.current.add(id);
+    const gone = (id: string | null) =>
+      Boolean(id) && !id!.startsWith("draft:") && seen.current.has(id!) && !known.has(id!);
+    if (!current.opened.some(gone) && !gone(current.selected)) return;
+    const opened = current.opened.filter((id) => !gone(id));
+    const selected = gone(current.selected) ? (opened[0] ?? null) : current.selected;
     change({ ...current, opened, selected });
     navigateTask(selected);
   }, [rows, botId, current, change, navigateTask]);
@@ -366,11 +371,6 @@ export function useBotTaskTabs(
         }
         setDeleting(null);
       }),
-    restore: (id: string) =>
-      mutate(async () => {
-        await rpc.taskSessions.archive({ botId, taskSessionId: id, archived: false });
-        await refresh();
-      }),
     tasks,
     select,
     close,
@@ -422,10 +422,8 @@ export function TaskTabs({ state }: { state: BotTaskTabs }) {
     !["completed", "failed", "cancelled"].includes(task.status) || Boolean(task.resourceWaitReason);
   const filtered = state.tasks.filter(
     (task) =>
-      (filter === "deleted" ? Boolean(task.archivedAt) : !task.archivedAt) &&
       task.title.toLowerCase().includes(query.toLowerCase()) &&
       (filter === "all" ||
-        filter === "deleted" ||
         (filter === "active" && active(task)) ||
         (filter === "attention" && ["waiting_input", "waiting_takeover"].includes(task.status)) ||
         (filter === "ended" && !active(task))),
@@ -639,7 +637,9 @@ function TaskHistoryDialogs({
             <DialogTitle>删除会话？</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            {state.deleting?.startsWith("draft:") ? "草稿及其内容将被移除。" : "可从“已删除”恢复。"}
+            {state.deleting?.startsWith("draft:")
+              ? "草稿及其内容将被移除。"
+              : "会话及其中的对话记录将被永久删除，无法恢复。"}
           </p>
           {state.error ? (
             <p role="alert" className="text-sm text-destructive">
@@ -647,9 +647,7 @@ function TaskHistoryDialogs({
             </p>
           ) : null}
           <Button variant="destructive" disabled={state.saving} onClick={() => void state.remove()}>
-            {state.tasks.some((task) => task.id === state.deleting && active(task))
-              ? "停止并删除"
-              : "删除"}
+            删除
           </Button>
         </DialogContent>
       </Dialog>
@@ -679,7 +677,6 @@ function TaskHistoryDialogs({
                 ["active", "进行中"],
                 ["attention", "待处理"],
                 ["ended", "已结束"],
-                ["deleted", "已删除"],
               ] as const
             ).map(([key, title]) => (
               <Button
@@ -730,10 +727,8 @@ function TaskHistoryDialogs({
                   <div key={task.id} className="flex items-center gap-1">
                     <button
                       type="button"
-                      disabled={Boolean(task.archivedAt)}
                       className="flex min-w-0 flex-1 items-center justify-between gap-4 rounded-lg px-3 py-3 text-left hover:bg-muted focus-visible:outline-ring"
                       onClick={() => {
-                        if (task.archivedAt) return;
                         state.select(task.id);
                         state.setHistory(false);
                       }}
@@ -748,12 +743,7 @@ function TaskHistoryDialogs({
                         {taskStatus(task)}
                       </span>
                     </button>
-                    <TaskMenu
-                      state={state}
-                      id={task.id}
-                      title={task.title}
-                      deleted={Boolean(task.archivedAt)}
-                    />
+                    <TaskMenu state={state} id={task.id} title={task.title} />
                   </div>
                 ))
             ) : (
@@ -804,17 +794,7 @@ function TaskHistoryDialogs({
   );
 }
 
-function TaskMenu({
-  state,
-  id,
-  title,
-  deleted = false,
-}: {
-  state: BotTaskTabs;
-  id: string;
-  title: string;
-  deleted?: boolean;
-}) {
+function TaskMenu({ state, id, title }: { state: BotTaskTabs; id: string; title: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -824,20 +804,10 @@ function TaskMenu({
         <MoreHorizontal size={14} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {deleted ? (
-          <DropdownMenuItem disabled={state.saving} onClick={() => void state.restore(id)}>
-            恢复
-          </DropdownMenuItem>
-        ) : (
-          <>
-            <DropdownMenuItem onClick={() => state.setEditing({ id, title })}>
-              重命名
-            </DropdownMenuItem>
-            <DropdownMenuItem className="text-destructive" onClick={() => state.setDeleting(id)}>
-              删除
-            </DropdownMenuItem>
-          </>
-        )}
+        <DropdownMenuItem onClick={() => state.setEditing({ id, title })}>重命名</DropdownMenuItem>
+        <DropdownMenuItem className="text-destructive" onClick={() => state.setDeleting(id)}>
+          删除
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

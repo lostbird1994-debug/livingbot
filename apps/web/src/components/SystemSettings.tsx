@@ -23,6 +23,9 @@ export function SystemSettings() {
   const [startsAtLogin, setStartsAtLogin] = useState(false);
   const [loginPending, setLoginPending] = useState(false);
   const canStartAtLogin = Boolean(desktop?.system);
+  const [keepsAwake, setKeepsAwake] = useState(true);
+  const [keepAwakePending, setKeepAwakePending] = useState(false);
+  const canKeepAwake = Boolean(desktop?.system?.keepAwakeWhileRunning);
 
   useEffect(() => {
     let cancelled = false;
@@ -30,6 +33,19 @@ export function SystemSettings() {
       ?.loginItem()
       .then((enabled) => {
         if (!cancelled) setStartsAtLogin(enabled);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [desktop]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void desktop?.system
+      ?.keepAwakeWhileRunning?.()
+      .then((enabled) => {
+        if (!cancelled && typeof enabled === "boolean") setKeepsAwake(enabled);
       })
       .catch(() => undefined);
     return () => {
@@ -47,6 +63,18 @@ export function SystemSettings() {
       setStartsAtLogin(enabled === false);
     } finally {
       setLoginPending(false);
+    }
+  }
+
+  async function chooseKeepsAwake(enabled: boolean) {
+    if (!desktop?.system?.setKeepAwakeWhileRunning || keepAwakePending) return;
+    setKeepAwakePending(true);
+    try {
+      setKeepsAwake(await desktop.system.setKeepAwakeWhileRunning(enabled));
+    } catch {
+      setKeepsAwake(enabled === false);
+    } finally {
+      setKeepAwakePending(false);
     }
   }
 
@@ -87,12 +115,12 @@ export function SystemSettings() {
       <SettingsGroup>
         <SettingsRow
           label={<span id="link-open-mode">链接打开方式</span>}
-          description="网页链接用系统浏览器打开，还是在应用自己的窗口里打开。"
+          description="对话里的网页链接用系统浏览器打开，还是在右侧栏里打开。"
           control={choices<LinkOpenMode>(
             linkMode,
             [
               { value: "system", label: "系统浏览器", testId: "link-open-system" },
-              { value: "in-app", label: "应用内窗口", testId: "link-open-in-app" },
+              { value: "in-app", label: "右侧栏", testId: "link-open-in-app" },
             ],
             (next) => setLinkOpenMode(next),
             "link-open-mode",
@@ -126,6 +154,23 @@ export function SystemSettings() {
               checked={startsAtLogin}
               disabled={!canStartAtLogin || loginPending}
               onCheckedChange={(enabled) => void chooseStartsAtLogin(enabled)}
+            />
+          }
+        />
+        <SettingsRow
+          label={
+            <Label htmlFor="keep-awake" className="text-[14px] text-foreground">
+              运行中阻止休眠
+            </Label>
+          }
+          description="有回复或任务在跑时让电脑保持唤醒；合上盖子仍会睡眠。"
+          control={
+            <Switch
+              id="keep-awake"
+              data-testid="keep-awake-toggle"
+              checked={keepsAwake}
+              disabled={!canKeepAwake || keepAwakePending}
+              onCheckedChange={(enabled) => void chooseKeepsAwake(enabled)}
             />
           }
         />

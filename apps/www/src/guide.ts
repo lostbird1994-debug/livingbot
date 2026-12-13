@@ -15,16 +15,16 @@ export const OPENCLAW_FEATURES_URL = "https://docs.openclaw.ai/concepts/features
 export const OPENCLAW_SANDBOX_URL = "https://docs.openclaw.ai/gateway/sandboxing";
 export const OPENCLAW_GITHUB_URL = "https://github.com/openclaw/openclaw";
 
-export const PUBLISHED_IMAGES_INSTALL = `mkdir -p rakazo && cd rakazo &&
-curl -fsSLO https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose/install-images.sh &&
+export const PUBLISHED_IMAGES_INSTALL = `mkdir -p livingbot && cd livingbot &&
+curl -fsSLO https://raw.githubusercontent.com/lostbird1994-debug/livingbot/main/infra/compose/install-images.sh &&
 bash install-images.sh`;
 
 export const PUBLISHED_IMAGES_SERVER = `bash install-images.sh --prepare-only
 # Edit .env, then:
 bash install-images.sh`;
 
-export const SOURCE_CHECKOUT = `git clone https://github.com/elie222/rakazo.git
-cd rakazo
+export const SOURCE_CHECKOUT = `git clone https://github.com/lostbird1994-debug/livingbot.git
+cd livingbot
 cp .env.example .env`;
 
 export const SOURCE_DEV = `docker compose --env-file .env \\
@@ -82,9 +82,9 @@ export const SELF_HOST_FAQS: readonly FaqItem[] = [
       "You connect your own model keys, or a local or OpenAI-compatible model server, and you can pick a different model per bot. The open source software has no seat fee. You pay the model and computer providers you use. Local Docker computers are the default and do not need a hosted sandbox account.",
   },
   {
-    question: "Is hosted LivingBot available?",
+    question: "Is there a hosted LivingBot?",
     answer:
-      "Yes. LivingBot Cloud is in beta at app.rakazo.com. Self-hosting is available too.",
+      "No. LivingBot is software you run yourself, on your own machine or server. There is no LivingBot account to sign up for.",
   },
   {
     question: "How does this compare with OpenClaw?",
@@ -147,7 +147,7 @@ export const OPENCLAW_FAQS: readonly FaqItem[] = [
   {
     question: "Does either project charge for the software?",
     answer:
-      "LivingBot is free to self-host. Hosted LivingBot Cloud is in beta. OpenClaw's documentation says the project has no paid tier and no hosted service. You still pay for models, machines, and any optional computer providers you use.",
+      "LivingBot is free to self-host, and there is no hosted version to buy. OpenClaw's documentation says the same for that project: no paid tier and no hosted service. You still pay for models, machines, and any optional computer providers you use.",
   },
 ];
 
@@ -175,13 +175,13 @@ export const COMPARISON_ROWS: readonly ComparisonRow[] = [
   },
   {
     aspect: "License",
-    rakazo: "Apache-2.0. Maintained in the open by Inbox Zero Inc.",
+    rakazo: "Apache-2.0. Maintained in the open on GitHub.",
     openclaw: "MIT. Stewarded by the OpenClaw Foundation, an independent 501(c)(3).",
   },
   {
     aspect: "Where it runs",
     rakazo:
-      "You self-host with published Docker images or from source. Web, desktop, and mobile apps are clients of that API. Hosted LivingBot Cloud is in beta.",
+      "You self-host with published Docker images or from source. Web, desktop, and mobile apps are clients of that API.",
     openclaw:
       "You run the Gateway on your own computer or a server. The docs say there is no hosted service in the middle. Interfaces include a browser Control UI, companion apps, and iOS and Android nodes.",
   },
@@ -264,7 +264,7 @@ export const SELF_HOST_MARKDOWN = `# Self-hosted AI agent
 
 LivingBot is an open source AI agent for persistent teammates. Each bot can use a browser and a shell, keep routines as Markdown, and pause for approval when work crosses a boundary you set. Self-hosting means that stack runs on infrastructure you operate.
 
-The software is [Apache-2.0](${GITHUB_URL}/blob/main/LICENSE). Hosted LivingBot Cloud is in beta. This page is the essential setup. The [full self-hosting guide](${DOCS_URL}) on GitHub covers backups, upgrades, secrets, restricted networks, and production Compose.
+The software is [Apache-2.0](${GITHUB_URL}/blob/main/LICENSE). This page is the essential setup. The [full self-hosting guide](${DOCS_URL}) on GitHub covers backups, upgrades, secrets, restricted networks, and production Compose.
 
 ## What self-hosting gives you
 
@@ -282,7 +282,7 @@ There is no seat fee for the open source software. You pay the model provider yo
 
 ## Self-host only, for now
 
-These work on your own deployment and are not yet on LivingBot Cloud. Each turns on from \`.env\`.
+Each turns on from \`.env\`.
 
 - **Telegram, WhatsApp, iMessage and SMS, Feishu and Lark.** Add the platform's credentials: \`TELEGRAM_BOT_TOKEN\`, \`WHATSAPP_*\`, \`SENDBLUE_*\` (iMessage and SMS), or \`LARK_*\`.
 - **Image and video generation.** \`MEDIA_GENERATION_PROVIDER=fal\`, \`MEDIA_GENERATION_API_KEY\`, and an image or video model (\`MEDIA_GENERATION_IMAGE_MODEL\`, \`MEDIA_GENERATION_VIDEO_MODEL\`).
@@ -410,9 +410,9 @@ LivingBot is a web, desktop, and mobile app for persistent teammates: a bot has 
 
 LivingBot runs bot work on a computer. Local Docker is the default. OpenClaw can sandbox tool execution, and its docs say sandboxing is off by default. The Gateway process stays on the host.
 
-Both let you bring a model provider, including a server you run. Neither charges a seat fee for the software. OpenClaw's docs say it has no paid tier and no hosted service. LivingBot is free to self-host. Hosted LivingBot Cloud is in beta.
+Both let you bring a model provider, including a server you run. Neither charges a seat fee for the software. OpenClaw's docs say it has no paid tier and no hosted service. LivingBot is free to self-host, with no hosted version to buy.
 
-LivingBot is Apache-2.0, maintained by Inbox Zero Inc. OpenClaw is MIT, stewarded by the OpenClaw Foundation.
+LivingBot is Apache-2.0. OpenClaw is MIT, stewarded by the OpenClaw Foundation.
 
 ## Which shape fits
 

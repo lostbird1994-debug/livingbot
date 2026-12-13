@@ -197,28 +197,21 @@ let queryClient: QueryClient;
 const onSave = vi.fn(
   async (_patch: Parameters<ComponentProps<typeof BotSettings>["onSave"]>[0]) => undefined,
 );
-const onExport = vi.fn(async () => undefined);
 
 async function render(
   description = "Billing",
   overrides: Partial<Bot> = {},
   memoryProviderConfigured = false,
-  focusModel = 0,
-  page?: ComponentProps<typeof BotSettings>["page"],
+  page: ComponentProps<typeof BotSettings>["page"] = "role",
 ) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={queryClient}>
         <BotSettings
           page={page}
-          tab={focusModel ? "settings" : "loaded"}
-          onOpenConnections={() => undefined}
-          focusModel={focusModel}
           bot={bot(description, overrides)}
           memoryProviderConfigured={memoryProviderConfigured}
           onSave={onSave}
-          onExport={onExport}
-          onClear={() => undefined}
         />
       </QueryClientProvider>,
     );
@@ -250,15 +243,16 @@ async function clickSave() {
     (node) => node.textContent === "Save",
   );
   await act(async () => {
+    // Save only appears once a field changed. A clean profile otherwise saves through
+    // the avatar control, which writes on its own.
     if (button) button.click();
-    else container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!.click();
+    else container.querySelector<HTMLButtonElement>('[aria-label="Avatar color"]')!.click();
   });
 }
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   onSave.mockReset().mockResolvedValue(undefined);
-  onExport.mockReset().mockResolvedValue(undefined);
   vi.mocked(rpc.bots.update).mockReset();
   vi.mocked(rpc.bots.get).mockReset();
   container = document.createElement("div");
@@ -288,15 +282,15 @@ describe("Bot settings dialog pages", () => {
         billing: "",
       },
     ]);
-    await render("Billing", {}, true, 0, "model");
+    await render("Billing", {}, true, "model");
     const model = container.querySelector<HTMLSelectElement>('[id$="-model"]')!;
     await act(async () => {
       model.value = "openai-compatible::fixture-model";
       model.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(onSave).not.toHaveBeenCalled();
-    await render("Billing", {}, true, 0, "memory");
-    await render("Billing", {}, true, 0, "model");
+    await render("Billing", {}, true, "memory");
+    await render("Billing", {}, true, "model");
     expect(container.querySelector<HTMLSelectElement>('[id$="-model"]')?.value).toBe(
       "openai-compatible::fixture-model",
     );
@@ -310,7 +304,7 @@ describe("Bot settings dialog pages", () => {
   });
 
   it("saves memory scope from its own page", async () => {
-    await render("Billing", {}, true, 0, "memory");
+    await render("Billing", {}, true, "memory");
     await act(async () => {
       [...container.querySelectorAll("button")]
         .find((button) => button.textContent === "Isolated")!
@@ -321,7 +315,7 @@ describe("Bot settings dialog pages", () => {
   });
 
   it("keeps a voice edit and its Save action when saving fails", async () => {
-    await render("Billing", {}, true, 0, "voice");
+    await render("Billing", {}, true, "voice");
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[id$="-auto-speak"]')!.click(),
     );
@@ -345,59 +339,45 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("shows the profile and the settings tab's controls", async () => {
+it("shows one settings section on its own page", async () => {
   vi.mocked(rpc.voice.voices).mockResolvedValueOnce([
     { id: "fixture-voice", label: "Fixture voice" },
   ]);
-  await render("Billing", {}, true);
+  await render("Billing", {}, true, "role");
+  const dialog = container.querySelector('[data-testid="bot-settings"]');
+  expect(dialog?.getAttribute("data-page")).toBe("role");
   expect(container.querySelector('[data-testid="bot-profile-header"]')?.textContent).toContain(
     "Ada",
   );
   expect(container.querySelector('input[aria-label="Name"]')).toBeNull();
-  expect([...container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual([
-    "文件",
-    "上下文",
-    "任务",
-    "设置",
-  ]);
+  expect(container.querySelector('textarea[id$="-description"]')).not.toBeNull();
+  expect(container.querySelector('textarea[id$="-instructions"]')).not.toBeNull();
   expect(
     [...container.querySelectorAll("button")].some((button) => button.textContent === "Save"),
   ).toBe(false);
-  const advanced = container.querySelector<HTMLElement>('[data-testid="bot-settings-advanced"]')!;
-  expect(advanced.querySelector('textarea[id$="-instructions"]')).toBeNull();
-  expect(advanced.querySelector('textarea[id$="-description"]')).toBeNull();
-  expect(
-    container.querySelector('[data-testid="loaded-editors"] textarea[id$="-instructions"]'),
-  ).not.toBeNull();
-  expect(
-    container
-      .querySelector('[id$="-disabled-tools"]')
-      ?.closest("section")
-      ?.getAttribute("data-testid"),
-  ).toBe("bot-settings-tools");
-  const labels = {
-    model: "Model",
-    memoryScope: "Memory scope",
-    voice: "Voice",
-    readAloud: "Read replies aloud",
-    fleetManagement: "Manage the bots it creates",
-  };
-  const controls = [...advanced.querySelectorAll("h3, span, label, div")].flatMap((node) =>
-    Object.entries(labels)
-      .filter(([, label]) =>
-        [...node.childNodes].some(
-          (child) => child.nodeType === Node.TEXT_NODE && child.textContent === label,
-        ),
-      )
-      .map(([key]) => key),
-  );
-  expect([...new Set(controls)]).toEqual([
-    "model",
-    "memoryScope",
-    "voice",
-    "readAloud",
-    "fleetManagement",
-  ]);
+
+  await render("Billing", {}, true, "model");
+  expect(container.querySelector('[id$="-model"]')).not.toBeNull();
+  expect(container.querySelector('textarea[id$="-instructions"]')).toBeNull();
+  expect(container.querySelector('[data-testid="bot-profile-header"]')).toBeNull();
+
+  await render("Billing", {}, true, "voice");
+  expect(container.querySelector('[id$="-auto-speak"]')).not.toBeNull();
+  expect(container.querySelector('[id$="-notify-finish"]')).not.toBeNull();
+  expect(container.querySelector('[id$="-model"]')).toBeNull();
+
+  await render("Billing", {}, true, "memory");
+  expect(container.textContent).toContain("Memory scope");
+  expect(container.querySelector('[id$="-auto-speak"]')).toBeNull();
+
+  await render("Billing", {}, true, "tools");
+  expect(container.querySelector('[id$="-cross-space"]')).not.toBeNull();
+  expect(container.querySelector('[id$="-fleet-management"]')).not.toBeNull();
+  expect(container.querySelector('[id$="-auto-speak"]')).toBeNull();
+
+  await render("Billing", {}, true, "appearance");
+  expect(container.querySelector('[data-testid="bot-chat-background"]')).not.toBeNull();
+  expect(container.querySelector('[id$="-model"]')).toBeNull();
 });
 
 it("places open work alongside routines rather than in settings", async () => {
@@ -410,8 +390,6 @@ it("places open work alongside routines rather than in settings", async () => {
           bot={bot("Billing")}
           routines={<h3>Scheduled work</h3>}
           onSave={onSave}
-          onExport={onExport}
-          onClear={() => undefined}
         />
       </QueryClientProvider>,
     ),
@@ -420,9 +398,8 @@ it("places open work alongside routines rather than in settings", async () => {
   const tasks = container.querySelector('[data-testid="bot-task-list"]');
   expect(tasks?.textContent).toContain("Scheduled work");
   expect(tasks?.textContent).toContain("Open work");
-  expect(
-    container.querySelector('[data-testid="bot-settings-advanced"]')?.textContent,
-  ).not.toContain("Open work");
+  await render();
+  expect(container.textContent).not.toContain("Open work");
 });
 
 describe("BotSettings model choices", () => {
@@ -453,15 +430,10 @@ describe("BotSettings model choices", () => {
         billing: "",
       },
     ]);
-    await render();
+    await render("Billing", {}, false, "model");
     await act(async () => {
       await Promise.resolve();
     });
-    await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[data-testid="bot-settings-advanced"] button')!
-        .click(),
-    );
     const model = container.querySelector('[id$="-model"]');
     if (!(model instanceof HTMLSelectElement)) throw new Error("Missing model select");
     const values = [...model.options].map((option) => option.value);
@@ -507,15 +479,15 @@ describe("BotSettings thinking options", () => {
         thinkingLevels: ["off", "low", "high"],
       },
     ]);
-    await render("Billing", { modelProvider: "openai-compatible", modelId: "beta" });
+    await render(
+      "Billing",
+      { modelProvider: "openai-compatible", modelId: "beta" },
+      false,
+      "model",
+    );
     await act(async () => {
       await Promise.resolve();
     });
-    await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[data-testid="bot-settings-advanced"] button')!
-        .click(),
-    );
     const [model, thinking] = [...container.querySelectorAll('[id$="-model"], [id$="-thinking"]')];
     if (!(model instanceof HTMLSelectElement)) throw new Error("Missing model select");
     expect(model.value).toBe("openai-compatible::beta");
@@ -533,7 +505,7 @@ describe("BotSettings bot management saves", () => {
   });
 
   it("restores the toggle when the immediate save fails", async () => {
-    await render();
+    await render("Billing", {}, false, "tools");
     onSave.mockRejectedValueOnce(new Error("offline"));
     const toggle = container.querySelector<HTMLButtonElement>('button[id$="-fleet-management"]');
     if (!toggle) throw new Error("Missing switch");
@@ -543,29 +515,14 @@ describe("BotSettings bot management saves", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 
-  it("shows a failed export instead of leaving it unhandled", async () => {
-    await render();
-    onExport.mockRejectedValueOnce(Object.assign(new Error("Bad Gateway"), { status: 502 }));
-    const exportButton = [...container.querySelectorAll("button")].find(
-      (node) => node.textContent === "Export",
-    );
-    if (!exportButton) throw new Error("Missing export");
-    await act(async () => {
-      exportButton.click();
-    });
-    expect(container.textContent).toContain("Could not reach the server");
-  });
-
   it.each([false, true])("saves only the bot management toggle from %s", async (enabled) => {
-    await render("Billing", { fleetManagement: enabled });
+    await render("Billing", { fleetManagement: enabled }, false, "tools");
     const toggle = container.querySelector<HTMLButtonElement>('button[id$="-fleet-management"]');
     if (!toggle) throw new Error("Missing switch");
     await act(async () => {
       toggle.click();
     });
     expect(onSave).toHaveBeenCalledExactlyOnceWith({ fleetManagement: !enabled });
-    await clickSave();
-    expect(onSave.mock.lastCall?.[0]).not.toHaveProperty("fleetManagement");
   });
 });
 
@@ -758,11 +715,6 @@ it("cancels an inline name edit", async () => {
   expect(onSave).not.toHaveBeenCalled();
 });
 
-it("focuses the model control for a model deep link", async () => {
-  await render("", {}, false, 1);
-  expect(document.activeElement?.id.endsWith("-model")).toBe(true);
-});
-
 it("saves inline name edits on blur and on Enter", async () => {
   await render();
   for (const [value, event] of [
@@ -820,7 +772,8 @@ it.each([{ isComposing: true }, { keyCode: 229 }])(
 it.each(["color", "notifyOnFinish"])(
   "restores the last accepted %s after an automatic save fails",
   async (field) => {
-    await render();
+    // The colour control sits on the identity page; notifications are on their own page.
+    await render("Billing", {}, false, field === "color" ? "role" : "voice");
     const control = () =>
       container.querySelector<HTMLButtonElement>(
         field === "color" ? '[aria-label="Avatar color"]' : 'button[id$="-notify-finish"]',
@@ -899,7 +852,7 @@ describe("BotSettings cached data", () => {
     vi.mocked(rpc.voice.voices)
       .mockClear()
       .mockReturnValueOnce(new Promise(() => undefined));
-    await render();
+    await render("Billing", {}, false, "voice");
     expect(container.querySelector('[id$="-voice"]')?.textContent).toContain("Cached voice");
     expect(rpc.voice.voices).toHaveBeenCalledTimes(1);
   });
@@ -924,14 +877,23 @@ describe("BotSettings cached data", () => {
 describe("bili-whale tab", () => {
   it("is absent for a bot that does not carry the project", async () => {
     await render();
-    expect(container.querySelector('[data-testid="bot-panel-tab-whale"]')).toBeNull();
     expect(container.querySelector('[data-testid="bot-settings-whale"]')).toBeNull();
   });
 
-  it("appears to the right of settings when the bot carries the project", async () => {
-    await render("Billing", { spawnKey: "bili-whale" });
-    const tabs = [...container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
-    expect(tabs).toEqual(["文件", "上下文", "任务", "设置", "养鱼"]);
+  it("shows the project section for the bot that carries it", async () => {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <BotSettings
+            tab="whale"
+            memoryProviderConfigured={false}
+            bot={bot("Billing", { spawnKey: "bili-whale" })}
+            onSave={onSave}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(container.querySelector('[data-testid="bot-settings-whale"]')).not.toBeNull();
   });
 });

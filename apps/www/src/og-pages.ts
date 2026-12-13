@@ -20,7 +20,7 @@ const BLOG_OG: readonly OgPage[] = [
     title: "Best open source AI agents in 2026",
   },
   {
-    id: "blog-openclaw-vs-hermes-vs-rakazo",
+    id: "blog-openclaw-vs-hermes-vs-livingbot",
     kicker: "Comparison",
     title: "OpenClaw vs Hermes Agent vs LivingBot",
   },

@@ -313,14 +313,21 @@ export function RenameBotSectionDialog({
   );
 }
 
+/**
+ * Deleting and hiding look alike on screen but differ in what they touch, so both are offered
+ * here and each says exactly what happens to the messages.
+ */
 export function ClearConversationDialog({
   bot,
   onCancel,
   onConfirm,
+  onHide,
 }: {
   bot: Pick<Bot, "name">;
   onCancel: () => void;
   onConfirm: () => Promise<void>;
+  /** Absent while this chat is not the one on screen, where its messages are not loaded. */
+  onHide?: () => void;
 }) {
   const { t } = useLingui();
   const [clearing, setClearing] = useState(false);
@@ -333,11 +340,19 @@ export function ClearConversationDialog({
           <AlertDialogTitle className="break-words">
             <Trans>Clear {bot.name}’s conversation?</Trans>
           </AlertDialogTitle>
-          <AlertDialogDescription>
-            <Trans>
-              This permanently removes every message and stops current work. The chat remains
-              available.
-            </Trans>
+          <AlertDialogDescription render={<div />} className="space-y-2">
+            <p>
+              <Trans>
+                Deleting erases every message from the server and stops running work. It cannot be
+                undone. Memory, routines, files and task history stay.
+              </Trans>
+            </p>
+            <p>
+              <Trans>
+                Hiding only starts this device’s view empty: every message stays on the server, the
+                bot still knows them, and other devices are unaffected.
+              </Trans>
+            </p>
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error ? <p className="text-[13.5px] text-destructive">{error}</p> : null}
@@ -345,6 +360,19 @@ export function ClearConversationDialog({
           <AlertDialogCancel disabled={clearing}>
             <Trans>Cancel</Trans>
           </AlertDialogCancel>
+          {onHide ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={clearing}
+              onClick={() => {
+                onHide();
+                onCancel();
+              }}
+            >
+              <Trans>Hide from view</Trans>
+            </Button>
+          ) : null}
           <AlertDialogAction
             variant="destructive"
             disabled={clearing}
@@ -357,7 +385,7 @@ export function ClearConversationDialog({
               });
             }}
           >
-            {clearing ? <Trans>Clearing…</Trans> : <Trans>Clear</Trans>}
+            {clearing ? <Trans>Clearing…</Trans> : <Trans>Delete permanently</Trans>}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -488,7 +516,12 @@ export function DeleteSpaceDialog({
           />
         ) : undefined
       }
-      description={<Trans>Its Bots will be archived in the local space and their routines paused. Chats and files will be kept.</Trans>}
+      description={
+        <Trans>
+          Its Bots will be archived in the local space and their routines paused. Chats and files
+          will be kept.
+        </Trans>
+      }
       onCancel={onCancel}
       onConfirm={onConfirm}
     />

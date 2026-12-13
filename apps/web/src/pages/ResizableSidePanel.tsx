@@ -19,47 +19,68 @@ const PanelContent = memo(
   (_previous, next) => next.frozen,
 );
 
-function maximumWidth(reservedLeadingPx: number, viewportWidth = window.innerWidth) {
+function maximumWidth(
+  reservedLeadingPx: number,
+  viewportWidth = window.innerWidth,
+  minCompanionWidth = MIN_CHAT_WIDTH,
+) {
   return Math.max(
     MIN_WIDTH,
-    Math.min(ABSOLUTE_MAX, viewportWidth - reservedLeadingPx - MIN_CHAT_WIDTH),
+    Math.min(ABSOLUTE_MAX, viewportWidth - reservedLeadingPx - minCompanionWidth),
   );
 }
 
-function readPreferredWidth() {
+function readPreferredWidth(storageKey: string, fallback: number) {
   try {
-    const saved = Number(localStorage.getItem(STORAGE_KEY));
+    const saved = Number(localStorage.getItem(storageKey));
     if (saved >= MIN_WIDTH) return Math.min(ABSOLUTE_MAX, saved);
   } catch {
     /* Storage may be disabled. */
   }
-  return DEFAULT_WIDTH;
+  return fallback;
 }
 
 export function ResizableSidePanel({
   open,
   panel,
   fullscreen = false,
+  defaultWidth = DEFAULT_WIDTH,
+  storageKey = STORAGE_KEY,
+  minCompanionWidth = MIN_CHAT_WIDTH,
   children,
 }: {
   open: boolean;
   panel: string;
   /** Takes the whole workspace beside the leading rail, leaving the chat behind it. */
   fullscreen?: boolean;
+  /** The width a first visit gets on this surface. */
+  defaultWidth?: number;
+  /** Each surface remembers its own width: the chat's panel is not the shelf's. */
+  storageKey?: string;
+  /** What stays usable beside the panel before it starts floating over it. */
+  minCompanionWidth?: number;
   children: ReactNode;
 }) {
   const reservedLeadingPx = useBotsSidebarWidth();
-  const [preferredWidth, setPreferredWidth] = useState(readPreferredWidth);
+  const [preferredWidth, setPreferredWidth] = useState(() =>
+    readPreferredWidth(storageKey, defaultWidth),
+  );
+  // A surface that opens the panel with its own width starts from that width, not the last one.
+  const [widthKey, setWidthKey] = useState(storageKey);
+  if (widthKey !== storageKey) {
+    setWidthKey(storageKey);
+    setPreferredWidth(readPreferredWidth(storageKey, defaultWidth));
+  }
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const slotRef = useRef<HTMLDivElement>(null);
-  const maxWidth = maximumWidth(reservedLeadingPx, viewportWidth);
+  const maxWidth = maximumWidth(reservedLeadingPx, viewportWidth, minCompanionWidth);
   const drag = useRef<{ x: number; width: number; direction: number } | null>(null);
   const [resizing, setResizing] = useState(false);
   const width = Math.max(MIN_WIDTH, Math.min(maxWidth, preferredWidth));
   // The panel docks beside the chat and narrows it. Only a window too small to keep
   // the chat at its minimum width lets the surface float over the conversation.
-  const floats = !fullscreen && viewportWidth - reservedLeadingPx - MIN_WIDTH < MIN_CHAT_WIDTH;
-  const resizable = viewportWidth - reservedLeadingPx >= MIN_CHAT_WIDTH + MIN_WIDTH;
+  const floats = !fullscreen && viewportWidth - reservedLeadingPx - MIN_WIDTH < minCompanionWidth;
+  const resizable = viewportWidth - reservedLeadingPx >= minCompanionWidth + MIN_WIDTH;
   const [present, setPresent] = useState(open);
   const [shown, setShown] = useState(open);
 
@@ -90,11 +111,11 @@ export function ResizableSidePanel({
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, String(preferredWidth));
+      localStorage.setItem(storageKey, String(preferredWidth));
     } catch {
       /* Storage may be disabled. */
     }
-  }, [preferredWidth]);
+  }, [preferredWidth, storageKey]);
 
   useLayoutEffect(() => {
     const container = slotRef.current!.parentElement!;

@@ -4,10 +4,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
+import type { OpenDocument } from "../lib/document-tabs";
+import { DocumentTabsProvider } from "../lib/document-tabs";
 
-const api = vi.hoisted(() => ({ listSpace: vi.fn(), getById: vi.fn(), remove: vi.fn() }));
+const api = vi.hoisted(() => ({
+  listSpace: vi.fn(),
+  listVersions: vi.fn(),
+  getById: vi.fn(),
+  remove: vi.fn(),
+}));
 const rpcClient = vi.hoisted(() => ({ artifacts: api, bootstrap: vi.fn() }));
 vi.mock("../lib/rpc", () => ({
   rpc: rpcClient,
@@ -24,10 +31,26 @@ vi.mock("../lib/artifact-open", () => ({
 }));
 vi.mock("../lib/relative-time", () => ({ formatRelativeTime: () => "just now" }));
 vi.mock("../lib/copy-text", () => ({ copyText: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray) => parts.join("");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
+// The catalogs are not loaded in tests, so each macro becomes its English message with its
+// values filled in — the same shape a translator sees.
+const fillIn = vi.hoisted(
+  () =>
+    (parts: TemplateStringsArray, ...values: unknown[]) =>
+      parts.reduce(
+        (text, part, index) => text + part + (index < values.length ? String(values[index]) : ""),
+        "",
+      ),
+);
+
+vi.mock("@lingui/core/macro", () => ({
+  t: fillIn,
+  plural: (count: number, options: { one?: string; other?: string }) =>
+    (count === 1 ? options.one : options.other)?.replace("#", String(count)),
+}));
+vi.mock("@lingui/react/macro", () => ({
+  useLingui: () => ({ t: fillIn }),
+  Trans: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock("@livingbot/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
@@ -106,20 +129,34 @@ function typeSearch(container: HTMLElement, value: string) {
 let queryClient: QueryClient;
 beforeEach(() => {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  api.listVersions.mockResolvedValue([]);
   api.getById.mockResolvedValue({ ...artifact("thumb.png", "thumb"), contentBase64: "" });
 });
 
-async function renderArtifacts() {
+async function renderArtifacts(
+  path = "/app/artifacts",
+  openDocument?: (document: OpenDocument) => void,
+) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
+  const page = (
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/app/artifacts" element={<ArtifactsPage />} />
+          <Route path="/app/artifacts/:artifactId" element={<ArtifactsPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
   await act(async () =>
     root.render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/app/artifacts"]}>
-          <ArtifactsPage />
-        </MemoryRouter>
-      </QueryClientProvider>,
+      openDocument ? (
+        <DocumentTabsProvider value={openDocument}>{page}</DocumentTabsProvider>
+      ) : (
+        page
+      ),
     ),
   );
   // Let query results reach the screen.
@@ -135,6 +172,8 @@ async function renderArtifacts() {
 
 it("opens the Artifacts screen and lists what listSpace returns", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // No saved preference is the state a first visit is in.
+  window.localStorage.removeItem("rakazo:artifacts-view-mode");
   api.listSpace.mockResolvedValue({
     items: [artifact("Q3 Content Calendar", "artifact-1")],
     nextCursor: null,
@@ -143,6 +182,8 @@ it("opens the Artifacts screen and lists what listSpace returns", async () => {
   try {
     expect(page.container.textContent).toContain("Artifacts");
     expect(page.container.textContent).toContain("Q3 Content Calendar");
+    // The shelf opens as a list — the columns are what make that view recognizable.
+    expect(page.container.textContent).toContain("Created");
     expect(page.container.querySelector("a[href='/app']")?.textContent).toContain("Bots");
     expect(page.container.querySelector("[data-testid='app-rail']")).toBeNull();
   } finally {
@@ -151,13 +192,12 @@ it("opens the Artifacts screen and lists what listSpace returns", async () => {
   }
 });
 
-it("keeps loading later pages when search hides the current snapshot", async () => {
+it("asks the service for the search instead of hiding rows it already has", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  api.listSpace.mockImplementation(async (input: { cursor?: string }) => {
-    if (!input.cursor) {
-      return { items: [artifact("Alpha notes", "artifact-1")], nextCursor: "artifact-1" };
-    }
-    return { items: [artifact("Beta report", "artifact-2")], nextCursor: null };
+  api.listSpace.mockImplementation(async (input: { query?: string }) => {
+    if (input.query === "Beta")
+      return { items: [artifact("Beta report", "artifact-2")], nextCursor: null };
+    return { items: [artifact("Alpha notes", "artifact-1")], nextCursor: null };
   });
   const page = await renderArtifacts();
   try {
@@ -171,7 +211,48 @@ it("keeps loading later pages when search hides the current snapshot", async () 
       });
     });
     expect(page.container.textContent).not.toContain("Alpha notes");
-    expect(api.listSpace).toHaveBeenCalledWith(
+    // A narrower search is a new list from the top, not another page of the old one.
+    expect(api.listSpace).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query: "Beta" }),
+      expect.anything(),
+    );
+    expect(api.listSpace.mock.lastCall?.[0]).not.toHaveProperty("cursor");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("loads the next page when the end of the list comes into view", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const reaching: (() => void)[] = [];
+  class FakeIntersectionObserver {
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+      reaching.push(() => callback([{ isIntersecting: true }]));
+    }
+    observe() {}
+    disconnect() {}
+  }
+  vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+  api.listSpace.mockImplementation(async (input: { cursor?: string }) => {
+    if (!input.cursor) {
+      return { items: [artifact("Alpha notes", "artifact-1")], nextCursor: "artifact-1" };
+    }
+    return { items: [artifact("Beta report", "artifact-2")], nextCursor: null };
+  });
+  const page = await renderArtifacts();
+  try {
+    expect(page.container.textContent).toContain("Alpha notes");
+    expect(reaching.length).toBeGreaterThan(0);
+    await act(async () => {
+      for (const reach of reaching) reach();
+    });
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(page.container.textContent).toContain("Beta report");
+      });
+    });
+    expect(api.listSpace).toHaveBeenLastCalledWith(
       expect.objectContaining({ cursor: "artifact-1" }),
       expect.anything(),
     );
@@ -181,42 +262,35 @@ it("keeps loading later pages when search hides the current snapshot", async () 
   }
 });
 
-it("still offers Load more when filters match nothing on the loaded page", async () => {
+it("says so at the end of the list when a page could not load", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  let releaseSecondPage: (() => void) | undefined;
-  const secondPage = new Promise<{
-    items: ReturnType<typeof artifact>[];
-    nextCursor: string | null;
-  }>((resolve) => {
-    releaseSecondPage = () =>
-      resolve({ items: [artifact("Beta report", "artifact-2")], nextCursor: null });
-  });
+  const reaching: (() => void)[] = [];
+  class FakeIntersectionObserver {
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+      reaching.push(() => callback([{ isIntersecting: true }]));
+    }
+    observe() {}
+    disconnect() {}
+  }
+  vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
   api.listSpace.mockImplementation(async (input: { cursor?: string }) => {
     if (!input.cursor) {
       return { items: [artifact("Alpha notes", "artifact-1")], nextCursor: "artifact-1" };
     }
-    return secondPage;
+    throw new Error("offline");
   });
   const page = await renderArtifacts();
   try {
     await act(async () => {
-      typeSearch(page.container, "Beta");
+      for (const reach of reaching) reach();
     });
     await act(async () => {
       await vi.waitFor(() => {
-        expect(page.container.querySelector('button[aria-label="Load more"]')).not.toBeNull();
+        expect(page.container.textContent).toContain("Try again");
       });
     });
-    expect(page.container.textContent).not.toContain("Beta report");
-    await act(async () => {
-      releaseSecondPage?.();
-      await secondPage;
-    });
-    await act(async () => {
-      await vi.waitFor(() => {
-        expect(page.container.textContent).toContain("Beta report");
-      });
-    });
+    // What already loaded stays where it is.
+    expect(page.container.textContent).toContain("Alpha notes");
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();
@@ -254,7 +328,7 @@ it("reopens with cached artifacts and refreshes them in the background", async (
   }
 });
 
-it("gives the list one column per fact, including where the file lives", async () => {
+it("gives the list one column per fact", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.localStorage.setItem("rakazo:artifacts-view-mode", "list");
   api.listSpace.mockResolvedValue({
@@ -270,10 +344,9 @@ it("gives the list one column per fact, including where the file lives", async (
   });
   const page = await renderArtifacts();
   try {
-    for (const heading of ["文件名", "Bot", "创建时间", "位置", "大小"]) {
+    for (const heading of ["File", "Bot", "Created", "Size"]) {
       expect(page.container.textContent).toContain(heading);
     }
-    expect(page.container.textContent).toContain("…/workspace/季度复盘.md");
     expect(page.container.textContent).toContain("2 KB");
   } finally {
     window.localStorage.removeItem("rakazo:artifacts-view-mode");
@@ -282,30 +355,86 @@ it("gives the list one column per fact, including where the file lives", async (
   }
 });
 
-it("narrows the shelf to one kind and back", async () => {
+it("narrows the list to one kind and back", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.listSpace.mockImplementation(async (input: { kind?: string }) => ({
+    items:
+      input.kind === "image"
+        ? [{ ...artifact("海报.png", "artifact-1"), mimeType: "image/png" }]
+        : [
+            { ...artifact("海报.png", "artifact-1"), mimeType: "image/png" },
+            artifact("访谈记录.md", "artifact-2"),
+          ],
+    nextCursor: null,
+  }));
+  const page = await renderArtifacts();
+  try {
+    // The kind filter is the first select on the page: search, kind, then bot.
+    const pickKind = async (value: string) => {
+      const select = page.container.querySelector("select");
+      await act(async () => {
+        if (!(select instanceof HTMLSelectElement)) return;
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(
+          select,
+          value,
+        );
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    };
+    await pickKind("image");
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(page.container.textContent).toContain("海报.png");
+      });
+    });
+    expect(page.container.textContent).not.toContain("访谈记录.md");
+    // The kind is asked of the service, so the page it returns is already narrowed.
+    expect(api.listSpace).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "image" }),
+      expect.anything(),
+    );
+    expect(api.listSpace.mock.lastCall?.[0]).not.toHaveProperty("cursor");
+    await pickKind("");
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(page.container.textContent).toContain("访谈记录.md");
+      });
+    });
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens a file beside the list instead of taking the list's place", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.listSpace.mockResolvedValue({
     items: [
-      { ...artifact("海报.png", "artifact-1"), mimeType: "image/png" },
-      artifact("访谈记录.md", "artifact-2"),
+      { ...artifact("经营简报.docx", "artifact-1"), botId: "bot-1" },
+      { ...artifact("周报.md", "artifact-2"), botId: "bot-1" },
     ],
     nextCursor: null,
   });
-  const page = await renderArtifacts();
+  const opened: OpenDocument[] = [];
+  const page = await renderArtifacts("/app/artifacts/artifact-1", (document) =>
+    opened.push(document),
+  );
   try {
-    const shelfRow = (label: string) =>
-      [...page.container.querySelectorAll("button")].find(
-        (button) => button.textContent?.trim() === label,
-      );
-    await act(async () => {
-      shelfRow("图片")?.click();
-    });
-    expect(page.container.textContent).toContain("海报.png");
-    expect(page.container.textContent).not.toContain("访谈记录.md");
-    await act(async () => {
-      shelfRow("图片")?.click();
-    });
-    expect(page.container.textContent).toContain("访谈记录.md");
+    // The panel is asked for the file, by the id the address names.
+    expect(opened).toEqual([
+      expect.objectContaining({
+        kind: "artifact",
+        artifactId: "artifact-1",
+        name: "经营简报.docx",
+        target: { botId: "bot-1" },
+      }),
+    ]);
+    // Both files stay on screen: opening one no longer replaces the shelf with a reader.
+    expect(page.container.textContent).toContain("经营简报.docx");
+    expect(page.container.textContent).toContain("周报.md");
+    // The row that is open beside the list says so.
+    expect(page.container.querySelector('a[aria-current="true"]')).not.toBeNull();
+    expect(page.container.querySelectorAll('a[aria-current="true"]').length).toBe(1);
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();
@@ -321,7 +450,7 @@ function menuOf(container: HTMLElement, name: string): HTMLButtonElement[] {
   // that holds both halves of the pair.
   for (let node = link?.parentElement ?? null; node; node = node.parentElement) {
     const buttons = [...node.querySelectorAll<HTMLButtonElement>("button")];
-    if (buttons.some((button) => button.textContent?.trim() === "复制路径")) return buttons;
+    if (buttons.some((button) => button.textContent?.trim() === "Copy path")) return buttons;
   }
   throw new Error(`no menu for ${name}`);
 }
@@ -338,11 +467,11 @@ it("offers copy, copy path, open folder and delete on a file", async () => {
   const page = await renderArtifacts();
   try {
     const verbs = menuOf(page.container, "季度复盘.md").map((button) => button.textContent?.trim());
-    for (const verb of ["复制", "复制路径", "打开文件夹", "删除"]) {
+    for (const verb of ["Copy", "Copy path", "Show in folder", "Delete"]) {
       expect(verbs).toContain(verb);
     }
     const copyPath = menuOf(page.container, "季度复盘.md").find(
-      (button) => button.textContent?.trim() === "复制路径",
+      (button) => button.textContent?.trim() === "Copy path",
     );
     await act(async () => copyPath?.click());
     expect(copyText).toHaveBeenCalledWith(path);
@@ -363,7 +492,7 @@ it("starts picking when a row is held, then deletes what was picked", async () =
   api.remove.mockResolvedValue(undefined);
   const page = await renderArtifacts();
   try {
-    expect(page.container.textContent).not.toContain("已选");
+    expect(page.container.textContent).not.toContain("selected");
     const anchor = [...page.container.querySelectorAll("a")].find((node) =>
       node.textContent?.includes("Alpha notes"),
     );
@@ -373,18 +502,19 @@ it("starts picking when a row is held, then deletes what was picked", async () =
       trigger.dispatchEvent(new Event("pointerdown", { bubbles: true }));
       await new Promise((resolve) => setTimeout(resolve, 600));
     });
-    expect(page.container.textContent).toContain("已选 1 个");
+    expect(page.container.textContent).toContain("1 selected");
     // Holding one row must not also navigate, so the file is still on screen.
     expect(page.container.textContent).toContain("Alpha notes");
 
     const deleteButton = [...page.container.querySelectorAll("button")].find(
-      (button) => button.textContent?.trim() === "删除",
-    );
-    await act(async () => deleteButton?.click());
-    expect(page.container.textContent).toContain("删除选中的 1 个文件？");
-    const confirm = [...page.container.querySelectorAll("button")].find(
       (button) => button.textContent?.trim() === "Delete",
     );
+    await act(async () => deleteButton?.click());
+    expect(page.container.textContent).toContain("Delete 1 selected file?");
+    // The toolbar and the confirming dialog both say Delete; the dialog is the later one.
+    const confirm = [...page.container.querySelectorAll("button")]
+      .filter((button) => button.textContent?.trim() === "Delete")
+      .at(-1);
     await act(async () => confirm?.click());
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(api.remove).toHaveBeenCalledWith({ artifactId: "artifact-1" });

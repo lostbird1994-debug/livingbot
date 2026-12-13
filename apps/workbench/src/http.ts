@@ -1366,7 +1366,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!target) throw new HttpFailure(404, "Streaming dictation is unavailable");
       const owner = "local";
       if (action === "start") {
-        const started = await voiceLive.start(target.apiKey, owner, target.model);
+        const started = await voiceLive.start(target.apiKey, owner);
         if (started.error) throw new HttpFailure(502, started.error);
         json(response, 200, { id: started.id, model: started.model });
         return;
@@ -2101,6 +2101,23 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, { path, content });
       return;
     }
+    // A Word or PDF the panel lays out itself needs the bytes, not a text decode of them.
+    const workspaceFileDownload = /^\/api\/bots\/([^/]+)\/workspace-files\/download$/.exec(
+      url.pathname,
+    );
+    if (method === "GET" && workspaceFileDownload) {
+      if (!options.botWorkspaces) throw new HttpFailure(503, "Workspace files are unavailable");
+      const bot = store.get<Bot>("bots", decodeURIComponent(workspaceFileDownload[1]!));
+      if (!bot) throw new HttpFailure(404, "Bot not found");
+      const path = string(url.searchParams.get("path"), "path");
+      const bytes = await new WorkspaceReader(options.botWorkspaces.root).read(
+        bot.agentId,
+        path,
+        40 * 1024 * 1024,
+      );
+      json(response, 200, { path, contentBase64: Buffer.from(bytes).toString("base64") });
+      return;
+    }
     const loadedContext = /^\/api\/bots\/([^/]+)\/loaded-context$/.exec(url.pathname);
     if (method === "GET" && loadedContext) {
       if (!options.nativeContextPreview)
@@ -2224,6 +2241,8 @@ export function createWorkbenchApi(options: ApiOptions) {
           botId: url.searchParams.get("botId") ?? undefined,
           cursor: url.searchParams.get("cursor") ?? undefined,
           limit: url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : undefined,
+          query: url.searchParams.get("query") ?? undefined,
+          kind: url.searchParams.get("kind") ?? undefined,
         }),
       );
       return;
@@ -2643,8 +2662,25 @@ export function createWorkbenchApi(options: ApiOptions) {
       );
       return;
     }
-    const turnTitlesRoute = /^\/api\/conversations\/([^/]+)\/turn-titles$/.exec(url.pathname);
-    if (method === "POST" && turnTitlesRoute) {
+    const editTurn = /^\/api\/conversations\/([^/]+)\/edit$/.exec(url.pathname);
+    if (method === "POST" && editTurn) {
+      const id = decodeURIComponent(editTurn[1]!);
+      if (!store.get<Conversation>("conversations", id))
+        throw new HttpFailure(404, "Unknown conversation");
+      const input = await body(request);
+      json(
+        response,
+        202,
+        await options.service.editTurn({
+          conversationId: id,
+          botId: string(input.botId, "botId"),
+          messageId: string(input.messageId, "messageId"),
+          text: string(input.text, "text"),
+        }),
+      );
+      return;
+    }
+    const turnTitlesRoute = /^\/api\/conversations\/([^/]+)\/turn-titles$/.exec(url.pathname);    if (method === "POST" && turnTitlesRoute) {
       const id = decodeURIComponent(turnTitlesRoute[1]!);
       if (!store.get("conversations", id)) throw new HttpFailure(404, "Unknown conversation");
       const input = await body(request);
@@ -2678,7 +2714,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       // A private conversation is one task session: it owns a title and an archived
       // mark, while its members are fixed by the Bot it belongs to.
       if (conversation.kind === "private" && (method === "PATCH" || method === "DELETE")) {
-        const patch = method === "PATCH" ? await body(request) : { archived: true };
+        const patch = method === "PATCH" ? await body(request) : {};
         if (
           patch.title !== undefined &&
           (typeof patch.title !== "string" || !patch.title.trim() || patch.title.length > 100)
@@ -2691,24 +2727,27 @@ export function createWorkbenchApi(options: ApiOptions) {
         if (!store.get<Bot>("bots", conversation.botIds[0] ?? ""))
           throw new HttpFailure(404, "Unknown Bot");
         // A Bot's own conversation is its home thread, not a task session: it cannot be
-        // archived away. Task sessions are the ones the session list can delete.
+        // deleted away. Task sessions are the ones the session list can destroy.
         const main = store.privateConversation(conversation.botIds[0] ?? "");
-        if (main.id === conversation.id && (method === "DELETE" || patch.archived === true)) {
-          throw new HttpFailure(404, "主会话不可归档");
+        if (main.id === conversation.id)
+          throw new HttpFailure(404, method === "DELETE" ? "主会话不可删除" : "主会话不可归档");
+        const working = store
+          .list<Task>("tasks")
+          .filter(
+            (task) =>
+              task.conversationId === conversation.id &&
+              ["queued", "running", "waiting", "stopping"].includes(task.status),
+          );
+        if (method === "DELETE") {
+          // A running task would otherwise be erased from under itself: stop it first.
+          for (const task of working) await options.service.cancel(task.id);
+          store.deleteConversation(conversation.id);
+          json(response, 200, { ok: true, id: conversation.id });
+          return;
         }
-        if (patch.archived === true && conversation.archivedAt === undefined) {
+        if (patch.archived === true && conversation.archivedAt === undefined && working.length) {
           // Archiving a session that is still working would hide a task that keeps running.
-          if (
-            store
-              .list<Task>("tasks")
-              .some(
-                (task) =>
-                  task.conversationId === conversation.id &&
-                  ["queued", "running", "waiting", "stopping"].includes(task.status),
-              )
-          ) {
-            throw new HttpFailure(409, "请先停止这个会话中的任务再归档");
-          }
+          throw new HttpFailure(409, "请先停止这个会话中的任务再归档");
         }
         json(
           response,

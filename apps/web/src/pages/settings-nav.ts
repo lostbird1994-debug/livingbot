@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
   Brain,
@@ -11,6 +12,7 @@ import {
   LayoutGrid,
   MessageCircle,
   Monitor,
+  Palette,
   Plug,
   ScrollText,
   Settings,
@@ -59,7 +61,15 @@ const PANEL_SECTIONS: Record<SettingsPanel, readonly SettingsSection[]> = {
     "memory",
     "usage",
   ],
-  bot: ["bot-role", "bot-model", "bot-memory", "bot-review", "bot-voice", "bot-tools"],
+  bot: [
+    "bot-role",
+    "bot-appearance",
+    "bot-model",
+    "bot-memory",
+    "bot-review",
+    "bot-voice",
+    "bot-tools",
+  ],
 };
 
 const SECTION_PANEL = new Map<SettingsSection, SettingsPanel>(
@@ -68,45 +78,60 @@ const SECTION_PANEL = new Map<SettingsSection, SettingsPanel>(
 
 type NavGroupSpec = { label: string; sections: readonly SettingsSection[] };
 
-/** How a panel's sections group in the nav: preferences, what the app can do, what is risky. */
-const NESTED_GROUPS: Record<SettingsPanel, readonly NavGroupSpec[]> = {
-  global: [
-    { label: "偏好", sections: ["general", "chat", "regional", "system", "rules", "shortcuts"] },
-    { label: "能力", sections: ["models", "voice", "memory"] },
-    { label: "安全", sections: ["confirmations", "advanced"] },
-  ],
-  workspace: [{ label: "工作区", sections: ["space", "space-rules", "space-voice", "usage"] }],
-  bot: [
-    { label: "身份", sections: ["bot-role"] },
-    {
-      label: "能力",
-      sections: ["bot-model", "bot-memory", "bot-review", "bot-voice", "bot-tools"],
-    },
-  ],
-};
+const CAPABILITY_SECTIONS: readonly SettingsSection[] = [
+  "bot-model",
+  "bot-memory",
+  "bot-review",
+  "bot-voice",
+  "bot-tools",
+];
 
-/** The hosted build lists other account pages, so it groups them its own way. */
-const HOSTED_GROUPS: Record<SettingsPanel, readonly NavGroupSpec[]> = {
-  global: [
-    { label: "通用", sections: ["general"] },
-    { label: "能力", sections: ["models", "voice"] },
-    { label: "安全", sections: ["confirmations", "vault"] },
-    { label: "连接与设备", sections: ["messaging", "computer"] },
-    { label: "账户", sections: ["wallet", "billing", "updates"] },
-  ],
-  workspace: [
-    { label: "工作区", sections: ["space", "memory", "usage"] },
-    { label: "能力", sections: ["space-models", "space-voice"] },
-    { label: "安全", sections: ["space-confirmations", "space-vault"] },
-  ],
-  bot: [
-    { label: "身份", sections: ["bot-role"] },
-    {
-      label: "能力",
-      sections: ["bot-model", "bot-memory", "bot-review", "bot-voice", "bot-tools"],
-    },
-  ],
-};
+/**
+ * How a panel's sections group in the nav: preferences, what the app can do, what is risky.
+ * The hosted build lists other account pages, so it groups them its own way. Labels are read
+ * when the nav is built, so switching language relabels the groups on the next render.
+ */
+function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec[]> {
+  if (native) {
+    return {
+      global: [
+        {
+          label: t`Preferences`,
+          sections: ["general", "chat", "regional", "system", "rules", "shortcuts"],
+        },
+        { label: t`Capabilities`, sections: ["models", "voice", "memory"] },
+        { label: t`Security`, sections: ["confirmations", "advanced"] },
+      ],
+      workspace: [
+        { label: t`Workspace`, sections: ["space", "space-rules", "space-voice", "usage"] },
+      ],
+      bot: [
+        { label: t`Identity`, sections: ["bot-role"] },
+        { label: t`Appearance`, sections: ["bot-appearance"] },
+        { label: t`Capabilities`, sections: CAPABILITY_SECTIONS },
+      ],
+    };
+  }
+  return {
+    global: [
+      { label: t`General`, sections: ["general"] },
+      { label: t`Capabilities`, sections: ["models", "voice"] },
+      { label: t`Security`, sections: ["confirmations", "vault"] },
+      { label: t`Connections and devices`, sections: ["messaging", "computer"] },
+      { label: t`Account`, sections: ["wallet", "billing", "updates"] },
+    ],
+    workspace: [
+      { label: t`Workspace`, sections: ["space", "memory", "usage"] },
+      { label: t`Capabilities`, sections: ["space-models", "space-voice"] },
+      { label: t`Security`, sections: ["space-confirmations", "space-vault"] },
+    ],
+    bot: [
+      { label: t`Identity`, sections: ["bot-role"] },
+      { label: t`Appearance`, sections: ["bot-appearance"] },
+      { label: t`Capabilities`, sections: CAPABILITY_SECTIONS },
+    ],
+  };
+}
 
 export type SettingsNavSection = { label: string; items: SettingsNavItem[] };
 
@@ -172,6 +197,7 @@ const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   billing: CreditCard,
   updates: CloudDownload,
   "bot-role": UserRound,
+  "bot-appearance": Palette,
   "bot-model": Cpu,
   "bot-memory": Brain,
   "bot-review": Sparkles,
@@ -196,22 +222,22 @@ export function useSettingsNavItems(
 ): SettingsNavItem[] {
   const { t } = useLingui();
   const labels: Record<SettingsSection, string> = {
-    general: available.native ? "外观" : t`Account and preferences`,
-    chat: "聊天",
-    regional: "语言与地区",
-    system: "系统",
-    rules: "共享规则",
-    shortcuts: "键盘快捷键",
-    advanced: "高级",
-    connections: "连接与账号",
-    data: "数据与导入",
+    general: available.native ? t`Appearance` : t`Account and preferences`,
+    chat: t`Chat`,
+    regional: t`Language and region`,
+    system: t`System`,
+    rules: t`Shared rules`,
+    shortcuts: t`Keyboard shortcuts`,
+    advanced: t`Advanced`,
+    connections: t`Connections and accounts`,
+    data: t`Data and import`,
     space: t`Overview`,
     models: t`Models`,
     "space-models": t`Models`,
-    "space-rules": "共享规则",
+    "space-rules": t`Shared rules`,
     memory: t`Memory`,
     voice: t`Voice`,
-    "space-voice": available.native ? "语音偏好" : t`Voice`,
+    "space-voice": available.native ? t`Voice preferences` : t`Voice`,
     confirmations: t`Approvals`,
     "space-confirmations": t`Approvals`,
     vault: t`Vault`,
@@ -223,11 +249,12 @@ export function useSettingsNavItems(
     billing: t`Billing`,
     updates: t`Updates`,
     "bot-role": t`Role and instructions`,
+    "bot-appearance": available.native ? t`Appearance · this device` : t`Appearance`,
     "bot-model": t`Model and thinking`,
-    "bot-memory": available.native ? "记忆" : t`Memory scope`,
-    "bot-review": available.native ? "每日复盘" : t`Daily review`,
+    "bot-memory": available.native ? t`Memory` : t`Memory scope`,
+    "bot-review": t`Daily review`,
     "bot-voice": t`Voice and notifications`,
-    "bot-tools": available.native ? "工具与连接" : t`Tools and permissions`,
+    "bot-tools": available.native ? t`Tools and connections` : t`Tools and permissions`,
   };
   const sections: readonly SettingsSection[] = available.native
     ? panel === "global"
@@ -248,6 +275,7 @@ export function useSettingsNavItems(
         ? ["space", "space-rules", "space-voice", "usage"]
         : PANEL_SECTIONS.bot
     : PANEL_SECTIONS[panel];
+  // Search terms, never shown: both languages so the settings search answers either way.
   const keywords: Partial<Record<SettingsSection, string>> = {
     general: "外观 主题 深色 浅色 侧栏 密度 appearance theme density",
     chat: "聊天 回车 流式 思考 执行过程 图片 streaming thinking",
@@ -262,6 +290,7 @@ export function useSettingsNavItems(
     memory: "记忆 检索 搜索 来源 恢复 memory retrieval",
     "space-rules": "规则 工作区规则 本空间 rules workspace",
     "bot-review": "每日复盘 复盘 review daily 自省 学习 沉淀 memory skill 频率 时间",
+    "bot-appearance": "外观 聊天背景 壁纸 主题 appearance background wallpaper",
     advanced: "高级 能力 审计 超级管理员 定期 频率 audit administrator",
   };
   return sections
@@ -281,7 +310,7 @@ export function groupSettingsNav(
   items: readonly SettingsNavItem[],
   native: boolean,
 ): SettingsNavSection[] {
-  const specs = (native ? NESTED_GROUPS : HOSTED_GROUPS)[panel];
+  const specs = navGroups(native)[panel];
   const byId = new Map(items.map((item) => [item.id, item]));
   const groups = specs
     .map((spec) => ({
@@ -292,7 +321,7 @@ export function groupSettingsNav(
   const grouped = new Set(groups.flatMap((group) => group.items.map((item) => item.id)));
   const rest = items.filter((item) => !grouped.has(item.id));
   if (rest.length > 0) {
-    groups.push({ label: "其他", items: rest });
+    groups.push({ label: t`Other`, items: rest });
   }
   return groups;
 }

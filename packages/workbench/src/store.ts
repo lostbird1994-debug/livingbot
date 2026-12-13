@@ -65,9 +65,15 @@ type TranscriptContext = {
   task: (id: string) => Task | undefined;
 };
 
+/** The question's own words change in place; its files and cards stay attached to it. */
+function editedBlocks(blocks: Message["blocks"], text: string): Message["blocks"] {
+  const index = blocks.findIndex((block) => block.kind === "text");
+  if (index === -1) return [{ id: "text", kind: "text", text }, ...blocks];
+  return blocks.map((block, position) => (position === index ? { ...block, text } : block));
+}
+
 /** A message's own words for a sidebar row; a file or a question stands in when it has none. */
-function messagePreviewText(message: Message): string {
-  const text = message.blocks
+function messagePreviewText(message: Message): string {  const text = message.blocks
     .flatMap((block) => (block.kind === "text" ? [block.text] : []))
     .join(" ")
     .trim();
@@ -143,6 +149,19 @@ export class WorkbenchStore extends EventEmitter {
     if (!this.db.prepare("PRAGMA table_info(events)").all().some((column) => column.name === "record_kind"))
       this.db.exec("ALTER TABLE events ADD COLUMN record_kind TEXT");
     this.db.exec("CREATE INDEX IF NOT EXISTS events_record ON events(record_kind,entity_id,cursor)");
+    // Sessions deleted under the old "move to deleted" rule were never really gone. Deletion
+    // is permanent now, so those strays go too instead of reappearing without a list.
+    const strays = this.db
+      .prepare("SELECT data FROM records WHERE kind='conversations'")
+      .all()
+      .map((row) => JSON.parse(String(row.data)) as Conversation)
+      .filter(
+        (conversation) =>
+          conversation.kind === "private" &&
+          conversation.archivedAt !== undefined &&
+          !conversation.main,
+      );
+    for (const conversation of strays) this.deleteConversation(conversation.id);
   }
 
   close(): void {
@@ -410,6 +429,22 @@ export class WorkbenchStore extends EventEmitter {
         OR EXISTS (SELECT 1 FROM json_each(records.data,'$.processes') AS process
           WHERE COALESCE(json_extract(process.value,'$.status'),'unknown') NOT IN ('completed','failed','killed'))
       ) LIMIT 1`)
+        .get(),
+    );
+  }
+
+  /**
+   * Whether a turn or task is still underway. Stricter than `hasUnfinishedWork`, which also
+   * counts process records: older releases left processes without a status behind on tasks
+   * that had already finished, and those can never settle. A caller that keeps the computer
+   * awake must not trust them, or it never lets the computer sleep again.
+   */
+  workInFlight(): boolean {
+    return Boolean(
+      this.db
+        .prepare(`SELECT 1 FROM records
+      WHERE kind='tasks' AND json_extract(data,'$.status') IN ('queued','running','waiting','stopping')
+      LIMIT 1`)
         .get(),
     );
   }
@@ -781,6 +816,51 @@ export class WorkbenchStore extends EventEmitter {
         this.db.prepare("DELETE FROM pending_engine_frames WHERE run_id=?").run(id);
       this.recordEvent("bots.removed", botId, { id: botId });
       return { records: selected.length, events };
+    });
+  }
+
+  /**
+   * Destroy one conversation outright: its transcript, the tasks and runs it owns, and every
+   * per-conversation record (reads, feedback, interactions, shares) leave the database with
+   * it. Nothing is left behind for a list to restore.
+   */
+  deleteConversation(id: string): boolean {
+    const rows = this.db
+      .prepare("SELECT kind,id,data FROM records")
+      .all()
+      .map((row) => ({
+        kind: String(row.kind),
+        id: String(row.id),
+        data: JSON.parse(String(row.data)) as Record<string, any>,
+      }));
+    if (!rows.some((row) => row.kind === "conversations" && row.id === id)) return false;
+    const tasks = new Set(
+      rows
+        .filter((row) => row.kind === "tasks" && row.data.conversationId === id)
+        .map((row) => row.id),
+    );
+    const runs = new Set(
+      rows.filter((row) => row.kind === "runs" && tasks.has(row.data.taskId)).map((row) => row.id),
+    );
+    const selected = rows.filter(
+      (row) =>
+        (row.kind === "conversations" && row.id === id) ||
+        row.data.conversationId === id ||
+        row.data.sourceConversationId === id ||
+        row.data.destinationConversationId === id ||
+        tasks.has(row.data.taskId) ||
+        runs.has(row.data.runId),
+    );
+    return this.transaction(() => {
+      this.db.exec("PRAGMA secure_delete=ON");
+      for (const row of selected) {
+        this.db.prepare("DELETE FROM records WHERE kind=? AND id=?").run(row.kind, row.id);
+        this.db.prepare("DELETE FROM events WHERE entity_id=?").run(row.id);
+      }
+      for (const runId of runs)
+        this.db.prepare("DELETE FROM pending_engine_frames WHERE run_id=?").run(runId);
+      this.recordEvent("conversations.removed", id, { id }, "conversations");
+      return true;
     });
   }
 
@@ -1403,9 +1483,7 @@ export class WorkbenchStore extends EventEmitter {
         )
       )
         throw new Error("本轮还在生成，请先停止再重试");
-      const previous = question.id.startsWith("input:")
-        ? this.get<SubmissionRecord>("submissions", question.id.slice(6))
-        : undefined;
+      const previous = this.currentSubmission(question);
       if (!previous) throw new Error("这一轮没有可以重试的回答");
       // A continuation answers in the original request's words, so a retry of one quotes that.
       const prompt = previous.continuationOf
@@ -1450,7 +1528,148 @@ export class WorkbenchStore extends EventEmitter {
         queueMode: "followup",
       };
       this.put("submissions", submission);
+      // The retried turn answers under a new dispatch, so this question now speaks through it —
+      // which is also the identity a later rewrite has to find in the native transcript.
+      this.put<Message>("messages", { ...question, clientNonce: submission.id, updatedAt: now });
       return { submission, task, messageId: question.id };
+    });
+  }
+
+  /**
+   * Editing a question starts the conversation over from it: everything the transcript shows
+   * after those words leaves the view, the question itself keeps its place saying the new
+   * words, and a fresh turn answers them. The native transcript is cut by the caller first, so
+   * this only mirrors on the product side what already happened to the session.
+   *
+   * Whether this question can be rewritten at all is answered by `editableTurn`, which runs
+   * before the cut: a refused edit never leaves the transcript and the model's own history
+   * disagreeing. The question itself comes back because a rewritten turn is dispatched under a
+   * newer identity than the one that first asked.
+   */
+  editableTurn(input: { conversationId: string; botId: string; messageId: string }): Message {
+    return this.turnToEdit(input).question;
+  }
+
+  /**
+   * The dispatch that currently speaks for this question. A rewritten question keeps its bubble
+   * but answers under a new submission, so the newest one is the identity the kernel knows.
+   */
+  private currentSubmission(question: Message): SubmissionRecord | undefined {
+    const id = question.clientNonce ?? (question.id.startsWith("input:") ? question.id.slice(6) : undefined);
+    return id ? this.get<SubmissionRecord>("submissions", id) : undefined;
+  }
+
+  private turnToEdit(input: { conversationId: string; botId: string; messageId: string }): {
+    previous: SubmissionRecord; question: Message; history: Message[];
+  } {
+    const conversation = this.get<Conversation>("conversations", input.conversationId);
+    if (conversation?.kind !== "private" || !conversation.botIds.includes(input.botId))
+      throw new Error("只有 Bot 自己的会话可以改写这一轮");
+    if (!input.messageId.startsWith("input:")) throw new Error("只能改写自己提过的问题");
+    const history = this.messages(input.conversationId);
+    const question = history.find((message) => message.id === input.messageId);
+    if (!question || question.role !== "user") throw new Error("只能改写自己提过的问题");
+    const previous = this.currentSubmission(question);
+    if (!previous) throw new Error("这条消息没有可以改写的提问");
+    if (
+      this.find<Task>("tasks", "conversationId", input.conversationId).some((task) =>
+        ["queued", "running", "waiting", "stopping"].includes(task.status),
+      )
+    )
+      throw new Error("本轮还在生成，请先停止再改写");
+    return { previous, question, history };
+  }
+
+  beginTurnEdit(input: {
+    conversationId: string;
+    botId: string;
+    messageId: string;
+    text: string;
+    submissionId: string;
+    sessionId?: string;
+    expectedLeafEntryId?: string | null;
+  }): { submission: SubmissionRecord; task: Task; messageId: string; retiredTaskIds: string[] } {
+    return this.transaction(() => {
+      const text = input.text.trim();
+      if (!text) throw new Error("改写后的内容不能为空");
+      const { previous, question, history } = this.turnToEdit(input);
+      const sessionKey = this.engineSessionKey(input.conversationId, input.botId);
+      // Everything after the question goes: later questions belong to a conversation this
+      // edit replaces, so leaving them would put words after an answer that no longer exists.
+      const after = history.slice(history.indexOf(question) + 1);
+      const now = Math.max(Date.now(), question.createdAt + 1);
+      const retiredTaskIds = [...new Set([
+        ...(question.taskId ? [question.taskId] : []),
+        ...after.flatMap((message) => (message.taskId ? [message.taskId] : [])),
+      ])];
+      for (const message of after)
+        this.put<Message>("messages", { ...message, removedAt: now, updatedAt: now });
+      const previousTask = question.taskId ? this.get<Task>("tasks", question.taskId) : undefined;
+      const reportConversationId = previousTask?.reportConversationId ?? input.conversationId;
+      const task: Task = {
+        id: randomUUID(),
+        botId: input.botId,
+        conversationId: input.conversationId,
+        reportConversationId,
+        title: text.slice(0, 100),
+        status: "queued",
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.put("tasks", task);
+      const submission: SubmissionRecord = {
+        id: input.submissionId,
+        taskId: task.id,
+        sessionKey,
+        message: text,
+        ...(previous.attachmentIds?.length ? { attachmentIds: previous.attachmentIds } : {}),
+        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        ...(input.expectedLeafEntryId !== undefined
+          ? { expectedLeafEntryId: input.expectedLeafEntryId }
+          : {}),
+        state: "pending",
+        createdAt: now,
+        initialReportConversationId: reportConversationId,
+        // The edited turn answers after the cut; it never steers a live run.
+        queueMode: "followup",
+      };
+      this.put("submissions", submission);
+      // The question keeps its identity, so a reader sees the words change in place rather
+      // than a new bubble appear where the old one was.
+      this.put<Message>("messages", {
+        ...question,
+        taskId: task.id,
+        clientNonce: submission.id,
+        blocks: editedBlocks(question.blocks, text),
+        updatedAt: now,
+      });
+      // The opening question names the session, so a rewritten opening would leave the tab
+      // describing words nobody said.
+      this.followOpeningQuestion(input.conversationId, history, question, text);
+      return { submission, task, messageId: question.id, retiredTaskIds };
+    });
+  }
+
+  /** A session is named after the words that opened it. A rewritten opening keeps that name
+   * made of words nobody said, so it follows them — but only while the name is still that
+   * derivation. A name the reader chose is theirs and never changes behind them. */
+  private followOpeningQuestion(
+    conversationId: string,
+    history: Message[],
+    question: Message,
+    text: string,
+  ): void {
+    const conversation = this.get<Conversation>("conversations", conversationId);
+    if (!conversation) return;
+    const opening = history.find((message) => message.role === "user");
+    if (opening?.id !== question.id) return;
+    const derived = messagePreviewText(question).slice(0, 100);
+    const name = conversation.title.trim();
+    if (name && name !== "新会话" && name !== derived) return;
+    this.put("conversations", {
+      ...conversation,
+      title: text.trim().slice(0, 100),
+      updatedAt: Date.now(),
     });
   }
 

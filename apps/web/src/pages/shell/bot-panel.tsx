@@ -11,8 +11,6 @@ import {
   BOT_COMPUTER_MODES,
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
-  BUILTIN_TOOL_NAMES,
-  isBuiltinToolName,
   resolveBotAvatarSet,
 } from "@livingbot/contracts";
 import {
@@ -25,7 +23,6 @@ import {
 } from "@livingbot/core";
 import {
   Button,
-  Disclosure,
   Input,
   NativeSelect,
   NativeSelectOption,
@@ -33,18 +30,15 @@ import {
   Switch,
   Tabs,
   TabsContent,
-  TabsList,
-  TabsTrigger,
   Textarea,
   Toggle,
 } from "@livingbot/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Download, Settings, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { ChatBackgroundSection } from "../../components/ChatBackgroundSettings";
 import { ErrorBoundary, SectionLoadFailed } from "../../components/ErrorBoundary";
-import { InheritanceBadge } from "../../components/InheritanceBadge";
 import { InstructionSettings } from "../../components/InstructionSettings";
 import { BotVoiceSettings } from "../../components/voice/BotVoiceSettings";
 import { botProfilePatch } from "../../lib/bot-profile-patch";
@@ -56,7 +50,6 @@ import { errorText } from "../../lib/user-error";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BiliWhaleSection } from "./bili-whale-panel";
 import { ChatModelPicker } from "./chat-model-picker";
-import { panelBar } from "./panel-bar";
 import { ExclusiveSkills } from "./skill-document";
 
 const ScratchpadSection = lazyComponent(() =>
@@ -109,45 +102,31 @@ export function ComputerModePicker({
   );
 }
 
-export type BotPanelTab = "computer" | "routines" | "loaded" | "skills" | "settings" | "whale";
+export type BotPanelTab = "computer" | "routines" | "loaded" | "skills" | "whale";
 
 /** The sections the Bot settings dialog shows one at a time. */
-export type BotSettingsPage = "role" | "model" | "voice" | "memory" | "tools";
+export type BotSettingsPage = "role" | "model" | "appearance" | "voice" | "memory" | "tools";
 
-/** A bot's profile above its Computer, Routines and Advanced tabs. */
+/** A bot's profile above its Computer, Routines and other tabs. */
 export function BotSettings({
   bot,
   spaceName,
-  tab = "settings",
-  onTabChange,
+  tab = "computer",
   computer,
   routines,
   memoryProviderConfigured,
   onSave,
-  onExport,
-  onClear,
-  focusModel = 0,
-  onOpenConnections,
   onClose,
   page,
-  onOpenSettings,
-  showTabs = true,
 }: {
   bot: Bot;
   spaceName?: string;
   tab?: BotPanelTab;
-  onTabChange?: (tab: BotPanelTab) => void;
   computer?: ReactNode;
   routines?: ReactNode;
-  focusModel?: number;
-  onOpenConnections?: () => void;
   onClose?: () => void;
   /** Shows this one section alone, without the tabs, for the Bot settings dialog. */
   page?: BotSettingsPage;
-  /** Puts the dialog one click away at the top of Advanced. */
-  onOpenSettings?: () => void;
-  /** False when the panel's own tab strip already names this section. */
-  showTabs?: boolean;
   /** Unused: the skill sections read and save the shared cached skill list. */
   onSkillsChange?: (skills: AgentSkillCatalogEntry[]) => void;
   memoryProviderConfigured: boolean;
@@ -167,10 +146,7 @@ export function BotSettings({
     modelProvider?: string | null;
     modelId?: string | null;
     thinkingLevel?: ThinkingLevel | null;
-    disabledBuiltinTools?: string[];
   }) => Promise<void>;
-  onExport: () => Promise<void>;
-  onClear: () => void;
 }) {
   const { t } = useLingui();
   const [loadedOpened, setLoadedOpened] = useState(tab === "loaded");
@@ -180,13 +156,6 @@ export function BotSettings({
     if (tab === "routines") setTasksOpened(true);
   }, [tab]);
   const ids = useId();
-  const modelRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (focusModel && tab === "settings") {
-      modelRef.current?.scrollIntoView?.({ block: "nearest" });
-      modelRef.current?.querySelector<HTMLElement>('[id$="-model"]')?.focus();
-    }
-  }, [tab, focusModel]);
   const [name, setName] = useState(bot.name);
   const savedNameRef = useRef(bot.name);
   const [description, setDescription] = useState(bot.description);
@@ -221,21 +190,7 @@ export function BotSettings({
     bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "",
   );
   const [thinkingLevel, setThinkingLevel] = useState(bot.thinkingLevel ?? "");
-  const [disabledBuiltinTools, setDisabledBuiltinTools] = useState<string[]>(
-    bot.disabledBuiltinTools ?? [],
-  );
-  // The list on screen is updated before the save returns. This stays on the
-  // last list the server accepted so a rejection can undo that preview.
-  const persistedDisabledToolsRef = useRef(disabledBuiltinTools);
-  const serverDisabledToolsRef = useRef(disabledBuiltinTools);
   const pendingSavesRef = useRef(0);
-  useEffect(() => {
-    const next = bot.disabledBuiltinTools ?? [];
-    if (serverDisabledToolsRef.current === next) return;
-    serverDisabledToolsRef.current = next;
-    persistedDisabledToolsRef.current = next;
-    if (pendingSavesRef.current === 0) setDisabledBuiltinTools(next);
-  }, [bot.disabledBuiltinTools]);
   // Shared with the model and voice settings, so a revisit paints at once and refreshes behind.
   const queries = useSpaceQueries();
   const refresh = { refetchOnMount: "always" } as const;
@@ -277,8 +232,6 @@ export function BotSettings({
         notifyOnFinish?: boolean;
         fleetManagement?: boolean;
         crossSpaceCommunication?: boolean;
-        disabledBuiltinTools?: string[];
-        baseDisabledBuiltinTools?: string[];
       },
       revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
     ) => Promise<void>
@@ -365,8 +318,6 @@ export function BotSettings({
       notifyOnFinish?: boolean;
       fleetManagement?: boolean;
       crossSpaceCommunication?: boolean;
-      disabledBuiltinTools?: string[];
-      baseDisabledBuiltinTools?: string[];
     },
     revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
   ) {
@@ -423,38 +374,7 @@ export function BotSettings({
             }
           : {}),
       };
-      const requestedTools = patchOverrides?.disabledBuiltinTools;
-      const baseTools = patchOverrides?.baseDisabledBuiltinTools ?? [];
-      // Preserve this edit's additions/removals against any refreshed server list.
-      // Retry if a refresh arrives while the request is in flight.
-      for (;;) {
-        const serverTools = serverDisabledToolsRef.current;
-        const nextTools =
-          requestedTools === undefined
-            ? undefined
-            : [
-                ...persistedDisabledToolsRef.current.filter(
-                  (name) => !baseTools.includes(name) || requestedTools.includes(name),
-                ),
-                ...requestedTools.filter(
-                  (name) =>
-                    !baseTools.includes(name) && !persistedDisabledToolsRef.current.includes(name),
-                ),
-              ];
-        // Unrelated saves omit the list, preserving changes from other sessions.
-        await onSave({
-          ...patch,
-          ...(nextTools !== undefined ? { disabledBuiltinTools: nextTools } : {}),
-        });
-        if (nextTools === undefined) break;
-        if (
-          serverTools !== serverDisabledToolsRef.current &&
-          !sameStringList(nextTools, serverDisabledToolsRef.current)
-        )
-          continue;
-        persistedDisabledToolsRef.current = nextTools;
-        break;
-      }
+      await onSave(patch);
       acceptedAutomatic.current = {
         color: nextColor,
         avatarSet: nextAvatarSet,
@@ -488,24 +408,10 @@ export function BotSettings({
       setError(errorText(err, t`Could not save`));
     } finally {
       pendingSavesRef.current -= 1;
-      if (pendingSavesRef.current === 0) {
-        setDisabledBuiltinTools([...persistedDisabledToolsRef.current]);
-      }
       setSaving(pendingSavesRef.current > 0);
     }
   }
   executeSaveRef.current = executeSave;
-
-  function disableBuiltinTool(raw: string) {
-    const name = raw.trim();
-    if (!name) return;
-    if (!isBuiltinToolName(name)) return;
-    setError(null);
-    if (disabledBuiltinTools.includes(name)) return;
-    const next = [...disabledBuiltinTools, name];
-    setDisabledBuiltinTools(next);
-    void enqueueSave({ disabledBuiltinTools: next });
-  }
 
   function enqueueSave(patchOverrides?: {
     name?: string;
@@ -515,7 +421,6 @@ export function BotSettings({
     notifyOnFinish?: boolean;
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
-    disabledBuiltinTools?: string[];
   }) {
     // Serialize full-object auto-saves so an older in-flight request cannot
     // finish after a newer one and clobber fields. Always call through a ref so
@@ -525,16 +430,9 @@ export function BotSettings({
     if (patchOverrides?.avatarSet !== undefined) automaticRevision.current.avatarSet += 1;
     if (patchOverrides?.notifyOnFinish !== undefined) automaticRevision.current.notifyOnFinish += 1;
     const revisions = { ...automaticRevision.current };
-    const queuedPatch =
-      patchOverrides?.disabledBuiltinTools === undefined
-        ? patchOverrides
-        : {
-            ...patchOverrides,
-            baseDisabledBuiltinTools: [...persistedDisabledToolsRef.current],
-          };
     saveQueueRef.current = saveQueueRef.current
       .catch(() => undefined)
-      .then(() => executeSaveRef.current(queuedPatch, revisions));
+      .then(() => executeSaveRef.current(patchOverrides, revisions));
     return saveQueueRef.current;
   }
 
@@ -607,32 +505,10 @@ export function BotSettings({
     </SettingsGroup>
   );
 
-  const modelSection = localConnected() ? (
-    <SettingsGroup label={t`Model`} plain>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <InheritanceBadge own={false} inheritedLabel="跟随全局" />
-        <span className="text-muted-foreground">这个 Bot 没有单独选择模型。</span>
-      </div>
-      {onOpenConnections && (
-        <Button variant="outline" onClick={onOpenConnections}>
-          修改全局模型
-        </Button>
-      )}
-    </SettingsGroup>
-  ) : (
-    <div ref={modelRef}>
+  const modelSection = (
+    <div>
       <div className="mb-2 flex items-center justify-between text-xs font-medium text-muted-foreground pe-1">
         <Trans>Model</Trans>
-        {onOpenConnections ? (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t`Model connections`}
-            onClick={onOpenConnections}
-          >
-            <Settings className="size-4" />
-          </Button>
-        ) : null}
       </div>
       <div className="rounded-xl bg-muted/50 p-4 space-y-3">
         <div className="flex min-h-11 items-center justify-between gap-3">
@@ -766,17 +642,6 @@ export function BotSettings({
     </>
   );
 
-  const voiceSection = (
-    <Disclosure
-      summary={<Trans>Voice and notifications</Trans>}
-      summaryClassName="w-full justify-between text-sm font-medium"
-      contentClassName="space-y-4 pt-3"
-    >
-      {notifyRow}
-      {voiceRows}
-    </Disclosure>
-  );
-
   const permissionsGroup = localConnected() ? null : (
     <SettingsGroup label={t`Permissions`}>
       <div className="flex min-h-11 items-center justify-between gap-3 text-sm">
@@ -810,105 +675,6 @@ export function BotSettings({
     </SettingsGroup>
   );
 
-  const toolsGroup = (
-    <SettingsGroup label={t`Tools`} plain>
-      <section data-testid="bot-settings-tools">
-        <div className="space-y-2 [&>*]:mt-0">
-          <div>
-            <NativeSelect
-              id={`${ids}-disabled-tools`}
-              aria-label={t`Disable a tool`}
-              value=""
-              onChange={(event) => disableBuiltinTool(event.target.value)}
-              className="w-full"
-            >
-              <NativeSelectOption value="">{t`Disable a tool`}</NativeSelectOption>
-              {BUILTIN_TOOL_NAMES.filter((name) => !disabledBuiltinTools.includes(name)).map(
-                (name) => (
-                  <NativeSelectOption key={name} value={name}>
-                    {humanizeTool(name)}
-                  </NativeSelectOption>
-                ),
-              )}
-            </NativeSelect>
-          </div>
-          {disabledBuiltinTools.map((toolName) => (
-            <div
-              key={toolName}
-              className="flex min-h-11 items-center justify-between gap-3 text-sm"
-            >
-              <span>{humanizeTool(toolName)}</span>
-              <Button
-                id={`${ids}-disabled-${toolName}`}
-                variant="ghost"
-                size="icon-xs"
-                aria-label={t`Enable ${humanizeTool(toolName)}`}
-                title={t`Enable ${humanizeTool(toolName)}`}
-                onClick={() => {
-                  const next = disabledBuiltinTools.filter((entry) => entry !== toolName);
-                  setDisabledBuiltinTools(next);
-                  void enqueueSave({ disabledBuiltinTools: next });
-                }}
-              >
-                <X className="size-4" />
-              </Button>
-            </div>
-          ))}
-        </div>
-      </section>
-    </SettingsGroup>
-  );
-
-  const permissionsSection = (
-    <Disclosure
-      summary={<Trans>Permissions and collaboration</Trans>}
-      summaryClassName="w-full justify-between text-sm font-medium"
-      contentClassName="space-y-4 pt-3"
-    >
-      {permissionsGroup}
-      {toolsGroup}
-    </Disclosure>
-  );
-
-  const appearanceSection = (
-    <Disclosure
-      summary={<Trans>Appearance · this device</Trans>}
-      summaryClassName="w-full justify-between text-sm font-medium"
-      contentClassName="pt-3 [&>section]:mt-0"
-    >
-      <ChatBackgroundSection botId={bot.id} botName={name} />
-    </Disclosure>
-  );
-
-  const dataSection = (
-    <Disclosure
-      summary={<Trans>Conversation data</Trans>}
-      summaryClassName="w-full justify-between text-sm font-medium"
-      contentClassName="space-y-4 pt-3"
-    >
-      <div className="overflow-hidden rounded-xl bg-muted/50 px-4">
-        <button
-          type="button"
-          className="flex min-h-12 w-full items-center justify-between text-sm"
-          onClick={() => {
-            setError(null);
-            onExport().catch((err: unknown) => setError(errorText(err)));
-          }}
-        >
-          <Trans>Export</Trans>
-          <Download className="size-4 text-muted-foreground" />
-        </button>
-        <button
-          type="button"
-          className="min-h-12 w-full border-t border-border text-start text-sm text-destructive"
-          onClick={onClear}
-        >
-          <Trans>Clear conversation</Trans>
-        </button>
-      </div>
-    </Disclosure>
-  );
-
   const saveButton = dirty ? (
     <Button
       className="sticky bottom-0 mt-5 w-full"
@@ -933,11 +699,11 @@ export function BotSettings({
           <>
             {profileHeader}
             {descriptionField}
-            {appearanceSection}
             <InstructionSettings key={bot.id} bot={bot} />
           </>
         ) : null}
         {page === "model" ? modelSection : null}
+        {page === "appearance" ? <ChatBackgroundSection botId={bot.id} botName={name} /> : null}
         {page === "memory" ? (
           <SettingsGroup label={t`Memory`}>
             <div className="px-4 py-2.5">{memoryRow}</div>
@@ -949,13 +715,8 @@ export function BotSettings({
             {voiceRows}
           </div>
         ) : null}
-        {page === "tools" ? (
-          <div className="space-y-4">
-            {permissionsGroup}
-            {toolsGroup}
-          </div>
-        ) : null}
-        {saveButton}
+        {page === "tools" ? permissionsGroup : null}
+        {page === "appearance" ? null : saveButton}
         {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
       </div>
     );
@@ -963,39 +724,7 @@ export function BotSettings({
 
   return (
     <div data-testid="bot-settings">
-      <Tabs value={tab} onValueChange={(next) => onTabChange?.(next as BotPanelTab)}>
-        {showTabs ? (
-          <div
-            className={`sticky top-0 z-10 -mx-5 border-b border-border/60 bg-background px-4 ${panelBar}`}
-          >
-            <span aria-hidden="true" className="absolute inset-x-0 bottom-full h-5 bg-background" />
-            {/* Six short labels and two controls share one row, so the row never scrolls sideways. */}
-            <TabsList className="min-w-0 flex-1 flex-nowrap justify-start gap-0.5 overflow-x-auto rounded-lg bg-muted/60 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:flex-none [&>button]:px-1.5 [&>button]:text-[13px] [&>button]:transition-none">
-              <TabsTrigger value="computer" data-testid="bot-panel-tab-computer">
-                文件
-              </TabsTrigger>
-              <TabsTrigger value="loaded" data-testid="bot-panel-tab-loaded">
-                上下文
-              </TabsTrigger>
-              {localConnected() && (
-                <TabsTrigger value="skills" data-testid="bot-panel-tab-skills">
-                  技能
-                </TabsTrigger>
-              )}
-              <TabsTrigger value="routines" data-testid="bot-panel-tab-routines">
-                任务
-              </TabsTrigger>
-              <TabsTrigger value="settings" data-testid="bot-panel-tab-settings">
-                设置
-              </TabsTrigger>
-              {hasWhale ? (
-                <TabsTrigger value="whale" data-testid="bot-panel-tab-whale">
-                  养鱼
-                </TabsTrigger>
-              ) : null}
-            </TabsList>
-          </div>
-        ) : null}
+      <Tabs value={tab}>
         <TabsContent value="computer" className="pt-4">
           {computer}
         </TabsContent>
@@ -1038,32 +767,6 @@ export function BotSettings({
             <BiliWhaleSection bot={bot} active={tab === "whale"} />
           </TabsContent>
         ) : null}
-        {/* Keep editable drafts when switching between the bot's tabs. */}
-        <TabsContent value="settings" keepMounted data-testid="bot-settings-advanced">
-          <div className="space-y-5 pt-5 [&>[data-slot=disclosure]]:border-t [&>[data-slot=disclosure]]:border-border/60 [&>[data-slot=disclosure]]:pt-4">
-            {profileHeader}
-            {onOpenSettings ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full justify-between rounded-xl bg-muted/40 px-3.5"
-                onClick={onOpenSettings}
-              >
-                <span className="flex items-center gap-2">
-                  <ArrowUpRight className="size-4 text-muted-foreground" />
-                  <Trans>Open in Bot settings</Trans>
-                </span>
-              </Button>
-            ) : null}
-            {modelSection}
-            {memoryRow}
-            {voiceSection}
-            {permissionsSection}
-            {appearanceSection}
-            {dataSection}
-          </div>
-          {saveButton}
-        </TabsContent>
       </Tabs>
       {error ? <p className="mt-2 text-[13px] text-destructive">{error}</p> : null}
     </div>
@@ -1072,10 +775,6 @@ export function BotSettings({
 
 const NO_CREDENTIALS: never[] = [];
 const NO_CATALOG: ModelCatalogEntry[] = [];
-
-function sameStringList(left: readonly string[], right: readonly string[]) {
-  return left.length === right.length && left.every((entry, index) => entry === right[index]);
-}
 
 function catalogEntry(
   catalog: ModelCatalogEntry[],
@@ -1169,8 +868,4 @@ function SettingsGroup({
       </div>
     </section>
   );
-}
-function humanizeTool(name: string) {
-  const words = name.replaceAll("_", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }

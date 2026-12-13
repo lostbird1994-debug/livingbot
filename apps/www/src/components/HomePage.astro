@@ -3,7 +3,6 @@ import Button from "./Button.astro";
 import Footer from "./Footer.astro";
 import GetStartedActions from "./GetStartedActions.astro";
 import Header from "./Header.astro";
-import { LandingBotAvatar } from "./LandingBotAvatar";
 import PhoneMockup from "./PhoneMockup.astro";
 import { ProductDemo } from "./ProductDemo";
 import { demoMessages, getDemoBots } from "../i18n/demo";
@@ -18,12 +17,7 @@ import grokLogo from "./provider-logos/grok.svg?raw";
 import lmStudioLogo from "./provider-logos/lmstudio.svg?raw";
 import ollamaLogo from "./provider-logos/ollama.svg?raw";
 import openRouterLogo from "./provider-logos/openrouter.svg?raw";
-import imessageLogo from "./brand-logos/imessage.svg?raw";
-import slackLogo from "./brand-logos/slack.svg?raw";
-import telegramLogo from "./brand-logos/telegram.svg?raw";
-import whatsappLogo from "./brand-logos/whatsapp.svg?raw";
 import {
-  HOME_CHANNELS,
   HOME_FEATURE_KINDS,
   HOME_MODEL_PROVIDERS,
   getHomeCopy,
@@ -49,7 +43,6 @@ import {
   APP_URL,
   GITHUB_URL,
   IOS_APP_URL,
-  SELF_HOST_GUIDE_PATH,
   SETUP_PROMPT_URL,
   SITE_URL,
 } from "../site";
@@ -81,13 +74,6 @@ const PROVIDER_LOGOS: Record<string, string> = {
   Ollama: ollamaLogo,
   "LM Studio": lmStudioLogo,
 };
-const CHANNEL_LOGOS: Record<(typeof HOME_CHANNELS)[number]["id"], string> = {
-  slack: slackLogo,
-  imessage: imessageLogo,
-  whatsapp: whatsappLogo,
-  telegram: telegramLogo,
-};
-const selfHostOnlyHref = `${SELF_HOST_GUIDE_PATH}#self-host-only`;
 const pageUrl = `${SITE_URL}${homeHref === "/" ? "/" : homeHref}`;
 
 const structuredData = homeStructuredData({
@@ -197,46 +183,6 @@ const structuredData = homeStructuredData({
         </div>
       </section>
 
-      <section id="channels" class="section channels">
-        <div class="channels__intro">
-          <h2 class="section-heading">{copy.channels.heading}</h2>
-          <p class="section-copy">{copy.channels.copy}</p>
-          <ul class="channel-list">
-            {
-              HOME_CHANNELS.map((channel) => (
-                <li class="channel-tile">
-                  <span class="channel-tile__logo"><Fragment set:html={CHANNEL_LOGOS[channel.id]} /></span>
-                  <span class="channel-tile__name">{channel.name}</span>
-                  {channel.selfHosted && (
-                    <a class="self-host-tag" href={selfHostOnlyHref}>{copy.selfHost.heading}</a>
-                  )}
-                </li>
-              ))
-            }
-          </ul>
-        </div>
-        <div class="slack-mock" aria-hidden="true">
-          <div class="slack-mock__bar">
-            <span class="slack-mock__logo"><Fragment set:html={slackLogo} /></span>
-            <b># sales</b>
-          </div>
-          <div class="slack-mock__message">
-            <span class="slack-mock__person">AK</span>
-            <div>
-              <div class="slack-mock__name">Avery Kim <time>9:41</time></div>
-              <p><mark>@Sales Outbound</mark> {copy.channels.mock.ask}</p>
-            </div>
-          </div>
-          <div class="slack-mock__message">
-            <img src="/brand/job-bots/sales-outbound.webp" alt="" width="36" height="36" loading="lazy" />
-            <div>
-              <div class="slack-mock__name">Sales Outbound <span class="slack-mock__app">APP</span> <time>9:41</time></div>
-              <p>{copy.channels.mock.reply}</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <section id="features" class="section">
         <div class="section-intro">
           <h2 class="section-heading">{copy.features.heading}</h2>
@@ -251,60 +197,6 @@ const structuredData = homeStructuredData({
               </article>
             ))
           }
-        </div>
-      </section>
-
-      <section id="testimonials" class="section testimonials" aria-labelledby="testimonials-heading">
-        <div class="section-intro testimonials__heading">
-          <h2 id="testimonials-heading" class="section-heading">{copy.testimonials.heading}</h2>
-          <button
-            class="testimonial-pause"
-            type="button"
-            aria-label={copy.testimonials.pause}
-            title={copy.testimonials.pause}
-            data-testimonial-pause
-            data-pause-label={copy.testimonials.pause}
-            data-play-label={copy.testimonials.play}
-          >
-            <svg class="testimonial-pause__pause" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3" width="2.5" height="10" rx="1" /><rect x="9.5" y="3" width="2.5" height="10" rx="1" /></svg>
-            <svg class="testimonial-pause__play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.4v9.2a.8.8 0 0 0 1.2.7l7.4-4.6a.8.8 0 0 0 0-1.4L6.2 2.7A.8.8 0 0 0 5 3.4Z" /></svg>
-          </button>
-        </div>
-        <div
-          class="testimonial-viewport"
-          data-testimonial-marquee
-          tabindex="0"
-          role="region"
-          aria-labelledby="testimonials-heading"
-        >
-          <div class="testimonial-track">
-            {
-              [false, true].map((clone) => (
-                <div
-                  class="testimonial-group"
-                  aria-hidden={clone ? "true" : undefined}
-                  inert={clone ? true : undefined}
-                  data-testimonial-clone={clone ? "" : undefined}
-                >
-                  {copy.testimonials.items.map((item, index) => (
-                    <figure class="testimonial-card" lang="en">
-                      <blockquote>
-                        <p>{item.quote}</p>
-                      </blockquote>
-                      <figcaption>
-                        <LandingBotAvatar
-                          color={copy.roster.bots[index % copy.roster.bots.length].color}
-                          size={32}
-                          className="testimonial-avatar"
-                        />
-                        <span>{item.attribution}</span>
-                      </figcaption>
-                    </figure>
-                  ))}
-                </div>
-              ))
-            }
-          </div>
         </div>
       </section>
 
@@ -489,127 +381,4 @@ const structuredData = homeStructuredData({
     }
   });
 
-  const marquee = document.querySelector<HTMLElement>("[data-testimonial-marquee]");
-  const marqueeGroup = marquee?.querySelector<HTMLElement>(".testimonial-group");
-  if (marquee && marqueeGroup) {
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const pixelsPerSecond = 18;
-    let frame = 0;
-    let last = 0;
-    let offset = 0;
-    const pauseButton = document.querySelector<HTMLButtonElement>("[data-testimonial-pause]");
-    const pauseLabel = pauseButton?.dataset.pauseLabel ?? "Pause";
-    const playLabel = pauseButton?.dataset.playLabel ?? "Play";
-    let hovering = false;
-    let focused = false;
-    let touching = false;
-    let held = false;
-    let onScreen = typeof IntersectionObserver === "undefined";
-
-    const reduced = () => motion.matches;
-    const paused = () => reduced() || held || !onScreen || hovering || focused || touching;
-
-    const loopWidth = () => marqueeGroup.offsetWidth;
-
-    const normalize = (value: number) => {
-      const width = loopWidth();
-      if (width <= 0) return 0;
-      const next = value % width;
-      return next < 0 ? next + width : next;
-    };
-
-    const stop = () => {
-      if (!frame) return;
-      window.cancelAnimationFrame(frame);
-      frame = 0;
-    };
-
-    const tick = (now: number) => {
-      if (paused()) {
-        stop();
-        return;
-      }
-      const delta = last === 0 ? 0 : Math.min(48, now - last);
-      last = now;
-      offset = normalize(offset + (pixelsPerSecond * delta) / 1000);
-      marquee.scrollLeft = offset;
-      frame = window.requestAnimationFrame(tick);
-    };
-
-    const resume = () => {
-      offset = normalize(marquee.scrollLeft);
-      if (frame || paused()) return;
-      last = 0;
-      frame = window.requestAnimationFrame(tick);
-    };
-
-    const sync = () => {
-      const animate = !reduced();
-      marquee.classList.toggle("is-animated", animate);
-      if (!animate) {
-        stop();
-        offset = 0;
-        marquee.scrollLeft = 0;
-        return;
-      }
-      resume();
-    };
-
-    marquee.addEventListener("pointerenter", () => {
-      hovering = true;
-      stop();
-    });
-    marquee.addEventListener("pointerleave", () => {
-      hovering = false;
-      touching = false;
-      resume();
-    });
-    marquee.addEventListener("pointerdown", () => {
-      touching = true;
-      stop();
-    });
-    marquee.addEventListener("pointerup", () => {
-      touching = false;
-      resume();
-    });
-    marquee.addEventListener("pointercancel", () => {
-      touching = false;
-      resume();
-    });
-    marquee.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-      const card = marquee.querySelector<HTMLElement>(".testimonial-card");
-      const step = (card?.offsetWidth ?? 280) + 16;
-      event.preventDefault();
-      marquee.scrollLeft += event.key === "ArrowRight" ? step : -step;
-      offset = normalize(marquee.scrollLeft);
-    });
-    marquee.addEventListener("focusin", () => {
-      focused = true;
-      stop();
-    });
-    marquee.addEventListener("focusout", () => {
-      focused = false;
-      resume();
-    });
-    pauseButton?.addEventListener("click", () => {
-      held = !held;
-      pauseButton.classList.toggle("is-paused", held);
-      pauseButton.setAttribute("aria-label", held ? playLabel : pauseLabel);
-      pauseButton.title = held ? playLabel : pauseLabel;
-      if (held) stop();
-      else resume();
-    });
-    motion.addEventListener("change", sync);
-    const section = document.getElementById("testimonials");
-    if (section && typeof IntersectionObserver !== "undefined") {
-      const observer = new IntersectionObserver((entries) => {
-        onScreen = entries.some((entry) => entry.isIntersecting);
-        if (onScreen) resume();
-        else stop();
-      });
-      observer.observe(section);
-    }
-    sync();
-  }
 </script>

@@ -17,6 +17,7 @@ import { ImageIcon, X } from "lucide-react";
 import type { RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../components/ai/primitives";
+import { ImageLightbox } from "../../components/ImageLightbox";
 import { OptionRow } from "../../components/OptionRow";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { chartViewport } from "../../lib/chart-viewport";
@@ -638,7 +639,6 @@ export function MessageImage({
   containerRef?: RefObject<HTMLSpanElement | null>;
   onSize?: (size: ImageSize) => void;
 }) {
-  const { t } = useLingui();
   const [open, setOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   // A screenshot's own size arrives only with its bytes, so the box it settles into is
@@ -744,31 +744,7 @@ export function MessageImage({
         </span>
       )}
       {src ? (
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogContent
-            showCloseButton={false}
-            className="w-auto max-w-none bg-transparent p-0 ring-0 sm:max-w-none"
-          >
-            <DialogTitle className="sr-only">{name}</DialogTitle>
-            <DialogClose
-              aria-label={t`Close image preview`}
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="absolute end-2 top-2 bg-background/80 text-foreground hover:bg-background"
-                />
-              }
-            >
-              <X />
-            </DialogClose>
-            <img
-              src={src}
-              alt={name}
-              className="max-h-[85vh] max-w-[90vw] rounded-xl object-contain"
-            />
-          </DialogContent>
-        </Dialog>
+        <ImageLightbox src={src} name={name} open={open} onOpenChange={setOpen} />
       ) : null}
     </span>
   );

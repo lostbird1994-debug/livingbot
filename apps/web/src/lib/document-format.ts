@@ -7,15 +7,26 @@ export type DocumentFormat =
   | "pdf"
   | "video"
   | "audio"
+  | "office"
   | "unsupported";
 
 /** Extensions worth showing as plain text when a file arrives without a usable MIME type. */
 const TEXT_EXTENSIONS =
   /\.(md|markdown|txt|log|csv|tsv|json|jsonc|jsonl|ya?ml|toml|ini|cfg|conf|env|properties|xml|css|scss|less|js|jsx|mjs|cjs|ts|tsx|vue|svelte|py|rb|rs|go|java|kt|kts|swift|m|mm|c|h|cc|cpp|hpp|cs|php|pl|lua|r|jl|sh|bash|zsh|fish|ps1|bat|sql|graphql|gql|proto|diff|patch|gitignore|dockerignore|editorconfig)$/i;
 
+/** Formats only this computer's Office engine can lay out; the page never decodes them itself. */
+const OFFICE_EXTENSIONS =
+  /\.(doc|docx|dot|dotx|docm|dotm|wps|wpt|xls|xlsx|xlt|xltx|xlsm|xltm|ppt|pptx|pps|ppsx|ppsm|pot|potx|potm)$/i;
+
 /**
- * The viewer for a name and MIME type. Images, PDF, audio and video need the file's bytes, so
- * they are only reachable for artifacts; everything text is readable from either source.
+ * Image names a file can carry without a MIME type. Only what the page can actually draw:
+ * HEIC and TIFF are left out because framing them would show an empty frame.
+ */
+const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i;
+
+/**
+ * The viewer for a name and MIME type. A MIME type is the better answer when the file has one;
+ * a folder listing carries none, so the name answers instead.
  */
 export function documentFormat(name: string, mimeType?: string): DocumentFormat {
   const type = mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
@@ -26,8 +37,9 @@ export function documentFormat(name: string, mimeType?: string): DocumentFormat 
   if (type.startsWith("image/")) return "image";
   if (type.startsWith("video/")) return "video";
   if (type.startsWith("audio/")) return "audio";
-  // SVG is delivered as an image by name even when the server labels it text/xml.
-  if (/\.svg$/i.test(name)) return "image";
+  // A folder listing has no MIME type, and SVG is often labelled text/xml, so the name decides.
+  if (IMAGE_EXTENSIONS.test(name)) return "image";
+  if (OFFICE_EXTENSIONS.test(name)) return "office";
   if (
     type.startsWith("text/") ||
     type === "application/json" ||
@@ -43,4 +55,12 @@ export function documentFormat(name: string, mimeType?: string): DocumentFormat 
 /** Files whose viewer reads the decoded text rather than raw bytes. */
 export function formatReadsText(format: DocumentFormat): boolean {
   return format === "markdown" || format === "text" || format === "html";
+}
+
+/**
+ * Whether a file of this format can be shown beside the chat. Every source hands over its
+ * bytes, so the answer depends on the format alone — not on whether the file is text.
+ */
+export function previewsInPanel(format: DocumentFormat): boolean {
+  return format !== "unsupported";
 }

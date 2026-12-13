@@ -33,6 +33,7 @@ vi.mock("./PdfViewer", () => ({ PdfViewer: () => null }));
 vi.mock("@livingbot/chat-ui/web", () => ({ ChatMarkdown: () => null }));
 
 import { DocumentTabsProvider } from "../lib/document-tabs";
+import { setFileOpenMode } from "../lib/opening-prefs";
 import { ArtifactFileCard } from "./ArtifactFileCard";
 
 let root: ReturnType<typeof createRoot> | undefined;
@@ -52,6 +53,7 @@ beforeEach(() => {
   mocks.download.mockReset().mockResolvedValue(undefined);
   mocks.fileAction.mockReset().mockResolvedValue({ ok: true });
   mocks.fileInfo.mockReset().mockResolvedValue({ sourcePath: null });
+  setFileOpenMode("preview");
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   container = document.createElement("div");
@@ -87,7 +89,7 @@ it("copies this Mac's path for a delivered file from the card menu", async () =>
   expect(trigger).not.toBeNull();
   await act(async () => trigger?.click());
   const copy = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-    (item) => item.textContent === "复制路径",
+    (item) => item.textContent === "复制文件路径",
   );
   expect(copy).toBeTruthy();
   await act(async () => copy!.click());
@@ -96,31 +98,67 @@ it("copies this Mac's path for a delivered file from the card menu", async () =>
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
-it("recognizes a legacy dotted spreadsheet title and opens it with the default application", async () => {
+it("recognizes a legacy dotted spreadsheet title and previews it beside the chat", async () => {
   const title = "季度报表.1115（修订版）";
+  const openDocument = vi.fn();
   await act(async () =>
     root?.render(
-      <ArtifactFileCard
-        compact
-        target={{ botId: "bot-1" }}
-        artifactId="legacy-sheet"
-        name={title}
-        mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        size={4096}
-      />,
+      <DocumentTabsProvider value={openDocument}>
+        <ArtifactFileCard
+          compact
+          target={{ botId: "bot-1" }}
+          artifactId="legacy-sheet"
+          name={title}
+          mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          size={4096}
+        />
+      </DocumentTabsProvider>,
     ),
   );
   expect(container.querySelector("svg.text-file-sheet")).not.toBeNull();
   const button = container.querySelector<HTMLButtonElement>(`button[title="${title}.xlsx"]`);
   expect(button).not.toBeNull();
   await act(async () => button?.click());
-  expect(mocks.fileAction).toHaveBeenCalledExactlyOnceWith({
+  // The setting says "preview", and an Office file has a viewer, so it opens here.
+  expect(openDocument).toHaveBeenCalledWith({
+    kind: "artifact",
     artifactId: "legacy-sheet",
-    action: "open",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    name: `${title}.xlsx`,
+    target: { botId: "bot-1" },
   });
+  expect(mocks.fileAction).not.toHaveBeenCalled();
   expect(mocks.fetch).not.toHaveBeenCalled();
   expect(mocks.download).not.toHaveBeenCalled();
   expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("hands a Word file to this Mac when the setting says the system app", async () => {
+  setFileOpenMode("system");
+  const openDocument = vi.fn();
+  await act(async () =>
+    root?.render(
+      <DocumentTabsProvider value={openDocument}>
+        <ArtifactFileCard
+          compact
+          target={{ botId: "bot-1" }}
+          artifactId="word-1"
+          name="季度报告.docx"
+          mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          size={4096}
+        />
+      </DocumentTabsProvider>,
+    ),
+  );
+  const button = container.querySelector<HTMLButtonElement>('button[title="季度报告.docx"]');
+  expect(button).not.toBeNull();
+  await act(async () => button?.click());
+  expect(mocks.fileAction).toHaveBeenCalledExactlyOnceWith({
+    artifactId: "word-1",
+    action: "open",
+    version: "source",
+  });
+  expect(openDocument).not.toHaveBeenCalled();
 });
 it.each([
   ["audio/mpeg", "mp3"],

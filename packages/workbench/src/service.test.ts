@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
 import type { Acceptance, HistoryPage, RuntimeObservation, Submission } from "../../kernel-runtime/src/contracts.ts";
+import type { Files } from "./files.ts";
 import type { Message, Run, Task } from "./contracts.ts";
 import { WorkbenchService } from "./service.ts";
 import { WorkbenchStore } from "./store.ts";
@@ -10,13 +11,21 @@ import { nativeTask } from "./authority.ts";
 export class FakeKernel extends EventEmitter {
   generation = 1;
   phase = "ready";
-  async request<T = unknown>(method: string): Promise<T> {
+  /** Native rewinds this service asked for, in the order it asked. */
+  rewound: { sessionKey: string; agentId?: string; entryId: string }[] = [];
+  async request<T = unknown>(method: string, params?: unknown): Promise<T> {
+    if (method === "sessions.rewind") {
+      this.rewound.push(params as { sessionKey: string; agentId?: string; entryId: string });
+      return {} as T;
+    }
     return (method === "question.list" ? { questions: [] } : []) as T;
   }
   sent: Submission[] = [];
   aborted: { sessionKey: string; runId?: string }[] = [];
   historyCalls: { sessionKey: string; cursor?: string }[] = [];
   history: HistoryPage = { messages: [], deltaCursor: "cursor-one" };
+  /** Pages handed out before `history`: a cut session reads differently afterwards. */
+  pageQueue: HistoryPage[] = [];
   handler?: (submission: Submission) => Promise<Acceptance>;
   async send(submission: Submission): Promise<Acceptance> {
     this.sent.push(submission);
@@ -24,7 +33,7 @@ export class FakeKernel extends EventEmitter {
   }
   async recoverHistory(sessionKey: string, cursor?: string, _inputRunIds?: string[]): Promise<HistoryPage> {
     this.historyCalls.push({ sessionKey, cursor });
-    return this.history;
+    return this.pageQueue.shift() ?? this.history;
   }
   async abort(sessionKey: string, runId?: string): Promise<unknown> {
     this.aborted.push({ sessionKey, runId });
@@ -436,6 +445,235 @@ test("a retry drops only its own turn and leaves a routine's reply alone", async
     assert.equal(store.get<{ removedAt?: number }>("messages", review.id)?.removedAt, undefined);
     assert.equal(typeof store.get<{ removedAt?: number }>("messages", reply.id)?.removedAt, "number");
     assert.equal(service.task(task.id).status, "completed");
+  } finally { service.detach(); store.close(); }
+});
+
+test("editing a question cuts the native session there and answers the new words in place", async () => {
+  const { store, kernel, service, bot, conversation, input } = fixture();
+  try {
+    await service.submit(input);
+    const sessionKey = kernel.sent[0]!.sessionKey;
+    const answer = async (runId: string, seq: number, text: string) => kernel.observe({
+      type: "frame", generation: 1, frame: { event: "chat", payload: {
+        runId, sessionKey, seq, state: "final", message: { content: [{ type: "text", text }] },
+      } },
+    });
+    await answer(input.submissionId, 1, "Synthetic first answer");
+    // A whole later exchange follows the question, so the edit replaces all of it too.
+    await service.submit({ ...input, submissionId: "input-two", message: "Synthetic second question" });
+    await answer("input-two", 2, "Synthetic second answer");
+    const before = store.messages(conversation.id);
+    assert.deepEqual(before.map((message) => message.role),
+      ["user", "assistant", "user", "assistant"]);
+    // The native history names the question by the dispatch that produced it, not by position.
+    kernel.pageQueue = [
+      {
+        sessionInfo: { key: sessionKey, hasActiveRun: false, sessionId: "session-before-cut" },
+        messages: [{
+          id: "native-user-one", role: "user",
+          __openclaw: { id: "native-entry-one", idempotencyKey: `${input.submissionId}:user` },
+        }],
+      },
+      { sessionInfo: { key: sessionKey, hasActiveRun: false, sessionId: "session-after-cut", activeLeafEntryId: "leaf-after-cut" } },
+    ];
+    const edited = await service.editTurn({
+      conversationId: conversation.id, botId: bot.id, messageId: before[0]!.id, text: "  Synthetic rewritten question  ",
+    });
+    // The cut names the exact native entry, so the model never reads what the edit replaced.
+    assert.deepEqual(kernel.rewound, [{
+      sessionKey, agentId: bot.agentId, entryId: "native-entry-one",
+    }]);
+    assert.equal(edited.messageId, `input:${input.submissionId}`);
+    assert.equal(edited.seq, 0);
+    // The question keeps its bubble and its place; only its words change.
+    const after = store.messages(conversation.id);
+    assert.deepEqual(after.map((message) => message.id), [`input:${input.submissionId}`]);
+    assert.deepEqual(after[0]!.blocks.flatMap((block) => block.kind === "text" ? [block.text] : []),
+      ["Synthetic rewritten question"]);
+    for (const message of before.slice(1))
+      assert.equal(typeof store.get<{ removedAt?: number }>("messages", message.id)?.removedAt, "number");
+    // A cut session has a new identity, so the retried words must not reuse the old one.
+    assert.equal(kernel.sent.length, 3);
+    const resent = kernel.sent[2]!;
+    assert.equal(resent.message, "Synthetic rewritten question");
+    assert.equal(resent.sessionId, "session-after-cut");
+    assert.equal(resent.expectedLeafEntryId, "leaf-after-cut");
+    assert.equal(resent.queueMode, "followup");
+    // The replaced turns are no longer live work, so this one is the only queued task.
+    assert.deepEqual(
+      store.find<Task>("tasks", "conversationId", conversation.id)
+        .filter((task) => ["queued", "running"].includes(task.status)).length,
+      1,
+    );
+  } finally { service.detach(); store.close(); }
+});
+
+test("an edit is refused while the turn works, off the Bot's own chat, and for an answer", async () => {
+  const { store, kernel, service, bot, conversation, input } = fixture();
+  try {
+    await service.submit(input);
+    const sessionKey = kernel.sent[0]!.sessionKey;
+    kernel.pageQueue = [
+      // State reads idle, but the question itself is not in the native transcript.
+      { sessionInfo: { key: sessionKey, hasActiveRun: false }, messages: [] },
+      { sessionInfo: { key: sessionKey, hasActiveRun: true } },
+    ];
+    // The turn is still working, so nothing is cut even though the session reads idle.
+    await assert.rejects(service.editTurn({
+      conversationId: conversation.id, botId: bot.id,
+      messageId: `input:${input.submissionId}`, text: "rewritten",
+    }), /本轮还在生成/);
+    assert.deepEqual(kernel.rewound, []);
+    kernel.observe({ type: "frame", generation: 1, frame: { event: "chat", payload: {
+      runId: input.submissionId, sessionKey, seq: 1, state: "final",
+      message: { content: [{ type: "text", text: "Synthetic answer" }] },
+    } } });
+    const reply = store.messages(conversation.id).find((message) => message.role === "assistant")!;
+    await assert.rejects(service.editTurn({
+      conversationId: conversation.id, botId: bot.id, messageId: reply.id, text: "rewritten",
+    }), /只能改写自己提过的问题/);
+    await assert.rejects(service.editTurn({
+      conversationId: conversation.id, botId: bot.id,
+      messageId: `input:${input.submissionId}`, text: "   ",
+    }), /不能为空/);
+    await assert.rejects(service.editTurn({
+      conversationId: conversation.id, botId: bot.id,
+      messageId: `input:${input.submissionId}`, text: "rewritten",
+    }), /不在会话历史里/);
+    // A session the native side still reports as running is not cut either.
+    await assert.rejects(service.editTurn({
+      conversationId: conversation.id, botId: bot.id,
+      messageId: `input:${input.submissionId}`, text: "rewritten",
+    }), /本轮还在生成/);
+    // A group turn collects several Bots' work, so one reader's rewrite cannot cut it.
+    const group = store.createConversation("group", [bot.id], "Synthetic group");
+    await assert.rejects(service.editTurn({
+      conversationId: group.id, botId: bot.id, messageId: `input:${input.submissionId}`, text: "rewritten",
+    }), /只有 Bot 自己的会话/);
+    // Nothing was cut and nothing was dispatched while every edit was refused.
+    assert.deepEqual(kernel.rewound, []);
+    assert.equal(kernel.sent.length, 1);
+    assert.equal(store.messages(conversation.id).length, 2);
+  } finally { service.detach(); store.close(); }
+});
+
+test("a replaced turn puts back the files it changed and leaves the ones it did not touch", async () => {
+  const store = new WorkbenchStore(":memory:");
+  const kernel = new FakeKernel();
+  const reverted: { agentId: string; path: string; backup?: string }[] = [];
+  const files = {
+    trash: async (id: string) => ({ original: id, recovery: id }),
+    revertWorkspaceFile: async (agentId: string, change: { path: string; backup?: string }) => {
+      reverted.push({ agentId, ...change });
+    },
+  } as unknown as Files;
+  const service = new WorkbenchService(store, kernel, undefined, files);
+  const bot = store.createBot({ name: "Test Bot", agentId: "editor" });
+  const conversation = store.privateConversation(bot.id);
+  const input = { submissionId: "input-one", conversationId: conversation.id, botId: bot.id, message: "test" };
+  try {
+    const first = await service.submit(input);
+    const sessionKey = kernel.sent[0]!.sessionKey;
+    kernel.observe({ type: "frame", generation: 1, frame: { event: "chat", payload: {
+      runId: input.submissionId, sessionKey, seq: 1,
+      state: "final", message: { content: [{ type: "text", text: "Synthetic answer" }] },
+    } } });
+    // The turn edited one file twice and created another one.
+    const change = (taskId: string, createdAt: number, path: string, backup?: string) =>
+      store.put<Message>("messages", {
+        id: `file-change:${createdAt}`, conversationId: conversation.id, role: "assistant",
+        taskId, final: true, createdAt, updatedAt: createdAt,
+        blocks: [{ id: "file-change", kind: "file_change", path, ...(backup ? { backup } : {}), before: "", after: "" }],
+      });
+    change(first.id, Date.now() + 1, "profile/SOUL.md", "/revisions/profile/SOUL.md");
+    change(first.id, Date.now() + 2, "profile/SOUL.md", "/revisions/profile/SOUL.md.again");
+    change(first.id, Date.now() + 3, "memory/notes.md");
+    const later = await service.submit({ ...input, submissionId: "input-two", message: "later" });
+    change(later.id, Date.now() + 4, "profile/after.md", "/revisions/profile/after.md");
+    kernel.observe({ type: "frame", generation: 1, frame: { event: "chat", payload: {
+      runId: "input-two", sessionKey: kernel.sent[1]!.sessionKey, seq: 2, state: "final",
+      message: { content: [{ type: "text", text: "Synthetic later answer" }] },
+    } } });
+    kernel.pageQueue = [
+      {
+        sessionInfo: { key: kernel.sent[0]!.sessionKey, hasActiveRun: false },
+        messages: [{ __openclaw: { id: "native-entry-one", idempotencyKey: `${input.submissionId}:user` } }],
+      },
+      { sessionInfo: { key: kernel.sent[0]!.sessionKey, hasActiveRun: false, sessionId: "session-after-cut" } },
+    ];
+    await service.editTurn({
+      conversationId: conversation.id, botId: bot.id, messageId: `input:${input.submissionId}`, text: "rewritten",
+    });
+    // The revert runs behind the reply, so give it its turn.
+    await new Promise((resolve) => setImmediate(resolve));
+    // The earliest change to a path is the one that remembers the file before the turn, and a
+    // later turn's own file comes back with the turn that wrote it.
+    assert.deepEqual(
+      reverted
+        .map(({ agentId, path, backup }) => ({ agentId, path, ...(backup ? { backup } : {}) }))
+        .sort((left, right) => left.path < right.path ? -1 : 1),
+      [
+        { agentId: "editor", path: "memory/notes.md" },
+        { agentId: "editor", path: "profile/SOUL.md", backup: "/revisions/profile/SOUL.md" },
+        { agentId: "editor", path: "profile/after.md", backup: "/revisions/profile/after.md" },
+      ],
+    );
+  } finally { service.detach(); store.close(); }
+});
+
+test("a rewritten question can be rewritten again and retried in its newest words", async () => {
+  const { store, kernel, service, bot, conversation, input } = fixture();
+  const question = () => store.messages(conversation.id)[0]!;
+  const answer = (runId: string, seq: number) => kernel.observe({
+    type: "frame", generation: 1, frame: { event: "chat", payload: {
+      runId, sessionKey: kernel.sent[0]!.sessionKey, seq, state: "final",
+      message: { content: [{ type: "text", text: "Synthetic answer" }] },
+    } },
+  });
+  const page = (submissionId: string, sessionId: string, entryId = "native-entry") => ([{
+    sessionInfo: { key: kernel.sent[0]!.sessionKey, hasActiveRun: false },
+    messages: [{ __openclaw: { id: entryId, idempotencyKey: `${submissionId}:user` } }],
+  }, { sessionInfo: { key: kernel.sent[0]!.sessionKey, hasActiveRun: false, sessionId } }]);
+  try {
+    await service.submit(input);
+    answer(input.submissionId, 1);
+
+    kernel.pageQueue = page(input.submissionId, "session-after-first", "native-entry-one");
+    await service.editTurn({
+      conversationId: conversation.id, botId: bot.id, messageId: `input:${input.submissionId}`, text: "second words",
+    });
+    answer(kernel.sent[1]!.idempotencyKey, 2);
+    // The cut left the question answering under the edit's own dispatch, not the first one.
+    const rewritten = question().clientNonce!;
+    assert.notEqual(rewritten, input.submissionId);
+
+    kernel.pageQueue = page(rewritten, "session-after-second", "native-entry-two");
+    await service.editTurn({
+      conversationId: conversation.id, botId: bot.id, messageId: `input:${input.submissionId}`, text: "third words",
+    });
+    assert.deepEqual(kernel.rewound.at(-1), {
+      sessionKey: kernel.sent[0]!.sessionKey, agentId: bot.agentId, entryId: "native-entry-two",
+    });
+    assert.equal(question().blocks.flatMap((block) => block.kind === "text" ? [block.text] : [])[0], "third words");
+    answer(kernel.sent[2]!.idempotencyKey, 3);
+
+    // A retry asks the newest words, not the turn that first asked them.
+    const reply = store.messages(conversation.id).find((message) => message.role === "assistant")!;
+    await service.retryTurn({
+      conversationId: conversation.id, botId: bot.id, messageId: reply.id,
+    });
+    assert.equal(kernel.sent.at(-1)!.message, "third words");
+
+    // And the question can still be rewritten after that retry, by the dispatch it now speaks
+    // through.
+    answer(kernel.sent[3]!.idempotencyKey, 4);
+    const retried = question().clientNonce!;
+    kernel.pageQueue = page(retried, "session-after-retry", "native-entry-three");
+    await service.editTurn({
+      conversationId: conversation.id, botId: bot.id, messageId: `input:${input.submissionId}`, text: "fourth words",
+    });
+    assert.equal(question().blocks.flatMap((block) => block.kind === "text" ? [block.text] : [])[0], "fourth words");
+    assert.deepEqual(store.messages(conversation.id).map((message) => message.id), [`input:${input.submissionId}`]);
   } finally { service.detach(); store.close(); }
 });
 

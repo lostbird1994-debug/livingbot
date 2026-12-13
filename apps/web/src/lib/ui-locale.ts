@@ -1,22 +1,7 @@
 import { persistLocalUiPreference } from "./local-ui-preferences";
 import { matchUiLocale } from "@livingbot/core";
 
-export const UI_LOCALES = [
-  "en",
-  "de",
-  "ko",
-  "tr",
-  "hi",
-  "pt-BR",
-  "zh-CN",
-  "zh-TW",
-  "es",
-  "ru",
-  "fr",
-  "he",
-  "nl",
-  "ja",
-] as const;
+export const UI_LOCALES = ["en", "zh-CN"] as const;
 
 export type UiLocale = (typeof UI_LOCALES)[number];
 
@@ -24,22 +9,10 @@ export const UI_LOCALE_STORAGE_KEY = "rakazo.uiLocale";
 
 export const UI_LOCALE_LABELS: Record<UiLocale, string> = {
   en: "English",
-  de: "Deutsch",
-  ko: "한국어",
-  tr: "Türkçe",
-  hi: "हिन्दी",
-  "pt-BR": "Português (Brasil)",
   "zh-CN": "简体中文",
-  "zh-TW": "繁體中文",
-  es: "Español",
-  ru: "Русский",
-  fr: "Français",
-  he: "עברית",
-  nl: "Nederlands",
-  ja: "日本語",
 };
 
-/** Normalize BCP-47 tags (`de-DE`, `ko-KR`, `pt-BR`, `zh-CN`, `es-ES`) to a supported UI locale, else `en`. */
+/** Normalize BCP-47 tags (`de-DE`, `zh-CN`, `zh-TW`) to a supported UI locale, else `en`. */
 export function normalizeUiLocale(raw: string | null | undefined): UiLocale {
   return matchUiLocale(raw, UI_LOCALES);
 }

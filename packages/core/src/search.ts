@@ -36,6 +36,36 @@ export function extractLinksFromText(text: string): string[] {
   return [...new Set(findLinks(text))];
 }
 
+export type TextLink = { url: string; title: string; host: string };
+
+const MARKDOWN_LINK = /\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)/gu;
+
+function linkHost(url: string): string {
+  try {
+    return new URL(url).host.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The addresses a reply carried, as a reader would name them: an anchor keeps its own words,
+ * a pasted address is its own title, and each address appears once per message.
+ */
+export function linksInText(text: string): TextLink[] {
+  const found: TextLink[] = [];
+  const seen = new Set<string>();
+  const push = (url: string, title: string) => {
+    const clean = url.replace(/[.,;:!?，。；：！？）】》]+$/u, "");
+    if (!/^https?:\/\//i.test(clean) || seen.has(clean)) return;
+    seen.add(clean);
+    found.push({ url: clean, title: title.trim() || clean, host: linkHost(clean) });
+  };
+  for (const match of text.matchAll(MARKDOWN_LINK)) push(match[2]!, match[1]!);
+  for (const url of extractLinksFromText(text)) push(url, "");
+  return found;
+}
+
 export function matchesSearchQuery(
   query: string,
   ...fields: Array<string | undefined | null>

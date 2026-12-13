@@ -8,7 +8,7 @@ category: "roundups"
 tldr: "There is no single best open source agent. LivingBot, OpenClaw, Hermes Agent, OpenHands, and Goose are projects you can run. LangGraph and CrewAI are libraries for building your own. Dify's license is a modified Apache-2.0 with extra conditions. Pick the shape, then read that project's license."
 sources:
   - label: "LivingBot source"
-    href: "https://github.com/elie222/rakazo"
+    href: "https://github.com/lostbird1994-debug/livingbot"
   - label: "OpenClaw"
     href: "https://docs.openclaw.ai/"
   - label: "Hermes Agent"
@@ -24,7 +24,7 @@ sources:
   - label: "Dify license"
     href: "https://github.com/langgenius/dify/blob/main/LICENSE"
 related:
-  - href: "/blog/openclaw-vs-hermes-vs-rakazo/"
+  - href: "/blog/openclaw-vs-hermes-vs-livingbot/"
     title: "OpenClaw vs Hermes Agent vs LivingBot"
     description: "Which of those three is simplest to run."
   - href: "/alternatives/"
@@ -127,7 +127,7 @@ You install it with the project's script, go through onboarding, and run a Gatew
 
 The install docs read for this page say Node 26 is recommended, and that Node 24.16+ or Node 26.1+ are supported. The installer can provision Node. Sandboxing of tool execution is off by default. When enabled, documented backends include Docker, Podman, SSH, OpenShell, and Crabbox. The Gateway process stays on the host.
 
-OpenClaw fits when the assistant should show up in chat apps you already use, and you want one gateway on hardware you run. It is a different product from a teammate UI. The [three-way note](/blog/openclaw-vs-hermes-vs-rakazo/) compares that setup with LivingBot and Hermes without turning it into a race.
+OpenClaw fits when the assistant should show up in chat apps you already use, and you want one gateway on hardware you run. It is a different product from a teammate UI. The [three-way note](/blog/openclaw-vs-hermes-vs-livingbot/) compares that setup with LivingBot and Hermes without turning it into a race.
 
 ## Hermes Agent
 

@@ -25,8 +25,8 @@ async function fetchGithubStars(fetchImpl: typeof fetch = fetch): Promise<number
   return typeof payload?.stargazers_count === "number" ? payload.stargazers_count : null;
 }
 
-// Last known count, shown when the build cannot reach GitHub.
-const GITHUB_STARS_FALLBACK = 6_000;
+// A build that cannot reach GitHub shows no count rather than someone else's number.
+const GITHUB_STARS_FALLBACK = 0;
 let githubStars: Promise<number> | undefined;
 
 /** One lookup per build: anonymous requests share a 60/hour limit, and every page shows the count. */
@@ -102,7 +102,7 @@ async function fetchGithubJson<T>(
   maxBytes: number,
   fetchImpl: typeof fetch,
 ): Promise<T | null> {
-  if (process.env.RAKAZO_GITHUB_API === "offline") return null;
+  if (process.env.LIVINGBOT_GITHUB_API === "offline") return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GITHUB_STARS_TIMEOUT_MS);
   try {
@@ -110,7 +110,7 @@ async function fetchGithubJson<T>(
       fetchImpl(url, {
         headers: {
           Accept: "application/vnd.github+json",
-          "User-Agent": "rakazo-www",
+          "User-Agent": "livingbot-www",
           // Optional: anonymous requests share a 60/hour limit per IP.
           ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
         },

@@ -10,6 +10,7 @@ import type {
 } from "@livingbot/contracts";
 import {
   AppBootstrapSchema,
+  artifactKind,
   BotSchema,
   CreateBotInput,
   CreateGroupInput,
@@ -21,6 +22,7 @@ import {
 } from "@livingbot/contracts";
 import {
   createRefreshCoalescer,
+  linksInText,
   previewMessageText,
   runThreadSubscription,
   truncatedPlainText,
@@ -335,6 +337,16 @@ async function request<T>(connection: Connection, path: string, init?: RequestIn
   if (!response.ok)
     throw new Error(String((value as { error?: string } | undefined)?.error ?? "本地服务请求失败"));
   return value as T;
+}
+
+/** A file's bytes as base64, chunked so a large document never overflows the argument stack. */
+function base64FromBuffer(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
 }
 
 type LocalBot = {
@@ -1611,6 +1623,7 @@ type FindItem =
       messageId: string;
       seq: number;
       role: "user" | "bot";
+      botId?: string;
       senderName: string;
       createdAt: string;
       snippet: string;
@@ -1621,6 +1634,7 @@ type FindItem =
       messageId: string;
       seq: number;
       role: "user" | "bot";
+      botId?: string;
       senderName: string;
       createdAt: string;
       name: string;
@@ -1628,6 +1642,19 @@ type FindItem =
       size?: number;
       artifactId?: string;
       path?: string;
+    }
+  | {
+      kind: "link";
+      id: string;
+      messageId: string;
+      seq: number;
+      role: "user" | "bot";
+      botId?: string;
+      senderName: string;
+      createdAt: string;
+      url: string;
+      title: string;
+      host: string;
     };
 
 const imageMediaTypes: Record<string, string> = {
@@ -1650,21 +1677,10 @@ function imageMediaType(mediaType: string, name: string): string | undefined {
   return imageMediaTypes[/\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? ""];
 }
 
-/** The sidebar's file filter groups by what the file is, not by its extension list. */
-function fileTypeOf(
-  mediaType: string,
-  name: string,
-): "document" | "spreadsheet" | "image" | "other" {
-  if (imageMediaType(mediaType, name)) return "image";
-  if (
-    mediaType.includes("spreadsheet") ||
-    mediaType.includes("csv") ||
-    /\.(csv|xlsx?|numbers)$/i.test(name)
-  )
-    return "spreadsheet";
-  if (mediaType.startsWith("text/") || /\.(md|txt|pdf|docx?|pages|json)$/i.test(name))
-    return "document";
-  return "other";
+/** Pictures and clips share one tab, so both file listings ask the same question of a name. */
+function isMediaFile(name: string, mediaType: string) {
+  const kind = artifactKind(mediaType, name);
+  return kind === "image" || kind === "video";
 }
 
 /** Which procedure paths this adapter can answer. Everything else stays unhandled. */
@@ -1783,11 +1799,15 @@ export async function localRpc(
       sender?: string;
       from?: string;
       to?: string;
-      fileType?: string;
       before?: number;
     };
     const target = await resolveTarget(connection, body);
-    const mode = body.mode === "files" ? "files" : "messages";
+    // One tab, one kind of record: the whole conversation, its files, its pictures and clips,
+    // or the addresses its replies carried.
+    const mode =
+      body.mode === "files" || body.mode === "media" || body.mode === "links"
+        ? body.mode
+        : "messages";
     const query = String(body.query ?? "").trim();
     const before = typeof body.before === "number" ? body.before : undefined;
     const [history, snapshot] = await Promise.all([
@@ -1801,7 +1821,15 @@ export async function localRpc(
     const from = body.from ? Date.parse(body.from) : undefined;
     const to = body.to ? Date.parse(body.to) : undefined;
     const sender = body.sender ?? "all";
-    const wantedType = body.fileType ?? "all";
+    const terms = query
+      .normalize("NFKC")
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    const hit = (text: string) => {
+      const flat = text.normalize("NFKC").toLowerCase();
+      return terms.every((term) => flat.includes(term));
+    };
     const items: FindItem[] = [];
     const messages = history.messages.map((message, seq) => ({ message, seq })).reverse();
     for (const { message, seq } of messages) {
@@ -1818,33 +1846,39 @@ export async function localRpc(
         messageId: message.id,
         seq,
         role,
+        ...(message.botId ? { botId: message.botId } : {}),
         senderName,
         createdAt: new Date(message.createdAt).toISOString(),
       };
+      const text = message.blocks
+        .flatMap((block) => (block.kind === "text" ? [block.text] : []))
+        .join("\n");
       if (mode === "messages") {
-        const text = message.blocks
-          .flatMap((block) => (block.kind === "text" ? [block.text] : []))
-          .join("\n");
-        if (!text || (query && !text.toLocaleLowerCase().includes(query.toLocaleLowerCase())))
-          continue;
+        if (!text || (terms.length && !hit(text))) continue;
         items.push({
           ...common,
           kind: "message",
           id: message.id,
           snippet: text.slice(0, 400),
         });
+      } else if (mode === "links") {
+        for (const [index, link] of linksInText(text).entries()) {
+          if (terms.length && !hit(`${link.title} ${link.url}`)) continue;
+          items.push({ ...common, kind: "link", id: `${message.id}:${index}`, ...link });
+        }
       } else {
-        for (const block of message.blocks) {
-          if (block.kind !== "file") continue;
+        const seen = new Set<string>();
+        for (const [index, block] of message.blocks.entries()) {
+          if (block.kind !== "file" || seen.has(block.artifactId)) continue;
+          seen.add(block.artifactId);
+          // The two tabs split the same attachments: pictures and clips on one side, everything else.
+          if (isMediaFile(block.name, block.mediaType) !== (mode === "media")) continue;
+          if (terms.length && !hit(block.name)) continue;
           const file = files.find((entry) => entry.id === block.artifactId);
-          if (wantedType !== "all" && fileTypeOf(block.mediaType, block.name) !== wantedType)
-            continue;
-          if (query && !block.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-            continue;
           items.push({
             ...common,
             kind: "file",
-            id: `${message.id}:${block.artifactId}`,
+            id: `${message.id}:${index}`,
             name: block.name,
             mimeType: block.mediaType,
             size: file?.bytes,
@@ -1912,6 +1946,7 @@ export async function localRpc(
   if (
     path === "threads.fileInfo" ||
     path === "threads.filePreview" ||
+    path === "threads.fileBytes" ||
     path === "threads.fileAction"
   ) {
     const body = (input ?? {}) as ThreadTargetInput & {
@@ -1973,6 +2008,8 @@ export async function localRpc(
       },
     );
     if (!response.ok) throw new Error("文件读取失败");
+    if (path === "threads.fileBytes")
+      return { name: metadata.name, contentBase64: base64FromBuffer(await response.arrayBuffer()) };
     return { name: metadata.name, text: await response.text() };
   }
   if (path === "me") return (await bootstrap(connection, {}, false)).me;
@@ -1994,7 +2031,12 @@ export async function localRpc(
         spaceId: selectedLocalSpaceId(connection),
       }),
     });
-  if (path === "computer.files" || path === "computer.fileAction" || path === "computer.readFile") {
+  if (
+    path === "computer.files" ||
+    path === "computer.fileAction" ||
+    path === "computer.readFile" ||
+    path === "computer.downloadFile"
+  ) {
     const body = (input ?? {}) as { botId?: string; path?: string; action?: "open" | "reveal" };
     const botId = encodeURIComponent(body.botId ?? "");
     const root = `bots/${body.botId ?? ""}`;
@@ -2016,6 +2058,14 @@ export async function localRpc(
       return request<{ path: string; content: string }>(
         connection,
         `/api/bots/${botId}/workspace-files/content?${query}`,
+      );
+    }
+    // A document the panel lays out itself needs the bytes, not the text decode above.
+    if (path === "computer.downloadFile") {
+      const query = new URLSearchParams({ path: relativePath });
+      return request<{ path: string; contentBase64: string }>(
+        connection,
+        `/api/bots/${botId}/workspace-files/download?${query}`,
       );
     }
     return request(connection, `/api/bots/${botId}/workspace-files/action`, {
@@ -2161,12 +2211,18 @@ export async function localRpc(
       });
       return sessionProduct(connection, botId, id);
     }
-    // Archive and delete both keep the messages: the conversation is marked, never dropped.
+    if (path === "taskSessions.delete") {
+      // The transcript is gone the moment the kernel answers, so its last state is read first.
+      const session = await sessionProduct(connection, botId, id);
+      await request<unknown>(connection, `/api/conversations/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      return session;
+    }
+    // Archiving keeps the messages: the conversation is marked, never dropped.
     await request<unknown>(connection, `/api/conversations/${encodeURIComponent(id)}`, {
-      method: path === "taskSessions.delete" ? "DELETE" : "PATCH",
-      ...(path === "taskSessions.delete"
-        ? {}
-        : { body: JSON.stringify({ archived: body.archived !== false }) }),
+      method: "PATCH",
+      body: JSON.stringify({ archived: body.archived !== false }),
     });
     return sessionProduct(connection, botId, id);
   }
@@ -2758,11 +2814,17 @@ export async function localRpc(
     return attachLocalFile(connection, body, file);
   }
   if (path === "artifacts.listSpace" || path === "artifacts.list") {
-    const body = (input ?? {}) as { botId?: string; cursor?: string; limit?: number };
+    const body = (input ?? {}) as {
+      botId?: string; cursor?: string; limit?: number; query?: string; kind?: string;
+    };
     const query = new URLSearchParams();
     if (body.botId) query.set("botId", body.botId);
     if (body.cursor) query.set("cursor", body.cursor);
     if (body.limit) query.set("limit", String(body.limit));
+    // The list asks the service to narrow, so a page of 30 is 30 matches rather than the
+    // first 30 rows of everything the reader then has to squint at.
+    if (body.query) query.set("query", body.query);
+    if (body.kind) query.set("kind", body.kind);
     const [page, snapshot] = await Promise.all([
       request<{ files: Artifact[]; next?: string }>(connection, `/api/files?${query}`),
       request<LocalSnapshot>(connection, "/api/snapshot"),
@@ -2846,6 +2908,27 @@ export async function localRpc(
       {
         method: "POST",
         body: JSON.stringify({ botId: target.botId, messageId: body.messageId }),
+      },
+    );
+  }
+  if (path === "threads.edit") {
+    // Rewriting a question restarts the conversation from it: the native session is cut back
+    // to that turn and every later message leaves the transcript.
+    const body = (input ?? {}) as ThreadTargetInput & { messageId?: string; text?: string };
+    if (body.groupId) throw new Error("群聊不支持改写问题");
+    if (!body.messageId) throw new Error("缺少消息标识");
+    if (!body.text?.trim()) throw new Error("改写后的内容不能为空");
+    const target = await resolveTarget(connection, body);
+    return request(
+      connection,
+      `/api/conversations/${encodeURIComponent(target.conversationId)}/edit`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          botId: target.botId,
+          messageId: body.messageId,
+          text: body.text,
+        }),
       },
     );
   }

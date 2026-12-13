@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Block, Message, ResultNotification, Run, Task } from "./contracts.ts";
+import type { Block, Conversation, Message, ResultNotification, Run, Task } from "./contracts.ts";
 import { WorkbenchStore } from "./store.ts";
 import { EngineProjector } from "./projector.ts";
 
@@ -29,6 +29,138 @@ test("submission identity is durable, conflicts are refused and user input appea
   assert.throws(() => store.beginSubmission({
     submissionId: "submission-1", conversationId: conversation.id, botId: bot.id, message: "Changed",
   }), /conflicts/);
+  store.close();
+});
+
+test("editing a question rewrites its own words in place, keeps its files and retires the turns after it", () => {
+  const store = new WorkbenchStore(":memory:");
+  try {
+    const bot = store.createBot({ name: "Editor", agentId: "editor" });
+    const conversation = store.createConversation("private", [bot.id], "Synthetic edit");
+    const first = store.beginSubmission({
+      submissionId: "source", conversationId: conversation.id, botId: bot.id, message: "First words",
+    });
+    // The reader attached a file to those words, and an answer and a later question followed them.
+    store.put<Message>("messages", { ...store.messages(conversation.id)[0]!, blocks: [
+      { id: "text", kind: "text", text: "First words" },
+      { id: "file:one", kind: "file", artifactId: "one", name: "report.pdf", mediaType: "application/pdf" },
+    ] });
+    const askedAt = store.messages(conversation.id)[0]!.createdAt;
+    store.put<Message>("messages", {
+      id: "engine:first-answer", conversationId: conversation.id, botId: bot.id, role: "assistant",
+      taskId: first.task.id, runId: "first-answer", final: true,
+      blocks: [{ id: "text", kind: "text", text: "First answer" }],
+      createdAt: askedAt + 1, updatedAt: askedAt + 1,
+    });
+    const later = store.beginSubmission({
+      submissionId: "later", conversationId: conversation.id, botId: bot.id, message: "Later question",
+    });
+    store.updateTask(first.task.id, "completed");
+    store.updateTask(later.task.id, "completed");
+
+    const edited = store.beginTurnEdit({
+      conversationId: conversation.id, botId: bot.id, messageId: "input:source",
+      text: "  Rewritten words  ", submissionId: "edit-one",
+      sessionId: "session-after-cut", expectedLeafEntryId: "leaf-after-cut",
+    });
+
+    // The question is the only turn left, and its own bubble says the new words.
+    const visible = store.messages(conversation.id);
+    assert.deepEqual(visible.map((message) => message.id), ["input:source"]);
+    assert.equal(visible[0]?.taskId, edited.task.id);
+    assert.equal(visible[0]?.clientNonce, "edit-one");
+    assert.deepEqual(visible[0]?.blocks, [
+      { id: "text", kind: "text", text: "Rewritten words" },
+      { id: "file:one", kind: "file", artifactId: "one", name: "report.pdf", mediaType: "application/pdf" },
+    ]);
+    assert.equal(typeof store.get<{ removedAt?: number }>("messages", "engine:first-answer")?.removedAt, "number");
+    assert.equal(typeof store.get<{ removedAt?: number }>("messages", "input:later")?.removedAt, "number");
+    // The rewritten turn answers after a cut, so it never steers a run that no longer exists.
+    assert.equal(edited.submission.queueMode, "followup");
+    assert.equal(edited.submission.sessionId, "session-after-cut");
+    assert.equal(edited.submission.expectedLeafEntryId, "leaf-after-cut");
+    assert.deepEqual([...edited.retiredTaskIds].sort(), [first.task.id, later.task.id].sort());
+    // A second edit waits for the rewritten turn instead of cutting twice.
+    assert.throws(() => store.beginTurnEdit({
+      conversationId: conversation.id, botId: bot.id, messageId: "input:source",
+      text: "Third words", submissionId: "edit-two",
+    }), /还在生成/);
+  } finally { store.close(); }
+});
+
+test("a rewritten opening renames the session, a name the reader chose stays, later turns leave it alone", () => {
+  const store = new WorkbenchStore(":memory:");
+  const title = (id: string) => store.get<Conversation>("conversations", id)?.title;
+  try {
+    const bot = store.createBot({ name: "Editor", agentId: "editor" });
+    // A new session is named after the words that opened it, so those words can carry the name.
+    const derived = store.createConversation("private", [bot.id], "First words");
+    const first = store.beginSubmission({
+      submissionId: "source", conversationId: derived.id, botId: bot.id, message: "First words",
+    });
+    store.updateTask(first.task.id, "completed");
+    store.beginTurnEdit({
+      conversationId: derived.id, botId: bot.id, messageId: "input:source",
+      text: "  Rewritten opening  ", submissionId: "edit-one",
+    });
+    assert.equal(title(derived.id), "Rewritten opening");
+
+    // A name the reader typed is theirs: rewriting the first question never edits it.
+    const chosen = store.createConversation("private", [bot.id], "维修");
+    const second = store.beginSubmission({
+      submissionId: "named", conversationId: chosen.id, botId: bot.id,
+      message: "A much longer opening question that no name would match",
+    });
+    store.updateTask(second.task.id, "completed");
+    store.beginTurnEdit({
+      conversationId: chosen.id, botId: bot.id, messageId: "input:named",
+      text: "Other words", submissionId: "edit-two",
+    });
+    assert.equal(title(chosen.id), "维修");
+
+    // Only the opening names a session; rewriting a later question is not a rename.
+    const later = store.createConversation("private", [bot.id], "Opening words");
+    const opening = store.beginSubmission({
+      submissionId: "open", conversationId: later.id, botId: bot.id, message: "Opening words",
+    });
+    store.updateTask(opening.task.id, "completed");
+    const next = store.beginSubmission({
+      submissionId: "next", conversationId: later.id, botId: bot.id, message: "Second question",
+    });
+    store.updateTask(next.task.id, "completed");
+    store.beginTurnEdit({
+      conversationId: later.id, botId: bot.id, messageId: "input:next",
+      text: "Second question, reworded", submissionId: "edit-three",
+    });
+    assert.equal(title(later.id), "Opening words");
+  } finally { store.close(); }
+});
+
+test("deleting a conversation leaves no transcript, task or per-session record behind", () => {
+  const { store, bot, conversation, task } = setup();
+  const kept = store.createConversation("private", [bot.id], "Kept conversation");
+  store.put<Run>("runs", {
+    id: "run-1", taskId: task.id, sessionKey: "session-1", generation: 1,
+    state: "running", lastSequence: 0, createdAt: 1,
+  });
+  store.put("readState", {
+    id: `read:${conversation.id}`, conversationId: conversation.id, lastReadSeq: 0, unread: true,
+  });
+  store.put("feedback", {
+    id: "feedback-1", conversationId: conversation.id, messageId: "message-1",
+    sentiment: "up", reasons: [], createdAt: 1, updatedAt: 1,
+  });
+
+  assert.equal(store.deleteConversation(conversation.id), true);
+
+  assert.equal(store.get("conversations", conversation.id), undefined);
+  assert.deepEqual(store.messages(conversation.id), []);
+  assert.equal(store.get("tasks", task.id), undefined);
+  assert.equal(store.get("runs", "run-1"), undefined);
+  assert.equal(store.get("feedback", "feedback-1"), undefined);
+  assert.equal(store.get("readState", `read:${conversation.id}`), undefined);
+  assert.ok(store.get("conversations", kept.id));
+  assert.equal(store.deleteConversation(conversation.id), false);
   store.close();
 });
 

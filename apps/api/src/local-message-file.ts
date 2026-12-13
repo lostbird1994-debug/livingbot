@@ -77,6 +77,38 @@ export async function openLocalMessageFile(
   return { ok: true as const };
 }
 
+/**
+ * The same file's bytes, for the viewers that lay a document out themselves. The reference is
+ * still the one the message owns, so this reads no path the reply did not name.
+ */
+export async function readLocalMessageFile(
+  deps: Parameters<typeof resolveLocalMessageFile>[0],
+  threadId: string,
+  input: { messageId: string; path: string },
+  maximumBytes = 40 * 1024 * 1024,
+) {
+  const file = await resolveLocalMessageFile(deps, threadId, { ...input, action: "open" });
+  const handle = await openFile(file.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const metadata = await handle.stat();
+    if (!metadata.isFile() || metadata.size > maximumBytes)
+      throw new ORPCError("BAD_REQUEST", { message: "This file is too large to preview." });
+    // Bound reads even if another process grows the file after the size check.
+    const buffer = Buffer.alloc(maximumBytes + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
+      if (!bytesRead) break;
+      length += bytesRead;
+    }
+    if (length > maximumBytes)
+      throw new ORPCError("BAD_REQUEST", { message: "This file is too large to preview." });
+    return { name: file.name, contentBase64: buffer.subarray(0, length).toString("base64") };
+  } finally {
+    await handle.close();
+  }
+}
+
 /** Read only Markdown explicitly referenced by a message in the authorized thread. */
 export async function previewLocalMessageFile(
   deps: Parameters<typeof resolveLocalMessageFile>[0],

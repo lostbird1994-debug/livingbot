@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { artifactKind, artifactLabel } from "./artifact-kind";
+import { artifactKind, artifactLabel } from "./artifact-kind.js";
 
 describe("artifactKind", () => {
   it("reads the file's own extension before a generic media type", () => {

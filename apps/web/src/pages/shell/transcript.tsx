@@ -97,8 +97,7 @@ export const Transcript = memo(function Transcript({
   onOpenBot,
   onAnswer,
   onReply,
-  onMarkUnread,
-  markedUnreadMessageId,
+  onSubmitEdit,
   onQuote,
   onFeedback,
   onJumpToMessage,
@@ -160,8 +159,8 @@ export const Transcript = memo(function Transcript({
     remember?: false,
   ) => Promise<void>;
   onReply: (message: ThreadMessage) => void;
-  onMarkUnread: (message: ThreadMessage) => void;
-  markedUnreadMessageId?: string;
+  /** Rewrites this question and starts the turn over from it. */
+  onSubmitEdit?: (message: ThreadMessage, text: string) => Promise<void>;
   onQuote: (message: ThreadMessage, quote: string) => void;
   onFeedback: MessageFeedbackHandler;
   onJumpToMessage: (messageId: string) => void;
@@ -295,7 +294,6 @@ export const Transcript = memo(function Transcript({
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
   );
-  const separatorIds = timeSeparatorIds(shownMessages);
   const unreadDividerId = unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor);
   // What the transcript draws, before any windowing: pending sends always sit at the end.
   const items = useMemo(
@@ -305,6 +303,17 @@ export const Transcript = memo(function Transcript({
         pendingSends,
       ),
     [visibleReceipts, pendingSends],
+  );
+  // Separators follow the drawn sequence, sends still in flight included. Reading them from the
+  // receipts alone drew a send's separator only once its own message landed, which inserted a
+  // line above the bubble the reader was already looking at and moved it in that same frame.
+  const drawnIds = new Set(shownMessages.map((message) => message.id));
+  const separatorIds = timeSeparatorIds(
+    items.flatMap((item) => {
+      if (item.kind === "pending") return [{ id: item.send.nonce, createdAt: item.send.createdAt }];
+      const first = item.kind === "voiceChat" ? item.messages[0] : item.message;
+      return first && drawnIds.has(first.id) ? [{ id: first.id, createdAt: first.createdAt }] : [];
+    }),
   );
   // Your question is the last thing said and nothing has answered it yet. The send itself
   // decides this, not the run: waiting for the run is what left the bot's frame missing for
@@ -1000,8 +1009,12 @@ export const Transcript = memo(function Transcript({
             const tail = item.send.nonce === openSend?.nonce;
             return (
               <Fragment key={item.send.nonce}>
+                {separatorIds.has(item.send.nonce) ? (
+                  <TimeSeparator createdAt={item.send.createdAt} locale={i18n.locale || "en"} />
+                ) : null}
                 <PendingMessage
                   send={item.send}
+                  first={index === 0}
                   onRetry={onRetryPendingSend}
                   replyAuthor={
                     item.send.replyPreview?.botId
@@ -1093,7 +1106,6 @@ export const Transcript = memo(function Transcript({
                     <MessageView
                       artifactTarget={artifactTarget}
                       message={message}
-                      markedUnread={message.id === markedUnreadMessageId}
                       mentions={mentionView.mentions.get(message.id)}
                       canAnswer={answerableAskIds.has(message.id)}
                       canDismiss={dismissableAskIds.has(message.id)}
@@ -1131,7 +1143,7 @@ export const Transcript = memo(function Transcript({
                         activeRunIds.has(message.runId)
                       }
                       onReply={onReply}
-                      onMarkUnread={onMarkUnread}
+                      onSubmitEdit={onSubmitEdit}
                       onFeedback={onFeedback}
                       turnId={turnOf.get(message.id)}
                       canRetry={message.id === retryableMessageId && Boolean(onRetryTurn)}

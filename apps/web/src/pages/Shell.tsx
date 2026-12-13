@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ExternalLinkOpenProvider } from "@livingbot/chat-ui/web";
 import type {
   AgentSkillCatalogEntry,
   Bot,
@@ -22,7 +23,20 @@ import { fetchFresh, writeSaved } from "@livingbot/core/query";
 import { BotAvatar, Button, GroupAvatar, toast } from "@livingbot/ui-web";
 import { useIsMobile } from "@livingbot/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
-import { Lock, Monitor, Moon, Palette, Plug, Plus, ScrollText, Sun, Users } from "lucide-react";
+import {
+  Camera,
+  Lock,
+  Monitor,
+  Moon,
+  Palette,
+  Phone,
+  Plug,
+  Plus,
+  ScrollText,
+  Settings,
+  Sun,
+  Users,
+} from "lucide-react";
 import {
   Activity,
   Suspense,
@@ -41,6 +55,7 @@ import { CallCard, CallReturnBar } from "../components/call/CallCard";
 import { IncomingCall } from "../components/call/IncomingCall";
 import { PageLoading } from "../components/PageLoading";
 import { VoiceAssistant } from "../components/voice/VoiceAssistant";
+import { webPageAvailable } from "../components/WebPagePanel";
 import type { ArtifactTarget } from "../lib/artifact-open";
 import { authClient } from "../lib/auth";
 import { peekBootstrapSeed } from "../lib/bootstrap";
@@ -66,6 +81,7 @@ import {
   useLocalInventoryUpdates,
   useLocalSession,
 } from "../lib/local-workbench";
+import { getLinkOpenMode, subscribeOpeningPrefs } from "../lib/opening-prefs";
 import { markAfterPaint, markOnce } from "../lib/performance";
 import { usePreloadRecoveryState } from "../lib/preload-recovery";
 import { lastChatKey, lastChatOf, queryClient, spaceQueries, spaceSeedKey } from "../lib/query";
@@ -74,6 +90,12 @@ import { isPanelSection, rightPanelStorageKey } from "../lib/right-panel-state";
 import { createSpaceRpc, selectedSpaceId, selectSpace } from "../lib/rpc";
 import { markShellReady, useSpaceEpoch } from "../lib/space-switch";
 import { activeThreadRuns, workingThreadRunIds } from "../lib/thread-events";
+import {
+  messagesAboveFloor,
+  newestMessageSeq,
+  readThreadHiddenThrough,
+  writeThreadHiddenThrough,
+} from "../lib/thread-view-hide";
 import { getToolActivityEnabled, subscribeToolActivity } from "../lib/tool-activity-preference";
 import { useTurnRailPreference } from "../lib/turn-rail-preference";
 import { useTurnTitleBackfill } from "../lib/turn-title-backfill";
@@ -89,6 +111,9 @@ import { HostComputerPrompt } from "./HostComputerPrompt";
 import { RoutineList } from "./RoutineEditor";
 import { useSettingsNavItems } from "./settings-nav";
 import { ArchivedChats } from "./shell/archived-chats";
+import type { AvatarDockAction } from "./shell/avatar-dock";
+import { AvatarDock } from "./shell/avatar-dock";
+import { AvatarStudioPopover } from "./shell/avatar-studio-popover";
 import { BotPanorama, GroupDirectory } from "./shell/bot-panorama";
 import { ChatContextMenu } from "./shell/chat-context-menu";
 import { ChatHeader } from "./shell/chat-header";
@@ -137,6 +162,11 @@ import type { SettingsSection } from "./shell-overlay";
 
 const NO_AGENT_SKILLS: AgentSkillCatalogEntry[] = [];
 const NO_PROVIDERS: string[] = [];
+
+/** A file opened on the shelf gets room for a page, and leaves its list usable beside it. */
+const FILES_PANEL_WIDTH = 640;
+const FILES_PANEL_WIDTH_KEY = "rakazo:right-panel-width:files";
+const FILES_LIST_MIN_WIDTH = 360;
 
 export function ShellPage() {
   // A new key per space switch, so nothing from the previous space survives it.
@@ -257,7 +287,8 @@ function SpaceShell() {
     () => false,
   );
   const rightPanel = useRightPanel({ searchParams, setSearchParams });
-  const { panel, setPanel, modelFocusRequest, setModelFocusRequest } = rightPanel;
+  const { panel, setPanel } = rightPanel;
+  const [findOpen, setFindOpen] = useState(false);
   const [panelFullscreen, setPanelFullscreen] = useState(false);
   // Closing the panel also leaves full screen, so reopening starts as a normal column.
   useEffect(() => {
@@ -296,6 +327,7 @@ function SpaceShell() {
         ? null
         : undefined;
   const call = useCallSession();
+  const [avatarStudioOpen, setAvatarStudioOpen] = useState(false);
   /** Calls a bot, or opens voice settings first when no voice is connected. */
   const callBot = (bot: Bot) => {
     if (!bootstrapMe?.phoneCallsEnabled) return;
@@ -338,7 +370,6 @@ function SpaceShell() {
     ? panel === "group-settings" || panel === "document"
     : panel === "computer" ||
       panel === "routines" ||
-      panel === "settings" ||
       panel === "routine" ||
       panel === "home" ||
       panel === "document";
@@ -573,16 +604,25 @@ function SpaceShell() {
   );
   // A document tab can disappear without a click (scope change, refresh); never leave it blank.
   useEffect(() => {
-    if (panel === "document" && !documentTabs.selected) setPanel("home");
-  }, [panel, documentTabs.selected, setPanel]);
+    if (panel !== "document" || documentTabs.selected) return;
+    // The shelf's panel has no home tab, so it closes rather than showing an empty one.
+    setPanel(view === "deliveries" || !active ? null : "home");
+  }, [panel, documentTabs.selected, view, active, setPanel]);
   // Closing a file's tab hands the panel back to the tab it came from.
   const closeDocumentTab = useCallback(
     (id: string) => {
       const last = documentTabs.opened.length <= 1;
       documentTabs.close(id);
-      if (last) setPanel("home");
+      if (!last) return;
+      if (view === "deliveries") {
+        setPanel(null);
+        // The open file is in the address, so the last tab closing returns to the list.
+        navigate("/app/artifacts", { replace: true });
+        return;
+      }
+      setPanel("home");
     },
-    [documentTabs.close, documentTabs.opened.length, setPanel],
+    [documentTabs.close, documentTabs.opened.length, setPanel, view, navigate],
   );
   const selectDocumentTab = useCallback(
     (id: string) => {
@@ -591,6 +631,26 @@ function SpaceShell() {
     },
     [documentTabs.select, setPanel],
   );
+  // A link the person chose to read inside the app opens beside the chat, address and all.
+  const [webPage, setWebPage] = useState<string | null>(null);
+  const linkOpenMode = useSyncExternalStore(subscribeOpeningPrefs, getLinkOpenMode);
+  // The panel shows the address, so there nothing asks before opening; a browser tab cannot.
+  const opensLinksBeside = linkOpenMode === "in-app" && webPageAvailable();
+  const openReplyLink = useCallback(
+    (url: string) => {
+      if (opensLinksBeside) {
+        setWebPage(url);
+        setPanel("web");
+        return;
+      }
+      window.open(url, "_blank", "noopener,noreferrer");
+    },
+    [opensLinksBeside, setPanel],
+  );
+  const closeWebPage = useCallback(() => {
+    setWebPage(null);
+    setPanel("home");
+  }, [setPanel]);
   const activeSnapshot = inGroup
     ? snapshot?.groupId === groupId
       ? snapshot
@@ -607,6 +667,19 @@ function SpaceShell() {
       ? snapshot
       : null;
   const shownSnapshot = activeSnapshot ?? previousSnapshot;
+  // A floor this device folded away. It only decides what paints, so the messages it hides are
+  // still on the server and still count as history for the bot.
+  const [hidden, setHidden] = useState<{ threadId: string; throughSeq: number } | null>(null);
+  const openThreadId = activeSnapshot?.threadId;
+  useEffect(() => {
+    if (!openThreadId) {
+      setHidden(null);
+      return;
+    }
+    const throughSeq = readThreadHiddenThrough(userId, openThreadId);
+    setHidden(throughSeq === null ? null : { threadId: openThreadId, throughSeq });
+  }, [userId, openThreadId]);
+  const hiddenThrough = hidden && hidden.threadId === openThreadId ? hidden.throughSeq : null;
   const currentRuns = activeThreadRuns(activeSnapshot);
   const answerableAskIds = useMemo(() => answerableAskMessageIds(activeSnapshot), [activeSnapshot]);
   const dismissableAskIds = useMemo(
@@ -625,8 +698,11 @@ function SpaceShell() {
     revision: `${activeSnapshot?.run?.id ?? ""}:${activeSnapshot?.run?.status ?? ""}`,
   });
   const transcript = useMemo(
-    () => foldPeerReplies(activeSnapshot?.messages ?? [], { includePeerReceipts: true }),
-    [activeSnapshot?.messages],
+    () =>
+      foldPeerReplies(messagesAboveFloor(activeSnapshot?.messages ?? [], hiddenThrough), {
+        includePeerReceipts: true,
+      }),
+    [activeSnapshot?.messages, hiddenThrough],
   );
   // What the transcript paints: its own chat, or the one still on screen while this opens.
   const shownTranscript = useMemo(
@@ -754,13 +830,47 @@ function SpaceShell() {
   });
   const { sending, sendError, stopRun } = composer;
   function openChatSettings(kind: "bot" | "group", id: string) {
+    // A bot's settings now live in the Bot panel, so this opens it directly.
+    if (kind === "bot") {
+      openSettings("bot-role", bootstrapMe?.spaceId ?? null, id);
+      return;
+    }
     const destKey =
       userId && bootstrapMe?.spaceId
         ? rightPanelStorageKey(userId, bootstrapMe.spaceId, kind, id)
         : null;
-    rightPanel.openPanelInChat(destKey, kind === "bot" ? "settings" : "group-settings", () =>
-      navigate(kind === "bot" ? `/app/${id}` : `/app/g/${id}`),
-    );
+    rightPanel.openPanelInChat(destKey, "group-settings", () => navigate(`/app/g/${id}`));
+  }
+  /** Folds what is on screen now out of this device's view. Nothing leaves the server. */
+  function hideOpenConversation() {
+    const snap = activeSnapshot;
+    if (!snap) return;
+    const throughSeq = newestMessageSeq(snap.messages);
+    if (throughSeq === null) return;
+    writeThreadHiddenThrough(userId, snap.threadId, throughSeq);
+    setHidden({ threadId: snap.threadId, throughSeq });
+  }
+
+  function showAllMessages() {
+    if (!openThreadId) return;
+    writeThreadHiddenThrough(userId, openThreadId, null);
+    setHidden(null);
+  }
+
+  /** Packages this bot as a file the user keeps: its profile, memory, tasks and files. */
+  async function exportBot(bot: Bot) {
+    try {
+      const manifest = await rpc.export.bot({ botId: bot.id });
+      const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${bot.name.toLowerCase().replace(/\s+/g, "-")}-export.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(errorText(error));
+    }
   }
 
   const replyTargetName = composer.replyTarget
@@ -818,13 +928,6 @@ function SpaceShell() {
     },
     [composer.setReplyQuote, composer.setReplyTarget],
   );
-  const markMessageUnread = useCallback(
-    (message: ThreadMessage) => {
-      if (groupId) read.markGroupUnreadFrom(groupId, message.id);
-      else if (active?.id) void read.markBotUnread(active.id, message.id).catch(() => undefined);
-    },
-    [active?.id, groupId, read.markBotUnread, read.markGroupUnreadFrom],
-  );
   const openPeerMessages = useCallback(
     (peer: { peerBotId: string; peerBotName: string }) => {
       setPeerConversation(peer);
@@ -843,6 +946,18 @@ function SpaceShell() {
       }
     },
     [inGroup, rpc, transcriptArtifactTarget, refreshActiveThread],
+  );
+  const editQuestion = useCallback(
+    async (message: ThreadMessage, text: string) => {
+      try {
+        await rpc.threads.edit({ ...transcriptArtifactTarget, messageId: message.id, text });
+        await refreshActiveThread();
+      } catch (error) {
+        toast.error(errorText(error));
+        throw error;
+      }
+    },
+    [rpc, transcriptArtifactTarget, refreshActiveThread],
   );
   const openImportSetup = useCallback(
     (target: ImportSetupTarget) => {
@@ -1058,8 +1173,7 @@ function SpaceShell() {
     ) : null;
   // Session actions live in the header menu whether or not the tab row is showing.
   const headerShowsSessionActions = taskTabs.enabled;
-  const headerSessionCount =
-    taskTabs.tasks.filter((task) => !task.archivedAt).length + taskTabs.drafts.length;
+  const headerSessionCount = taskTabs.tasks.length + taskTabs.drafts.length;
   const showChatAvatar = useSyncExternalStore(
     subscribeChatAvatar,
     getChatAvatarVisible,
@@ -1074,6 +1188,46 @@ function SpaceShell() {
       void refreshThread(active.id).catch(() => undefined);
     }
   }
+  /** Avatar edits save the same way the Bot panel's own avatar editor does. */
+  function saveAvatar(color: string, nextAvatarSet?: Bot["avatarSet"]) {
+    if (!active) return;
+    void rpc.bots
+      .update({
+        botId: active.id,
+        color,
+        ...(nextAvatarSet !== undefined ? { avatarSet: nextAvatarSet } : {}),
+      })
+      .then(() => refreshBots())
+      .catch((error) => toast.error(errorText(error)));
+  }
+  function startCallWithActive() {
+    if (!active) return;
+    if (call?.botId === active.id) {
+      setCallMinimized(false);
+      return;
+    }
+    callBot(active);
+  }
+  // A group has no avatar to change and no call to start, so its ring stays empty.
+  const avatarDockActions: AvatarDockAction[] = !active
+    ? []
+    : [
+        {
+          key: "avatar",
+          label: t`Customize bot avatar`,
+          icon: Camera,
+          onSelect: () => setAvatarStudioOpen(true),
+        },
+        {
+          key: "settings",
+          label: t`Bot settings`,
+          icon: Settings,
+          onSelect: () => openSettings("bot-role", bootstrapMe?.spaceId ?? null, active.id),
+        },
+        ...(bootstrapMe?.phoneCallsEnabled
+          ? [{ key: "call", label: t`Call`, icon: Phone, onSelect: startCallWithActive }]
+          : []),
+      ];
 
   const shell = (
     <BotsSidebarLayout
@@ -1258,28 +1412,46 @@ function SpaceShell() {
         {/* The header owns its own row: the transcript scrolls below it, never under it. */}
         <div className="relative flex min-h-0 flex-1 flex-col">
           {showChatAvatar && (inGroup || active) ? (
-            <button
-              type="button"
-              aria-label="打开会话设置"
-              aria-expanded={chatPanelOpen}
-              onClick={toggleChatPanel}
-              className="absolute left-[22px] top-[58px] z-20 rounded-full shadow-[0_6px_18px_-4px_rgba(15,23,42,0.28),0_2px_4px_rgba(15,23,42,0.10)] ring-1 ring-black/5 transition-transform duration-200 ease-out hover:scale-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none motion-reduce:hover:scale-100"
+            <AvatarDock
+              size={72}
+              className="absolute left-[22px] top-[58px] z-20"
+              actions={inGroup ? [] : avatarDockActions}
             >
-              {inGroup ? (
-                <GroupAvatar
-                  members={activeSnapshot?.members ?? activeGroup?.members ?? []}
-                  size={72}
-                />
-              ) : active ? (
-                <BotAvatar
-                  avatarSet={active.avatarSet}
-                  color={active.color}
+              <button
+                type="button"
+                aria-label="打开会话设置"
+                aria-expanded={chatPanelOpen}
+                onClick={toggleChatPanel}
+                className="relative z-10 block rounded-full shadow-[0_6px_18px_-4px_rgba(15,23,42,0.28),0_2px_4px_rgba(15,23,42,0.10)] ring-1 ring-black/5 transition-transform duration-200 ease-out hover:scale-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none motion-reduce:hover:scale-100"
+              >
+                {inGroup ? (
+                  <GroupAvatar
+                    members={activeSnapshot?.members ?? activeGroup?.members ?? []}
+                    size={72}
+                  />
+                ) : active ? (
+                  <BotAvatar
+                    avatarSet={active.avatarSet}
+                    color={active.color}
+                    identity={active.id}
+                    size={72}
+                    status={active.status}
+                  />
+                ) : null}
+              </button>
+              {active ? (
+                <AvatarStudioPopover
+                  hideTrigger
+                  open={avatarStudioOpen}
+                  onOpenChange={setAvatarStudioOpen}
+                  value={active.color}
                   identity={active.id}
-                  size={72}
                   status={active.status}
+                  avatarSet={active.avatarSet}
+                  onChange={saveAvatar}
                 />
               ) : null}
-            </button>
+            </AvatarDock>
           ) : null}
           <ChatHeader
             inGroup={inGroup}
@@ -1290,9 +1462,18 @@ function SpaceShell() {
             onNewSession={headerShowsSessionActions ? taskTabs.create : undefined}
             onAllSessions={headerShowsSessionActions ? () => taskTabs.setHistory(true) : undefined}
             sessionCount={headerSessionCount}
-            onFind={() =>
-              selectedTask ? taskTabs.requestFind() : setPanel(panel === "find" ? null : "find")
+            onFind={() => (selectedTask ? taskTabs.requestFind() : setFindOpen(true))}
+            onExportBot={!inGroup && active ? () => void exportBot(active) : undefined}
+            onClearConversation={
+              inGroup
+                ? activeGroup
+                  ? () => dialogs.setClearTarget({ kind: "group", chat: activeGroup })
+                  : undefined
+                : active
+                  ? () => dialogs.setClearTarget({ kind: "bot", chat: active })
+                  : undefined
             }
+            onShowAllMessages={hiddenThrough === null ? undefined : showAllMessages}
             onOpenNavigation={() => setMobileSidebarOpen(true)}
             onTogglePanel={toggleChatPanel}
           />
@@ -1328,56 +1509,57 @@ function SpaceShell() {
                 </Button>
               </div>
             ) : (
-              <Transcript
-                key={shownSnapshot?.threadId}
-                scrollRef={thread.messageScroll}
-                threadKey={shownSnapshot?.threadId}
-                spots={thread.scrollSpots.current}
-                scrollRequest={scrollRequest}
-                onScrollRequestHandled={clearScrollRequest}
-                followRequest={composer.sentCount}
-                artifactTarget={transcriptArtifactTarget}
-                markedUnreadMessageId={read.markedUnreadMessageId}
-                transcript={shownTranscript}
-                pendingSends={composer.pendingSends}
-                onRetryPendingSend={composer.retryPendingSend}
-                showToolActivity={showToolActivity}
-                olderCursor={shownSnapshot?.olderCursor ?? null}
-                unreadAfterSeq={read.unreadAfterSeq}
-                loadingOlder={loadingOlder}
-                answerableAskIds={answerableAskIds}
-                dismissableAskIds={dismissableAskIds}
-                running={transcriptRunning}
-                sending={composer.sending}
-                activeRunIds={workingRunIds}
-                userBubble={userBubble}
-                onCallBack={
-                  bootstrapMe?.phoneCallsEnabled && !inGroup && active
-                    ? () => callBot(active)
-                    : undefined
-                }
-                onLoadOlder={loadOlder}
-                onOpenBot={openBot}
-                onAnswer={composer.answerMessage}
-                onReply={replyToMessage}
-                onMarkUnread={markMessageUnread}
-                onQuote={quoteMessage}
-                onFeedback={composer.submitFeedback}
-                onJumpToMessage={jumpToReplyMessage}
-                onOpenPeerMessages={openPeerMessages}
-                memberName={resolveTranscriptMemberName}
-                peerBot={resolveTranscriptBot}
-                onRefresh={refreshActiveThread}
-                onBotChanged={refreshBots}
-                onAddRoutine={addSkillRoutine}
-                voiceReady={Boolean(voiceStatus?.ready)}
-                speakingMessageId={speakingMessageId}
-                onSpeak={speakMessage}
-                onOpenComputer={computerControls.onOpenComputer}
-                onOpenImportSetup={openImportSetup}
-                onRetryTurn={inGroup ? undefined : retryTurn}
-                loading={!activeSnapshot}
-              />
+              <ExternalLinkOpenProvider open={openReplyLink} confirm={!opensLinksBeside}>
+                <Transcript
+                  key={shownSnapshot?.threadId}
+                  scrollRef={thread.messageScroll}
+                  threadKey={shownSnapshot?.threadId}
+                  spots={thread.scrollSpots.current}
+                  scrollRequest={scrollRequest}
+                  onScrollRequestHandled={clearScrollRequest}
+                  followRequest={composer.sentCount}
+                  artifactTarget={transcriptArtifactTarget}
+                  transcript={shownTranscript}
+                  pendingSends={composer.pendingSends}
+                  onRetryPendingSend={composer.retryPendingSend}
+                  showToolActivity={showToolActivity}
+                  olderCursor={hiddenThrough === null ? (shownSnapshot?.olderCursor ?? null) : null}
+                  unreadAfterSeq={read.unreadAfterSeq}
+                  loadingOlder={loadingOlder}
+                  answerableAskIds={answerableAskIds}
+                  dismissableAskIds={dismissableAskIds}
+                  running={transcriptRunning}
+                  sending={composer.sending}
+                  activeRunIds={workingRunIds}
+                  userBubble={userBubble}
+                  onCallBack={
+                    bootstrapMe?.phoneCallsEnabled && !inGroup && active
+                      ? () => callBot(active)
+                      : undefined
+                  }
+                  onLoadOlder={loadOlder}
+                  onOpenBot={openBot}
+                  onAnswer={composer.answerMessage}
+                  onReply={replyToMessage}
+                  onQuote={quoteMessage}
+                  onFeedback={composer.submitFeedback}
+                  onJumpToMessage={jumpToReplyMessage}
+                  onOpenPeerMessages={openPeerMessages}
+                  memberName={resolveTranscriptMemberName}
+                  peerBot={resolveTranscriptBot}
+                  onRefresh={refreshActiveThread}
+                  onBotChanged={refreshBots}
+                  onAddRoutine={addSkillRoutine}
+                  voiceReady={Boolean(voiceStatus?.ready)}
+                  speakingMessageId={speakingMessageId}
+                  onSpeak={speakMessage}
+                  onOpenComputer={computerControls.onOpenComputer}
+                  onOpenImportSetup={openImportSetup}
+                  onRetryTurn={inGroup ? undefined : retryTurn}
+                  onSubmitEdit={inGroup ? undefined : editQuestion}
+                  loading={!activeSnapshot}
+                />
+              </ExternalLinkOpenProvider>
             )}
           </div>
         </div>
@@ -1408,11 +1590,9 @@ function SpaceShell() {
                   const failedBotId =
                     inGroup && composer.displayedRunError ? activeSnapshot?.run?.botId : null;
                   if (active && !inGroup) {
-                    setPanel("settings");
-                    setModelFocusRequest(Date.now());
+                    openSettings("bot-model", bootstrapMe?.spaceId ?? null, active.id);
                   } else if (failedBotId) {
-                    openChatSettings("bot", failedBotId);
-                    setModelFocusRequest(Date.now());
+                    openSettings("bot-model", bootstrapMe?.spaceId ?? null, failedBotId);
                   } else openSettings("models");
                 }}
                 onOpenConnections={() => openSettings("models")}
@@ -1428,17 +1608,6 @@ function SpaceShell() {
                 onSend={composer.sendMessage}
                 onSendOutcome={composer.settleSendOutcome}
                 onStop={stopRun}
-                onStartCall={
-                  bootstrapMe?.phoneCallsEnabled && !inGroup && active
-                    ? () => {
-                        if (call?.botId === active.id) {
-                          setCallMinimized(false);
-                          return;
-                        }
-                        callBot(active);
-                      }
-                    : undefined
-                }
                 dictationTranscribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
                 artifactTarget={transcriptArtifactTarget}
                 replyTarget={composer.replyTarget}
@@ -1450,7 +1619,9 @@ function SpaceShell() {
                 onSlashOpen={refreshAgentSkills}
                 onSlashAction={(action) => {
                   if (action === "chat-settings") {
-                    setPanel(inGroup ? "group-settings" : "settings");
+                    if (inGroup) setPanel("group-settings");
+                    else if (active)
+                      openSettings("bot-role", bootstrapMe?.spaceId ?? null, active.id);
                     return;
                   }
                   if (action === "settings-general") {
@@ -1485,31 +1656,66 @@ function SpaceShell() {
         onWake={selectBot}
       />
 
+      {active || activeGroup ? (
+        <ConversationFindPanel
+          key={`${bootstrapMe?.spaceId}:${activeGroup?.id ?? active?.id}`}
+          rpc={rpc}
+          target={activeGroup ? { groupId: activeGroup.id } : { botId: active!.id }}
+          title={activeGroup?.name ?? active?.name ?? ""}
+          people={
+            activeGroup
+              ? activeGroup.members.map((member) => ({
+                  id: member.botId,
+                  name: member.name,
+                  color: member.color,
+                  avatarSet: member.avatarSet,
+                }))
+              : active
+                ? [
+                    {
+                      id: active.id,
+                      name: active.name,
+                      color: active.color,
+                      avatarSet: active.avatarSet,
+                    },
+                  ]
+                : []
+          }
+          open={findOpen}
+          onClose={() => setFindOpen(false)}
+          onJump={jumpToHistoryMessage}
+        />
+      ) : null}
+
       <ShellSidePanel
-        findPanel={
-          active || activeGroup ? (
-            <ConversationFindPanel
-              key={`${bootstrapMe?.spaceId}:${activeGroup?.id ?? active?.id}`}
-              rpc={rpc}
-              target={activeGroup ? { groupId: activeGroup.id } : { botId: active!.id }}
-              open={panel === "find"}
-              onClose={() => setPanel(null)}
-              onJump={jumpToHistoryMessage}
-            />
-          ) : null
-        }
         openSections={rightPanel.openSections}
         onCloseSection={rightPanel.closePanelSection}
         documents={documentTabs.opened}
         selectedDocument={documentTabs.selected}
         onSelectDocument={selectDocumentTab}
         onCloseDocument={closeDocumentTab}
+        webPage={webPage}
+        onCloseWebPage={closeWebPage}
         fullscreen={panelFullscreen}
         onToggleFullscreen={() => setPanelFullscreen((value) => !value)}
-        onCollapse={() => setPanel(null)}
+        onCollapse={() => {
+          setPanel(null);
+          // The shelf keeps the open file in the address; collapsing it goes back to the list.
+          if (view === "deliveries") navigate("/app/artifacts", { replace: true });
+        }}
+        defaultWidth={view === "deliveries" ? FILES_PANEL_WIDTH : undefined}
+        storageKey={view === "deliveries" ? FILES_PANEL_WIDTH_KEY : undefined}
+        minCompanionWidth={view === "deliveries" ? FILES_LIST_MIN_WIDTH : undefined}
         rpc={rpc}
         spaceName={spaces.find((space) => space.id === active?.spaceId)?.name}
-        panel={workspaceOpen && panel !== "create-group" && panel !== "import-agent" ? null : panel}
+        panel={
+          workspaceOpen &&
+          view !== "deliveries" &&
+          panel !== "create-group" &&
+          panel !== "import-agent"
+            ? null
+            : panel
+        }
         setPanel={setPanel}
         active={active}
         activeGroup={activeGroup}
@@ -1566,11 +1772,8 @@ function SpaceShell() {
         routineEditorProps={routineEditorProps}
         openBot={openBot}
         openCreatedBot={openCreatedBot}
-        modelFocusRequest={modelFocusRequest}
-        openSettings={openSettings}
         memoryProviderConfigured={memoryProviderConfig != null}
         setAgentSkills={setAgentSkills}
-        onClearBot={(bot) => dialogs.setClearTarget({ kind: "bot", chat: bot })}
       />
 
       <Suspense fallback={null}>
@@ -1596,6 +1799,7 @@ function SpaceShell() {
               current ? { ...current, messages: [], olderCursor: null, run: null } : current,
             );
           }}
+          hideOpenConversation={hideOpenConversation}
           deleteRoutineDialogProps={deleteRoutineDialogProps}
           paletteActions={paletteActions}
         />

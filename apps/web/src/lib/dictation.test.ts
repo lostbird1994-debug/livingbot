@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  withUtterance,
   combineTranscript,
   Dictation,
   MAX_TRANSCRIPTION_RESPONSE_BYTES,
@@ -122,6 +123,24 @@ describe("Dictation recorder fallback", () => {
     );
     expect(fetchMock).toHaveBeenCalledOnce();
   });
+  it("shows the latest interim result instead of piling every revision up", async () => {
+    stubRecorderFallback(vi.fn(async () => Response.json({ text: "" })));
+    vi.spyOn(DictationStream.prototype, "start").mockImplementation(
+      async (_stream, _headers, onText) => {
+        queueMicrotask(() => {
+          onText("我想");
+          onText("我想订货");
+          onText("我想订一间会议室");
+        });
+        return true;
+      },
+    );
+    const dictation = new Dictation();
+    await dictation.listen({ mode: "hold", transcribe: true, onFinal: vi.fn() });
+    await vi.waitFor(() => expect(dictation.state.transcript).toBe("我想订一间会议室"));
+    dictation.stop();
+  });
+
   it("records immediately while a realtime connection is still opening", async () => {
     const fetchMock = vi.fn(async () => Response.json({ text: "recorded during connection" }));
     stubRecorderFallback(fetchMock);
@@ -849,6 +868,35 @@ describe("combineTranscript", () => {
     expect(combineTranscript("na", "naïve")).toBe("na naïve");
     expect(combineTranscript("a", "a𐐀")).toBe("a a𐐀");
     expect(combineTranscript("a𐐀", "a𐐀 more")).toBe("a𐐀 more");
+  });
+});
+
+describe("withUtterance", () => {
+  it("shows only the latest interim result of one dictation", () => {
+    const carried = "";
+    for (const interim of ["我想", "我想定", "我想订一间会议室"]) {
+      expect(withUtterance(carried, interim)).toBe(interim);
+    }
+  });
+
+  it("rewrites the carried draft in place when the recognizer corrects itself", () => {
+    const carried = "我明天";
+    expect(withUtterance(carried, "下午")).toBe("我明天下午");
+    expect(withUtterance(carried, "下午三点")).toBe("我明天下午三点");
+    // The recognizer heard a different homophone once the rest of the sentence arrived.
+    expect(withUtterance(carried, "下午3点")).toBe("我明天下午3点");
+  });
+
+  it("joins Chinese without a space and English with one", () => {
+    expect(withUtterance("你好", "世界")).toBe("你好世界");
+    expect(withUtterance("hello", "world")).toBe("hello world");
+  });
+
+  it("keeps text carried from an earlier dictation before the new utterance", () => {
+    expect(withUtterance("明天开会。", "记得带电脑")).toBe("明天开会。记得带电脑");
+    expect(withUtterance("call me later", "and goodbye")).toBe("call me later and goodbye");
+    expect(withUtterance("", "hello")).toBe("hello");
+    expect(withUtterance("hello", "")).toBe("hello");
   });
 });
 

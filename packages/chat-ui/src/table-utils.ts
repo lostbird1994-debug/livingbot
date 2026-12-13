@@ -192,10 +192,11 @@ export function nextSort(
   return null;
 }
 
-// Matches the .rk-table-cell-text max-width so min-width never outgrows it.
-const MAX_WIDTH_CHARS = 60;
+// A floor, not a target: cells wrap, so this only decides when a table stops
+// sharing the card width and starts scrolling horizontally.
+const MIN_WIDTH_CHARS = 18;
 
-/** ch-based min-width per column from the longest cell, capped. */
+/** ch-based min-width per column from the longest cell, capped so prose columns wrap. */
 export function columnMinWidths(columns: string[], rows: string[][]): Record<number, string> {
   const widths: Record<number, string> = {};
   columns.forEach((column, i) => {
@@ -204,7 +205,7 @@ export function columnMinWidths(columns: string[], rows: string[][]): Record<num
       const chars = (row[i] ?? "").length;
       if (chars > maxChars) maxChars = chars;
     }
-    widths[i] = `calc(${Math.min(maxChars, MAX_WIDTH_CHARS)}ch + 1.5rem)`;
+    widths[i] = `calc(${Math.min(maxChars, MIN_WIDTH_CHARS)}ch + 1.5rem)`;
   });
   return widths;
 }

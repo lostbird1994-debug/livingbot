@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   openLocalMessageFile,
   previewLocalMessageFile,
+  readLocalMessageFile,
   resolveLocalMessageFile,
 } from "./local-message-file.js";
 
@@ -123,6 +124,52 @@ it("returns verified metadata without invoking the Mac launcher", async () => {
   });
   expect(info).toMatchObject({ path, name: "财务 报告.docx" });
   expect(f.open).not.toHaveBeenCalled();
+});
+
+describe("message file bytes", () => {
+  function bytesFixture(bytes = Buffer.from([0x50, 0x4b, 0x03, 0x04])) {
+    const f = fixture();
+    let offset = 0;
+    const handle = {
+      stat: vi.fn(async () => ({ isFile: () => true, size: bytes.length })),
+      read: vi.fn(async (buffer: Buffer, start: number, length: number) => {
+        const count = Math.min(length, bytes.length - offset);
+        bytes.copy(buffer, start, offset, offset + count);
+        offset += count;
+        return { bytesRead: count, buffer };
+      }),
+      close: vi.fn(async () => {}),
+    };
+    vi.mocked(open).mockResolvedValue(handle as never);
+    return { ...f, handle, input: { messageId: "message-1", path } };
+  }
+
+  it("returns the bytes as base64 for the panel's own viewer", async () => {
+    const f = bytesFixture();
+    await expect(readLocalMessageFile(f.deps, "thread-1", f.input)).resolves.toEqual({
+      name: "财务 报告.docx",
+      contentBase64: Buffer.from([0x50, 0x4b, 0x03, 0x04]).toString("base64"),
+    });
+    expect(f.open).not.toHaveBeenCalled();
+    expect(f.handle.close).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a file past the size it may read and still closes the handle", async () => {
+    const f = bytesFixture(Buffer.from([1, 2, 3, 4]));
+    await expect(
+      readLocalMessageFile(f.deps, "thread-1", f.input, 2),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(f.handle.close).toHaveBeenCalledOnce();
+  });
+
+  it("reads nothing the message never referenced", async () => {
+    const f = bytesFixture();
+    vi.mocked(open).mockClear();
+    await expect(
+      readLocalMessageFile(f.deps, "thread-1", { ...f.input, path: "/Users/test/secret.docx" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(open).not.toHaveBeenCalled();
+  });
 });
 
 describe("Markdown message previews", () => {

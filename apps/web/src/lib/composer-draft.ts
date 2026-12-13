@@ -1,5 +1,6 @@
 import type { ComposerMentionBinding } from "@livingbot/core";
 import { validateComposerMentionBindings } from "@livingbot/core";
+import { useSyncExternalStore } from "react";
 
 export const COMPOSER_DRAFT_STORAGE_PREFIX = "rakazo.composerDraft.";
 const COMPOSER_BINDINGS_STORAGE_PREFIX = "rakazo.composerBindings.";
@@ -23,6 +24,9 @@ export function settleComposerDraftSubmission(
   submission: ComposerDraftSubmission,
   accepted: boolean,
 ): void {
+  // Keys typed while the send was in flight are still queued; they must reach storage before
+  // this decides whether the submission still owns the draft.
+  flushQueuedDrafts();
   if (pendingSubmissions.get(threadKey) !== submission) return;
   pendingSubmissions.delete(threadKey);
   if (
@@ -80,6 +84,7 @@ export function clearComposerDrafts(): void {
   } catch {
     // Without storage no draft was saved.
   }
+  publishDraftMarks();
 }
 
 export function subscribeComposerDraftAccepted(
@@ -188,4 +193,118 @@ export function writeComposerDraft(
   } catch {
     // Quota or private-mode failures: the draft still lives in memory.
   }
+  publishDraftMarks();
+}
+
+/** Typing writes the draft at most this often; the last edit is what reaches the device. */
+const DRAFT_SAVE_INTERVAL_MS = 500;
+
+type QueuedDraft = { text: string; bindings?: readonly ComposerMentionBinding[] };
+const queuedDrafts = new Map<string, QueuedDraft>();
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flushQueuedDrafts(): void {
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  const queued = [...queuedDrafts];
+  queuedDrafts.clear();
+  for (const [threadKey, draft] of queued) {
+    writeComposerDraft(threadKey, draft.text, undefined, draft.bindings);
+  }
+}
+
+/** Keeps what is being typed, without touching storage on every key. */
+export function queueComposerDraft(
+  threadKey: string,
+  draft: string,
+  bindings?: readonly ComposerMentionBinding[],
+): void {
+  if (!threadKey) return;
+  queuedDrafts.set(threadKey, { text: draft, bindings });
+  saveTimer ??= setTimeout(flushQueuedDrafts, DRAFT_SAVE_INTERVAL_MS);
+}
+
+/**
+ * Writes anything still waiting right now: before switching chats, before a send takes the
+ * draft over, and when the page goes away.
+ */
+export function flushComposerDrafts(): void {
+  flushQueuedDrafts();
+}
+
+/** Which chats the sidebar marks: text saved on this device, and files still waiting to send. */
+export type ComposerDraftMarks = {
+  /** Draft keys, `bot:<id>` or `group:<id>`. */
+  readonly text: ReadonlySet<string>;
+  /** The chat id holding files, which the sidebar row also knows. */
+  readonly files: ReadonlySet<string>;
+};
+
+let marks: ComposerDraftMarks = { text: new Set(), files: new Set() };
+let marksLoaded = false;
+const markListeners = new Set<() => void>();
+
+function readDraftTextKeys(): ReadonlySet<string> {
+  const keys = new Set<string>();
+  try {
+    const drafts = localStorage;
+    for (let index = 0; index < drafts.length; index++) {
+      const key = drafts.key(index);
+      if (!key?.startsWith(COMPOSER_DRAFT_STORAGE_PREFIX)) continue;
+      if (drafts.getItem(key)) keys.add(key.slice(COMPOSER_DRAFT_STORAGE_PREFIX.length));
+    }
+  } catch {
+    // Without storage nothing was saved, so nothing is marked.
+  }
+  return keys;
+}
+
+function sameKeys(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const key of a) if (!b.has(key)) return false;
+  return true;
+}
+
+function notifyMarks(next: ComposerDraftMarks): void {
+  if (sameKeys(next.text, marks.text) && sameKeys(next.files, marks.files)) return;
+  marks = next;
+  for (const listener of markListeners) listener();
+}
+
+function publishDraftMarks(): void {
+  const text = readDraftTextKeys();
+  marksLoaded = true;
+  notifyMarks({ text, files: marks.files });
+}
+
+/** The chats holding files that a reload would lose; kept in step by the composer's state. */
+export function setComposerFileThreads(threadKeys: readonly string[]): void {
+  const files = new Set(threadKeys);
+  if (!marksLoaded) {
+    marksLoaded = true;
+    notifyMarks({ text: readDraftTextKeys(), files });
+    return;
+  }
+  notifyMarks({ text: marks.text, files });
+}
+
+export function composerDraftMarks(): ComposerDraftMarks {
+  if (!marksLoaded) {
+    marksLoaded = true;
+    marks = { text: readDraftTextKeys(), files: marks.files };
+  }
+  return marks;
+}
+
+export function subscribeComposerDraftMarks(listener: () => void): () => void {
+  markListeners.add(listener);
+  return () => {
+    markListeners.delete(listener);
+  };
+}
+
+export function useComposerDraftMarks(): ComposerDraftMarks {
+  return useSyncExternalStore(subscribeComposerDraftMarks, composerDraftMarks, composerDraftMarks);
 }

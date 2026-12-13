@@ -92,8 +92,7 @@ export const MessageView = memo(function MessageView({
   showToolActivity,
   active = false,
   onReply,
-  onMarkUnread,
-  markedUnread = false,
+  onSubmitEdit,
   onFeedback,
   turnId,
   canRetry = false,
@@ -136,8 +135,8 @@ export const MessageView = memo(function MessageView({
   /** The run that produced this message is still working, so its activity stays open. */
   active?: boolean;
   onReply: (message: ThreadMessage) => void;
-  onMarkUnread: (message: ThreadMessage) => void;
-  markedUnread?: boolean;
+  /** Rewrites this question and starts the turn over from it; absent when it can't be. */
+  onSubmitEdit?: (message: ThreadMessage, text: string) => Promise<void>;
   onFeedback: MessageFeedbackHandler;
   /** The question that opened this turn; a shared snapshot covers it and everything after. */
   turnId?: string;
@@ -146,6 +145,16 @@ export const MessageView = memo(function MessageView({
   onRetryTurn?: (message: ThreadMessage) => void | Promise<void>;
 }) {
   const { t } = useLingui();
+  // A question is rewritten where it stands: the turn it opened is replaced, so it is edited
+  // in place rather than resent from the composer.
+  const [editing, setEditing] = useState(false);
+  const writtenText = useMemo(
+    () =>
+      message.blocks
+        .flatMap((block) => (block.kind === "text" ? [block.text] : []))
+        .join("\n\n"),
+    [message.blocks],
+  );
   const carriedFiles = useMemo(
     () => message.blocks.flatMap((block) => (block.kind === "file" ? [block.name] : [])),
     [message.blocks],
@@ -267,8 +276,11 @@ export const MessageView = memo(function MessageView({
       active={active}
       align={message.role === "user" ? "end" : "start"}
       onReply={onReply}
-      onMarkUnread={onMarkUnread}
-      markedUnread={markedUnread}
+      // A question restored from the session's own history has no dispatch to cut back to,
+      // so rewriting is offered only where the turn that sent it is still known.
+      onEdit={onSubmitEdit && message.role === "user" && message.id.startsWith("input:")
+        ? () => setEditing(true)
+        : undefined}
       onFeedback={onFeedback}
       turnId={turnId}
       canRetry={canRetry}
@@ -481,6 +493,18 @@ export const MessageView = memo(function MessageView({
           const block = segment.kind === "activity" ? segment.blocks[0]! : segment.block;
           if (userBubbleBlocks.includes(block)) {
             if (block !== userBubbleBlocks[0]) return null;
+            if (editing && onSubmitEdit)
+              return (
+                <QuestionEditor
+                  key={`edit:${message.id}`}
+                  initial={writtenText}
+                  onCancel={() => setEditing(false)}
+                  onSubmit={async (text) => {
+                    await onSubmitEdit(message, text);
+                    setEditing(false);
+                  }}
+                />
+              );
             const pictures = userBubbleBlocks.flatMap((part) =>
               part.kind === "image" || part.kind === "file"
                 ? [{ artifactId: part.artifactId, name: part.name }]
@@ -918,5 +942,71 @@ function BotMention({
       </span>
       {name}
     </button>
+  );
+}
+
+/**
+ * Rewriting a question in place. The turn it opened is replaced, so the hint says what
+ * happens to the conversation after it before the reader commits.
+ */
+function QuestionEditor({
+  initial,
+  onCancel,
+  onSubmit,
+}: {
+  initial: string;
+  onCancel: () => void;
+  onSubmit: (text: string) => Promise<void>;
+}) {
+  const { t } = useLingui();
+  const [text, setText] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    if (busy || !text.trim()) return;
+    setBusy(true);
+    try {
+      await onSubmit(text.trim());
+    } catch {
+      // The caller reports the failure; the words stay here to be sent again.
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div
+      data-testid="message-question-editor"
+      className="flex w-full max-w-full flex-col items-end gap-2"
+    >
+      <textarea
+        autoFocus
+        dir="auto"
+        value={text}
+        aria-label={t`Edit message`}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onCancel();
+          }
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            void send();
+          }
+        }}
+        rows={Math.min(12, Math.max(2, text.split("\n").length))}
+        className="w-full resize-none rounded-[20px] border border-border bg-background px-[18px] py-3 text-body1 text-foreground outline-none focus-visible:border-ring"
+      />
+      <p className="text-[12.5px] text-muted-foreground">
+        <Trans>Editing restarts the conversation here. Later messages and files are removed.</Trans>
+      </p>
+      <div className="flex items-center gap-2">
+        <Button variant="text" size="sm" disabled={busy} onClick={onCancel}>
+          <Trans>Cancel</Trans>
+        </Button>
+        <Button size="sm" disabled={busy || !text.trim()} onClick={() => void send()}>
+          <Trans>Send</Trans>
+        </Button>
+      </div>
+    </div>
   );
 }

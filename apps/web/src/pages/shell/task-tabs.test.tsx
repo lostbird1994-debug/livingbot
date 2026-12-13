@@ -67,7 +67,7 @@ it("switches between the main session and an open task", async () => {
   }
 });
 
-it("renames drafts and saved sessions, keeps failed deletes open, and restores deleted history", async () => {
+it("renames drafts and saved sessions, keeps failed deletes open, and forgets deleted sessions", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   const saved = {
@@ -81,11 +81,9 @@ it("renames drafts and saved sessions, keeps failed deletes open, and restores d
   const rename = vi.fn(async ({ title }: { title: string }) => {
     rows = [{ ...saved, title }];
   });
+  // A deleted session is gone from the list, not marked and kept.
   const remove = vi.fn(async () => {
-    rows = rows.map((row) => ({ ...row, archivedAt: "2026-01-01T00:00:00Z" }));
-  });
-  const restore = vi.fn(async () => {
-    rows = rows.map((row) => ({ ...row, archivedAt: null }));
+    rows = rows.filter((row) => row.id !== "session");
   });
   const rpc = {
     taskSessions: {
@@ -93,7 +91,6 @@ it("renames drafts and saved sessions, keeps failed deletes open, and restores d
       list: async () => rows,
       rename,
       delete: remove,
-      archive: restore,
     },
   };
   let state: BotTaskTabs;
@@ -154,14 +151,8 @@ it("renames drafts and saved sessions, keeps failed deletes open, and restores d
     expect(state!.deleting).toBeNull();
     expect(state!.opened).not.toContain("session");
     expect(state!.selected).toBe(draft);
-    expect(state!.tasks[0]?.archivedAt).toBeTruthy();
-    await act(async () => state!.restore("session"));
-    expect(restore).toHaveBeenCalledWith({
-      botId: "bot",
-      taskSessionId: "session",
-      archived: false,
-    });
-    expect(state!.tasks[0]?.archivedAt).toBeNull();
+    // The session left the list outright: nothing is kept for a "deleted" view.
+    expect(state!.tasks).toHaveLength(0);
 
     const storageKey = composerDraftStorageKey(`task:test:bot:${draft}`);
     localStorage.setItem(storageKey, "draft text");

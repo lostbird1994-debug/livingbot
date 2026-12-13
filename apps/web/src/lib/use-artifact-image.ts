@@ -12,21 +12,50 @@ type ImageDownload = {
 
 const downloads = new Map<string, ImageDownload>();
 
-function releaseUnusedDownload(key: string, download: ImageDownload) {
-  // Keep pending work reusable even if its original consumers leave.
+/**
+ * A picture that has finished downloading stays in hand after its last consumer leaves, so a
+ * row that is rebuilt — a refreshed transcript, a message remounted as the window regains
+ * focus — paints its picture on the first frame instead of flashing a placeholder while it
+ * fetches the same bytes again. The kept count is bounded, and only idle pictures are dropped.
+ */
+const KEPT_IMAGES = 60;
+
+function trimDownloads(keepKey: string) {
+  for (const [key, download] of downloads) {
+    if (downloads.size <= KEPT_IMAGES) return;
+    if (key === keepKey || download.consumers || !download.settled) continue;
+    if (download.objectUrl) URL.revokeObjectURL(download.objectUrl);
+    downloads.delete(key);
+  }
+}
+
+function releaseDownload(key: string, download: ImageDownload) {
+  // Pending work stays reusable even if its consumers leave, and a finished picture stays
+  // until something else needs the room.
   if (download.consumers || !download.settled) return;
-  if (download.objectUrl) URL.revokeObjectURL(download.objectUrl);
-  if (downloads.get(key) === download) downloads.delete(key);
+  trimDownloads(key);
+}
+
+function imageKey(botId: string | undefined, groupId: string | undefined, artifactId: string) {
+  return JSON.stringify([botId ? "bot" : "group", botId ?? groupId, artifactId]);
+}
+
+function cachedUrl(key: string): string | null {
+  return downloads.get(key)?.objectUrl ?? null;
 }
 
 function acquireDownload(target: ArtifactTarget, artifactId: string) {
-  const key = JSON.stringify([
-    "botId" in target ? "bot" : "group",
-    "botId" in target ? target.botId : target.groupId,
+  const key = imageKey(
+    "botId" in target ? target.botId : undefined,
+    "groupId" in target ? target.groupId : undefined,
     artifactId,
-  ]);
+  );
   let download = downloads.get(key);
-  if (!download) {
+  if (download) {
+    // Recent use moves the entry to the end, so trimming drops the least recently drawn one.
+    downloads.delete(key);
+    downloads.set(key, download);
+  } else {
     const entry: ImageDownload = {
       consumers: 0,
       objectUrl: null,
@@ -46,19 +75,20 @@ function acquireDownload(target: ArtifactTarget, artifactId: string) {
         })
         .finally(() => {
           entry.settled = true;
-          releaseUnusedDownload(key, entry);
+          releaseDownload(key, entry);
         }),
     };
     download = entry;
     downloads.set(key, download);
   }
   download.consumers++;
+  trimDownloads(key);
   const entry = download;
   return {
     promise: entry.promise,
     release: () => {
       entry.consumers--;
-      releaseUnusedDownload(key, entry);
+      releaseDownload(key, entry);
     },
   };
 }
@@ -68,23 +98,31 @@ export function useArtifactImage(
   artifactId: string,
   enabled = true,
 ) {
-  const [src, setSrc] = useState<string | null>(null);
   const botId = target && "botId" in target ? target.botId : undefined;
   const groupId = target && "groupId" in target ? target.groupId : undefined;
+  const key = imageKey(botId, groupId, artifactId);
+  // A rebuilt row starts from the picture already in hand, so it never paints a placeholder.
+  const [state, setState] = useState<{ key: string; src: string | null }>(() => ({
+    key,
+    src: cachedUrl(key),
+  }));
   useEffect(() => {
-    setSrc(null);
+    const cached = cachedUrl(key);
+    setState((prev) => (prev.key === key && prev.src === cached ? prev : { key, src: cached }));
     if (!enabled || (!botId && !groupId)) return;
     let cancelled = false;
     const download = acquireDownload(botId ? { botId } : { groupId: groupId! }, artifactId);
-    void download.promise
-      .then((objectUrl) => {
-        if (!cancelled) setSrc(objectUrl);
-      })
-      .catch(() => undefined);
+    if (!cached) {
+      void download.promise
+        .then((objectUrl) => {
+          if (!cancelled) setState({ key, src: objectUrl });
+        })
+        .catch(() => undefined);
+    }
     return () => {
       cancelled = true;
       download.release();
     };
-  }, [artifactId, botId, groupId, enabled]);
-  return src;
+  }, [key, artifactId, botId, groupId, enabled]);
+  return state.key === key ? state.src : cachedUrl(key);
 }

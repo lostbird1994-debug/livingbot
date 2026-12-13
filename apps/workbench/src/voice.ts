@@ -155,7 +155,11 @@ export function localVoice(store: WorkbenchStore) {
   function liveTarget(input: any = {}) {
     const row = selected(input);
     if (!row?.secret || !row.transcribe) return null;
-    return { provider: row.provider, apiKey: row.secret, model: row.sttModel || undefined };
+    // The model the settings pick names is the batch one (it is what /api/voice/transcribe
+    // runs), and it cannot open a realtime socket: DashScope answers `task-failed: url error`
+    // a moment after start, which looks exactly like a broken provider. Live dictation always
+    // opens with the live model, and the batch model stays the fallback for the clip.
+    return { provider: row.provider, apiKey: row.secret };
   }
   return { rpc, synthesize, transcribe, liveTarget };
 }

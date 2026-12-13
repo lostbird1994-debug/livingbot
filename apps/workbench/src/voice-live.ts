@@ -10,7 +10,7 @@ import crypto from "node:crypto";
  * showed nothing until the recording ended.
  */
 const WS_URL = "wss://dashscope.aliyuncs.com/api-ws/v1/inference";
-/** Live dictation needs a streaming model; a connection may still name another. */
+/** The live recognizer only answers to a streaming model; a batch one fails with `url error`. */
 const MODEL = "qwen-audio-3.0-asr-flash-streaming";
 const IDLE_MS = 45_000;
 const FLUSH_WAIT_MS = 1_600;
@@ -58,7 +58,7 @@ async function socketConstructor(): Promise<SocketCtor> {
 export function createVoiceLive() {
   const sessions = new Map<string, Session>();
 
-  async function open(apiKey: string, owner: string, model = MODEL): Promise<Session> {
+  async function open(apiKey: string, owner: string): Promise<Session> {
     const id = crypto.randomUUID();
     const taskId = crypto.randomUUID();
     const session: Session = {
@@ -103,7 +103,7 @@ export function createVoiceLive() {
           task_group: "audio",
           task: "asr",
           function: "recognition",
-          model,
+          model: MODEL,
           parameters: { format: "pcm", sample_rate: SAMPLE_RATE, language_hints: ["zh", "en"] },
           input: {},
         },
@@ -204,13 +204,9 @@ export function createVoiceLive() {
   sweeper.unref?.();
 
   return {
-    async start(
-      apiKey: string,
-      owner: string,
-      model?: string,
-    ): Promise<{ id: string; model: string; error: string | null }> {
-      const session = await open(apiKey, owner, model?.trim() || MODEL);
-      return { id: session.id, model: model?.trim() || MODEL, error: session.error };
+    async start(apiKey: string, owner: string): Promise<{ id: string; model: string; error: string | null }> {
+      const session = await open(apiKey, owner);
+      return { id: session.id, model: MODEL, error: session.error };
     },
 
     async feed(id: string, pcm: Uint8Array, owner: string): Promise<LiveSnapshot | null> {

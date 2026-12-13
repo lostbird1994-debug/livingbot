@@ -11,7 +11,8 @@ import { resolveWwwPort } from "./www-port.mjs";
 const wwwPort = resolveWwwPort();
 
 export default defineConfig({
-  site: "https://rakazo.com",
+  // Public domain is not registered yet: set PUBLIC_SITE_URL when it is.
+  site: process.env.PUBLIC_SITE_URL || "https://livingbot.example",
   output: "static",
   i18n: {
     defaultLocale: "en",

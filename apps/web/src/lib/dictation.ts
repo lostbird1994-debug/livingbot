@@ -155,6 +155,36 @@ export function combineTranscript(prefix: string, speechText: string): string {
   return `${head} ${normalizedTail}`;
 }
 
+/** Scripts written without word breaks: two of their characters join with no space. */
+const NO_SPACE_SCRIPT = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/u;
+
+function joinUtterance(head: string, tail: string): string {
+  const end = head.codePointAt(head.length - 1);
+  const start = tail.codePointAt(0);
+  if (end === undefined || start === undefined) return head + tail;
+  const tight =
+    NO_SPACE_SCRIPT.test(String.fromCodePoint(end)) &&
+    NO_SPACE_SCRIPT.test(String.fromCodePoint(start));
+  return tight ? head + tail : `${head} ${tail}`;
+}
+
+/**
+ * Put a live recognizer's transcript on screen, after any text carried from an earlier
+ * dictation. A live recognizer replays the whole utterance in every result: it either
+ * extends what is already shown or rewrites it, and the rewrite is the correction a speaker
+ * hears — a homophone resolved by the words that followed it. So the utterance replaces
+ * itself each time and only follows the carried text. `combineTranscript` instead splices
+ * two separate sessions at a whole-word overlap, which a language without word breaks
+ * cannot express: it would print every Chinese clause twice.
+ */
+export function withUtterance(carried: string, utterance: string): string {
+  const head = normalizedTranscript(carried);
+  const tail = normalizedTranscript(utterance);
+  if (!head) return tail;
+  if (!tail) return head;
+  return joinUtterance(head, tail);
+}
+
 function speechRecognitionCtor(): SpeechRecognitionCtor | undefined {
   if (typeof window === "undefined") return undefined;
   // The desktop app listens through the operating system's recognizer instead.
@@ -484,7 +514,7 @@ export class Dictation {
           headers,
           (text) => {
             if (this.token !== mine || this.snapshot.status !== "listening") return;
-            this.set({ status: "listening", transcript: combineTranscript(keptText, text) });
+            this.set({ status: "listening", transcript: withUtterance(keptText, text) });
           },
           undefined,
           (turn) => {
@@ -531,9 +561,10 @@ export class Dictation {
         this.stopVad();
         const open = this.streamTap;
         this.streamTap = null;
-        // Interim stream text overlaps the recorded audio; only speech carried from an
-        // earlier recognizer belongs before a complete-recording fallback.
-        this.set({ status: "transcribing", transcript: keptText });
+        // Interim text covers the recorded audio, so a complete-recording fallback starts
+        // from the carried text alone. Until then the interim stays on screen: dropping it
+        // to re-add the same words a moment later is the draft flickering under `finish`.
+        this.set({ status: "transcribing", transcript: open ? this.snapshot.transcript : keptText });
         if (!open) {
           void this.transcribeChunks(mine, spaceId);
           return;
@@ -541,10 +572,12 @@ export class Dictation {
         void open.finish().then((text) => {
           if (this.token !== mine) return;
           if (text.trim()) {
-            this.finish(combineTranscript(keptText, text), mine);
+            this.finish(withUtterance(keptText, text), mine);
             return;
           }
-          // The realtime stream produced nothing usable: transcribe the recorded clip instead.
+          // The realtime stream produced nothing usable: transcribe the recorded clip
+          // instead, from the carried text, since the interim heard the same audio.
+          this.set({ status: "transcribing", transcript: keptText });
           void this.transcribeChunks(mine, spaceId);
         });
       };
@@ -681,10 +714,7 @@ export class Dictation {
       // The recorder captures fresh audio, so matching words are intentional repetitions.
       const prefix = normalizedTranscript(this.snapshot.transcript);
       const text = body.text ?? "";
-      this.finish(
-        prefix ? [prefix, normalizedTranscript(text)].filter(Boolean).join(" ") : text,
-        mine,
-      );
+      this.finish(prefix ? joinUtterance(prefix, normalizedTranscript(text)) : text, mine);
     } catch (error) {
       // User cancel bumps token in stop() before aborting, so a matching token
       // means the deadline timer fired. Browsers may reject fetch as AbortError

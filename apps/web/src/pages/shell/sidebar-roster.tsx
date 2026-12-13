@@ -19,6 +19,7 @@ import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { Suspense } from "react";
 import { IconTooltip } from "../../components/IconTooltip";
 import type { BotsSidebarDensity } from "../../lib/bots-sidebar-density-pref";
+import { useComposerDraftMarks } from "../../lib/composer-draft";
 import {
   compactRosterStatusLabel,
   rosterHasUndismissedRunError,
@@ -93,6 +94,7 @@ export function SidebarRoster({
 }) {
   useRedrawAtMidnight();
   const { t } = useLingui();
+  const draftMarks = useComposerDraftMarks();
   return (
     <>
       {sidebarGroups.map((group, groupIndex) => {
@@ -299,6 +301,10 @@ export function SidebarRoster({
                 const rowSameList =
                   Boolean(draggedBotId) && groupBotIds.includes(draggedBotId ?? "");
                 const rowDropKey = `row:${item.kind}:${item.chat.id}`;
+                // Typed text and waiting files both leave something unsent in this chat.
+                const draftMark =
+                  draftMarks.text.has(`${item.kind}:${item.chat.id}`) ||
+                  draftMarks.files.has(item.chat.id);
                 const avatar =
                   item.kind === "bot" ? (
                     <BotAvatar
@@ -330,6 +336,7 @@ export function SidebarRoster({
                     aria-describedby={
                       mini
                         ? [
+                            draftMark ? `roster-draft-${item.kind}-${item.chat.id}` : null,
                             item.chat.unread ? `roster-unread-${item.kind}-${item.chat.id}` : null,
                             compactStatusLabel
                               ? `roster-status-${item.kind}-${item.chat.id}`
@@ -435,6 +442,14 @@ export function SidebarRoster({
                             </span>
                           </>
                         ) : null}
+                        {draftMark ? (
+                          <span
+                            id={`roster-draft-${item.kind}-${item.chat.id}`}
+                            className="sr-only"
+                          >
+                            <Trans>Draft</Trans>
+                          </span>
+                        ) : null}
                       </span>
                     ) : (
                       avatar
@@ -456,6 +471,22 @@ export function SidebarRoster({
                               <span className="sr-only">
                                 <Trans> (unread)</Trans>
                               </span>
+                            ) : null}
+                            {draftMark ? (
+                              <>
+                                <Pencil
+                                  size={11}
+                                  className="shrink-0 text-muted-foreground"
+                                  aria-hidden="true"
+                                  data-roster-draft
+                                />
+                                <span
+                                  id={`roster-draft-${item.kind}-${item.chat.id}`}
+                                  className="sr-only"
+                                >
+                                  <Trans>Draft</Trans>
+                                </span>
+                              </>
                             ) : null}
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">

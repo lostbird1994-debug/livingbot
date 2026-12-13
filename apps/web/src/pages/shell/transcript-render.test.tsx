@@ -154,7 +154,6 @@ function Host({
       onOpenBot={reply}
       onAnswer={answer}
       onReply={reply}
-      onMarkUnread={reply}
       onQuote={quote}
       onFeedback={feedback}
       onJumpToMessage={reply}
@@ -504,4 +503,28 @@ it("keeps that frame through the beat between your question landing and its run 
   // History that nothing is working on owes no frame; it is only ever the newest question.
   render(<Host messages={[question]} />);
   expect(container.querySelector("[data-testid=pending-reply]")).toBeNull();
+});
+
+it("draws a send's time separator with its own bubble, not once its message lands", () => {
+  const earlier = message("earlier", "Earlier");
+  const sentAt = "2026-10-30T12:20:00.000Z";
+  const separators = () => [...container.querySelectorAll("[data-testid=time-separator]")];
+
+  // The send is already part of the timeline, so the line it needs is drawn in the same pass.
+  render(<Host messages={[earlier]} pendingSends={[pendingSend({ createdAt: sentAt })]} />);
+  const bubble = container.querySelector("[data-testid=pending-message-bubble]");
+  const sentLine = separators()[1]!;
+  expect(sentLine.textContent).toBeTruthy();
+  expect((sentLine.nextElementSibling as HTMLElement).contains(bubble!)).toBe(true);
+
+  // The receipt replacing that bubble keeps that same line, in the same place: nothing the
+  // reader is already looking at moves the moment the send is confirmed.
+  const landed: ThreadMessage = { ...message("landed", "在吗"), role: "user", createdAt: sentAt };
+  render(<Host messages={[earlier, landed]} />);
+  const after = separators();
+  expect(after).toHaveLength(2);
+  expect(after[1]!.textContent).toBe(sentLine.textContent);
+  expect(container.querySelector('[data-message-id="landed"]')!.previousElementSibling).toBe(
+    after[1],
+  );
 });

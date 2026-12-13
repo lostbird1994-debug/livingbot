@@ -19,7 +19,7 @@ import {
   updateComposerMentionBindings,
 } from "@livingbot/core";
 import { Button } from "@livingbot/ui-web";
-import { ArrowUp, Box, Paperclip, Phone, Plus, Settings, Square, X } from "lucide-react";
+import { ArrowUp, Box, Loader2, Paperclip, Plus, Settings, Square, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent, RefObject } from "react";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -27,18 +27,27 @@ import {
   DictationStrip,
   useClickDictation,
 } from "../../components/composer/DictationInput";
+import { ImageLightbox } from "../../components/ImageLightbox";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { attachmentPickerAccept } from "../../lib/attachment-picker-accept";
 import { useCallSession } from "../../lib/call-session";
 import {
   beginComposerDraftSubmission,
+  flushComposerDrafts,
+  queueComposerDraft,
   readComposerDraft,
   readComposerDraftBindings,
   settleComposerDraftSubmission,
   subscribeComposerDraftAccepted,
-  writeComposerDraft,
 } from "../../lib/composer-draft";
-import { isFileDrag, isFilePaste } from "../../lib/pending-attachments";
+import type { ComposerEditKind, ComposerSnapshot } from "../../lib/composer-history";
+import { ComposerHistory, caretBefore, editKind } from "../../lib/composer-history";
+import {
+  imageFilesFromHtml,
+  isFileDrag,
+  isPictureFile,
+  withSniffedImageType,
+} from "../../lib/pending-attachments";
 import { CHAT_COLUMN_PADDING } from "../../lib/transcript-layout";
 import { ComposerReplyPreview } from "./chat-context";
 import type { PendingAttachment } from "./chat-shared";
@@ -79,7 +88,6 @@ export const Composer = memo(function Composer({
   onSend,
   onSendOutcome,
   onStop,
-  onStartCall,
   dictationTranscribe,
   replyTarget,
   replyQuote,
@@ -124,8 +132,6 @@ export const Composer = memo(function Composer({
    */
   onSendOutcome?: (nonce: string, outcome: "restored" | "kept") => void;
   onStop: () => Promise<void>;
-  /** Present when this chat can be called; the call button sits beside the composer. */
-  onStartCall?: () => void;
   /** Hold-to-talk falls back to the voice provider's transcription; undefined while unknown. */
   dictationTranscribe?: boolean;
   artifactTarget: ArtifactTarget;
@@ -149,6 +155,12 @@ export const Composer = memo(function Composer({
   const mentionBindings = composition.bindings;
   const compositionRef = useRef(composition);
   compositionRef.current = composition;
+  /**
+   * Undo steps for this draft. Kept out of React state: a step is only read when the reader
+   * presses Cmd+Z, and re-rendering on every keystroke to store one would cost the typing.
+   */
+  const history = useRef<ComposerHistory | null>(null);
+  const historyLog = () => (history.current ??= new ComposerHistory());
   useEffect(() => {
     const reference = (event: Event) => {
       const text = (event as CustomEvent<{ text?: unknown }>).detail?.text;
@@ -178,7 +190,7 @@ export const Composer = memo(function Composer({
     compositionRef.current = next;
     setComposition(next);
     editSelections.current = [];
-    if (persist) writeComposerDraft(draftKey, next.text, undefined, next.bindings);
+    if (persist) queueComposerDraft(draftKey, next.text, next.bindings);
   }
   const dictationSelection = useRef<ComposerMentionRange | null>(null);
   function insertDictation(text: string) {
@@ -225,6 +237,7 @@ export const Composer = memo(function Composer({
       subscribeComposerDraftAccepted(draftKey, (text) => {
         if (compositionRef.current.text === text)
           commitComposition({ text: "", bindings: [] }, false);
+        history.current?.reset();
         setMentionQuery(null);
         setSlashQuery(null);
       }),
@@ -276,7 +289,15 @@ export const Composer = memo(function Composer({
     };
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
-  }, [talk.toggle, talk.recording, talk.cancel, talk.transcribing, disabled, onCall, composerBarRef]);
+  }, [
+    talk.toggle,
+    talk.recording,
+    talk.cancel,
+    talk.transcribing,
+    disabled,
+    onCall,
+    composerBarRef,
+  ]);
 
   useLayoutEffect(() => {
     if (pendingCaret.current === null) return;
@@ -295,6 +316,10 @@ export const Composer = memo(function Composer({
   const dragDepth = useRef(0);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [fileDragActive, setFileDragActive] = useState(false);
+  /** Files that arrived but are still being read; their own chips replace these. */
+  const [incoming, setIncoming] = useState<readonly { key: string; name: string }[]>([]);
+  /** The pending picture the reader asked to see at full size. */
+  const [previewing, setPreviewing] = useState<PendingAttachment | null>(null);
   useEffect(() => {
     // The transparent padding passes ordinary clicks through, but remains a file drop target.
     let depth = 0;
@@ -341,9 +366,13 @@ export const Composer = memo(function Composer({
   // Restore that conversation's draft before paint and discard transient edits.
   useLayoutEffect(() => {
     if (loadedDraftKey.current === draftKey) return;
+    // The chat being left still owes its last keystrokes to storage.
+    flushComposerDrafts();
     loadedDraftKey.current = draftKey;
     const text = readComposerDraft(draftKey);
     commitComposition({ text, bindings: readComposerDraftBindings(draftKey) }, false);
+    // Steps taken in the chat being left would put its words into this one.
+    history.current?.reset();
     setMentionQuery(null);
     setMentionHighlightKey(null);
     setSlashQuery(null);
@@ -359,31 +388,77 @@ export const Composer = memo(function Composer({
   }, [draftKey]);
   useEffect(() => {
     mountedRef.current = true;
+    // A reload keeps what was typed, even within the moment between two saves.
+    const flush = () => flushComposerDrafts();
+    window.addEventListener("pagehide", flush);
     return () => {
       mountedRef.current = false;
+      window.removeEventListener("pagehide", flush);
+      flush();
     };
   }, []);
 
-  function pickAttachments(files: FileList | readonly File[] | null) {
-    if (!files?.length) return;
-    if (onAttachmentPick(files)) markEdited();
+  function pickFiles(files: readonly File[]) {
+    if (!files.length) return false;
+    if (!onAttachmentPick(files)) return false;
+    markEdited();
+    return true;
+  }
+
+  /**
+   * The files a pick, a drop or a paste handed over, named on screen the moment they arrive.
+   * A picture's type is read from its bytes first, and the ones inlined in pasted HTML have to
+   * be unpacked: a composer that looks unchanged until that finishes reads as a paste that
+   * did nothing.
+   */
+  async function acceptFiles(files: readonly File[], inlined: readonly File[] = []) {
+    const all = [...files, ...inlined];
+    if (!all.length) return { accepted: false, pictures: [] as File[] };
+    setIncoming(all.map((file) => ({ key: newClientId(), name: file.name })));
+    try {
+      const pasted = await Promise.all([...files.map(withSniffedImageType), ...inlined]);
+      // A spreadsheet region arrives as a picture of it, its cells, and a nameless marker
+      // file. The picture speaks for all of it, so only pictures are offered.
+      const pictures = pasted.filter(isPictureFile);
+      return { accepted: pickFiles(pictures.length ? pictures : pasted), pictures };
+    } finally {
+      setIncoming([]);
+    }
+  }
+
+  /** Picks files, reading the type from their bytes when the clipboard left it blank. */
+  async function pickAttachments(files: FileList | readonly File[] | null) {
+    if (!files?.length) return false;
+    return (await acceptFiles(Array.from(files))).accepted;
   }
 
   const knownMentions = [...(mentionTargets ?? []), ...selectedMentions];
+
+  function snapshotAt(caret?: number): ComposerSnapshot {
+    const current = compositionRef.current;
+    return {
+      text: current.text,
+      bindings: current.bindings,
+      caret: caret ?? textareaRef.current?.selectionStart ?? current.text.length,
+    };
+  }
 
   function updateDraft(
     nativeValue: string,
     nativeCaret = nativeValue.length,
     nativeEnd = nativeCaret,
-    composing = false,
+    options: { composing?: boolean; history?: ComposerEditKind | "skip" } = {},
   ) {
     markEdited();
     const current = compositionRef.current;
+    const kind = options.history ?? editKind(current.text, nativeValue);
+    if (kind !== "skip")
+      historyLog().record(snapshotAt(caretBefore(current.text, nativeValue)), kind);
     const hints = {
       before: editSelections.current,
       after: { start: nativeCaret, end: nativeEnd },
     };
-    const edit = composing
+    const edit = options.composing
       ? {
           text: nativeValue,
           bindings: updateComposerMentionBindings(
@@ -408,6 +483,24 @@ export const Composer = memo(function Composer({
     const nextSlash = slashMatch ? (slashMatch[1] ?? "") : null;
     if (nextSlash !== null && slashQuery === null) onSlashOpen?.();
     setSlashQuery(nextSlash);
+  }
+
+  /**
+   * Puts back a step the reader walked away from. The text and the mention chips bound in it
+   * come back together, with the caret where that change was made.
+   */
+  function applyHistory(direction: "undo" | "redo"): void {
+    const log = historyLog();
+    const current = snapshotAt();
+    const next = direction === "undo" ? log.undo(current) : log.redo(current);
+    if (!next) return;
+    markEdited();
+    pendingCaret.current = { start: next.caret, end: next.caret };
+    commitComposition({ text: next.text, bindings: [...next.bindings] });
+    setMentionQuery(null);
+    setMentionHighlightKey(null);
+    const slashMatch = selectedSkill === null ? /^\/([^\n]*)$/.exec(next.text) : null;
+    setSlashQuery(slashMatch ? (slashMatch[1] ?? "") : null);
   }
 
   function insertMention(mention: ComposerMention) {
@@ -504,8 +597,12 @@ export const Composer = memo(function Composer({
     const submitted = compositionRef.current;
     const text = serializeComposerPrompt(submitted.text, selectedSkill);
     const mentions = composerMentionsForPrompt(submitted.text, selectedSkill, submitted.bindings);
+    // Nothing may land on the device after the send takes the draft over.
+    flushComposerDrafts();
     const submission = beginComposerDraftSubmission(draftKey, draft);
     commitComposition({ text: "", bindings: [] }, false);
+    // A sent message is gone from the composer: undo must not pull it back into the next one.
+    historyLog().reset();
     setMentionQuery(null);
     setMentionHighlightKey(null);
     setSlashQuery(null);
@@ -581,22 +678,38 @@ export const Composer = memo(function Composer({
     event.preventDefault();
     dragDepth.current = 0;
     setDraggingFiles(false);
-    if (!disabled) pickAttachments(dataTransfer.files);
+    if (!disabled) void pickAttachments(dataTransfer.files);
   }
 
-  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+  async function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const clipboardData = event.clipboardData;
-    // Only intercept real FileList pastes; leave text-only / empty-files native.
-    if (disabled || !clipboardData || !isFilePaste(clipboardData)) return;
-    event.preventDefault();
-    pickAttachments(clipboardData.files);
+    if (disabled || !clipboardData) return;
     const text = clipboardData.getData("text/plain");
-    if (!text) return;
+    const dropped = Array.from(clipboardData.files);
+    // Copying a picture out of a browser or a document hands over no file, only HTML with the
+    // picture inlined. When there is no text either, that picture is the whole paste.
+    const inlined =
+      dropped.length || text.trim() ? [] : imageFilesFromHtml(clipboardData.getData("text/html"));
+    if (!dropped.length && !inlined.length) return;
+    event.preventDefault();
+    // React clears `currentTarget` and the browser clears the clipboard once this yields,
+    // so everything the paste needs is read before the first await.
     const textarea = event.currentTarget;
+    const { accepted, pictures } = await acceptFiles(dropped, inlined);
+    if (accepted && pictures.length) return;
+    if (!text) return;
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
     rememberSelection(textarea);
-    updateDraft(`${draft.slice(0, start)}${text}${draft.slice(end)}`, start + text.length);
+    updateDraft(
+      `${draft.slice(0, start)}${text}${draft.slice(end)}`,
+      start + text.length,
+      undefined,
+      {
+        // One paste is one step, however long the text it brought.
+        history: "replace",
+      },
+    );
     const caret = start + text.length;
     window.requestAnimationFrame(() => {
       textareaRef.current?.setSelectionRange(caret, caret);
@@ -695,7 +808,7 @@ export const Composer = memo(function Composer({
           {attachmentNotice}
         </div>
       ) : null}
-      {pendingAttachments.length ? (
+      {incoming.length || pendingAttachments.length ? (
         <div className="mb-3 flex flex-wrap gap-2">
           {pendingAttachments.map((attachment) => (
             <div
@@ -703,11 +816,18 @@ export const Composer = memo(function Composer({
               className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-[13px] text-foreground/75"
             >
               {attachment.previewUrl ? (
-                <img
-                  src={attachment.previewUrl}
-                  alt={attachment.file.name}
-                  className="h-8 w-8 rounded object-cover"
-                />
+                <button
+                  type="button"
+                  aria-label={t`Preview ${attachment.file.name}`}
+                  onClick={() => setPreviewing(attachment)}
+                  className="shrink-0 cursor-zoom-in rounded focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <img
+                    src={attachment.previewUrl}
+                    alt={attachment.file.name}
+                    className="h-8 w-8 rounded object-cover"
+                  />
+                </button>
               ) : (
                 <Paperclip size={14} strokeWidth={1.8} />
               )}
@@ -727,8 +847,31 @@ export const Composer = memo(function Composer({
               </button>
             </div>
           ))}
+          {/* The same pill the file is about to get, so nothing moves when it arrives. */}
+          {incoming.map((file) => (
+            <div
+              key={file.key}
+              data-testid="composer-incoming"
+              aria-busy="true"
+              className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-[13px] text-muted-foreground"
+            >
+              <Loader2 size={14} strokeWidth={1.8} className="animate-spin" />
+              <span className="max-w-[180px] truncate" dir="auto">
+                {file.name}
+              </span>
+              <span className="sr-only">{t`Processing`}</span>
+            </div>
+          ))}
         </div>
       ) : null}
+      <ImageLightbox
+        src={previewing?.previewUrl}
+        name={previewing?.file.name ?? ""}
+        open={previewing !== null}
+        onOpenChange={(open) => {
+          if (!open) setPreviewing(null);
+        }}
+      />
       {mentionPickerOpen ? (
         <div
           id={mentionListboxId}
@@ -827,7 +970,7 @@ export const Composer = memo(function Composer({
           multiple
           accept={ATTACHMENT_ACCEPT}
           className="hidden"
-          onChange={(event) => pickAttachments(event.target.files)}
+          onChange={(event) => void pickAttachments(event.target.files)}
         />
         <Button
           ref={attachButtonRef}
@@ -867,14 +1010,32 @@ export const Composer = memo(function Composer({
               value={draft}
               onChange={(event) => {
                 completedSelection.current = null;
+                const native = event.nativeEvent as InputEvent;
                 updateDraft(
                   event.target.value,
                   event.target.selectionStart,
                   event.target.selectionEnd,
-                  (event.nativeEvent as InputEvent).isComposing,
+                  {
+                    composing: native.isComposing,
+                    // Text dropped or pasted in is one step, however long it is.
+                    ...(native.inputType === "insertFromPaste" ||
+                    native.inputType === "insertFromDrop"
+                      ? { history: "replace" as const }
+                      : {}),
+                  },
                 );
               }}
-              onBeforeInput={(event) => rememberSelection(event.currentTarget)}
+              onBeforeInput={(event) => {
+                const inputType = (event.nativeEvent as InputEvent | undefined)?.inputType;
+                // Menu undo, a trackpad gesture or the mobile keyboard's own undo: the browser
+                // would put back text this composer no longer holds, so its step is ours.
+                if (inputType === "historyUndo" || inputType === "historyRedo") {
+                  event.preventDefault();
+                  applyHistory(inputType === "historyUndo" ? "undo" : "redo");
+                  return;
+                }
+                rememberSelection(event.currentTarget);
+              }}
               onSelect={(event) => {
                 const field = event.currentTarget;
                 if (pendingCaret.current !== null) return;
@@ -898,6 +1059,20 @@ export const Composer = memo(function Composer({
               onPaste={handlePaste}
               onKeyDown={(event) => {
                 rememberSelection(event.currentTarget);
+                const key = event.key.toLowerCase();
+                if (
+                  (event.metaKey || event.ctrlKey) &&
+                  !event.altKey &&
+                  !event.nativeEvent.isComposing &&
+                  event.keyCode !== 229 &&
+                  (key === "z" || key === "y")
+                ) {
+                  // A controlled textarea keeps no usable undo of its own, so this editor
+                  // answers for it: the browser's step would restore text React never had.
+                  event.preventDefault();
+                  applyHistory(event.shiftKey || key === "y" ? "redo" : "undo");
+                  return;
+                }
                 if (event.key === "Backspace" && draft.length === 0 && selectedSkill !== null) {
                   event.preventDefault();
                   removeSkill();
@@ -993,19 +1168,6 @@ export const Composer = memo(function Composer({
             expanded ? "row-start-2" : ""
           }`}
         >
-          {onStartCall ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              data-testid="call-button"
-              aria-label={t`Call`}
-              disabled={disabled || sending}
-              onClick={onStartCall}
-              className="size-8 shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <Phone size={15} strokeWidth={1.8} />
-            </Button>
-          ) : null}
           {talk.recording?.locked ? (
             <DictationControls talk={talk} />
           ) : (

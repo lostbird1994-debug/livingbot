@@ -26,7 +26,7 @@ import {
 import { githubStarsLabel } from "../github";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { ogPublicPath } from "../og-pages";
-import { APP_URL, GITHUB_URL, SELF_HOST_GUIDE_PATH } from "../site";
+import { GITHUB_URL, SELF_HOST_GUIDE_PATH } from "../site";
 import { vsCard } from "../vs-points";
 
 const starsLabel = await githubStarsLabel();
@@ -138,12 +138,12 @@ const card = vsCard("openclaw-alternative");
       </p>
       <p>
         Neither project charges a seat fee for the software. OpenClaw's docs say it has no paid tier
-        and no hosted service. LivingBot is free to self-host. Hosted LivingBot Cloud is in
-        beta. You pay for the models, machines, and optional computer providers you use.
+        and no hosted service, and the same is true of LivingBot: there is no LivingBot account to buy.
+        You pay for the models, machines, and optional computer providers you use.
       </p>
       <h3>License</h3>
       <p>
-        LivingBot is Apache-2.0, maintained by Inbox Zero Inc. OpenClaw is MIT, stewarded by the OpenClaw
+        LivingBot is Apache-2.0. OpenClaw is MIT, stewarded by the OpenClaw
         Foundation, which the project describes as an independent 501(c)(3).
       </p>
 
@@ -184,10 +184,10 @@ const card = vsCard("openclaw-alternative");
       </ul>
 
       <h2 id="selfhost">Get started</h2>
-      <p>Self-host LivingBot on your machine, or start on LivingBot Cloud.</p>
+      <p>Self-host LivingBot on your machine.</p>
       <div class="cta-actions">
         <Button href={SELF_HOST_GUIDE_PATH}>Self-host guide</Button>
-        <Button href={APP_URL} variant="secondary">LivingBot Cloud</Button>
+
         <Button href={GITHUB_URL} variant="secondary" external>View on GitHub</Button>
       </div>
     </main>

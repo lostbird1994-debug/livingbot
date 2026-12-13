@@ -15,7 +15,7 @@ vi.mock("../../lib/query", () => ({
   }),
 }));
 vi.mock("../../lib/user-error", () => ({ errorText: (e: any) => e.message }));
-vi.mock("./sidebar-layout", () => ({ useBotsSidebarWidth: () => 0 }));
+vi.mock("../../lib/use-artifact-image", () => ({ useArtifactImage: () => null }));
 vi.mock("../../components/ArtifactFileCard", () => ({
   ArtifactFileCard: ({ name, sourceAvailable }: any) => (
     <div>
@@ -32,34 +32,30 @@ vi.mock("../../components/DeliveryFileCard", () => ({
     </div>
   ),
 }));
-vi.mock("@livingbot/ui-web", async () => {
-  const React = await import("react");
-  const TabsContext = React.createContext<(s: string) => void>(() => {});
-  return {
-    Button: ({ children, variant, size, ...rest }: any) => (
-      <button type="button" {...rest}>
-        {children}
-      </button>
-    ),
-    Input: ({ ref, ...rest }: any) => <input ref={ref} {...rest} />,
-    NativeSelect: ({ children, ...rest }: any) => <select {...rest}>{children}</select>,
-    NativeSelectOption: ({ children, ...rest }: any) => <option {...rest}>{children}</option>,
-    SectionHeading: ({ children }: any) => <h2>{children}</h2>,
-    Spinner: () => <span>loading</span>,
-    Tabs: ({ children, onValueChange }: any) => (
-      <TabsContext.Provider value={onValueChange}>{children}</TabsContext.Provider>
-    ),
-    TabsList: ({ children }: any) => <div>{children}</div>,
-    TabsTrigger: ({ children, value }: any) => {
-      const change = React.useContext(TabsContext);
-      return (
-        <button type="button" onClick={() => change(value)}>
-          {children}
-        </button>
-      );
-    },
-  };
-});
+vi.mock("../../components/ImageLightbox", () => ({ ImageLightbox: () => null }));
+vi.mock("../../components/FileTypeIcon", () => ({
+  FileTypeIcon: () => <span />,
+  fileTypeColor: () => "text-file-document",
+}));
+vi.mock("@livingbot/ui-web", () => ({
+  BotAvatar: () => <span />,
+  Button: ({ children, variant, size, ...rest }: any) => (
+    <button type="button" {...rest}>
+      {children}
+    </button>
+  ),
+  Dialog: ({ children, open }: any) => (open ? <div>{children}</div> : null),
+  DialogContent: ({ children }: any) => <div>{children}</div>,
+  DialogTitle: ({ children }: any) => <h2>{children}</h2>,
+  NativeSelect: ({ children, ...rest }: any) => <select {...rest}>{children}</select>,
+  NativeSelectOption: ({ children, ...rest }: any) => <option {...rest}>{children}</option>,
+  Popover: ({ children }: any) => <div>{children}</div>,
+  PopoverContent: ({ children }: any) => <div>{children}</div>,
+  PopoverTrigger: ({ children, render }: any) =>
+    render ? <div>{children}</div> : <button type="button">{children}</button>,
+  Spinner: () => <span>loading</span>,
+  cn: (...values: any[]) => values.filter(Boolean).join(" "),
+}));
 
 import { ConversationFindPanel } from "./conversation-find-panel";
 
@@ -71,7 +67,6 @@ afterEach(async () => {
 });
 async function setup() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("innerWidth", 1200);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const host = document.createElement("div");
   document.body.append(host);
@@ -88,6 +83,8 @@ async function setup() {
             key={botId}
             rpc={{ threads: api, artifacts: api } as never}
             target={{ botId }}
+            title="研究助手"
+            people={[{ id: "bot-a", name: "研究助手", color: "#7c8aff" }]}
             open={open}
             onClose={close}
             onJump={jump}
@@ -125,7 +122,7 @@ async function setup() {
     },
   };
 }
-it("browses files from the real entry, keeps same-name versions, and jumps without closing desktop results", async () => {
+it("names the conversation and browses its files from the real entry", async () => {
   api.find.mockResolvedValue({
     items: ["a", "b"].map((id, i) => ({
       kind: "file",
@@ -133,7 +130,7 @@ it("browses files from the real entry, keeps same-name versions, and jumps witho
       messageId: id,
       seq: i,
       role: "bot",
-      senderName: "Bot",
+      senderName: "研究助手",
       createdAt: "2026-11-10T10:00:00Z",
       artifactId: id,
       name: "same.xlsx",
@@ -144,37 +141,69 @@ it("browses files from the real entry, keeps same-name versions, and jumps witho
   });
   api.fileInfo.mockResolvedValue({ sourcePath: null });
   const f = await setup();
-  expect(api.find).not.toHaveBeenCalled();
-  await f.click("聊天文件");
+  expect(f.host.textContent).toContain("与「研究助手」的聊天记录");
+  // The window opens on the record itself, not on an empty prompt.
+  expect(api.find.mock.calls[0]?.[0]).toMatchObject({ mode: "messages", query: "" });
+  await f.click("文件");
   expect(f.host.textContent?.match(/same.xlsx/g)).toHaveLength(2);
   expect(f.host.textContent).not.toContain("源文件夹");
-  const original = [...f.host.querySelectorAll("button")].find((b) =>
-    b.textContent?.startsWith("查看原消息"),
+  const original = [...f.host.querySelectorAll("button")].find(
+    (b) => b.getAttribute("aria-label") === "查看原消息",
   );
   await act(async () => original!.click());
   expect(f.jump).toHaveBeenCalledWith("a");
-  expect(f.close).not.toHaveBeenCalled();
-  await f.setOpen(false);
-  await f.setOpen(true);
-  expect(f.host.textContent).toContain("same.xlsx");
+  expect(f.close).toHaveBeenCalled();
+});
+it("asks for each tab's own kind of record", async () => {
+  api.find.mockResolvedValue({ items: [], nextBefore: null });
+  const f = await setup();
+  await f.click("图片与视频");
+  expect(api.find.mock.calls.at(-1)?.[0]).toMatchObject({ mode: "media" });
+  await f.click("链接");
+  expect(api.find.mock.calls.at(-1)?.[0]).toMatchObject({ mode: "links" });
+  expect(f.host.textContent).toContain("这段对话里还没有出现过链接");
+});
+it("filters by a day picked in the calendar and shows that day as a chip", async () => {
+  api.find.mockResolvedValue({ items: [], nextBefore: null });
+  const f = await setup();
+  const first = [...f.host.querySelectorAll("button")].find((b) =>
+    /月1日$/.test(b.getAttribute("aria-label") ?? ""),
+  );
+  expect(first).toBeTruthy();
+  await act(async () => first!.click());
+  await f.click("确定");
+  const args = api.find.mock.calls.at(-1)?.[0];
+  // The day is the reader's own day, so it is compared in local time rather than UTC.
+  expect(new Date(args.from).getDate()).toBe(1);
+  expect(new Date(args.from).getHours()).toBe(0);
+  expect(new Date(args.to).getHours()).toBe(23);
+  expect(f.host.textContent).toContain("1日");
+  const clear = [...f.host.querySelectorAll("button")].find((b) =>
+    (b.getAttribute("aria-label") ?? "").startsWith("取消筛选"),
+  );
+  await act(async () => clear!.click());
+  expect(f.host.textContent).not.toContain("1日");
 });
 it("shows failure and retries rather than claiming there are no files", async () => {
-  api.find
-    .mockRejectedValueOnce(Error("offline"))
-    .mockResolvedValue({ items: [], nextBefore: null });
+  // The window opens on the record, so only the file tab is made to fail here.
+  let failing = true;
+  api.find.mockImplementation(async (input: any) =>
+    failing && input.mode === "files"
+      ? Promise.reject(Error("offline"))
+      : { items: [], nextBefore: null },
+  );
   const f = await setup();
-  await f.click("聊天文件");
+  await f.click("文件");
   expect(f.host.textContent).toContain("查找失败");
   expect(f.host.textContent).not.toContain("还没有收发过文件");
+  failing = false;
   await f.click("重试");
   expect(f.host.textContent).toContain("还没有收发过文件");
 });
 it("does not claim an empty end when older pages remain", async () => {
-  api.find
-    .mockResolvedValueOnce({ items: [], nextBefore: 100 })
-    .mockResolvedValue({ items: [], nextBefore: null });
+  api.find.mockResolvedValue({ items: [], nextBefore: 100 });
   const f = await setup();
-  await f.click("聊天文件");
+  await f.click("文件");
   expect(f.host.textContent).toContain("继续查找较早记录");
   await f.click("继续查找较早记录");
   expect(api.find.mock.calls.at(-1)?.[0]).toMatchObject({ before: 100 });
@@ -182,8 +211,8 @@ it("does not claim an empty end when older pages remain", async () => {
 it("drops prior bot results when the conversation changes", async () => {
   api.find.mockResolvedValue({ items: [], nextBefore: null });
   const f = await setup();
-  await f.click("聊天文件");
+  await f.click("文件");
   await f.switchBot("bot-b");
-  expect(f.host.textContent).toContain("输入关键词");
+  expect(api.find.mock.calls.at(-1)?.[0]).toMatchObject({ botId: "bot-b", mode: "messages" });
   expect(f.host.querySelector('[aria-label="搜索聊天记录"]')).toBeTruthy();
 });

@@ -204,6 +204,9 @@ export class DictationStream {
           turn?: VoiceTurn | null;
         };
         if (data.error) {
+          // The recording still gets transcribed on stop; say why the preview went quiet
+          // instead of letting a model/provider mismatch look like a silent provider.
+          console.warn("[dictation] realtime preview stopped:", data.error);
           this.fail();
           return;
         }

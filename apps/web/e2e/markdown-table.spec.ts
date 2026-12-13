@@ -39,8 +39,8 @@ test("markdown tables render as an interactive card", async ({ page }, testInfo)
   expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(headerBox!.y + 1);
 
   // Numeric sort: desc puts qty 12 first; lexicographic would put 9 first.
-  // thead th nth(0) is the row-number gutter, so Qty sits at index 2.
-  const qtyHeader = card.locator("thead th").nth(2);
+  // Columns are the markdown's own, so Qty sits at index 1.
+  const qtyHeader = card.locator("thead th").nth(1);
   await card.getByRole("button", { name: "Sort by Qty" }).click();
   await expect(qtyHeader).toHaveAttribute("aria-sort", "ascending");
   await expect(card.locator("tbody tr").first()).toContainText("item-01");
@@ -104,7 +104,7 @@ test("rich table links participate in dialog keyboard navigation", async ({ page
     "https://example.test/ref",
   );
   await expect(card.locator("thead .rk-table-sort-label strong")).toHaveText("Note");
-  const referenceHeader = card.locator("thead th").nth(1);
+  const referenceHeader = card.locator("thead th").nth(0);
   await expect(referenceHeader).not.toHaveAttribute("aria-sort", /./);
   const headerLink = card.locator("thead .rk-table-sort-label a");
   await headerLink.evaluate((element) => {
@@ -166,22 +166,28 @@ test("rich table cells stay associated through sorting", async ({ page }) => {
   );
 });
 
-test("expanded tables show long cell content without truncation", async ({ page }, testInfo) => {
+test("long cell content wraps in both the card and the expanded dialog", async ({
+  page,
+}, testInfo) => {
   await page.goto(`${fixture}?long=1`);
   const card = page.getByTestId("table-card");
   const inlineCell = card.locator(".rk-table-cell-text").filter({ hasText: longValue });
   const inlineMetrics = await inlineCell.evaluate((element) => {
     const style = getComputedStyle(element);
     return {
+      clientHeight: element.clientHeight,
+      scrollHeight: element.scrollHeight,
       clientWidth: element.clientWidth,
       scrollWidth: element.scrollWidth,
       textOverflow: style.textOverflow,
       whiteSpace: style.whiteSpace,
     };
   });
-  expect(inlineMetrics.whiteSpace).toBe("nowrap");
-  expect(inlineMetrics.textOverflow).toBe("ellipsis");
-  expect(inlineMetrics.scrollWidth).toBeGreaterThan(inlineMetrics.clientWidth);
+  // The card shows the whole value: reading the table must not require expanding it.
+  expect(inlineMetrics.whiteSpace).toBe("normal");
+  expect(inlineMetrics.textOverflow).toBe("clip");
+  expect(inlineMetrics.scrollWidth - inlineMetrics.clientWidth).toBeLessThanOrEqual(1);
+  expect(inlineMetrics.scrollHeight - inlineMetrics.clientHeight).toBeLessThanOrEqual(1);
 
   await card.getByRole("button", { name: "Expand table" }).click();
   const dialogCell = page
@@ -317,11 +323,8 @@ test("table chrome follows right-to-left direction", async ({ page }) => {
   );
 
   await page.locator("html").evaluate((element) => element.setAttribute("dir", "rtl"));
-  const gutter = card.locator("tbody .rk-table-gutter").first();
-  await expect(gutter).toHaveCSS("border-left-width", "1px");
-  await expect(gutter).toHaveCSS("border-right-width", "0px");
 
-  const qtyHeader = card.locator("thead th").nth(2);
+  const qtyHeader = card.locator("thead th").nth(1);
   const labelBox = await qtyHeader.locator(".rk-table-sort-label").boundingBox();
   const iconBox = await qtyHeader.locator(".rk-table-sort-icon").boundingBox();
   expect(labelBox).not.toBeNull();

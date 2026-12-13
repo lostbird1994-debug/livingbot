@@ -197,18 +197,25 @@ test("clearing a conversation hides its transcript without dropping the rows", a
   } finally { await f.server.close(); f.service.detach(); f.store.close(); }
 });
 
-test("a task session can be renamed and archived but the Bot home thread cannot", async () => {
+test("a task session can be renamed and destroyed but the Bot home thread cannot", async () => {
   const f = await api();
   try {
     const session = f.store.createConversation("private", [f.bot.id], "任务会话",
       randomUUID());
+    f.store.put("messages", {
+      id: "destroyed-session-message", conversationId: session.id, role: "user",
+      blocks: [{ id: "text", kind: "text", text: "将被永久删除" }], final: true,
+      createdAt: 1, updatedAt: 1,
+    });
     const renamed = await f.call(`/api/conversations/${session.id}`, {
       method: "PATCH", body: JSON.stringify({ title: "改名后" }),
     });
     assert.equal(renamed.status, 200);
     assert.equal((await renamed.json()).title, "改名后");
     assert.equal((await f.call(`/api/conversations/${session.id}`, { method: "DELETE" })).status, 200);
-    assert.ok(f.store.get<{ archivedAt?: number }>("conversations", session.id)?.archivedAt);
+    // Nothing is left behind for a "deleted" list to restore.
+    assert.equal(f.store.get("conversations", session.id), undefined);
+    assert.deepEqual(f.store.messages(session.id), []);
     assert.equal((await f.call(`/api/conversations/${f.conversation.id}`, { method: "DELETE" })).status, 404);
   } finally { await f.server.close(); f.service.detach(); f.store.close(); }
 });

@@ -413,8 +413,17 @@ export function taskSessionsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,
         });
-        await stopThreadRuns(deps, context.actor, target, { archiveTaskSession: true });
-        return dto(await owned(context.actor, input));
+        const removed = await dto(await owned(context.actor, input));
+        await stopThreadRuns(deps, context.actor, target);
+        // Deletion is permanent: the session goes, and its thread carries the messages,
+        // events, tasks, runs and feedback away with it. Receipts hold the session and its
+        // runs by a restricting key, so they leave first.
+        await deps.prisma.$transaction(async (tx) => {
+          await tx.taskSessionReceipt.deleteMany({ where: { taskSessionId: input.taskSessionId } });
+          await tx.botTaskSession.delete({ where: { id: input.taskSessionId } });
+          await tx.thread.delete({ where: { id: target.threadId } });
+        });
+        return removed;
       }),
       rename: authed.taskSessions.rename.handler(async ({ context, input }) => {
         await owned(context.actor, input);

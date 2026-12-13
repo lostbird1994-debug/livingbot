@@ -100,6 +100,7 @@ export function ShellDialogs({
   closeMobileSidebar,
   createBot,
   clearOpenThread,
+  hideOpenConversation,
   deleteRoutineDialogProps,
   paletteActions,
 }: {
@@ -119,6 +120,8 @@ export function ShellDialogs({
   closeMobileSidebar: () => void;
   createBot: (input: CreateBotDialogInput) => Promise<void>;
   clearOpenThread: () => void;
+  /** Folds the open chat's current messages out of this device's view without deleting them. */
+  hideOpenConversation?: () => void;
   deleteRoutineDialogProps: ComponentProps<typeof DeleteItemDialog> | null;
   paletteActions: CommandPaletteAction[];
 }) {
@@ -356,6 +359,13 @@ export function ShellDialogs({
         <ClearConversationDialog
           bot={clearTarget.chat}
           onCancel={() => setClearTarget(null)}
+          onHide={
+            hideOpenConversation &&
+            ((clearTarget.kind === "bot" && activeId === clearTarget.chat.id) ||
+              (clearTarget.kind === "group" && activeGroupId === clearTarget.chat.id))
+              ? hideOpenConversation
+              : undefined
+          }
           onConfirm={async () => {
             await rpc.threads.clear(
               clearTarget.kind === "bot"

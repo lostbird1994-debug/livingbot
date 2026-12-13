@@ -13,6 +13,7 @@ import {
 import { AgentImportSetupStateInput, AgentImportSetupStateSchema } from "./agent-import-setup.js";
 import { AiConsentQuerySchema, AiConsentStatusSchema } from "./ai-consent.js";
 import { AnalyticsScreenInput } from "./analytics.js";
+import { ARTIFACT_KINDS } from "./artifact-kind.js";
 import {
   ARTIFACT_DESCRIPTION_MAX_LENGTH,
   ARTIFACT_NAME_MAX_LENGTH,
@@ -601,6 +602,10 @@ export const appContract = {
     filePreview: oc
       .input(threadTarget.safeExtend({ messageId: Id, path: z.string().min(1).max(4096) }))
       .output(z.object({ name: z.string(), text: z.string() })),
+    /** The same file's bytes, so a Word or PDF the reply carried can be laid out beside the chat. */
+    fileBytes: oc
+      .input(threadTarget.safeExtend({ messageId: Id, path: z.string().min(1).max(4096) }))
+      .output(z.object({ name: z.string(), contentBase64: z.string() })),
     fileAction: oc
       .input(
         threadTarget.safeExtend({
@@ -672,6 +677,13 @@ export const appContract = {
      */
     retry: oc
       .input(threadTarget.safeExtend({ messageId: Id }))
+      .output(z.object({ runId: Id, messageId: Id, seq: z.number().int() })),
+    /**
+     * Rewrites a question and starts over from there: everything after it is discarded, the files
+     * those turns wrote roll back, and the turn runs again with the new text.
+     */
+    edit: oc
+      .input(threadTarget.safeExtend({ messageId: Id, text: z.string().min(1) }))
       .output(z.object({ runId: Id, messageId: Id, seq: z.number().int() })),
     followUp: oc
       .input(
@@ -1487,6 +1499,10 @@ export const appContract = {
           botId: Id.optional(),
           cursor: z.string().optional(),
           limit: z.number().int().min(1).max(60).optional(),
+          /** Matched against the name and the description, so a page holds only what was asked. */
+          query: z.string().trim().max(200).optional(),
+          /** The same kind the list shows beside each file, filtered before the page is cut. */
+          kind: z.enum(ARTIFACT_KINDS).optional(),
         }),
       )
       .output(

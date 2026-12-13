@@ -9,6 +9,7 @@ import type { LinkFavicons } from "./markdown.web";
 import {
   ChatMarkdown,
   defaultMarkdownCopy,
+  ExternalLinkOpenProvider,
   LinkFaviconsContext,
   LinkifiedText,
   MarkdownCopyProvider,
@@ -628,6 +629,46 @@ describe("web external link confirmation", () => {
       "_blank",
       "noopener,noreferrer",
     );
+    open.mockRestore();
+    await view.cleanup();
+  });
+
+  it("hands a confirmed link to the app instead of a new window", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const reach = vi.fn();
+    const view = await render(
+      <ExternalLinkOpenProvider open={reach}>
+        <ChatMarkdown>{"See [Docs](https://example.test/docs)"}</ChatMarkdown>
+      </ExternalLinkOpenProvider>,
+    );
+
+    await act(async () => {
+      view.container.querySelector("a")?.click();
+    });
+    await act(async () => {
+      buttonNamed(document, "Open")?.click();
+    });
+    expect(reach).toHaveBeenCalledWith("https://example.test/docs");
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+    await view.cleanup();
+  });
+
+  it("opens beside the chat without asking when the page shows its own address", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const reach = vi.fn();
+    const view = await render(
+      <ExternalLinkOpenProvider open={reach} confirm={false}>
+        <ChatMarkdown>{"See [Docs](https://example.test/docs)"}</ChatMarkdown>
+      </ExternalLinkOpenProvider>,
+    );
+
+    await act(async () => {
+      view.container.querySelector("a")?.click();
+    });
+    expect(reach).toHaveBeenCalledWith("https://example.test/docs");
+    expect(document.querySelector("[role='alertdialog']")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
     open.mockRestore();
     await view.cleanup();
   });

@@ -36,13 +36,22 @@ function listRow(id: string, familyId: string, createdAt = "2026-09-01T00:00:00.
   };
 }
 
-function cursor(input: { createdAt: string; id: string; botId: string | null; asOf?: string }) {
+function cursor(input: {
+  createdAt: string;
+  id: string;
+  botId: string | null;
+  asOf?: string;
+  query?: string | null;
+  kind?: string | null;
+}) {
   return `v1.${Buffer.from(
     JSON.stringify({
       createdAt: input.createdAt,
       id: input.id,
       botId: input.botId,
       asOf: input.asOf ?? "2026-09-20T00:00:00.000Z",
+      query: input.query ?? null,
+      kind: input.kind ?? null,
     }),
     "utf8",
   ).toString("base64url")}`;
@@ -158,6 +167,87 @@ describe("listSpaceArtifacts", () => {
         },
         actor,
         { cursor: legacy, limit: 2 },
+      ),
+    ).rejects.toBeInstanceOf(ArtifactListCursorError);
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("narrows the page by name on the server, so the page it returns is already the answer", async () => {
+    const queryRaw = vi.fn().mockResolvedValue([listRow("version-a", "family-a")]);
+    const page = await listSpaceArtifacts(
+      {
+        prisma: { artifact: { findFirst: vi.fn() }, $queryRaw: queryRaw } as unknown as Pick<
+          PrismaClient,
+          "artifact" | "$queryRaw"
+        >,
+      },
+      actor,
+      { query: " 无锡 ", limit: 2 },
+    );
+
+    const sql = queryRaw.mock.calls[0]?.[0] as { strings: string[]; values: unknown[] };
+    expect(statement(sql)).toContain("ILIKE");
+    expect(sql.values).toContain("%无锡%");
+    expect(page.nextCursor).toBeNull();
+  });
+
+  it("reads a wildcard in the search as text rather than as a pattern", async () => {
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    await listSpaceArtifacts(
+      {
+        prisma: { artifact: { findFirst: vi.fn() }, $queryRaw: queryRaw } as unknown as Pick<
+          PrismaClient,
+          "artifact" | "$queryRaw"
+        >,
+      },
+      actor,
+      { query: "100%_done", limit: 2 },
+    );
+
+    const sql = queryRaw.mock.calls[0]?.[0] as { strings: string[]; values: unknown[] };
+    expect(sql.values).toContain("%100\\%\\_done%");
+  });
+
+  it("filters by the kind the row shows, extension first and media type after", async () => {
+    const queryRaw = vi.fn().mockResolvedValue([]);
+    const prisma = {
+      artifact: { findFirst: vi.fn() },
+      $queryRaw: queryRaw,
+    } as unknown as Pick<PrismaClient, "artifact" | "$queryRaw">;
+
+    await listSpaceArtifacts({ prisma }, actor, { kind: "image", limit: 2 });
+    const imageSql = queryRaw.mock.calls[0]?.[0] as { strings: string[]; values: unknown[] };
+    expect(statement(imageSql)).toContain("substring");
+    expect(imageSql.values).toContain("png");
+    expect(imageSql.values).toContain("image/%");
+
+    await listSpaceArtifacts({ prisma }, actor, { kind: "file", limit: 2 });
+    const fileSql = queryRaw.mock.calls[1]?.[0] as { strings: string[]; values: unknown[] };
+    // "file" is everything the other kinds are not.
+    expect(statement(fileSql)).toContain("NOT (");
+    expect(fileSql.values).toContain("image/%");
+  });
+
+  it("rejects a cursor from a different search instead of mixing two lists", async () => {
+    const queryRaw = vi.fn();
+    await expect(
+      listSpaceArtifacts(
+        {
+          prisma: { artifact: { findFirst: vi.fn() }, $queryRaw: queryRaw } as unknown as Pick<
+            PrismaClient,
+            "artifact" | "$queryRaw"
+          >,
+        },
+        actor,
+        {
+          query: "无锡",
+          cursor: cursor({
+            createdAt: "2026-08-01T00:00:00.000Z",
+            id: "version-b",
+            botId: null,
+            query: "上海",
+          }),
+        },
       ),
     ).rejects.toBeInstanceOf(ArtifactListCursorError);
     expect(queryRaw).not.toHaveBeenCalled();

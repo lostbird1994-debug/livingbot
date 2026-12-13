@@ -1,6 +1,4 @@
-import { GITHUB_URL, SITE_NAME, SITE_URL } from "./site";
-
-const LEGAL_NAME = "Inbox Zero Inc.";
+import { CONTACT_EMAIL, GITHUB_URL, LEGAL_NAME, SITE_NAME, SITE_URL } from "./site";
 
 export type HomeFaqItem = {
   question: string;
@@ -28,24 +26,16 @@ export function homeStructuredData(input: HomeStructuredDataInput) {
         name: SITE_NAME,
         legalName: LEGAL_NAME,
         url: `${SITE_URL}/`,
-        logo: `${SITE_URL}/brand/rakazo-mark.png`,
-        email: "hello@rakazo.com",
+        logo: `${SITE_URL}/brand/livingbot-mark.png`,
+        email: CONTACT_EMAIL,
         contactPoint: {
           "@type": "ContactPoint",
           contactType: "customer support",
-          email: "hello@rakazo.com",
+          email: CONTACT_EMAIL,
           url: `${SITE_URL}/support/`,
           availableLanguage: input.availableLanguages,
         },
-        address: {
-          "@type": "PostalAddress",
-          streetAddress: "131 Continental Dr, Suite 305",
-          addressLocality: "Newark",
-          addressRegion: "DE",
-          postalCode: "19713",
-          addressCountry: "US",
-        },
-        sameAs: [GITHUB_URL, "https://www.getinboxzero.com/"],
+        sameAs: [GITHUB_URL],
       },
       {
         "@type": "WebSite",

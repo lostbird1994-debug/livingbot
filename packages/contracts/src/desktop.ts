@@ -105,6 +105,14 @@ export interface LivingBotDesktop {
   menu?: {
     onCommand: (listener: (command: DesktopMenuCommand) => void) => () => void;
   };
+  /**
+   * Office documents through this computer's local editor engine. Absent on older desktop
+   * releases and on a computer with no local office package installed.
+   */
+  office?: {
+    /** A loopback page that renders the file; null when this computer has no engine to ask. */
+    preview: (file: { name: string; bytes: Uint8Array }) => Promise<string | null>;
+  };
   /** False for local builds, whose errors must not reach production reporting. Absent on older releases. */
   monitoring?: {
     enabled: () => Promise<boolean>;
@@ -140,6 +148,13 @@ export interface LivingBotDesktop {
     loginItem: () => Promise<boolean>;
     /** Returns what the system reports after the change, which can differ. */
     setLoginItem: (enabled: boolean) => Promise<boolean>;
+    /**
+     * Whether the shell keeps this computer awake while a turn or task is running, so a
+     * long reply is not suspended mid-flight. Absent on older desktop releases.
+     */
+    keepAwakeWhileRunning?: () => Promise<boolean>;
+    /** Returns the preference after the change. */
+    setKeepAwakeWhileRunning?: (enabled: boolean) => Promise<boolean>;
   };
   /** Absent on older desktop releases, which always use the system browser. */
   links?: {

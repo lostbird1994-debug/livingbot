@@ -153,6 +153,43 @@ it("refuses a group retry before addressing any conversation", async () => {
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
+it("rewrites a question on the conversation it was asked in, not the Bot main thread", async () => {
+  const requests: { path: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const path = new URL(input).pathname;
+    if (path === "/api/snapshot") return Response.json({
+      bots: [{ id: "bot-1", agentId: "example", name: "Example", spaceId: "local", createdAt: 1 }],
+      conversations: [{
+        id: "session-9", kind: "private", botIds: ["bot-1"], spaceId: "local", title: "会话", createdAt: 1,
+      }],
+      tasks: [], interactions: [], readState: [], lastMessageSeq: {}, lastMessages: {},
+    });
+    if (path.endsWith("/private-conversation")) return Response.json({ id: "main" });
+    if (path === "/api/conversations/session-9/edit") {
+      requests.push({ path, body: JSON.parse(String(init?.body)) });
+      return Response.json({ runId: "run-10", messageId: "input:turn-1", seq: 0 });
+    }
+    return Response.json({ error: "Unexpected request" }, { status: 500 });
+  }));
+  await expect(localRpc("threads.edit", {
+    botId: "bot-1", taskSessionId: "session-9", messageId: "msg-9", text: "new words",
+  })).resolves.toEqual({ runId: "run-10", messageId: "input:turn-1", seq: 0 });
+  expect(requests).toEqual([{
+    path: "/api/conversations/session-9/edit", body: { botId: "bot-1", messageId: "msg-9", text: "new words" },
+  }]);
+});
+
+it("refuses a group rewrite or empty words before addressing any conversation", async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(localRpc("threads.edit", { groupId: "group-1", messageId: "msg-9", text: "new" }))
+    .rejects.toThrow("群聊不支持改写问题");
+  await expect(localRpc("threads.edit", { botId: "bot-1", text: "new" })).rejects.toThrow("缺少消息标识");
+  await expect(localRpc("threads.edit", { botId: "bot-1", messageId: "msg-9", text: "   " }))
+    .rejects.toThrow("改写后的内容不能为空");
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 it("connects a cold desktop renderer through the 2.0 preload without URL credentials", async () => {
   forgetConnection();
   const connect = vi.fn(async () => ({ origin: "http://127.0.0.1:1234", token: "synthetic" }));
@@ -380,6 +417,20 @@ beforeEach(() => {
       });
     }),
   );
+});
+
+it("asks the local service to narrow the file list instead of hiding rows it already has", async () => {
+  const fetchMock = vi.mocked(fetch);
+  fetchMock.mockImplementation(async (input) => {
+    const path = new URL(String(input)).pathname;
+    return path === "/api/snapshot" ? Response.json({ conversations: [] }) : Response.json({ files: [] });
+  });
+  await localRpc("artifacts.listSpace", { botId: "bot-1", query: "无锡", kind: "sheet", limit: 30 });
+  const list = fetchMock.mock.calls
+    .map((call) => new URL(String(call[0])))
+    .find((candidate) => candidate.pathname === "/api/files");
+  expect(list?.searchParams.get("query")).toBe("无锡");
+  expect(list?.searchParams.get("kind")).toBe("sheet");
 });
 
 it("routes the legacy workspace panel to the selected Bot's local workspace", async () => {

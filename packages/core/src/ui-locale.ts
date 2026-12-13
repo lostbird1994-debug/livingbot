@@ -8,7 +8,14 @@ export function matchUiLocale<L extends string>(
   supported: readonly L[],
 ): L | "en" {
   const candidate = uiLocaleCandidate(raw);
-  return (supported as readonly string[]).includes(candidate) ? (candidate as L) : "en";
+  const exact = supported.find((locale) => locale === candidate);
+  if (exact) return exact;
+  // A Chinese reader is better served by the other script than by English.
+  if (candidate.startsWith("zh")) {
+    const chinese = supported.find((locale) => locale.startsWith("zh"));
+    if (chinese) return chinese;
+  }
+  return "en";
 }
 
 function uiLocaleCandidate(raw: string | null | undefined): string {

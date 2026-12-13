@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rename, rmdir, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rmdir, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
@@ -12,6 +12,7 @@ import type { WorkbenchStore } from "./store.ts";
 import type { Workspaces } from "./workspaces.ts";
 import { applyAnchoredRevision, assertRevisionBase } from "./revision.ts";
 import type { RevisionReceipt } from "./revision.ts";
+import { artifactKind, isArtifactKind } from "./artifact-kind.ts";
 
 export const maxFileBytes = fileLimits.bytes;
 export const maxAttachments = fileLimits.attachments;
@@ -77,14 +78,26 @@ export class Files {
     return { ...page, files: page.files.map(({ path: _path, ...file }) => file) };
   }
 
-  /** The original product's space listing, backed by immutable native deliveries. */
-  listSpace(input: { botId?: string; cursor?: string; limit?: number } = {}): {
+  /**
+   * The original product's space listing, backed by immutable native deliveries.
+   *
+   * The search and the category narrow the list before the page is cut, so a full page means a
+   * full page of matches, and the reader never scrolls through rows they did not ask for.
+   */
+  listSpace(input: {
+    botId?: string; cursor?: string; limit?: number; query?: string; kind?: string;
+  } = {}): {
     files: Omit<Artifact, "path">[]; next?: string;
   } {
     const limit = input.limit ?? 30;
     if (!Number.isInteger(limit) || limit < 1 || limit > 60) throw new Error("Invalid file page size");
+    const query = input.query?.trim().toLowerCase() ?? "";
+    const kind = input.kind ?? "";
+    if (kind && !isArtifactKind(kind)) throw new Error("Invalid file kind");
     const files = this.store.list<Artifact>("artifacts", -1)
       .filter((file) => !file.trashedAt && (!input.botId || file.botId === input.botId))
+      .filter((file) => !query || file.name.toLowerCase().includes(query))
+      .filter((file) => !kind || artifactKind(file.mediaType, file.name) === kind)
       .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
     const start = input.cursor ? files.findIndex((file) => file.id === input.cursor) + 1 : 0;
     if (input.cursor && start === 0) throw new Error("Invalid file cursor");
@@ -133,6 +146,23 @@ export class Files {
     const bot = this.store.get<Bot>("bots", artifact.botId);
     if (!bot) return undefined;
     return this.workspaces.workspaceFile(bot.agentId, source).catch(() => undefined);
+  }
+
+  /**
+   * A turn the reader took back also takes its file edits back. Whatever is on disk now goes to
+   * the macOS Trash first, so the version the turn replaced is restored and the version it wrote
+   * is still recoverable beside it. A change that created the file has nothing to put back.
+   */
+  async revertWorkspaceFile(agentId: string, change: { path: string; backup?: string }): Promise<void> {
+    const target = await this.workspaces.workspaceFile(agentId, change.path);
+    if (await stat(target).then(() => true, () => false)) {
+      if (process.platform !== "darwin") throw new Error("无法使用 macOS 废纸篓，文件保持原位");
+      const trash = join(homedir(), ".Trash");
+      await mkdir(trash, { recursive: true, mode: 0o700 });
+      const folder = await mkdtemp(join(trash, "LivingBot-edit-"));
+      await rename(target, join(folder, basename(target)));
+    }
+    if (change.backup) await writeFile(target, await readFile(change.backup), { mode: 0o600 });
   }
 
   async workspaceAction(agentId: string, filePath: string, action: "open" | "reveal"): Promise<void> {

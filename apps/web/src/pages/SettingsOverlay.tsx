@@ -357,6 +357,7 @@ function WorkspacePages({
 const BOT_PAGES: Partial<Record<SettingsSection, BotSettingsPage>> = {
   "bot-role": "role",
   "bot-model": "model",
+  "bot-appearance": "appearance",
   "bot-memory": "memory",
   "bot-voice": "voice",
   "bot-tools": "tools",
@@ -506,20 +507,6 @@ function BotPages({
                     onBusyChange(false);
                   }
                 }}
-                onExport={async () => {
-                  const manifest = await rpc.export.bot({ botId: bot.id });
-                  const blob = new Blob([JSON.stringify(manifest, null, 2)], {
-                    type: "application/json",
-                  });
-                  const url = URL.createObjectURL(blob);
-                  const link = document.createElement("a");
-                  link.href = url;
-                  link.download = `${bot.name.toLowerCase().replace(/\s+/g, "-")}-export.json`;
-                  link.click();
-                  URL.revokeObjectURL(url);
-                }}
-                // Clearing a conversation stays in the bot panel, where the confirmation lives.
-                onClear={() => undefined}
               />
             )}
           </>

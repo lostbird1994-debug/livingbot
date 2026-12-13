@@ -65,11 +65,14 @@ export function PendingMessage({
   onRetry,
   replyAuthor,
   onJumpToMessage,
+  first = false,
 }: {
   send: PendingSend;
   onRetry?: (nonce: string, imageHandling?: "file") => void;
   replyAuthor?: string;
   onJumpToMessage?: (id: string) => void;
+  /** Opens the chat, so it takes the same opening gap the message will have in its place. */
+  first?: boolean;
 }) {
   const { t } = useLingui();
   useEffect(() => {
@@ -80,7 +83,7 @@ export function PendingMessage({
   );
   const others = send.attachments.filter((attachment) => !attachment.mimeType.startsWith("image/"));
   return (
-    <div className="group/message relative mt-6 md:mt-8">
+    <div className={`group/message relative ${first ? "" : "mt-6 md:mt-8"}`}>
       <ReplyLine
         target={send.request.target}
         author={send.replyPreview?.role === "user" ? t`You` : (replyAuthor ?? t`Bot`)}
@@ -124,6 +127,12 @@ export function PendingMessage({
             ))}
             {send.text ? <LinkifiedText>{send.text}</LinkifiedText> : null}
           </div>
+          {/* The rail the landed message will carry. Reserving it here keeps the row the
+              same height the moment the send is confirmed, so the bubble does not shift. */}
+          <div
+            aria-hidden="true"
+            className="mt-2 min-h-11 [@media(hover:hover)_and_(pointer:fine)]:min-h-7"
+          />
         </div>
       </div>
       {send.status === "failed" ? (

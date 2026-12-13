@@ -15,8 +15,16 @@ const createObjectURL = vi.fn(() => "blob:photo");
 const revokeObjectURL = vi.fn();
 const artifact = { contentBase64: "AA==", mimeType: "image/png" };
 
-function Image({ target, enabled = true }: { target: ArtifactTarget; enabled?: boolean }) {
-  const src = useArtifactImage(target, "photo", enabled);
+function Image({
+  target,
+  enabled = true,
+  id = "photo",
+}: {
+  target: ArtifactTarget;
+  enabled?: boolean;
+  id?: string;
+}) {
+  const src = useArtifactImage(target, id, enabled);
   return src ? <img src={src} alt="" /> : null;
 }
 
@@ -45,8 +53,8 @@ it("shares pending and completed downloads until the last consumer leaves", asyn
   act(() =>
     root.render(
       <>
-        <Image target={{ botId: "bot" }} />
-        <Image target={{ botId: "bot" }} />
+        <Image target={{ botId: "share" }} id="shared" />
+        <Image target={{ botId: "share" }} id="shared" />
       </>,
     ),
   );
@@ -57,71 +65,64 @@ it("shares pending and completed downloads until the last consumer leaves", asyn
   await act(async () =>
     root.render(
       <>
-        <Image target={{ botId: "bot" }} />
-        <Image target={{ botId: "bot" }} />
-        <Image target={{ botId: "bot" }} />
+        <Image target={{ botId: "share" }} id="shared" />
+        <Image target={{ botId: "share" }} id="shared" />
+        <Image target={{ botId: "share" }} id="shared" />
       </>,
     ),
   );
   expect(rpc.artifacts.get).toHaveBeenCalledOnce();
-  act(() => root.render(<Image target={{ botId: "bot" }} />));
+  act(() => root.render(<Image target={{ botId: "share" }} id="shared" />));
   expect(revokeObjectURL).not.toHaveBeenCalled();
+});
+
+it("keeps a finished picture so a rebuilt row paints at once", async () => {
+  await act(async () => root.render(<Image target={{ botId: "rebuild" }} id="kept" />));
+  expect(container.querySelector("img")).not.toBeNull();
   act(() => root.render(null));
-  expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:photo");
+  // Leaving the view must not throw the bytes away: the next mount draws the same picture.
+  expect(revokeObjectURL).not.toHaveBeenCalled();
+  await act(async () => root.render(<Image target={{ botId: "rebuild" }} id="kept" />));
+  expect(rpc.artifacts.get).toHaveBeenCalledOnce();
+  expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:photo");
 });
 
 it("separates bot and group scopes and skips disabled consumers", async () => {
   await act(async () =>
     root.render(
       <>
-        <Image target={{ botId: "same" }} />
-        <Image target={{ groupId: "same" }} />
-        <Image target={{ botId: "other" }} enabled={false} />
+        <Image target={{ botId: "same" }} id="scoped" />
+        <Image target={{ groupId: "same" }} id="scoped" />
+        <Image target={{ botId: "other" }} id="scoped" enabled={false} />
       </>,
     ),
   );
   expect(rpc.artifacts.get).toHaveBeenCalledTimes(2);
-  expect(rpc.artifacts.get).toHaveBeenCalledWith({ botId: "same", artifactId: "photo" });
-  expect(rpc.artifacts.get).toHaveBeenCalledWith({ groupId: "same", artifactId: "photo" });
-});
-
-it("releases a download that finishes after all consumers unmount", async () => {
-  let finish!: (value: never) => void;
-  vi.mocked(rpc.artifacts.get).mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  act(() => root.render(<Image target={{ botId: "bot" }} />));
-  act(() => root.render(null));
-  await act(async () => finish(artifact as never));
-  expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:photo");
-  vi.mocked(rpc.artifacts.get).mockResolvedValue(artifact as never);
-  await act(async () => root.render(<Image target={{ botId: "bot" }} />));
-  expect(rpc.artifacts.get).toHaveBeenCalledTimes(2);
+  expect(rpc.artifacts.get).toHaveBeenCalledWith({ botId: "same", artifactId: "scoped" });
+  expect(rpc.artifacts.get).toHaveBeenCalledWith({ groupId: "same", artifactId: "scoped" });
 });
 
 it("allows retrying a failed download after its consumers leave", async () => {
   vi.mocked(rpc.artifacts.get).mockRejectedValueOnce(new Error("unavailable"));
-  await act(async () => root.render(<Image target={{ botId: "bot" }} />));
+  await act(async () => root.render(<Image target={{ botId: "retry" }} id="failed" />));
   expect(container.querySelector("img")).toBeNull();
   act(() => root.render(null));
-  await act(async () => root.render(<Image target={{ botId: "bot" }} />));
+  await act(async () => root.render(<Image target={{ botId: "retry" }} id="failed" />));
   expect(container.querySelector("img")).not.toBeNull();
   expect(rpc.artifacts.get).toHaveBeenCalledTimes(2);
 });
 
 it("retries a failed download while its original consumer stays mounted", async () => {
   vi.mocked(rpc.artifacts.get).mockRejectedValueOnce(new Error("unavailable"));
-  await act(async () => root.render(<Image key="first" target={{ botId: "bot" }} />));
+  await act(async () => root.render(<Image key="first" target={{ botId: "retry" }} id="again" />));
   expect(container.querySelector("img")).toBeNull();
   expect(rpc.artifacts.get).toHaveBeenCalledOnce();
 
   await act(async () =>
     root.render(
       <>
-        <Image key="first" target={{ botId: "bot" }} />
-        <Image key="second" target={{ botId: "bot" }} />
+        <Image key="first" target={{ botId: "retry" }} id="again" />
+        <Image key="second" target={{ botId: "retry" }} id="again" />
       </>,
     ),
   );
