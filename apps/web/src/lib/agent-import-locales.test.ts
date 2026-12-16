@@ -43,7 +43,7 @@ describe("agent import translations", () => {
   });
 
   it("has every import string translated in every language", () => {
-    const ids = catalog("en")
+    const ids = catalog("zh-CN")
       .filter(
         (entry) =>
           (entry.references.length > 0 &&
@@ -52,7 +52,7 @@ describe("agent import translations", () => {
       )
       .map((entry) => entry.id);
     expect(ids.length).toBeGreaterThan(50);
-    for (const locale of UI_LOCALES.filter((item) => item !== "en")) {
+    for (const locale of UI_LOCALES) {
       const texts = new Map(catalog(locale).map((entry) => [entry.id, entry.text]));
       const blank = ids.filter((id) => !texts.get(id));
       expect(blank, locale).toEqual([]);

@@ -946,10 +946,6 @@ describe("mobile call speech locales", () => {
 
   it.each([
     ["en", "ios", "en-US", "en-US"],
-    ["de", "ios", "en-US", "de-DE"],
-    ["nl", "ios", "en-US", "nl-NL"],
-    ["ja", "ios", "en-US", "ja-JP"],
-    ["ru", "ios", "en-US", "ru-RU"],
     ["zh-CN", "ios", "en-US", "zh-CN"],
     // The app ships no Spanish, so a Spanish phone runs it in English.
     ["en", "ios", "es-CL", "es-CL"],

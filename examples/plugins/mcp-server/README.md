@@ -14,5 +14,5 @@ Keep credentials out of the repository. OAuth uses server discovery and per-user
 For a token or custom header, edit the installed server under **Manage MCP servers** → **Advanced**.
 `mcp.json` accepts optional static, non-secret `headers`; `${VAR}` placeholders are rejected.
 
-Follow [Build a plugin](https://rakazo.com/docs/build-a-plugin/) for configuration and marketplace submission.
+Follow [Build a plugin](../../../docs/build-a-plugin.md).
 For a plugin without tools, see [Hello world](../hello-world/README.md).

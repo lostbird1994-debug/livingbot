@@ -3,8 +3,15 @@ import type { PrismaClient } from "./client.js";
 import { UNRESOLVED_RUN_WAIT } from "./run-wait.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "./transaction-retry.js";
 
-/** How many independent task sessions one Bot may run at once. */
-export const TASK_SESSION_CONCURRENCY = 2;
+/** How many independent task sessions one Bot may run at once. Unset or invalid means 2. */
+export function readTaskSessionConcurrency(raw = process.env.LIVINGBOT_TASK_CONCURRENCY): number {
+  if (raw === undefined || raw.trim() === "") return 2;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 32) return 2;
+  return parsed;
+}
+
+export const TASK_SESSION_CONCURRENCY = readTaskSessionConcurrency();
 
 /** Reserve one of this Bot's independent task slots, across workers and restarts. */
 export async function claimTaskSessionSlot(prisma: PrismaClient, runId: string, botId: string) {

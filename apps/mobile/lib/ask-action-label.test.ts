@@ -64,6 +64,6 @@ describe("askActionLabel", () => {
         { approval: true, site: "example.test" },
         t,
       ),
-    ).toBe("example.test immer erlauben");
+    ).toBe("Always allow example.test");
   });
 });

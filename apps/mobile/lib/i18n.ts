@@ -1,22 +1,10 @@
 import { useSyncExternalStore } from "react";
-import { DE_MESSAGES, PEER_MESSAGE_FORMS as DE_PEER_FORMS } from "./locales/de";
-import { ES_MESSAGES, PEER_MESSAGE_FORMS as ES_PEER_FORMS } from "./locales/es";
-import { JA_MESSAGES, PEER_MESSAGE_FORMS as JA_PEER_FORMS } from "./locales/ja";
-import { NL_MESSAGES, PEER_MESSAGE_FORMS as NL_PEER_FORMS } from "./locales/nl";
-import { RU_MESSAGES, PEER_MESSAGE_FORMS as RU_PEER_FORMS } from "./locales/ru";
 import { ZH_MESSAGES, PEER_MESSAGE_FORMS as ZH_PEER_FORMS } from "./locales/zh";
-import { ZH_TW_MESSAGES, PEER_MESSAGE_FORMS as ZH_TW_PEER_FORMS } from "./locales/zh-TW";
 import type { UiLocale } from "./ui-locale";
 import { htmlLangForLocale, resolveUiLocale, UI_LOCALE_STORAGE_KEY } from "./ui-locale";
 
 const catalogs: Partial<Record<UiLocale, Record<string, string>>> = {
   "zh-CN": ZH_MESSAGES,
-  "zh-TW": ZH_TW_MESSAGES,
-  ru: RU_MESSAGES,
-  de: DE_MESSAGES,
-  nl: NL_MESSAGES,
-  ja: JA_MESSAGES,
-  es: ES_MESSAGES,
 };
 
 let activeLocale: UiLocale = "en";
@@ -38,7 +26,7 @@ export function getActiveUiLocale(): UiLocale {
 }
 
 export function dateLocaleForUi(locale: UiLocale = activeLocale): string {
-  return locale === "en" ? "en-US" : htmlLangForLocale(locale);
+  return htmlLangForLocale(locale);
 }
 
 export function t(message: string, values?: Record<string, string | number>): string {
@@ -54,10 +42,10 @@ export function useI18n(): { locale: UiLocale; t: typeof t } {
   return { locale, t };
 }
 
-export function activateUiLocale(locale: UiLocale): UiLocale {
-  activeLocale = locale;
+export function activateUiLocale(locale: string): UiLocale {
+  activeLocale = locale === "zh-CN" ? "zh-CN" : "en";
   emit();
-  return locale;
+  return activeLocale;
 }
 
 async function applyDirection(locale: UiLocale): Promise<void> {
@@ -120,7 +108,8 @@ export async function persistUiLocale(locale: UiLocale): Promise<void> {
 /** Serialize SecureStore writes so rapid picker taps apply in order (last wins). */
 let uiLocaleWriteChain: Promise<void> = Promise.resolve();
 
-export async function setUiLocale(locale: UiLocale): Promise<UiLocale> {
+export async function setUiLocale(requested: string): Promise<UiLocale> {
+  const locale: UiLocale = requested === "zh-CN" ? "zh-CN" : "en";
   const write = uiLocaleWriteChain.then(async () => {
     await persistUiLocale(locale);
     activateUiLocale(locale);
@@ -135,8 +124,8 @@ export async function setUiLocale(locale: UiLocale): Promise<UiLocale> {
 }
 
 /** Test-only: set the in-memory locale without I/O. */
-export function resetI18nForTests(locale: UiLocale = "en"): void {
-  activeLocale = locale;
+export function resetI18nForTests(locale: string = "en"): void {
+  activeLocale = locale === "zh-CN" ? "zh-CN" : "en";
   uiLocaleWriteChain = Promise.resolve();
   emit();
 }
@@ -152,13 +141,7 @@ export function peerExchangeLabel(
       ? t("Messaged {peer}", { peer })
       : t("Message from {peer}", { peer });
   const forms: Partial<Record<UiLocale, Partial<Record<Intl.LDMLPluralRule, string>>>> = {
-    ja: JA_PEER_FORMS,
-    "zh-TW": ZH_TW_PEER_FORMS,
-    de: DE_PEER_FORMS,
-    nl: NL_PEER_FORMS,
-    ru: RU_PEER_FORMS,
     "zh-CN": ZH_PEER_FORMS,
-    es: ES_PEER_FORMS,
   };
   // Hermes ships without Intl.PluralRules, so pick the category by hand.
   const category = pluralCategory(activeLocale, count);
@@ -169,12 +152,5 @@ export function peerExchangeLabel(
 
 function pluralCategory(locale: UiLocale, count: number): Intl.LDMLPluralRule {
   if (locale === "zh-CN") return "other";
-  if (locale === "ru") {
-    const mod10 = count % 10;
-    const mod100 = count % 100;
-    if (mod10 === 1 && mod100 !== 11) return "one";
-    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "few";
-    return "many";
-  }
   return count === 1 ? "one" : "other";
 }

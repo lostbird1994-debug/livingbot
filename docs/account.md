@@ -38,15 +38,15 @@ You can add one, replace its value, or remove it. See [Reusable credentials](./b
 In **Settings → General**:
 
 - **Export data** downloads a zip of your account: every space's chats, files and bot workspaces.
-- **Import data** loads an export, for example to move between rakazo.com and your own server.
+- **Import data** loads an export, for example to move between two servers you run.
 - **Import an agent** brings in an OpenClaw, Hermes or ChatGPT assistant. See
   [Import an agent](./import-an-agent.md).
 - **Delete account** emails you a code, then permanently deletes your account and data.
 
-## Billing on rakazo.com
+## Billing
 
-rakazo.com is free to try; the sidebar shows when your free period ends. To keep going, choose a
-plan:
+A self-hosted server does not bill anyone unless you set a Stripe key yourself. When billing is
+on, the sidebar shows when a free period ends. To keep going, choose a plan:
 
 - **Use my subscription or API key**: works with your ChatGPT or Claude plan, or any
   [model provider](./models.md) key. You pay the provider for model usage.

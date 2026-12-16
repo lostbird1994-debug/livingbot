@@ -29,21 +29,10 @@ Ordinary test processes (`NODE_ENV=test`) do not load the checkout's `.env`.
 Verification CLIs load configuration before starting isolated test processes;
 live canaries explicitly enabled with `VERIFY_PROVIDERS` also opt into loading it.
 
-## Adding a UI language
+## Language
 
-The web and Electron-hosted UI use Lingui catalogs. To add a locale, register it in
-`apps/web/lingui.config.ts`, `apps/web/src/lib/ui-locale.ts`, and
-`apps/web/src/lib/i18n.ts`, then run `pnpm --filter @livingbot/web intl:extract`, fill the new
-`apps/web/src/locales/<locale>/messages.po` catalog, and validate it with
-`pnpm --filter @livingbot/web intl:compile`. Keep message IDs, placeholders, JSX markers, and
-ICU plural branches intact; do not commit generated `*.js`/`*.mjs` catalog files.
-
-Expo mobile has its own catalog and locale registry. Add the locale to
-`apps/mobile/lib/ui-locale.ts`, add `apps/mobile/lib/locales/<locale>.ts`, and register the
-catalog in `apps/mobile/lib/i18n.ts`. Web PO entries do not translate mobile automatically.
-Update the locale unit tests and a UI E2E scenario for each supported surface. The marketing
-homepage in `apps/www` and the native Electron setup window have separate localization paths;
-scope and test those changes explicitly instead of assuming the web catalog covers them.
+This project is Chinese only. Lingui stays so existing translated strings keep working, and the
+only catalog is `zh-CN`. Do not add another locale catalog or mobile language pack.
 
 See [agent verification](docs/agent-verification.md) for the distinction between
 deterministic execution tests, computer replay, and real-model quality evals.
@@ -89,8 +78,4 @@ capability config, fixtures, logs, or snapshots; use the encrypted secret store 
 
 ## Contact
 
-| Address | Use for |
-| --- | --- |
-| [security@rakazo.com](mailto:security@rakazo.com) | Vulnerabilities only — see [SECURITY.md](SECURITY.md) |
-| [support@rakazo.com](mailto:support@rakazo.com) | User and support questions |
-| [elie@rakazo.com](mailto:elie@rakazo.com) | Maintainer |
+This fork does not use the upstream project's mailboxes. Report a vulnerability the way [SECURITY.md](SECURITY.md) describes. Other questions go to the maintainer of the copy you run.
