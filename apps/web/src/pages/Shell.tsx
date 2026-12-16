@@ -89,7 +89,7 @@ import type { Panel } from "../lib/right-panel-state";
 import { isPanelSection, rightPanelStorageKey } from "../lib/right-panel-state";
 import { createSpaceRpc, selectedSpaceId, selectSpace } from "../lib/rpc";
 import { markShellReady, useSpaceEpoch } from "../lib/space-switch";
-import { activeThreadRuns, workingThreadRunIds } from "../lib/thread-events";
+import { activeThreadRuns, liveThreadRunIds } from "../lib/thread-events";
 import {
   messagesAboveFloor,
   newestMessageSeq,
@@ -688,7 +688,7 @@ function SpaceShell() {
   );
   const workingRuns = currentRuns.filter((run) => isRunWorking(run.status));
   const transcriptRunning = workingRuns.length > 0;
-  const workingRunIds = useMemo(() => workingThreadRunIds(activeSnapshot), [activeSnapshot]);
+  const liveRunIds = useMemo(() => liveThreadRunIds(activeSnapshot), [activeSnapshot]);
   const composerRunning = currentRuns.some((run) => isActive(run.status));
   const conversationUsageQuery = useConversationUsage({
     queries,
@@ -1530,7 +1530,7 @@ function SpaceShell() {
                   dismissableAskIds={dismissableAskIds}
                   running={transcriptRunning}
                   sending={composer.sending}
-                  activeRunIds={workingRunIds}
+                  activeRunIds={liveRunIds}
                   userBubble={userBubble}
                   onCallBack={
                     bootstrapMe?.phoneCallsEnabled && !inGroup && active

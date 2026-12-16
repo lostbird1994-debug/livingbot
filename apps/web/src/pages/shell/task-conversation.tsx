@@ -24,9 +24,9 @@ import type { RpcClient } from "../../lib/rpc";
 import type { TaskDraftFile } from "../../lib/task-draft-files";
 import { readTaskDraftFiles, writeTaskDraftFiles } from "../../lib/task-draft-files";
 import {
+  liveThreadRunIds,
   prependThreadMessagePage,
   reduceThreadSnapshot,
-  workingThreadRunIds,
 } from "../../lib/thread-events";
 import type { TranscriptSpot } from "../../lib/transcript-scroll";
 import { useTurnRailPreference } from "../../lib/turn-rail-preference";
@@ -218,7 +218,7 @@ export function TaskConversation({
         (!["completed", "failed", "cancelled"].includes(session.status) ||
           ["unconfirmed", "stopping"].includes(session.resourceWaitReason ?? ""))),
   );
-  const activeRunIds = useMemo(() => workingThreadRunIds(snapshot), [snapshot]);
+  const activeRunIds = useMemo(() => liveThreadRunIds(snapshot), [snapshot]);
   const usageQuery = useConversationUsage({
     queries,
     target,

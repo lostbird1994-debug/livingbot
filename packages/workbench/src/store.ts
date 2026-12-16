@@ -420,6 +420,13 @@ export class WorkbenchStore extends EventEmitter {
       .map((row) => JSON.parse(String(row.data)) as Task);
   }
 
+  /**
+   * Whether work a settings change could disturb is still underway. Only a process the kernel
+   * confirms is running (or stopping) counts: `unavailable` and `unknown` mean we lost the
+   * handle, and older releases left those records behind on tasks that long since finished.
+   * Counting them blocks every settings change forever, and the user can neither wait them out
+   * nor stop them, so they must not hold the gate.
+   */
   hasUnfinishedWork(): boolean {
     return Boolean(
       this.db
@@ -427,7 +434,7 @@ export class WorkbenchStore extends EventEmitter {
       WHERE kind='tasks' AND (
         json_extract(data,'$.status') IN ('queued','running','waiting','stopping')
         OR EXISTS (SELECT 1 FROM json_each(records.data,'$.processes') AS process
-          WHERE COALESCE(json_extract(process.value,'$.status'),'unknown') NOT IN ('completed','failed','killed'))
+          WHERE json_extract(process.value,'$.status') IN ('running','stopping'))
       ) LIMIT 1`)
         .get(),
     );

@@ -174,11 +174,21 @@ export function useComposerActions({
     () => pendingSendsIn(pendingSends, sendThreadKey, activeSnapshot?.messages ?? []),
     [activeSnapshot?.messages, pendingSends, sendThreadKey],
   );
+  // The transcript showing a send is also when the draft lets go of its files: both leave in
+  // one update. A live message can arrive before the submission returns, and if the bubble
+  // dropped its files alone, the picture would be back in the composer for those frames.
   useEffect(() => {
     if (!pendingSends.length) return;
     const delivered = shownSends(pendingSends, activeSnapshot?.messages ?? []);
     if (!delivered.length) return;
-    updatePendingSends((current) => current.filter((send) => !delivered.includes(send)));
+    const retired = new Set(delivered.map((send) => send.nonce));
+    const files = new Set(delivered.flatMap((send) => send.attachments.map(({ file }) => file)));
+    updatePendingSends((current) => current.filter((send) => !retired.has(send.nonce)));
+    setPendingAttachments((current) =>
+      current.some((attachment) => files.has(attachment.file))
+        ? current.filter((attachment) => !files.has(attachment.file))
+        : current,
+    );
   }, [activeSnapshot?.messages, pendingSends, updatePendingSends]);
   // Keep the armed reply even when its parent leaves the loaded page: the
   // server resolves a paged-out target and degrades a deleted one to a plain

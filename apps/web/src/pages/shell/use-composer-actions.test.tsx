@@ -425,6 +425,9 @@ it.each([false, true])(
     };
     act(() => root.render(<Harness />));
     expect(latest.pendingSends).toEqual([]);
+    // The transcript shows the picture now, so the composer must not take it back while the
+    // receipt is still in flight.
+    expect(latest.composerAttachments).toEqual([]);
     await act(async () => {
       finishSend();
       await sent;

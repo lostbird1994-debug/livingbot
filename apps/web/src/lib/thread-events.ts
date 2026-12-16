@@ -13,7 +13,6 @@ import {
   isActive,
   isBackgroundRunTrigger,
   isRunTerminalEvent,
-  isRunWorking,
   mergeThreadHistory,
   prependThreadHistoryPage,
   progressMessageId,
@@ -78,14 +77,18 @@ export function activeThreadRuns(
 }
 
 /**
- * Runs still working on this thread. A reply carries the id of the run that produced it, so this
- * tells the chat which reply is speaking right now — an earlier turn's answer stays folded even
- * while the next one is queued.
+ * Runs whose turn has not finished on this thread. A reply carries the id of the run that
+ * produced it, so this tells the chat which reply is still in progress — an earlier turn's
+ * answer stays folded even while the next one is queued.
+ *
+ * A turn paused on the reader (an ask, a takeover) counts as unfinished: the card is its
+ * state, not its ending. Excluding it made the paused reply collapse its activity and show
+ * its finished actions while the turn was still going.
  */
-export function workingThreadRunIds(snapshot: ThreadSnapshot | null): ReadonlySet<string> {
+export function liveThreadRunIds(snapshot: ThreadSnapshot | null): ReadonlySet<string> {
   return new Set(
     activeThreadRuns(snapshot)
-      .filter((run) => isRunWorking(run.status))
+      .filter((run) => isActive(run.status))
       .map((run) => run.id),
   );
 }

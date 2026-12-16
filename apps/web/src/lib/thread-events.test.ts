@@ -26,8 +26,8 @@ import {
   screenMissing,
   screenReadLoaded,
   threadRunError,
+  liveThreadRunIds,
   userHoldsComputerControl,
-  workingThreadRunIds,
 } from "./thread-events.js";
 
 describe("thread event reduction", () => {
@@ -1733,22 +1733,25 @@ describe("thread event reduction", () => {
     expect(activeThreadRuns({ ...initial, activeRuns: undefined })).toEqual([newerRun]);
   });
 
-  it("counts only runs still working, so a paused or finished turn speaks for no reply", () => {
+  it("keeps a turn paused on the reader live, so its reply never ends early", () => {
     const working = threadRun("run-working");
     const paused = { ...threadRun("run-paused"), status: "waiting_input" as const };
+    const takeover = { ...threadRun("run-takeover"), status: "waiting_takeover" as const };
     const done = { ...threadRun("run-done"), status: "completed" as const };
     const queued = { ...threadRun("run-queued"), status: "queued" as const };
 
     expect(
-      workingThreadRunIds({ ...snapshot([]), run: working, activeRuns: [working, paused, done] }),
-    ).toEqual(new Set(["run-working"]));
-    expect(
-      workingThreadRunIds({ ...snapshot([]), run: queued, activeRuns: [queued, paused] }),
-    ).toEqual(new Set(["run-queued"]));
-    expect(workingThreadRunIds({ ...snapshot([]), run: done, activeRuns: [done] })).toEqual(
-      new Set(),
+      liveThreadRunIds({
+        ...snapshot([]),
+        run: working,
+        activeRuns: [working, paused, takeover, done],
+      }),
+    ).toEqual(new Set(["run-working", "run-paused", "run-takeover"]));
+    expect(liveThreadRunIds({ ...snapshot([]), run: queued, activeRuns: [queued, paused] })).toEqual(
+      new Set(["run-queued", "run-paused"]),
     );
-    expect(workingThreadRunIds(null)).toEqual(new Set());
+    expect(liveThreadRunIds({ ...snapshot([]), run: done, activeRuns: [done] })).toEqual(new Set());
+    expect(liveThreadRunIds(null)).toEqual(new Set());
   });
 
   it("replaces an ask message when its durable prompt state changes", () => {

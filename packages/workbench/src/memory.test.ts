@@ -52,8 +52,13 @@ test("maintenance admission includes background programs and old tasks beyond th
     assert.equal(store.hasUnfinishedWork(), true);
     store.put("tasks", { id: "old-active-task", status: "completed" });
     assert.equal(store.hasUnfinishedWork(), false);
-    store.put("tasks", { id: "background", status: "completed", processes: [{ status: "unknown" }] });
+    store.put("tasks", { id: "background", status: "completed", processes: [{ status: "running" }] });
     assert.equal(store.hasUnfinishedWork(), true);
+    // A lost handle never settles and cannot be stopped, so it must not hold the gate.
+    store.put("tasks", { id: "background", status: "completed", processes: [{ status: "unavailable" }] });
+    assert.equal(store.hasUnfinishedWork(), false);
+    store.put("tasks", { id: "background", status: "completed", processes: [{ status: "unknown" }] });
+    assert.equal(store.hasUnfinishedWork(), false);
     store.put("tasks", { id: "background", status: "completed", processes: [{ status: "killed" }] });
     assert.equal(store.hasUnfinishedWork(), false);
   } finally { store.close(); }

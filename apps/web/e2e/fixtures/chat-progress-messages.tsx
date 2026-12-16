@@ -2,7 +2,7 @@ import { I18nProvider } from "@lingui/react";
 import type { ProductEvent } from "@livingbot/contracts";
 import { createRoot } from "react-dom/client";
 import { bootstrapI18n, i18n } from "../../src/lib/i18n";
-import { workingThreadRunIds } from "../../src/lib/thread-events";
+import { liveThreadRunIds } from "../../src/lib/thread-events";
 import "../../src/styles.css";
 import { FixtureTranscript, reduceThreadEvents } from "./thread-fixture";
 
@@ -54,7 +54,7 @@ void bootstrapI18n("en").then(() => {
       <FixtureTranscript
         messages={snapshot.messages}
         running={snapshot.run?.status === "running"}
-        activeRunIds={workingThreadRunIds(snapshot)}
+        activeRunIds={liveThreadRunIds(snapshot)}
         showToolActivity={false}
       />
     </I18nProvider>,
