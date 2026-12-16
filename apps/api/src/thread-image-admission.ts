@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@livingbot/adapter-kit";
 import type { CodexLiveCatalog } from "@livingbot/adapters";
 import {
@@ -18,6 +17,7 @@ import type { Actor, MessageBlock } from "@livingbot/contracts";
 import { MODEL_IMAGE_INPUT_ERROR, MODEL_IMAGE_INPUT_UNKNOWN } from "@livingbot/core";
 import type { PrismaClient } from "@livingbot/db";
 import { appliedModelRole, findModelCredential, findModelCredentialById } from "@livingbot/db";
+import { ORPCError } from "@orpc/server";
 
 type ModelChoice = {
   modelProvider: string | null;

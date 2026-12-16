@@ -79,8 +79,9 @@ describe("HTTP session renewal", () => {
       return c.json({ ok: true });
     });
     expect((await app.request("/health")).headers.getSetCookie()).toEqual([]);
-    expect((await app.request("/api/auth/sign-out", { method: "POST" })).headers.getSetCookie())
-      .toEqual(["session=; Max-Age=0; HttpOnly"]);
+    expect(
+      (await app.request("/api/auth/sign-out", { method: "POST" })).headers.getSetCookie(),
+    ).toEqual(["session=; Max-Age=0; HttpOnly"]);
     expect(lookup).not.toHaveBeenCalled();
   });
 
@@ -94,12 +95,15 @@ describe("HTTP session renewal", () => {
     app.use("*", sessions.middleware);
     app.get("/rpc/events", async (c) => {
       await sessions.getSession(c.req.raw);
-      return new Response(new ReadableStream({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode("data: progress\n\n"));
-        },
-        cancel: cancelled,
-      }), { headers: { "content-type": "text/event-stream" } });
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("data: progress\n\n"));
+          },
+          cancel: cancelled,
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
     });
     const response = await app.request("/rpc/events");
     expect(response.headers.getSetCookie()).toEqual(["session=renewed; HttpOnly"]);

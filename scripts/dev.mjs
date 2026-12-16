@@ -44,7 +44,12 @@ const MANAGED = {
   runtime: "rakazo_dev",
   database: "rakazo",
 };
-const SERVICES = ["@livingbot/api", "@livingbot/worker", "@livingbot/web", "@livingbot/sandbox-supervisor"];
+const SERVICES = [
+  "@livingbot/api",
+  "@livingbot/worker",
+  "@livingbot/web",
+  "@livingbot/sandbox-supervisor",
+];
 
 const fileEnv = existsSync(path.join(root, ".env"))
   ? dotenv.parse(readFileSync(path.join(root, ".env")))

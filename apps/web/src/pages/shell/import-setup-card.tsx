@@ -1,5 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AgentImportSetupItem, AgentImportSetupState, MessageBlock } from "@livingbot/contracts";
+import type {
+  AgentImportSetupItem,
+  AgentImportSetupState,
+  MessageBlock,
+} from "@livingbot/contracts";
 import { isRetiredImportSetup } from "@livingbot/core";
 import { Button } from "@livingbot/ui-web";
 import { Check } from "lucide-react";

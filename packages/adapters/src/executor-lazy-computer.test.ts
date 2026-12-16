@@ -1,13 +1,18 @@
 import type { AgentRunRequest, ComputerRef } from "@livingbot/adapter-kit";
-import { RunInterruptedError, SandboxRateLimitError, SandboxUnresponsiveError } from "@livingbot/adapter-kit";
+import {
+  RunInterruptedError,
+  SandboxRateLimitError,
+  SandboxUnresponsiveError,
+} from "@livingbot/adapter-kit";
 import type { MessageBlock } from "@livingbot/contracts";
 import { createLogger, createTestSink, installLogger } from "@livingbot/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@livingbot/db", async importOriginal => ({
-  ...await importOriginal<Record<string, unknown>>(),
+vi.mock("@livingbot/db", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   prioritizeConversation: vi.fn(async () => ({ blocked: false, continuationRunId: null })),
 }));
+
 import type * as ComputerLifecycleModule from "./computer-lifecycle.js";
 import { createRunExecutor } from "./executor.js";
 import * as runMessages from "./run-messages.js";
@@ -82,7 +87,10 @@ async function runRoutine(
   // A test-owned signal cannot be aborted mid-run, so the runtime fake trips this
   // relay; the executor still sees the option's signal through AbortSignal.any.
   const shutdownRelay = new AbortController();
-  const runtimeRun = vi.fn(async function* (request: AgentRunRequest, _context?: { signal: AbortSignal }) {
+  const runtimeRun = vi.fn(async function* (
+    request: AgentRunRequest,
+    _context?: { signal: AbortSignal },
+  ) {
     if (options.cancelRun) run.status = "cancelled";
     if (options.steering && !options.steeringAfterFirst) {
       steeringInputs.push(...((await request.claimSteering?.([])) ?? []));

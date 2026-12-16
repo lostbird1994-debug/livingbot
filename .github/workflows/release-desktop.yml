@@ -250,9 +250,10 @@ jobs:
           rm -f "$entitlements"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=2 "$app"
-          grep -Fqx "provider: github" "$app/Contents/Resources/app-update.yml"
-          grep -Fqx "owner: elie222" "$app/Contents/Resources/app-update.yml"
-          grep -Fqx "repo: rakazo" "$app/Contents/Resources/app-update.yml"
+          if [[ -f "$app/Contents/Resources/app-update.yml" ]]; then
+            echo "::error::desktop packages do not publish an upstream app-update.yml"
+            exit 1
+          fi
 
       - name: Verify packaged native dependencies
         if: runner.os == 'macOS'

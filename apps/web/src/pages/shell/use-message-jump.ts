@@ -236,8 +236,11 @@ export function useMessageJump({
   }, []);
 
   const jumpToHistoryMessage = useCallback(async (messageId: string) => {
-    const target = activeGroupId.current ? { groupId: activeGroupId.current, messageId } : { botId: activeBotId.current, messageId };
-    if (!await jumpToMessageRef.current(target, "start")) throw new Error("原消息已不存在，或当前无权查看。");
+    const target = activeGroupId.current
+      ? { groupId: activeGroupId.current, messageId }
+      : { botId: activeBotId.current, messageId };
+    if (!(await jumpToMessageRef.current(target, "start")))
+      throw new Error("原消息已不存在，或当前无权查看。");
   }, []);
   return { scrollRequest, clearScrollRequest, jumpToReplyMessage, jumpToHistoryMessage };
 }

@@ -76,7 +76,19 @@ export function ChatHeader({
       </Button>
       <div className="flex items-center justify-self-end gap-2">
         {sessionActions}
-        {onFind && (active || activeGroup) ? <IconTooltip label="查找此对话"><Button variant="floating" size="icon-lg" aria-label="查找此对话" onClick={onFind} className="app-no-drag"><Search strokeWidth={1.7} className="size-[18px]" /></Button></IconTooltip> : null}
+        {onFind && (active || activeGroup) ? (
+          <IconTooltip label="查找此对话">
+            <Button
+              variant="floating"
+              size="icon-lg"
+              aria-label="查找此对话"
+              onClick={onFind}
+              className="app-no-drag"
+            >
+              <Search strokeWidth={1.7} className="size-[18px]" />
+            </Button>
+          </IconTooltip>
+        ) : null}
         {phoneCallsEnabled && !inGroup && active ? (
           <IconTooltip label={inCall ? t`Open call` : t`Call`}>
             <Button

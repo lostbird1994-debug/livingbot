@@ -75,8 +75,8 @@ describe("graphical computer spec", () => {
 
   it("resolves the computer image tag outside Compose", () => {
     // Explicit "" stands for unset, so exported RAKAZO_COMPUTER_IMAGE* values cannot leak in.
-    expect(resolveComputerImage("", "")).toBe("rakazo/computer:local");
-    expect(resolveComputerImage("", "edge")).toBe("rakazo/computer:local");
+    expect(resolveComputerImage("", "")).toBe("livingbot/computer:local");
+    expect(resolveComputerImage("", "edge")).toBe("livingbot/computer:local");
     expect(resolveComputerImage("ghcr.io/elie222/rakazo/computer", "edge")).toBe(
       "ghcr.io/elie222/rakazo/computer:edge",
     );
@@ -116,7 +116,7 @@ describe("graphical computer spec", () => {
       homePath: "/var/rakazo/homes/abc",
       networkMode: "rakazo_default",
     });
-    expect(options.Image).toBe("rakazo/computer:local");
+    expect(options.Image).toBe("livingbot/computer:local");
     expect(options.Image).not.toMatch(/alpine/);
     expect(options).not.toHaveProperty("Entrypoint");
     expect(JSON.stringify(options)).not.toMatch(/sleep/);
@@ -454,11 +454,11 @@ describe("graphical computer spec", () => {
     expect(isRegistryQualifiedImage("ghcr.io/elie222/rakazo/computer:edge")).toBe(true);
     expect(isRegistryQualifiedImage("registry.test/rakazo/computer@sha256:0123")).toBe(true);
     expect(isRegistryQualifiedImage("localhost:5000/rakazo/computer")).toBe(true);
-    expect(isRegistryQualifiedImage("localhost/rakazo/computer:local")).toBe(true);
+    expect(isRegistryQualifiedImage("localhost/livingbot/computer:local")).toBe(true);
     expect(isRegistryQualifiedImage("docker.io/rakazo/computer:edge")).toBe(true);
     expect(isRegistryQualifiedImage("Registry/rakazo/computer:edge")).toBe(true);
     expect(isRegistryQualifiedImage("rakazO/computer:edge")).toBe(true);
-    expect(isRegistryQualifiedImage("rakazo/computer:local")).toBe(false);
+    expect(isRegistryQualifiedImage("livingbot/computer:local")).toBe(false);
     expect(isRegistryQualifiedImage("rakazo/computer@sha256:0123")).toBe(false);
     expect(isRegistryQualifiedImage("computer:local")).toBe(false);
   });
@@ -1942,7 +1942,7 @@ describe("computer resource limits", () => {
 
   const createInput = {
     name: "rakazo-bot-x",
-    image: "rakazo/computer:local",
+    image: "livingbot/computer:local",
     botId: "bot-x",
     spaceId: "ws",
     homePath: "/var/rakazo/homes/bot-x",

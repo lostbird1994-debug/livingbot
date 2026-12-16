@@ -1,5 +1,9 @@
 import type { AttachmentMimeType } from "@livingbot/contracts";
-import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT, attachmentSizeLabel } from "@livingbot/contracts";
+import {
+  ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_MAX_COUNT,
+  attachmentSizeLabel,
+} from "@livingbot/contracts";
 import { newClientId } from "@livingbot/core";
 
 export type PickedAttachment = {

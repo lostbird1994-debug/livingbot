@@ -491,6 +491,10 @@ a.rk-chat-link:hover .rk-chat-link-label {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   gap: 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
 }
 .rk-inline-comparison-column {
   min-width: 0;
@@ -516,6 +520,17 @@ a.rk-chat-link:hover .rk-chat-link-label {
 .rk-inline-comparison-column dd {
   margin: 0.2rem 0 0;
 }
-.rk-widget-frame { min-width: 0; }
-.rk-widget-frame > iframe { display: block; width: 100%; border: 0; background: transparent; }
-.rk-widget-loading { padding: 0.5rem 0; color: var(--muted-foreground); font-size: 0.875rem; }
+.rk-widget-frame {
+  min-width: 0;
+}
+.rk-widget-frame > iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+.rk-widget-loading {
+  padding: 0.5rem 0;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}

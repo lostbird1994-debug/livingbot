@@ -76,13 +76,29 @@ describe("loaded bot context preview", () => {
   it("returns the native engine's actual excerpts without assembling a second legacy memory block", async () => {
     const { deps, read } = fixture();
     const native = {
-      engine: "openclaw" as const, agentId: "test-agent", workspace: "/synthetic/bot",
+      engine: "openclaw" as const,
+      agentId: "test-agent",
+      workspace: "/synthetic/bot",
       budgets: { document: 12000, total: 60000 },
       documents: [
-        { path: "/synthetic/bot/AGENTS.md", name: "AGENTS.md", scope: "bot" as const,
-          content: "instructions", excerpt: "instructions", totalChars: 12, shownChars: 12 },
-        { path: "/synthetic/shared/MEMORY.md", name: "工作区共享/MEMORY.md", scope: "user" as const,
-          content: "long shared memory", excerpt: "short excerpt", totalChars: 18, shownChars: 13 },
+        {
+          path: "/synthetic/bot/AGENTS.md",
+          name: "AGENTS.md",
+          scope: "bot" as const,
+          content: "instructions",
+          excerpt: "instructions",
+          totalChars: 12,
+          shownChars: 12,
+        },
+        {
+          path: "/synthetic/shared/MEMORY.md",
+          name: "工作区共享/MEMORY.md",
+          scope: "user" as const,
+          content: "long shared memory",
+          excerpt: "short excerpt",
+          totalChars: 18,
+          shownChars: 13,
+        },
       ],
     };
     const preview = vi.fn(async () => native);

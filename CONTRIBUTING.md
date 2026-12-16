@@ -4,8 +4,8 @@ Thanks for helping improve LivingBot. Keep changes focused and testable.
 
 ## Run locally
 
-Follow the [source checkout setup](README.md#local-development-source-checkout) for prerequisites,
-required secrets, and startup commands.
+Follow the [development guide](docs/development.md) for prerequisites, required secrets, and
+startup commands.
 
 ## Checks before you open a PR
 

@@ -1,4 +1,8 @@
-import type { JobPublisher, NotificationMessage, NotificationProvider } from "@livingbot/adapter-kit";
+import type {
+  JobPublisher,
+  NotificationMessage,
+  NotificationProvider,
+} from "@livingbot/adapter-kit";
 import { runContinueJob } from "@livingbot/adapter-kit";
 import type { StuckWorkStatus } from "@livingbot/core";
 import {

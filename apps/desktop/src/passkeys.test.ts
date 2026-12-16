@@ -98,13 +98,15 @@ describe("self-hosted passkey domain", () => {
     );
   });
 
-  it.each(["https://livingbot.example.org", "localhost", "192.168.1.20", "livingbot.example.org:8443"])(
-    "refuses to sign entitlements for %s",
-    async (rpId) => {
-      const passkeys = await load(rpId);
-      expect(() => passkeys.passkeyEntitlements(base, "ABCDE12345", pkg.build.appId)).toThrow(
-        "RAKAZO_PASSKEY_RP_ID",
-      );
-    },
-  );
+  it.each([
+    "https://livingbot.example.org",
+    "localhost",
+    "192.168.1.20",
+    "livingbot.example.org:8443",
+  ])("refuses to sign entitlements for %s", async (rpId) => {
+    const passkeys = await load(rpId);
+    expect(() => passkeys.passkeyEntitlements(base, "ABCDE12345", pkg.build.appId)).toThrow(
+      "RAKAZO_PASSKEY_RP_ID",
+    );
+  });
 });

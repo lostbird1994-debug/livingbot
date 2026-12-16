@@ -6,7 +6,10 @@ body {
   color: var(--foreground);
   background: var(--card);
 }
-.mic { flex: none; color: var(--success); }
+.mic {
+  flex: none;
+  color: var(--success);
+}
 main {
   min-height: 80px;
   padding: 16px;

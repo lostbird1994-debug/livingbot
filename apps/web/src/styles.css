@@ -151,11 +151,7 @@ body,
 /* Cards inside the transcript (ask cards, artifacts, tool results) follow the
    bubble slider: they are message content, so they should recede together. */
 .rk-card {
-  background: color-mix(
-    in srgb,
-    var(--card) calc(var(--rk-bubble-alpha, 1) * 100%),
-    transparent
-  );
+  background: color-mix(in srgb, var(--card) calc(var(--rk-bubble-alpha, 1) * 100%), transparent);
 }
 
 /* ---- Chat backdrop surfaces -------------------------------------------------

@@ -1,8 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ORPCError } from "@orpc/client";
 import type { Bot, BotRoleCard } from "@livingbot/contracts";
 import { BOT_ROLE_TEXT_MAX_LENGTH, botRoleCard } from "@livingbot/contracts";
 import { Button, Disclosure, SectionHeading, Textarea } from "@livingbot/ui-web";
+import { ORPCError } from "@orpc/client";
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { InstructionSettings } from "../components/InstructionSettings";
@@ -94,9 +94,7 @@ export function BotRoleCardEditor({
                   <span className="flex flex-wrap items-center gap-x-2">
                     <span className="font-medium">{field.title}</span>
                     <span className="text-xs font-normal text-muted-foreground">
-                      {!draft[field.key].trim()
-                          ? t`Not filled in`
-                          : null}
+                      {!draft[field.key].trim() ? t`Not filled in` : null}
                     </span>
                   </span>
                   {!openFields[field.key] && draft[field.key].trim() ? (

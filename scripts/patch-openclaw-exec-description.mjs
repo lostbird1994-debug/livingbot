@@ -19,9 +19,9 @@
  * Usage: node scripts/patch-openclaw-exec-description.mjs
  */
 import { existsSync } from "node:fs";
-import { copyFile, readdir, readFile, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { resolveOpenClawRuntime, writeCheckedFile } from "./openclaw-runtime.mjs";
 
 const PATCHES = [
   {
@@ -45,34 +45,13 @@ const PATCHES = [
   },
 ];
 
-/** The newest pinned runtime. */
-async function runtimeDir() {
-  const root = join(homedir(), "Library/Application Support/Collection");
-  if (!existsSync(root)) return undefined;
-  const candidates = (await readdir(root))
-    .filter((name) => name.startsWith("OpenClaw-runtime-"))
-    .sort()
-    .reverse();
-  return candidates[0] ? join(root, candidates[0], "lib/node_modules/openclaw") : undefined;
-}
-
-/** A patch that breaks the module would break every run, so parse it before keeping it. */
-async function loads(source) {
-  const { spawnSync } = await import("node:child_process");
-  const probe = join(homedir(), ".openclaw/backups", ".patch-probe.mjs");
-  await writeFile(probe, source);
-  const result = spawnSync(process.execPath, ["--check", probe], { encoding: "utf8" });
-  if (result.status !== 0) console.error(result.stderr.trim());
-  return result.status === 0;
-}
-
 async function fileFor(runtime, pattern) {
   const dir = join(runtime, "dist");
   const name = (await readdir(dir)).find((entry) => pattern.test(entry));
   return name ? join(dir, name) : undefined;
 }
 
-const runtime = await runtimeDir();
+const runtime = resolveOpenClawRuntime();
 if (!runtime || !existsSync(runtime)) {
   console.error(`No OpenClaw runtime found${runtime ? ` at ${runtime}` : ""}.`);
   process.exit(1);
@@ -98,22 +77,20 @@ for (const patch of PATCHES) {
     failures += 1;
     continue;
   }
-  const backup = join(
-    homedir(),
-    ".openclaw/backups",
-    `${patch.what.replaceAll(/\s+/g, "-")}-${new Date().toISOString().replaceAll(/[:.]/g, "-")}.js`,
-  );
-  await copyFile(file, backup);
   const replacement = patch.replace ?? patch.anchor + patch.insert;
-  await writeFile(file, source.replace(patch.anchor, replacement));
-  const patched = await readFile(file, "utf8");
-  if (patched.split(patch.marker).length !== 2 || !(await loads(patched))) {
-    await copyFile(backup, file);
-    console.error(`${patch.what} verification failed; restored ${file}`);
+  const patched = source.replace(patch.anchor, replacement);
+  try {
+    const backup = await writeCheckedFile(file, patched, {
+      backupPrefix: patch.what.replaceAll(/\s+/g, "-"),
+      verify: (next) => next.split(patch.marker).length === 2,
+    });
+    console.log(`Patched (${patch.what}): ${file}\n  backup: ${backup}`);
+  } catch (error) {
+    console.error(
+      `${patch.what} verification failed; restored ${file}\n  ${error instanceof Error ? error.message : error}`,
+    );
     failures += 1;
-    continue;
   }
-  console.log(`Patched (${patch.what}): ${file}\n  backup: ${backup}`);
 }
 
 if (failures) {

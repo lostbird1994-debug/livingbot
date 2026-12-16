@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { McpOAuthBroker, McpOAuthSummary, McpStdioPolicy } from "@livingbot/adapters";
 import {
   assertNoMcpEndpointCredential,
@@ -13,6 +12,7 @@ import { mcpOAuthEnvReferences } from "@livingbot/contracts";
 import type { McpServer as McpServerRow, Prisma } from "@livingbot/db";
 import { itemSecretIn, spaceAvailability } from "@livingbot/db";
 import { getLogger } from "@livingbot/logging";
+import { ORPCError } from "@orpc/server";
 import { isAdmin } from "./admins.js";
 import { assertNameFreeWhereAvailable, userAddedAvailability } from "./availability.js";
 import { dismissMcpServerApprovals } from "./mcp-approval.js";

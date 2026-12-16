@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, TaskSession } from "@livingbot/contracts";
+import { isTerminal } from "@livingbot/core";
 import {
   Button,
   ContextMenu,
@@ -109,7 +110,8 @@ export function useBotTaskTabs(
   const [error, setError] = useState<string | null>(null);
   const refresh = useCallback(async () => {
     if (!botId) return;
-    const tasks = await rpc.taskSessions.list({ botId });
+    // History and archived-tab cleanup share this list, so the sidebar asks for archived rows.
+    const tasks = await rpc.taskSessions.list({ botId, includeArchived: true });
     setRows({ botId, tasks });
   }, [rpc, botId]);
   useEffect(() => {
@@ -377,7 +379,7 @@ export function TaskTabs({
     task: state.tasks.find((t) => t.id === id),
   }));
   const active = (task: TaskSession) =>
-    !["completed", "failed", "cancelled"].includes(task.status) || Boolean(task.resourceWaitReason);
+    !isTerminal(task.status) || Boolean(task.resourceWaitReason);
   const filtered = state.tasks.filter(
     (task) =>
       (filter === "deleted" ? Boolean(task.archivedAt) : !task.archivedAt) &&

@@ -8,7 +8,11 @@ import {
   selectConfiguredModel,
 } from "@livingbot/adapters";
 import type { Actor, Me } from "@livingbot/contracts";
-import { attachmentMaxBytes, attachmentMaxCount, canonicalPiProviderId } from "@livingbot/contracts";
+import {
+  attachmentMaxBytes,
+  attachmentMaxCount,
+  canonicalPiProviderId,
+} from "@livingbot/contracts";
 import { isAdmin } from "../admins.js";
 import type { RouterDeps } from "../router.js";
 

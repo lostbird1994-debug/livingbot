@@ -19,7 +19,10 @@ import { compactHistory } from "./history-compaction.js";
 import { deliverMessagingOutbound, mirrorMessagingOutbound } from "./messaging-delivery.js";
 import type { EncryptedSecretStore } from "./secrets.js";
 
-vi.mock("./history-compaction.js", () => ({ compactHistory: vi.fn(async () => undefined), COMPACTION_BATCH_SIZE: 50 }));
+vi.mock("./history-compaction.js", () => ({
+  compactHistory: vi.fn(async () => undefined),
+  COMPACTION_BATCH_SIZE: 50,
+}));
 vi.mock("./computer-control.js", async (importOriginal) => ({
   ...(await importOriginal<typeof ComputerControl>()),
   expireComputerControl: vi.fn(async () => false),
@@ -76,51 +79,56 @@ describe("createBackgroundJobHandlers", () => {
     installLogger(createLogger({ service: "rakazo-worker", level: "off", sinks: [] }));
   });
 
-  it.each([false, true])("only per-run sessions run queued legacy compaction (native=%s)", async (sessionContinuity) => {
-    vi.mocked(compactHistory).mockClear();
-    const prisma = { thread: owned() } as unknown as PrismaClient;
-    const runtime = { describe: () => ({ capabilities: { workspaceContext: true, sessionContinuity } }) } as unknown as AgentRuntime;
-    const jobs = {} as unknown as JobPublisher;
-    const secretStore = {} as unknown as EncryptedSecretStore;
-    const memoryProviders = { resolve: vi.fn(async () => null) };
-    const resolveModel = vi.fn();
-    const handlers = createBackgroundJobHandlers({
-      executor: { resolveModel, contextStrategy: "current" } as unknown as ReturnType<
-        typeof createRunExecutor
-      >,
-      prisma,
-      sandbox: {} as unknown as SandboxProvider,
-      home: {} as unknown as AgentHomeStore,
-      artifacts: {} as unknown as ArtifactStore,
-      jobs,
-      events: {} as unknown as ThreadEvents,
-      workerId: "worker-1",
-      runtime,
-      secretStore,
-      memoryProviders,
-      deploymentModelKey: "openrouter-key",
-      deploymentModelConfigured: true,
-    });
-
-    await handlers["history.compact"]({ threadId: "thread-1" });
-
-    if (sessionContinuity) {
-      expect(compactHistory).not.toHaveBeenCalled();
-      return;
-    }
-    expect(compactHistory).toHaveBeenCalledWith(
-      {
+  it.each([false, true])(
+    "only per-run sessions run queued legacy compaction (native=%s)",
+    async (sessionContinuity) => {
+      vi.mocked(compactHistory).mockClear();
+      const prisma = { thread: owned() } as unknown as PrismaClient;
+      const runtime = {
+        describe: () => ({ capabilities: { workspaceContext: true, sessionContinuity } }),
+      } as unknown as AgentRuntime;
+      const jobs = {} as unknown as JobPublisher;
+      const secretStore = {} as unknown as EncryptedSecretStore;
+      const memoryProviders = { resolve: vi.fn(async () => null) };
+      const resolveModel = vi.fn();
+      const handlers = createBackgroundJobHandlers({
+        executor: { resolveModel, contextStrategy: "current" } as unknown as ReturnType<
+          typeof createRunExecutor
+        >,
         prisma,
-        runtime,
+        sandbox: {} as unknown as SandboxProvider,
+        home: {} as unknown as AgentHomeStore,
+        artifacts: {} as unknown as ArtifactStore,
         jobs,
+        events: {} as unknown as ThreadEvents,
+        workerId: "worker-1",
+        runtime,
+        secretStore,
         memoryProviders,
         deploymentModelKey: "openrouter-key",
         deploymentModelConfigured: true,
-        resolveModel,
-      },
-      "thread-1",
-    );
-  });
+      });
+
+      await handlers["history.compact"]({ threadId: "thread-1" });
+
+      if (sessionContinuity) {
+        expect(compactHistory).not.toHaveBeenCalled();
+        return;
+      }
+      expect(compactHistory).toHaveBeenCalledWith(
+        {
+          prisma,
+          runtime,
+          jobs,
+          memoryProviders,
+          deploymentModelKey: "openrouter-key",
+          deploymentModelConfigured: true,
+          resolveModel,
+        },
+        "thread-1",
+      );
+    },
+  );
 
   it.each([undefined, "retrieval", "snapshots", "cache-aware"] as const)(
     "does not spend on a queued legacy compaction after switching to %s",

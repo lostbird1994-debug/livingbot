@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { ORPCError } from "@orpc/client";
+
 import type { Bot } from "@livingbot/contracts";
 import { botRoleCard } from "@livingbot/contracts";
+import { ORPCError } from "@orpc/client";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";

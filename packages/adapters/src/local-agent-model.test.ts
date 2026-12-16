@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { localAgentModelId, parseLocalAgentSelection } from "./local-agent-model.js";
+
 describe("native Agent model selection", () => {
   it("preserves old Agent aliases and decodes a model selection canonically", () => {
     expect(parseLocalAgentSelection("native/codex")).toEqual({ engine: "codex" });

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { PrismaPg } from "@prisma/adapter-pg";
 import { botRoleCard } from "@livingbot/contracts";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { expect, it } from "vitest";
 import { PrismaClient } from "./client.js";

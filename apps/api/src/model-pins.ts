@@ -1,9 +1,9 @@
-import { ORPCError } from "@orpc/server";
 import type { CodexLiveCatalog, parseModelSecret } from "@livingbot/adapters";
 import { findConnectedModelCredential, validateConnectedModelChoice } from "@livingbot/adapters";
 import type { Actor } from "@livingbot/contracts";
 import { OPENAI_COMPATIBLE_PROVIDER_ID, usableModelId } from "@livingbot/contracts";
 import { modelRoleTarget, runAsSystem } from "@livingbot/db";
+import { ORPCError } from "@orpc/server";
 import type { RouterDeps } from "./router.js";
 
 /**

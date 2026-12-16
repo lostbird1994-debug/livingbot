@@ -20,8 +20,8 @@ import {
   INLINE_VISUAL_FENCE,
   INLINE_WIDGET_FENCES,
   parseInlineVisual,
-  parseWidgetFence,
   parseStreamingWidget,
+  parseWidgetFence,
 } from "@livingbot/contracts";
 import { localDocumentPath, localDocumentReferences } from "@livingbot/core";
 import {
@@ -36,7 +36,6 @@ import {
 } from "@livingbot/ui-web";
 import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
 import { InlineVisualView } from "./inline-visual.web";
-import { WidgetView } from "./widget.web";
 import type { ChatMarkdownProps } from "./markdown";
 import {
   closeUnterminatedFence,
@@ -62,6 +61,7 @@ import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
 import { isMermaidFence, mermaidSvgImage } from "./mermaid";
 import { useMermaidSvg } from "./mermaid.web";
 import { rehypeReportShape } from "./rehype-report-shape";
+import { WidgetView } from "./widget.web";
 
 function preserveSkippedTableText() {
   return (tree: HastNode) => {

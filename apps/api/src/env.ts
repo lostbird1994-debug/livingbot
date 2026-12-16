@@ -1,3 +1,4 @@
+import { type AgentContextStrategy, DEFAULT_CONTEXT_STRATEGY } from "@livingbot/adapter-kit";
 import type { PhotonProjectCredentials, TelegramBotCredentials } from "@livingbot/adapters";
 import {
   boatApiKeyFromEnv,
@@ -10,7 +11,6 @@ import {
   secretStoreOptionsFromEnv,
   telegramBotsFromEnv,
 } from "@livingbot/adapters";
-import { DEFAULT_CONTEXT_STRATEGY, type AgentContextStrategy } from "@livingbot/adapter-kit";
 import type { OidcConfig } from "@livingbot/auth";
 import type { MinimumClientBuilds, NavLink } from "@livingbot/contracts";
 import { PRODUCT_NAME, parseMinimumClientBuilds, parseNavLinks } from "@livingbot/contracts";
@@ -184,7 +184,9 @@ export interface AppEnv {
  */
 function parseContextStrategy(value: string | undefined): AgentContextStrategy {
   const normalized = value?.trim().toLowerCase();
-  return normalized === "current" || normalized === "retrieval" ? normalized : DEFAULT_CONTEXT_STRATEGY;
+  return normalized === "current" || normalized === "retrieval"
+    ? normalized
+    : DEFAULT_CONTEXT_STRATEGY;
 }
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {

@@ -1,7 +1,7 @@
-import { ORPCError } from "@orpc/server";
 import type { Auth } from "@livingbot/auth";
 import type { Actor } from "@livingbot/contracts";
 import { IDENTITY_CONFIRMATION_REQUIRED } from "@livingbot/contracts";
+import { ORPCError } from "@orpc/server";
 
 /**
  * Guards a procedure that reveals sensitive data: the calling session must have confirmed its

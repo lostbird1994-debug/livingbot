@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   update:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.WEEKLY_DEPENDENCIES_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     permissions:

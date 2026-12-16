@@ -1,4 +1,8 @@
-import { ACTIVE_RUN_STATUSES, BACKGROUND_RUN_TRIGGERS, plainTextFromMarkdown } from "@livingbot/core";
+import {
+  ACTIVE_RUN_STATUSES,
+  BACKGROUND_RUN_TRIGGERS,
+  plainTextFromMarkdown,
+} from "@livingbot/core";
 
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";

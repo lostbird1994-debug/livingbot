@@ -185,6 +185,32 @@ export async function listTaskWork(
   return Promise.all(rows.map((row) => decode(prisma, row)));
 }
 
+/** Active work for many task threads in one query, grouped by thread. */
+export async function listActiveTaskWorkByThreads(
+  prisma: PrismaClient,
+  scope: { spaceId: string; userId: string; botId: string; threadIds: string[] },
+) {
+  const grouped = new Map<string, TaskWork[]>();
+  if (scope.threadIds.length === 0) return grouped;
+  const rows = await prisma.externalEffect.findMany({
+    where: {
+      spaceId: scope.spaceId,
+      kind: TASK_WORK_KIND,
+      status: { in: TASK_WORK_ACTIVE },
+      run: { userId: scope.userId, botId: scope.botId, threadId: { in: scope.threadIds } },
+    },
+    include: { run: { select: { threadId: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  for (const row of rows) {
+    const work = await decode(prisma, row);
+    const list = grouped.get(row.run.threadId) ?? [];
+    list.push(work);
+    grouped.set(row.run.threadId, list);
+  }
+  return grouped;
+}
+
 /** Compare-and-swap fences observation and cancellation; late polls cannot overwrite a stop request. */
 export async function writeTaskWork(
   prisma: PrismaClient,

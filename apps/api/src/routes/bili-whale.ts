@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import type { AdapterContext, CommandRequest } from "@livingbot/adapter-kit";
 import { createAdapterContext } from "@livingbot/adapter-kit";
 import type { ComputerExecutionLease } from "@livingbot/adapters";
@@ -14,6 +13,7 @@ import {
 import type { Actor, BiliWhaleSettings } from "@livingbot/contracts";
 import { BiliWhaleSettingsSchema } from "@livingbot/contracts";
 import { parseComputerMode } from "@livingbot/db";
+import { ORPCError } from "@orpc/server";
 import { BILI_WHALE_FILE_SCRIPT } from "./bili-whale-computer.js";
 import type { RouterContext } from "./context.js";
 

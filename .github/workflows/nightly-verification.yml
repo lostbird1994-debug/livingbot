@@ -15,6 +15,7 @@ concurrency:
 jobs:
   visual-web:
     name: Daily web screenshots
+    if: vars.NIGHTLY_VERIFICATION_ENABLED == 'true'
     uses: ./.github/workflows/playwright.yml
     with:
       publish_report: true

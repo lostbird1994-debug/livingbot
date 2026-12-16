@@ -5,9 +5,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import type { LivingBotDesktop } from "@livingbot/contracts";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { _electron as electron, expect, test } from "@playwright/test";
-import type { LivingBotDesktop } from "@livingbot/contracts";
 
 const APP_MARKER = "Existing LivingBot instance ready";
 /** Outlasts the shell's 20s wait for a mounted app before it rejects the server. */

@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { PaymentWalletRequestRejected } from "@livingbot/adapter-kit";
 import type { PaymentWalletDeps } from "@livingbot/adapters";
 import {
@@ -7,6 +6,7 @@ import {
   paymentWalletStatus,
 } from "@livingbot/adapters";
 import { recordSecurityEvent } from "@livingbot/db";
+import { ORPCError } from "@orpc/server";
 import { paymentWalletConnectedEvent } from "../security-audit.js";
 import type { RouterContext } from "./context.js";
 

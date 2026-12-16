@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type {
   AdapterContext,
   SecretStore,
@@ -49,6 +48,7 @@ import {
 } from "@livingbot/db";
 import { getLogger } from "@livingbot/logging";
 import { markExpectedFailure } from "@livingbot/logging/hono";
+import { ORPCError } from "@orpc/server";
 import type { Context, Hono } from "hono";
 import { readBoundedBody } from "./http-body.js";
 import { withSerializableRetry } from "./serializable-retry.js";

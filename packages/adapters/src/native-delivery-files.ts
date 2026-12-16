@@ -15,8 +15,11 @@ export async function verifyNativeDeliveryText(text: string): Promise<string> {
     } catch {
       let { start, end } = ref;
       const markdown = text.slice(0, start).match(/\[[^\]\n]*\]\($/);
-      if (markdown && text[end] === ")") { start -= markdown[0].length; end++; }
-      const name = basename(ref.path).replace(/[\[\]`]/g, "");
+      if (markdown && text[end] === ")") {
+        start -= markdown[0].length;
+        end++;
+      }
+      const name = basename(ref.path).replace(/[[\]`]/g, "");
       replacements.push({ start, end, value: `文件未交付：${name}（路径不可用）` });
       missing.push(name);
     }
@@ -24,6 +27,7 @@ export async function verifyNativeDeliveryText(text: string): Promise<string> {
   for (const item of replacements.reverse())
     text = text.slice(0, item.start) + item.value + text.slice(item.end);
   if (missing.length)
-    text += "\n\nLivingBot 提示：上述文件路径未通过核验，文件尚未成功交付。需要提供真实文件后重新交付。";
+    text +=
+      "\n\nLivingBot 提示：上述文件路径未通过核验，文件尚未成功交付。需要提供真实文件后重新交付。";
   return text;
 }

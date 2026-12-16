@@ -13,11 +13,18 @@ export async function readNativeWorkspaceBytes(root: string, filePath: string, m
   const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.nlink !== 1 || info.size > maxBytes || await fileHandlePath(file.fd) !== target)
+    if (
+      !info.isFile() ||
+      info.nlink !== 1 ||
+      info.size > maxBytes ||
+      (await fileHandlePath(file.fd)) !== target
+    )
       throw new Error("Native attachment is invalid, too large or outside its workspace");
     const bytes = await file.readFile();
-    if (bytes.byteLength > maxBytes || await fileHandlePath(file.fd) !== target)
+    if (bytes.byteLength > maxBytes || (await fileHandlePath(file.fd)) !== target)
       throw new Error("Native attachment changed while reading");
     return new Uint8Array(bytes);
-  } finally { await file.close(); }
+  } finally {
+    await file.close();
+  }
 }

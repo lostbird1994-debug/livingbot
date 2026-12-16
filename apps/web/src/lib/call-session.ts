@@ -1,5 +1,10 @@
 import { t } from "@lingui/core/macro";
-import type { BotAvatarSet, ProductEvent, ThreadMessage, ThreadSnapshot } from "@livingbot/contracts";
+import type {
+  BotAvatarSet,
+  ProductEvent,
+  ThreadMessage,
+  ThreadSnapshot,
+} from "@livingbot/contracts";
 import type { CallExchange } from "@livingbot/core";
 import {
   CALL_FAREWELL_TIMEOUT_MS,

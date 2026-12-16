@@ -145,7 +145,10 @@ export const Composer = memo(function Composer({
       const text = (event as CustomEvent<{ text?: unknown }>).detail?.text;
       if (disabled || typeof text !== "string" || !text.trim() || text.length > 96_000) return;
       const current = compositionRef.current.text;
-      commitComposition({ text: current ? `${current}\n\n${text}` : text, bindings: compositionRef.current.bindings });
+      commitComposition({
+        text: current ? `${current}\n\n${text}` : text,
+        bindings: compositionRef.current.bindings,
+      });
       onDraftEdited?.();
     };
     window.addEventListener(INLINE_VISUAL_REFERENCE_EVENT, reference);
@@ -913,9 +916,7 @@ export const Composer = memo(function Composer({
               disabled={disabled}
               placeholder={
                 showComposerPlaceholder
-                  ? targetLabel ?? (activeName
-                    ? t`Message ${activeName}`
-                    : t`Message…`)
+                  ? (targetLabel ?? (activeName ? t`Message ${activeName}` : t`Message…`))
                   : undefined
               }
               aria-label={targetLabel ?? (activeName ? t`Message ${activeName}` : t`Message`)}

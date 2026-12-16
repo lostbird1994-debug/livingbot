@@ -1,3 +1,5 @@
 # LivingBot
 
-See [the project overview](README.md), [development guide](docs/development.md), and [project history](docs/project-history.md).
+このフォークの説明は中国語です。[README.md](README.md) を見てください。
+
+開発手順は [docs/development.md](docs/development.md)、来歴は [docs/project-history.md](docs/project-history.md) です。
