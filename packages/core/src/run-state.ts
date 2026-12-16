@@ -1,4 +1,7 @@
 import type { RunStatus } from "@livingbot/contracts";
+import { TERMINAL_RUN_STATUSES } from "@livingbot/contracts";
+
+export { TERMINAL_RUN_STATUSES };
 
 /** Runs the bot is working on, which the chat shows as working. */
 export const WORKING_RUN_STATUSES = [
@@ -19,7 +22,7 @@ export const ACTIVE_RUN_STATUSES = [
 export const QUEUE_HOLDING_RUN_STATUSES = ACTIVE_RUN_STATUSES.filter(
   (status) => status !== "waiting_input",
 );
-const TERMINAL: RunStatus[] = ["completed", "failed", "cancelled"];
+const TERMINAL: readonly RunStatus[] = TERMINAL_RUN_STATUSES;
 /**
  * These turns carry their own prompt and must not take a user message as steering.
  * Routine and webhook runs are not the conversation, and neither is a wake from another bot:

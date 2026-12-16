@@ -1,11 +1,15 @@
-import { mkdtemp, mkdir, realpath, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { moveNativePathToTrash } from "./desktop-workspace-cleanup.js";
 import { LocalAgentHomeStore, STALE_STAGING_MS } from "./home.js";
 
-vi.mock("./desktop-workspace-cleanup.js", () => ({ moveNativePathToTrash: vi.fn(async () => {}) }));
+vi.mock("./desktop-workspace-cleanup.js", () => ({
+  moveNativePathToTrash: vi.fn(async () => {}),
+  purgeExpiredAppTrash: vi.fn(async () => {}),
+  appTrashDirsToPurge: vi.fn(() => []),
+}));
 
 it("sends stale startup staging to recoverable cleanup and retains fresh staging", async () => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "kernel-home-trash-test-")));
@@ -23,9 +27,11 @@ it("sends stale startup staging to recoverable cleanup and retains fresh staging
   expect(cleanup).toHaveBeenCalledWith(stale);
   expect(cleanup).not.toHaveBeenCalledWith(fresh);
   expect((await stat(path.join(stale, "retained.txt"))).isFile()).toBe(true);
-  cleanup.mockImplementation(async file => {
+  cleanup.mockImplementation(async (file) => {
     if (file === stale) throw Error("Trash is unavailable");
   });
-  await expect(new LocalAgentHomeStore(root).removeStaleStaging(now)).rejects.toThrow("Trash is unavailable");
+  await expect(new LocalAgentHomeStore(root).removeStaleStaging(now)).rejects.toThrow(
+    "Trash is unavailable",
+  );
   expect((await stat(path.join(stale, "retained.txt"))).isFile()).toBe(true);
 });

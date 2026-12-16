@@ -11,9 +11,12 @@ import type { PrismaClient } from "@livingbot/db";
 import { prioritizeConversation, RunHistoryWriteError } from "@livingbot/db";
 import { createLogger, createTestSink, installLogger } from "@livingbot/logging";
 import { describe, expect, it, vi } from "vitest";
-import { MESSAGING_PRESENTATION_INSTRUCTION, WIDGET_PRESENTATION_INSTRUCTION } from "./inline-visual-tools.js";
 import { builtinAgentTools } from "./builtin-tools.js";
 import { createRunExecutor as createExecutor } from "./executor.js";
+import {
+  MESSAGING_PRESENTATION_INSTRUCTION,
+  WIDGET_PRESENTATION_INSTRUCTION,
+} from "./inline-visual-tools.js";
 import { UnavailableModelForAuthError, validateConnectedModelChoice } from "./model-selection.js";
 import {
   filterImageReturningComputerTools,

@@ -849,11 +849,18 @@ export async function runNativeAgent(input: NativeInput, options: NativeOptions)
       // Persist BEFORE dispatch. A process crash or lost ACK must never launch another task.
       await persist();
       // Visibility is session scoped. Never enable reasoning globally for unrelated channels.
-      if (input.reasoningLevel)
-        await connection.request("sessions.patch", {
-          key: sessionKey,
-          reasoningLevel: input.reasoningLevel,
-        });
+      // A gateway without operator.admin, or an older engine without sessions.patch, must not
+      // fail the turn after it was already persisted. The setting only affects what is shown.
+      if (input.reasoningLevel) {
+        try {
+          await connection.request("sessions.patch", {
+            key: sessionKey,
+            reasoningLevel: input.reasoningLevel,
+          });
+        } catch {
+          input.onNotice?.({ type: "progress", text: "推理过程暂时无法显示，继续执行。" });
+        }
+      }
       // The attachment validator looks up provider and bare model separately.
       // Keep the qualified reference in our record, but split it on the wire.
       const separator = input.modelId?.indexOf("/") ?? -1;

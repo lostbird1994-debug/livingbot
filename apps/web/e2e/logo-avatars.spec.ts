@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
 import { BOT_AVATAR_COLORS } from "@livingbot/core";
+import { expect, test } from "@playwright/test";
 import { captureScreenshot } from "./helpers";
 
 test.use({ viewport: { width: 1260, height: 1000 } });
@@ -15,7 +15,9 @@ test("renders the real logo in every requested pose in both themes", async ({ pa
     for (const label of ["Idle", "Reading", "Writing", "Thinking", "Computer use"]) {
       await expect(cards.getByRole("img", { name: label, exact: true })).toBeVisible();
     }
-    await expect(page.locator('.livingbot-logo-avatar[data-artwork-fallback="true"]')).toHaveCount(0);
+    await expect(page.locator('.livingbot-logo-avatar[data-artwork-fallback="true"]')).toHaveCount(
+      0,
+    );
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
       false,
     );

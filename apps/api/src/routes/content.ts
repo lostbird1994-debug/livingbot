@@ -1,10 +1,10 @@
-import { ORPCError } from "@orpc/server";
 import type { UsageOperationKind } from "@livingbot/adapter-kit";
 import { resolveBotWorkspacePath } from "@livingbot/adapters";
 import type { ExportManifest } from "@livingbot/contracts";
 import { attachmentMaxBytes, resolveBotAvatarSet } from "@livingbot/contracts";
 import { AttachmentValidationError } from "@livingbot/core";
 import { IsolationError, parseComputerMode } from "@livingbot/db";
+import { ORPCError } from "@orpc/server";
 import {
   ArtifactListCursorError,
   createOwnedArtifact,
@@ -15,12 +15,12 @@ import {
   listArtifactVersions,
   listSpaceArtifacts,
 } from "../artifacts.js";
+import { conversationUsage } from "../conversation-usage.js";
 import { requireIdentityConfirmation } from "../identity-confirmation.js";
 import { localArtifactInfo, openLocalArtifactFile } from "../local-artifact-file.js";
 import { listSpaceRuns } from "../runs.js";
 import { querySpaceSearch } from "../search.js";
 import { loadAllMessages } from "../thread-message-pages.js";
-import { conversationUsage } from "../conversation-usage.js";
 import { resolveThreadTarget } from "../thread-target.js";
 import type { RouterContext } from "./context.js";
 
@@ -30,11 +30,20 @@ export function contentRoutes(ctx: RouterContext) {
   const { deps, repos, favicons, groupRepos, authed } = ctx;
   return {
     artifacts: {
-      fileInfo: authed.artifacts.fileInfo.handler(async ({ context, input }) => localArtifactInfo({
-        prisma: deps.prisma, localHost: deps.env.sandboxProvider === "desktop",
-        resolveSourceDocument: deps.botWorkspace?.resolveSourceDocument
-          ? (botId, reference) => deps.botWorkspace!.resolveSourceDocument!(context.actor, botId, reference) : undefined,
-      }, context.actor, input.artifactId)),
+      fileInfo: authed.artifacts.fileInfo.handler(async ({ context, input }) =>
+        localArtifactInfo(
+          {
+            prisma: deps.prisma,
+            localHost: deps.env.sandboxProvider === "desktop",
+            resolveSourceDocument: deps.botWorkspace?.resolveSourceDocument
+              ? (botId, reference) =>
+                  deps.botWorkspace!.resolveSourceDocument!(context.actor, botId, reference)
+              : undefined,
+          },
+          context.actor,
+          input.artifactId,
+        ),
+      ),
       list: authed.artifacts.list.handler(async ({ context, input }) => {
         await repos.getBot(context.actor, input.botId);
         const rows = await deps.prisma.artifact.findMany({
@@ -122,7 +131,8 @@ export function contentRoutes(ctx: RouterContext) {
             artifacts: deps.artifacts,
             localHost: deps.env.sandboxProvider === "desktop",
             resolveSourceDocument: deps.botWorkspace?.resolveSourceDocument
-              ? (botId, reference) => deps.botWorkspace!.resolveSourceDocument!(context.actor, botId, reference)
+              ? (botId, reference) =>
+                  deps.botWorkspace!.resolveSourceDocument!(context.actor, botId, reference)
               : undefined,
           },
           context.actor,

@@ -15,6 +15,8 @@ x-logging: &logging
 x-app-environment: &app-environment
   # Runtime
   NODE_ENV: production
+  # Set by the desktop app so its local processes can use Trash. Empty here, so servers delete.
+  RAKAZO_DESKTOP_STACK_TOKEN:
   FFMPEG_PATH:
   RAKAZO_CONTEXT_STRATEGY:
   # The app's own login, subject to row-level security (docs/self-host-configuration.md#database-roles).

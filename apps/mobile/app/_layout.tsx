@@ -251,13 +251,13 @@ function ChatContentProviders({
         <LinkFaviconsContext.Provider value={linkFavicons}>
           <MermaidDiagramContext.Provider value={MermaidDiagram}>
             <InlineWidgetContext.Provider value={InlineWidget}>
-            <InlineVisualImageContext.Provider value={InlineVisualImage}>
-              <InlineVisualPickerContext.Provider value={MenuPicker}>
-                <CodeCopyButtonContext.Provider value={CodeCopyButton}>
-                  {children}
-                </CodeCopyButtonContext.Provider>
-              </InlineVisualPickerContext.Provider>
-            </InlineVisualImageContext.Provider>
+              <InlineVisualImageContext.Provider value={InlineVisualImage}>
+                <InlineVisualPickerContext.Provider value={MenuPicker}>
+                  <CodeCopyButtonContext.Provider value={CodeCopyButton}>
+                    {children}
+                  </CodeCopyButtonContext.Provider>
+                </InlineVisualPickerContext.Provider>
+              </InlineVisualImageContext.Provider>
             </InlineWidgetContext.Provider>
           </MermaidDiagramContext.Provider>
         </LinkFaviconsContext.Provider>
@@ -394,7 +394,10 @@ function LayoutContent() {
                       contentStyle: { backgroundColor: String(native.page) },
                     }}
                   >
-                    <Stack.Screen name="index" options={{ headerShown: false, title: "LivingBot" }} />
+                    <Stack.Screen
+                      name="index"
+                      options={{ headerShown: false, title: "LivingBot" }}
+                    />
                     <Stack.Screen
                       name="search"
                       options={{

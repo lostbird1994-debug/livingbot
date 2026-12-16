@@ -579,19 +579,23 @@ export function BotSettings({
   );
 
   const descriptionInput = (
-      <Textarea
-        id={`${ids}-description`}
-        aria-label={t`How other bots see it`}
-        value={description}
-        maxLength={BOT_DESCRIPTION_MAX_LENGTH}
-        onChange={(event) => setDescription(event.target.value)}
-        onBlur={() => void enqueueSave()}
-        placeholder={t`What this bot is for`}
-        rows={2}
-        className="min-h-16 resize-none field-sizing-content"
-      />
+    <Textarea
+      id={`${ids}-description`}
+      aria-label={t`How other bots see it`}
+      value={description}
+      maxLength={BOT_DESCRIPTION_MAX_LENGTH}
+      onChange={(event) => setDescription(event.target.value)}
+      onBlur={() => void enqueueSave()}
+      placeholder={t`What this bot is for`}
+      rows={2}
+      className="min-h-16 resize-none field-sizing-content"
+    />
   );
-  const descriptionField = <SettingsGroup label={t`How other bots see it`} plain>{descriptionInput}</SettingsGroup>;
+  const descriptionField = (
+    <SettingsGroup label={t`How other bots see it`} plain>
+      {descriptionInput}
+    </SettingsGroup>
+  );
 
   const modelSection = (
     <div ref={modelRef}>

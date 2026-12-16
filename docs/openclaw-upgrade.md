@@ -19,8 +19,10 @@ WorkBuddy 的做法是给它的 shell 工具一个必填的 `description` 参数
 ## 日常打补丁
 
 ```bash
-node scripts/patch-openclaw-exec-description.mjs
+pnpm openclaw:patch
 ```
+
+四个补丁脚本共用同一套运行时定位：`--runtime`、环境变量 `OPENCLAW_RUNTIME`、`openclaw` 可执行文件所在目录，然后才是已知安装目录（按版本号排序，不会把 10 排在 9 前面）。只打其中一个时仍可单独运行对应脚本。
 
 脚本是幂等的：已打过会直接跳过；改前把原文件备份到 `~/.openclaw/backups/exec-schema-<时间>.js`；找不到预期的代码锚点会报错退出，不做猜测。
 它改两个文件（都在 `.../OpenClaw-runtime-<版本>/lib/node_modules/openclaw/dist/`）：
@@ -32,8 +34,8 @@ node scripts/patch-openclaw-exec-description.mjs
 
 ## 升级后的检查清单
 
-1. **确认新运行时目录**：检查本机安装器生成的 OpenClaw 运行时目录。脚本默认在它支持的本机安装布局中选择运行时；其他安装方式需先确认路径。
-2. **打补丁**：`node scripts/patch-openclaw-exec-description.mjs`，确认输出 `Patched …` 或 `Already patched …`。
+1. **确认新运行时目录**：脚本按 `--runtime`、`OPENCLAW_RUNTIME`、`openclaw` 可执行文件、已知安装目录查找。其他安装方式用 `--runtime` 指到含 `dist/` 的 OpenClaw 包目录。
+2. **打补丁**：`pnpm openclaw:patch`，确认输出 `Patched …` 或 `Already patched …`。
 3. **验证字段真的必填**：
    ```bash
    cd <运行时目录>
@@ -50,6 +52,7 @@ node scripts/patch-openclaw-exec-description.mjs
    ```
    最后一条 bot 消息的 `steps[]` 里应出现 `"tool": "exec"`、`"action": "列出当前目录文件"` 这样的字段，以及 `durationMs`。
 7. **顺带确认飞书等其它渠道**正常（它们共用同一个运行时；模型会多填一个字段，UI 不使用它）。
+8. **后台命令停止**：`packages/adapters/src/openclaw-process-control.ts` 认的是 OpenClaw `2026.5.7` 和 `dist` 里的 `bash-tools.exec-runtime-*.js`、`supervisor-*.js`。升级后如果版本或文件名对不上，停止和轮询会失败并写明「后台命令停止不可用」。请改版本号和文件名，并运行 `openclaw-process-control` 测试。
 
 ## 回滚
 
@@ -74,7 +77,7 @@ node scripts/patch-openclaw-reasoning-stream.mjs
 node scripts/patch-openclaw-reasoning-compat.mjs
 ```
 
-脚本默认选择适配器实际解析到的 SDK 运行时；也可传 `--runtime <运行时绝对路径>`。
+脚本按 `--runtime`、`OPENCLAW_RUNTIME`、`openclaw` 可执行文件、已知安装目录的顺序找运行时。也可传 `--runtime <运行时绝对路径>`。
 修改前先检查锚点唯一性和 JavaScript 语法，并保存备份；写入或校验失败会还原。
 脚本不重启网关。应在共享网关的任务结束后统一加载更新。
 

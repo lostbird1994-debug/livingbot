@@ -20,6 +20,7 @@ concurrency:
 jobs:
   update:
     name: Update pi packages and verify
+    if: vars.MODEL_CATALOG_BUMP_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

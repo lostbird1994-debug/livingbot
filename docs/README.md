@@ -10,13 +10,19 @@
 
 ## 功能与运行
 
+- [OpenClaw 运行时升级备忘](openclaw-upgrade.md)
+- [聊天中的任务设置](settings-from-chat-tasks.md)
+
+## 继承参考（未核对）
+
+下面这些英文文档来自上游，仍可能写着上游镜像、托管账号或云服务。当前自托管方式以根目录 README 和 [开发指南](development.md) 为准，不要把它们当成已经核对过的 LivingBot 说明。
+
 - [自托管](self-host.md)
 - [模型](models.md)
 - [电脑与工作区](computer.md)
 - [记忆](memory.md)
 - [审批](approvals.md)
-- [聊天中的任务设置](settings-from-chat-tasks.md)
-- [OpenClaw 运行时升级备忘](openclaw-upgrade.md)
+- [入门](getting-started.md)
 
 ## 历史参考
 

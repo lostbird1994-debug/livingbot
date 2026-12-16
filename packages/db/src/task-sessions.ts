@@ -1,24 +1,25 @@
+import { isTerminal, TERMINAL_RUN_STATUSES } from "@livingbot/core";
 import type { PrismaClient } from "./client.js";
 import { UNRESOLVED_RUN_WAIT } from "./run-wait.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "./transaction-retry.js";
 
-/** Reserve only this Bot's two independent task slots, across workers and restarts. */
+/** How many independent task sessions one Bot may run at once. */
+export const TASK_SESSION_CONCURRENCY = 2;
+
+/** Reserve one of this Bot's independent task slots, across workers and restarts. */
 export async function claimTaskSessionSlot(prisma: PrismaClient, runId: string, botId: string) {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR UPDATE`;
     const current = await tx.run.findUniqueOrThrow({ where: { id: runId } });
     if (current.botId !== botId) return false;
-    if (["completed", "failed", "cancelled"].includes(current.status)) return false;
+    if (isTerminal(current.status)) return false;
     if (current.taskSlotHeld) return true;
     const held = await tx.run.count({
       where: {
         botId,
         taskSlotHeld: true,
         id: { not: runId },
-        OR: [
-          { status: { notIn: ["completed", "failed", "cancelled"] } },
-          ...UNRESOLVED_RUN_WAIT.OR,
-        ],
+        OR: [{ status: { notIn: [...TERMINAL_RUN_STATUSES] } }, ...UNRESOLVED_RUN_WAIT.OR],
       },
     });
     if (held >= 2) {

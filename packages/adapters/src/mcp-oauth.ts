@@ -1,5 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import type { SecretStore } from "@livingbot/adapter-kit";
+import { SecretStoreUnavailableError } from "@livingbot/adapter-kit";
+import {
+  isLocalhostOrLoopbackIp,
+  MCP_OAUTH_CLIENT_REQUIRED,
+  mcpOAuthEnvReferences,
+  PRODUCT_NAME,
+  parseMcpOAuthAuthorizationParams,
+} from "@livingbot/contracts";
+import { readBoundedResponseBytes } from "@livingbot/core";
+import type { Prisma, PrismaClient } from "@livingbot/db";
+import { availableInSpace, itemSecretIn, runAsSystem } from "@livingbot/db";
+import { getLogger } from "@livingbot/logging";
 import type {
   OAuthClientProvider,
   OAuthDiscoveryState,
@@ -18,19 +31,6 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { SecretStore } from "@livingbot/adapter-kit";
-import { SecretStoreUnavailableError } from "@livingbot/adapter-kit";
-import {
-  isLocalhostOrLoopbackIp,
-  MCP_OAUTH_CLIENT_REQUIRED,
-  mcpOAuthEnvReferences,
-  parseMcpOAuthAuthorizationParams,
-  PRODUCT_NAME,
-} from "@livingbot/contracts";
-import { readBoundedResponseBytes } from "@livingbot/core";
-import type { Prisma, PrismaClient } from "@livingbot/db";
-import { availableInSpace, itemSecretIn, runAsSystem } from "@livingbot/db";
-import { getLogger } from "@livingbot/logging";
 import { sanitizeConnectorError } from "./connector-safety.js";
 import { MCP_DYNAMIC_REGISTRATION_UNSUPPORTED, needsMcpOAuthClient } from "./mcp-server-health.js";
 import { secureFetch, validateUrl, withEndpointOriginFallback } from "./mcp-transport.js";

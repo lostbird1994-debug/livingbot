@@ -38,8 +38,6 @@ verify-report
 .astro
 .deploy.lock
 .last-deployed-revision
-design/
-PRODUCT_PLAN.md
 
 # Lingui compiled catalogs — Vite plugin compiles .po at build time
 apps/web/src/locales/**/*.mjs
@@ -51,9 +49,8 @@ playwright-report-www
 apps/web/public/wuying/WuyingWebSDK.js
 apps/web/public/wuying/sdk/
 
-# Local: alternate build output used for the file-protocol experiment; never source.
-apps/*/dist-local-file-candidate/
+# Alternate server build output (scripts/build-server.mjs --outdir ...); never source.
+apps/*/dist-native-candidate/
 
 # Personal plans, review evidence and isolated validation builds
 local/
-apps/*/dist-branding-check/

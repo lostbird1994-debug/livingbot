@@ -214,7 +214,9 @@ export async function* runLocalAgent(
           gatewayOrigin: url.origin,
           connectionId: request.model.connectionId,
           message,
-          instructions: [request.instructions, collaboration?.instructions].filter(Boolean).join("\n\n"),
+          instructions: [request.instructions, collaboration?.instructions]
+            .filter(Boolean)
+            .join("\n\n"),
           collaboration,
           signal,
           answeredApproval: request.answeredApproval,

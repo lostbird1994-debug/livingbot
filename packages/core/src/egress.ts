@@ -92,7 +92,8 @@ export function sitesInText(text: string): Set<string> {
     const lastDot = match.lastIndexOf(".");
     const suffix = match.slice(lastDot + 1).toLowerCase();
     const label = match.slice(0, lastDot);
-    if (FILE_LIKE_SUFFIXES.has(suffix) && /[^\x00-\x7F]/.test(label)) continue;
+    if (FILE_LIKE_SUFFIXES.has(suffix) && [...label].some((char) => char.charCodeAt(0) > 0x7f))
+      continue;
     // Internationalized names are compared in the ASCII form a fetched URL's host takes.
     const hostname = httpUrl(`http://${match}`)?.hostname;
     if (!hostname) continue;

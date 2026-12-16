@@ -3,16 +3,24 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rename,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { removeOwnedWorkspaceChildren } from "./desktop-workspace-cleanup.js";
+import {
+  APP_TRASH_RETENTION_MS,
+  purgeExpiredAppTrash,
+  readTrashRecovery,
+  removeOwnedWorkspaceChildren,
+  usesMacOSDesktopTrash,
+} from "./desktop-workspace-cleanup.js";
 
 const signal = new AbortController().signal;
 describe("native workspace directory cleanup", () => {
@@ -36,7 +44,7 @@ describe("native workspace directory cleanup", () => {
     await symlink(outside, parent, process.platform === "win32" ? "junction" : "dir");
     await expect(
       removeOwnedWorkspaceChildren(parent, ["deleted-bot"], identity, signal),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/directory changed/);
     expect(await readFile(marker, "utf8")).toBe("keep");
   });
 
@@ -77,5 +85,67 @@ describe("native workspace directory cleanup", () => {
       signal,
     );
     await expect(lstat(path.join(parent, "deleted-bot"))).rejects.toThrow();
+  });
+
+  it("keeps a same-volume copy when desktop trash is requested and still ignores links", async () => {
+    const parent = path.join(root, "bots");
+    const outside = path.join(root, "outside");
+    await mkdir(path.join(parent, "deleted-bot"), { recursive: true });
+    await mkdir(outside);
+    await writeFile(path.join(parent, "deleted-bot", "note.txt"), "recover");
+    await writeFile(path.join(outside, "keep.txt"), "keep");
+    await symlink(
+      outside,
+      path.join(parent, "deleted-bot", "linked"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    await removeOwnedWorkspaceChildren(
+      parent,
+      ["deleted-bot"],
+      await lstat(parent, { bigint: true }),
+      signal,
+      { trash: true, userTrash: false },
+    );
+    await expect(lstat(path.join(parent, "deleted-bot"))).rejects.toThrow();
+    expect(await readFile(path.join(outside, "keep.txt"), "utf8")).toBe("keep");
+    const trash = path.join(root, ".livingbot-trash");
+    const moved = (await readdir(trash)).find((name) => name.endsWith("-deleted-bot"));
+    expect(moved).toBeTruthy();
+    expect(await readFile(path.join(trash, moved!, "note.txt"), "utf8")).toBe("recover");
+    const ledger = await readTrashRecovery(trash);
+    expect(ledger.some((row) => row.destination.endsWith(moved!))).toBe(true);
+  });
+
+  it("purges expired app trash and still reads the old rakazo-native ledger", async () => {
+    const current = path.join(root, "livingbot-native");
+    const legacy = path.join(root, "rakazo-native");
+    await mkdir(current);
+    await mkdir(legacy);
+    await writeFile(path.join(current, "old-item"), "old");
+    await writeFile(path.join(current, "fresh-item"), "fresh");
+    const old = new Date(Date.now() - APP_TRASH_RETENTION_MS - 1000);
+    await utimes(path.join(current, "old-item"), old, old);
+    await writeFile(
+      path.join(legacy, "recovery.jsonl"),
+      `${JSON.stringify({ original: "/tmp/a", destination: path.join(legacy, "missing"), time: old.toISOString() })}\n`,
+    );
+    await purgeExpiredAppTrash([current]);
+    await expect(lstat(path.join(current, "old-item"))).rejects.toThrow();
+    expect(await readFile(path.join(current, "fresh-item"), "utf8")).toBe("fresh");
+    const legacyRows = await readTrashRecovery(current);
+    expect(legacyRows).toEqual([
+      {
+        original: "/tmp/a",
+        destination: path.join(legacy, "missing"),
+        time: old.toISOString(),
+      },
+    ]);
+  });
+
+  it("does not treat a server process as macOS desktop trash", () => {
+    expect(usesMacOSDesktopTrash({}, {}, "linux")).toBe(false);
+    expect(usesMacOSDesktopTrash({}, { electron: "1" }, "darwin")).toBe(true);
+    expect(usesMacOSDesktopTrash({ RAKAZO_DESKTOP_STACK_TOKEN: "token" }, {}, "darwin")).toBe(true);
+    expect(usesMacOSDesktopTrash({}, {}, "darwin")).toBe(false);
   });
 });

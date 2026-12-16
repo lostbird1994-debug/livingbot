@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Bundle a server entrypoint into plain JavaScript so production boots skip compiling
-// TypeScript. Usage: build-server.mjs src/index.ts [src/cli/other.ts ...] -> dist/*.js
+// TypeScript. Usage: build-server.mjs [--outdir dir] src/index.ts [src/cli/other.ts ...] -> dist/*.js
 //
 // Workspace packages ship TypeScript source, so they are bundled in. Everything from
 // node_modules stays external, but a bare specifier only resolves from the package that
@@ -11,10 +11,21 @@ import path from "node:path";
 import { build } from "esbuild";
 
 const builtins = new Set(builtinModules);
-const entries = process.argv.slice(2);
+const args = process.argv.slice(2);
+let outdir = "dist";
+const entries = [];
+for (let index = 0; index < args.length; index += 1) {
+  if (args[index] === "--outdir") {
+    outdir = args[index + 1];
+    if (!outdir) throw new Error("build-server.mjs --outdir needs a directory");
+    index += 1;
+    continue;
+  }
+  entries.push(args[index]);
+}
 
 for (const entry of entries) {
-  const outfile = path.resolve("dist", path.relative("src", entry).replace(/\.ts$/, ".js"));
+  const outfile = path.resolve(outdir, path.relative("src", entry).replace(/\.ts$/, ".js"));
   await build({
     entryPoints: [entry],
     outfile,

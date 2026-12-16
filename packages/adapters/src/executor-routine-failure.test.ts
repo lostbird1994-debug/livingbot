@@ -1,5 +1,9 @@
 import type { NotificationMessage } from "@livingbot/adapter-kit";
-import { ModelAccountError, SandboxRateLimitError, TransientModelError } from "@livingbot/adapter-kit";
+import {
+  ModelAccountError,
+  SandboxRateLimitError,
+  TransientModelError,
+} from "@livingbot/adapter-kit";
 import type * as DbModule from "@livingbot/db";
 import { countUnreadInboxChats, prioritizeConversation } from "@livingbot/db";
 import { createLogger, createTestSink, installLogger } from "@livingbot/logging";

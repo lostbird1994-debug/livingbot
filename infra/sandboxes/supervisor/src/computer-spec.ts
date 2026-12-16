@@ -18,7 +18,7 @@ export function resolveComputerImage(
   tag = process.env.RAKAZO_COMPUTER_IMAGE_TAG,
 ): string {
   const name = image?.trim();
-  if (!name) return "rakazo/computer:local";
+  if (!name) return "livingbot/computer:local";
   const wantedTag = tag?.trim();
   const lastSegment = name.slice(name.lastIndexOf("/") + 1);
   if (!wantedTag || name.includes("@") || lastSegment.includes(":")) return name;
@@ -52,7 +52,7 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
  * Docker's rule for a name that carries its registry: the first path component has a "." or
  * ":", is "localhost", or has an uppercase letter. The supervisor pulls only such names, never an
  * unqualified one that Docker would look up on Docker Hub, where anyone could register
- * rakazo/computer.
+ * livingbot/computer.
  */
 export function isRegistryQualifiedImage(image: string): boolean {
   const slash = image.indexOf("/");

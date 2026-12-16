@@ -1,12 +1,12 @@
 /** @jsxRuntime automatic */
 import type { TransactionalEmail } from "@livingbot/adapter-kit";
-import { ANDROID_APK_URL, IOS_APP_STORE_URL } from "@livingbot/contracts";
+import { ANDROID_APK_URL, CLIENT_DOWNLOAD_URL } from "@livingbot/contracts";
 import { displayName } from "@livingbot/core";
 import { Link, Text } from "react-email";
 import { linkStyle, message } from "./email.js";
 
 const APPS = [
-  ["iPhone", IOS_APP_STORE_URL],
+  ["iPhone", CLIENT_DOWNLOAD_URL],
   ["Android", ANDROID_APK_URL],
   ["Mac", "https://rakazo.com/api/download?platform=mac"],
   ["Windows", "https://rakazo.com/api/download?platform=windows"],

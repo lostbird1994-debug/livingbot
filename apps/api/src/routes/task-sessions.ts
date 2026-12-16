@@ -1,7 +1,7 @@
 import { runContinueJob } from "@livingbot/adapter-kit";
 import { validateBotModelChange } from "@livingbot/adapters";
 import type { Actor, TaskSession } from "@livingbot/contracts";
-import { isTerminal, MODEL_REQUIRED_SEND_ERROR } from "@livingbot/core";
+import { isTerminal, MODEL_REQUIRED_SEND_ERROR, TERMINAL_RUN_STATUSES } from "@livingbot/core";
 import type { BotTaskSession } from "@livingbot/db";
 import {
   appendEventInTransaction,
@@ -9,8 +9,10 @@ import {
   createThreadMessageInTransaction,
   effectiveWaitReason,
   IsolationError,
+  listActiveTaskWorkByThreads,
   listTaskWork,
   primaryActiveRun,
+  TASK_SESSION_CONCURRENCY,
   TASK_WORK_ACTIVE,
   TASK_WORK_KIND,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -41,50 +43,67 @@ function mostUrgent(current: string | undefined, next: string): string {
 
 export function taskSessionsRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
-  async function dto(row: BotTaskSession): Promise<TaskSession> {
-    const [latest, thread, active, work] = await Promise.all([
-      deps.prisma.run.findFirst({
-        where: { threadId: row.threadId, botId: row.botId },
+  async function present(rows: BotTaskSession[]): Promise<TaskSession[]> {
+    if (rows.length === 0) return [];
+    const botId = rows[0]!.botId;
+    const threadIds = rows.map((row) => row.threadId);
+    const [runs, threads, workByThread] = await Promise.all([
+      deps.prisma.run.findMany({
+        where: { botId, threadId: { in: threadIds } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       }),
-      deps.prisma.thread.findUniqueOrThrow({
-        where: { id: row.threadId },
-        select: { unread: true },
+      deps.prisma.thread.findMany({
+        where: { id: { in: threadIds } },
+        select: { id: true, unread: true },
       }),
-      deps.prisma.run.findMany({
-        where: {
-          threadId: row.threadId,
-          botId: row.botId,
-          status: { notIn: ["completed", "failed", "cancelled"] },
-        },
-        orderBy: { createdAt: "desc" },
+      listActiveTaskWorkByThreads(deps.prisma, {
+        spaceId: rows[0]!.spaceId,
+        userId: rows[0]!.userId,
+        botId,
+        threadIds,
       }),
-      listTaskWork(deps.prisma, row, { activeOnly: true }),
     ]);
-    const live = primaryActiveRun(active);
-    return {
-      id: row.id,
-      botId: row.botId,
-      threadId: row.threadId,
-      mainThreadId: row.mainThreadId,
-      title: row.title,
-      modelProvider: row.modelProvider,
-      modelId: row.modelId,
-      thinkingLevel: row.thinkingLevel,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-      archivedAt: row.archivedAt?.toISOString() ?? null,
-      unread: thread.unread,
-      latestRunId: latest?.id ?? null,
-      status: live?.status ?? (work.length ? "running" : (latest?.status ?? "idle")),
-      resourceWaitReason:
-        live?.resourceWaitReason ??
-        (work.some((item) => item.state === "unconfirmed")
-          ? "unconfirmed"
-          : work.length
-            ? null
-            : effectiveWaitReason(latest?.status ?? "", latest?.resourceWaitReason)),
-    };
+    const byThread = new Map<string, typeof runs>();
+    for (const run of runs) {
+      const list = byThread.get(run.threadId) ?? [];
+      list.push(run);
+      byThread.set(run.threadId, list);
+    }
+    return rows.map((row) => {
+      const threadRuns = byThread.get(row.threadId) ?? [];
+      const latest = threadRuns[0];
+      const active = threadRuns.filter((run) => !isTerminal(run.status));
+      const work = workByThread.get(row.threadId) ?? [];
+      const live = primaryActiveRun(active);
+      const thread = threads.find((item) => item.id === row.threadId);
+      if (!thread) throw new Error("Task session thread is missing");
+      return {
+        id: row.id,
+        botId: row.botId,
+        threadId: row.threadId,
+        mainThreadId: row.mainThreadId,
+        title: row.title,
+        modelProvider: row.modelProvider,
+        modelId: row.modelId,
+        thinkingLevel: row.thinkingLevel,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+        archivedAt: row.archivedAt?.toISOString() ?? null,
+        unread: thread.unread,
+        latestRunId: latest?.id ?? null,
+        status: live?.status ?? (work.length ? "running" : (latest?.status ?? "idle")),
+        resourceWaitReason:
+          live?.resourceWaitReason ??
+          (work.some((item) => item.state === "unconfirmed")
+            ? "unconfirmed"
+            : work.length
+              ? null
+              : effectiveWaitReason(latest?.status ?? "", latest?.resourceWaitReason)),
+      };
+    });
+  }
+  async function dto(row: BotTaskSession): Promise<TaskSession> {
+    return (await present([row]))[0]!;
   }
   async function owned(actor: Actor, input: { botId: string; taskSessionId: string }) {
     await resolveThreadTarget(deps.prisma, actor, input, { includeArchived: true });
@@ -108,7 +127,7 @@ export function taskSessionsRoutes(ctx: RouterContext) {
           userId: actor.userId,
           thread: threadScope,
           OR: [
-            { status: { notIn: ["completed", "failed", "cancelled"] } },
+            { status: { notIn: [...TERMINAL_RUN_STATUSES] } },
             // Work a finished turn handed to the host keeps the run listed after its turn.
             { resourceWaitReason: "background_work" },
             ...UNRESOLVED_RUN_WAIT.OR,
@@ -212,19 +231,42 @@ export function taskSessionsRoutes(ctx: RouterContext) {
       }),
       capabilities: authed.taskSessions.capabilities.handler(async () => ({
         enabled: (await deps.independentTasksAvailable?.()) ?? false,
-        concurrency: 2,
+        concurrency: TASK_SESSION_CONCURRENCY,
       })),
       list: authed.taskSessions.list.handler(async ({ context, input }) => {
         await resolveThreadTarget(deps.prisma, context.actor, input, { includeArchived: true });
+        const actor = context.actor;
+        const where = {
+          botId: input.botId,
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          ...(input.includeArchived ? {} : { archivedAt: null }),
+        };
+        const cursor = input.cursor
+          ? await deps.prisma.botTaskSession.findFirst({
+              where: { ...where, id: input.cursor },
+              select: { updatedAt: true, id: true },
+            })
+          : null;
+        if (input.cursor && !cursor) return [];
         const rows = await deps.prisma.botTaskSession.findMany({
-          where: {
-            botId: input.botId,
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-          },
+          where: cursor
+            ? {
+                AND: [
+                  where,
+                  {
+                    OR: [
+                      { updatedAt: { lt: cursor.updatedAt } },
+                      { updatedAt: cursor.updatedAt, id: { lt: cursor.id } },
+                    ],
+                  },
+                ],
+              }
+            : where,
           orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+          ...(input.limit ? { take: input.limit } : {}),
         });
-        return Promise.all(rows.map(dto));
+        return present(rows);
       }),
       start: authed.taskSessions.start.handler(async ({ context, input }) => {
         if (!(await deps.independentTasksAvailable?.()))
@@ -430,7 +472,7 @@ export function taskSessionsRoutes(ctx: RouterContext) {
         const active = await deps.prisma.run.count({
           where: {
             threadId: row.threadId,
-            status: { notIn: ["completed", "cancelled", "failed"] },
+            status: { notIn: [...TERMINAL_RUN_STATUSES] },
           },
         });
         const work = await listTaskWork(deps.prisma, row, { activeOnly: true });

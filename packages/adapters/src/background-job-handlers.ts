@@ -11,6 +11,8 @@ import type {
   SecretStore,
 } from "@livingbot/adapter-kit";
 import {
+  HISTORY_COMPACT_RETRY_DELAYS_MS,
+  historyCompactJob,
   messagingDeliverJob,
   SandboxRateLimitError,
   SandboxUnavailableError,
@@ -27,7 +29,6 @@ import { rateLimitEnds, scheduleComputerSleep, sleepComputerIfIdle } from "./com
 import { performComputerUpdate } from "./computer-update.js";
 import type { createRunExecutor } from "./executor.js";
 import type { ExpoPushProvider } from "./expo-push.js";
-import { HISTORY_COMPACT_RETRY_DELAYS_MS, historyCompactJob } from "@livingbot/adapter-kit";
 import { COMPACTION_BATCH_SIZE, compactHistory } from "./history-compaction.js";
 import type { MemoryProviderResolver } from "./memory-provider-factory.js";
 import { deliverMessagingOutbound, mirrorMessagingOutbound } from "./messaging-delivery.js";
@@ -252,12 +253,14 @@ export function createBackgroundJobHandlers(deps: {
             "history.compact.attempt": attempt + 1,
             "history.compact.retry_in_ms": delay,
           });
-          await deps.jobs.enqueue({
-            ...historyCompactJob(payload.threadId, attempt + 1),
-            availableAt: new Date(Date.now() + delay),
-          }).catch((enqueueError) => {
-            getLogger().error("history.compact reschedule failed", enqueueError);
-          });
+          await deps.jobs
+            .enqueue({
+              ...historyCompactJob(payload.threadId, attempt + 1),
+              availableAt: new Date(Date.now() + delay),
+            })
+            .catch((enqueueError) => {
+              getLogger().error("history.compact reschedule failed", enqueueError);
+            });
           return;
         }
         // The ladder is spent: assume a broken summarizer and wait for new material instead,
@@ -269,7 +272,9 @@ export function createBackgroundJobHandlers(deps: {
           await deps.prisma.thread
             .updateMany({
               where: { id: payload.threadId },
-              data: { historyCompactionRetryAfterSeq: thread.nextMessageSeq + COMPACTION_BATCH_SIZE },
+              data: {
+                historyCompactionRetryAfterSeq: thread.nextMessageSeq + COMPACTION_BATCH_SIZE,
+              },
             })
             .catch(() => undefined);
         getLogger().error("history.compact failed permanently", error, {

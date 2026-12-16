@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import type { McpServer } from "@livingbot/contracts";
+import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, openIntegrationsAdd, rpc, signup } from "./helpers";
 
 const server: McpServer = {

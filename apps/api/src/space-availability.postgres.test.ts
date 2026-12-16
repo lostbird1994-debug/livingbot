@@ -66,7 +66,12 @@ describe.skipIf(!enabled).sequential("items available across a user's spaces (Po
       });
       for (const userId of [owner, teammate]) {
         await prisma.user.create({
-          data: { id: userId, name: userId, email: `${userId}@livingbot.test`, emailVerified: false },
+          data: {
+            id: userId,
+            name: userId,
+            email: `${userId}@livingbot.test`,
+            emailVerified: false,
+          },
         });
         await prisma.member.create({
           data: { id: `${userId}-m`, organizationId, userId, role: "owner", createdAt: new Date() },

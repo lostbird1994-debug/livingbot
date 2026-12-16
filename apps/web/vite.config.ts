@@ -13,10 +13,10 @@ import { buildIdAt } from "@livingbot/contracts/client-build";
 import {
   appContentSecurityPolicy,
   CSP_REPORTING_ENDPOINTS,
-  WIDGET_VIEWER_PATH,
   contentSecurityPolicyFor,
   parseContentSecuritySources,
   parseCrispWebsiteId,
+  WIDGET_VIEWER_PATH,
 } from "@livingbot/contracts/content-security-policy";
 import {
   safeScreenProxyResponseHeaders,
@@ -529,7 +529,13 @@ export default defineConfig(({ command, mode }) => {
             res.end(widgetShellDocument());
           });
         },
-        generateBundle() { this.emitFile({ type: "asset", fileName: WIDGET_VIEWER_PATH.slice(1), source: widgetShellDocument() }); },
+        generateBundle() {
+          this.emitFile({
+            type: "asset",
+            fileName: WIDGET_VIEWER_PATH.slice(1),
+            source: widgetShellDocument(),
+          });
+        },
       },
       {
         // The API reads this to name the deployed build, and a tab fetches it to confirm the

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AdapterContext, ComputerRef } from "@livingbot/adapter-kit";
 import { runContinueJob } from "@livingbot/adapter-kit";
-import { containsSecret, redactSecrets } from "@livingbot/core";
+import { containsSecret, isTerminal, redactSecrets } from "@livingbot/core";
 import type { TaskWork, TaskWorkDefinition, TaskWorkScope, TaskWorkState } from "@livingbot/db";
 import {
   listTaskWork,
@@ -217,7 +217,7 @@ export function createTaskWorkService(
           threadId: scope.threadId,
         },
       });
-      if (!["completed", "failed", "cancelled"].includes(origin.status)) return null;
+      if (!isTerminal(origin.status)) return null;
       // User cancellation must not wake a new agent that starts doing the task again.
       const cancelled = current.receipt.stopRequested || origin.status === "cancelled";
       const runId = cancelled ? "stopped" : randomUUID();

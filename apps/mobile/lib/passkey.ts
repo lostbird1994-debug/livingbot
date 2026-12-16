@@ -1,5 +1,9 @@
 import type { AuthCapabilities } from "@livingbot/contracts";
-import { hostMatchesPasskeyRpId, passkeyOfferDismissedKey, shouldOfferPasskey } from "@livingbot/core";
+import {
+  hostMatchesPasskeyRpId,
+  passkeyOfferDismissedKey,
+  shouldOfferPasskey,
+} from "@livingbot/core";
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import { Alert, Platform } from "react-native";

@@ -105,9 +105,7 @@ function clamp(value: number, min: number, max: number, fallback: number): numbe
 export function normalizeChatBackgroundSettings(
   raw: Partial<ChatBackgroundSettings> | null | undefined,
 ): ChatBackgroundSettings {
-  const limit = (
-    key: keyof typeof CHAT_BACKGROUND_LIMITS,
-  ): number => {
+  const limit = (key: keyof typeof CHAT_BACKGROUND_LIMITS): number => {
     const range = CHAT_BACKGROUND_LIMITS[key];
     return clamp(Number(raw?.[key]), range.min, range.max, DEFAULT_CHAT_BACKGROUND_SETTINGS[key]);
   };
@@ -178,7 +176,7 @@ function writeAllSettings(next: Record<string, ChatBackgroundSettings>) {
       // Quota or private mode: the in-memory cache still drives this session.
     }
   }
-  cache = { raw: storage ? raw : cache?.raw ?? null, value: next };
+  cache = { raw: storage ? raw : (cache?.raw ?? null), value: next };
 }
 
 export function getChatBackgroundSettings(botId: string): ChatBackgroundSettings {

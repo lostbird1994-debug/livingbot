@@ -22,15 +22,15 @@ export const BOT_COLORS = [
   "#D9508A",
 ] as const;
 
+export const TERMINAL_RUN_STATUSES = ["completed", "failed", "cancelled"] as const;
+
 export const RunStatus = z.enum([
   "queued",
   "leased",
   "running",
   "waiting_input",
   "waiting_takeover",
-  "completed",
-  "failed",
-  "cancelled",
+  ...TERMINAL_RUN_STATUSES,
 ]);
 export type RunStatus = z.infer<typeof RunStatus>;
 

@@ -6,10 +6,10 @@ It owns exactly one thing: the durable home in which each AI teammate's identity
 
 ## Persistent teammates, not disposable chats
 
-A bot is a continuing identity with one visible conversation and durable working state.
+A bot is a continuing identity with durable working state, and it can run several independent task sessions at once.
 A bot works in the background, returns with a result, and asks for help only when it needs information, judgment, authorization, or protected input.
 Useful work lands in the destination where it belongs instead of ending as an unsupported claim in chat.
-Changes that reduce bots to prompt presets or isolated one-off tasks work against the product.
+The current product focus is those separate task sessions and running them in parallel, without turning a bot into a prompt preset.
 
 ## Ownership includes choice
 

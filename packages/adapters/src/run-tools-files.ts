@@ -1,6 +1,6 @@
 import { ATTACHMENT_MAX_BYTES } from "@livingbot/contracts";
 import { inferAttachmentMimeType, isBackgroundRunTrigger } from "@livingbot/core";
-import { toComputerRef, resolveBotWorkspacePath } from "./computer-support.js";
+import { resolveBotWorkspacePath, toComputerRef } from "./computer-support.js";
 import { desktopProtectionGuardMessage } from "./desktop-command-guard.js";
 import { protectedActivateScriptWriteRefusal } from "./desktop-guard-words.js";
 import { generateMediaFromTool } from "./media-generation-tools.js";
@@ -17,9 +17,12 @@ function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
   return {
     botId: ctx.bot.id,
     computerMode: ctx.computer.mode,
-    computer: () => ctx.thread.taskBotId && ctx.computer.stored.kind === "desktop" && ctx.computer.stored.providerRef
-      ? Promise.resolve(toComputerRef(ctx.computer.stored))
-      : ctx.computer.get("tool", call.name),
+    computer: () =>
+      ctx.thread.taskBotId &&
+      ctx.computer.stored.kind === "desktop" &&
+      ctx.computer.stored.providerRef
+        ? Promise.resolve(toComputerRef(ctx.computer.stored))
+        : ctx.computer.get("tool", call.name),
     markDirty: () => ctx.computer.checkpoint.markDirty(),
     context: ctx.context,
     runSecrets: ctx.secrets,
@@ -163,15 +166,15 @@ export const fileTools: ToolHandlers = {
     let bytes: Uint8Array;
     try {
       bytes = deps.nativeWorkspaceFile
-        ? await deps.nativeWorkspaceFile(bot.id, filePath, deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES, context)
-        : await deps.sandbox.readFile(
-        await ctx.computer.get("tool", name),
-        storedPath,
-        context,
-        {
-          maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES,
-        },
-      );
+        ? await deps.nativeWorkspaceFile(
+            bot.id,
+            filePath,
+            deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES,
+            context,
+          )
+        : await deps.sandbox.readFile(await ctx.computer.get("tool", name), storedPath, context, {
+            maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES,
+          });
     } catch {
       return failAttach("file not found or unreadable");
     }

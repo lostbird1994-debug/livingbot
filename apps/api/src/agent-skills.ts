@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { BUILTIN_AGENT_SKILLS } from "@livingbot/adapters";
 import type { Actor, AgentSkill, AgentSkillSource } from "@livingbot/contracts";
 import type { SkillSource } from "@livingbot/core";
@@ -16,6 +15,7 @@ import {
   IsolationError,
   spaceAvailability,
 } from "@livingbot/db";
+import { ORPCError } from "@orpc/server";
 import { assertNameFreeWhereAvailable, userAddedAvailability } from "./availability.js";
 
 type AgentSkillRow = {

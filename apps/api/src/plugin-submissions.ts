@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { TransactionalEmail } from "@livingbot/adapter-kit";
 import { parsePluginSource, previewPluginInstall } from "@livingbot/adapters";
 import {
@@ -15,6 +14,7 @@ import type {
 import { PLUGIN_SUBMISSIONS_PATH, PluginSubmissionInputSchema } from "@livingbot/contracts";
 import { pluginCategory } from "@livingbot/core";
 import type { PluginSubmission as PluginSubmissionRow, PrismaClient } from "@livingbot/db";
+import { ORPCError } from "@orpc/server";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { readBoundedBody } from "./http-body.js";

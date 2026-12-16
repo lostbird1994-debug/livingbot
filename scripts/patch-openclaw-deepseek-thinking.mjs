@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
 /**
  * Lets a DeepSeek model think while it is calling tools on an OpenAI-compatible provider.
  *
@@ -17,28 +16,17 @@ import { spawnSync } from "node:child_process";
  * Usage: node scripts/patch-openclaw-deepseek-thinking.mjs
  */
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { patchThinkingTransport } from "./openclaw-reasoning-patches.mjs";
+import { resolveOpenClawRuntime, writeCheckedFile } from "./openclaw-runtime.mjs";
 
 const FILE = /^openai-transport-stream-.*\.js$/;
 const MARKER = 'compat.thinkingFormat === "deepseek") params.thinking';
 const ANCHOR =
   "\telse if (resolvedCompletionsReasoningEffort && model.reasoning && compat.supportsReasoningEffort && !omitGpt54MiniToolReasoningEffort) params.reasoning_effort = resolvedCompletionsReasoningEffort;\n";
 
-async function runtimeDir() {
-  const args = process.argv.slice(2);
-  if (args.length && (args.length !== 2 || args[0] !== "--runtime"))
-    throw new Error("Usage: script [--runtime /absolute/path/to/openclaw]");
-  const require = createRequire(new URL("../packages/adapters/package.json", import.meta.url));
-  return args.length
-    ? resolve(args[1])
-    : resolve(dirname(require.resolve("openclaw/plugin-sdk/gateway-runtime")), "../..");
-}
-
-const runtime = await runtimeDir();
+const runtime = resolveOpenClawRuntime();
 if (!runtime || !existsSync(runtime)) {
   console.error(`No OpenClaw runtime found${runtime ? ` at ${runtime}` : ""}.`);
   process.exit(1);
@@ -63,27 +51,7 @@ if (!source.includes(ANCHOR)) {
   process.exit(1);
 }
 const patched = patchThinkingTransport(source);
-const check = spawnSync(process.execPath, ["--input-type=module", "--check"], {
-  input: patched,
-  encoding: "utf8",
-});
-if (check.status !== 0)
-  throw new Error(check.stderr || "Syntax verification failed; nothing changed");
-
-const backup = join(
-  homedir(),
-  ".openclaw/backups",
-  `deepseek-thinking-${new Date().toISOString().replaceAll(/[:.]/g, "-")}.js`,
-);
-await mkdir(join(homedir(), ".openclaw/backups"), { recursive: true, mode: 0o700 });
-await copyFile(file, backup);
-try {
-  await writeFile(file, patched);
-  if ((await readFile(file, "utf8")) !== patched) throw new Error("Write verification failed");
-} catch (error) {
-  await copyFile(backup, file);
-  throw error;
-}
+const backup = await writeCheckedFile(file, patched, { backupPrefix: "deepseek-thinking" });
 
 console.log(`Patched ${file}
   backup: ${backup}

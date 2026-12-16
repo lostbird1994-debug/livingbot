@@ -92,7 +92,12 @@ test(
   "a running computer without a screen URL offers recovery",
   { tag: "@nightly" },
   async ({ page }, testInfo) => {
-    await signup(page, `screen-missing-${Date.now()}@livingbot.test`, "password12", "Screen Missing");
+    await signup(
+      page,
+      `screen-missing-${Date.now()}@livingbot.test`,
+      "password12",
+      "Screen Missing",
+    );
     await completeOnboarding(page);
     const botId = activeBotId(page);
     await rpc(page, "computer/boot", { botId });

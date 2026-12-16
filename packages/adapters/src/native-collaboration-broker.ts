@@ -18,15 +18,37 @@ export const NATIVE_COLLABORATION_TOOLS = [
   "rakazo_connected_tool",
 ] as const;
 const ENGINE_TOOL_NAMES = new Set([
-  "shell", "list_files", "read_file", "write_file", "web_search", "web_fetch", "search_memory",
+  "shell",
+  "list_files",
+  "read_file",
+  "write_file",
+  "web_search",
+  "web_fetch",
+  "search_memory",
 ]);
 export const NATIVE_ENGINE_TOOLS = [
-  "exec", "process", "read", "ls", "find", "grep", "write", "edit", "apply_patch",
-  "web_search", "web_fetch", "memory_search", "memory_get",
+  "exec",
+  "process",
+  "read",
+  "ls",
+  "find",
+  "grep",
+  "write",
+  "edit",
+  "apply_patch",
+  "web_search",
+  "web_fetch",
+  "memory_search",
+  "memory_get",
 ] as const;
 /** Product actions remain host-authorized; ordinary filesystem and shell tools are native. */
 export const NATIVE_KERNEL_HOST_TOOLS = [
-  ...BUILTIN_TOOL_NAMES.filter(name => !ENGINE_TOOL_NAMES.has(name)), "rakazo_shell", "rakazo_write_file", "rakazo_read_file", "rakazo_list_files", "rakazo_connected_tool",
+  ...BUILTIN_TOOL_NAMES.filter((name) => !ENGINE_TOOL_NAMES.has(name)),
+  "rakazo_shell",
+  "rakazo_write_file",
+  "rakazo_read_file",
+  "rakazo_list_files",
+  "rakazo_connected_tool",
 ];
 export const isNativeKernelExcludedTool = (name: string) => ENGINE_TOOL_NAMES.has(name);
 export const isNativeKernelHostTool = (name: string) =>
@@ -124,9 +146,10 @@ export class NativeCollaborationBroker {
       !/^rakazo-[a-f0-9]{64}$/.test(runId) ||
       !["collaboration", "kernel"].includes(toolMode as string) ||
       !Array.isArray(tools) ||
-      !Array.isArray(nativeTools) || nativeTools.some(name =>
-        !NATIVE_ENGINE_TOOLS.includes(name as never)) ||
-      (params.privateContextAllowed !== undefined && typeof params.privateContextAllowed !== "boolean") ||
+      !Array.isArray(nativeTools) ||
+      nativeTools.some((name) => !NATIVE_ENGINE_TOOLS.includes(name as never)) ||
+      (params.privateContextAllowed !== undefined &&
+        typeof params.privateContextAllowed !== "boolean") ||
       new Set(nativeTools).size !== nativeTools.length ||
       (toolMode !== "kernel" && nativeTools.length !== 0) ||
       tools.length > (toolMode === "kernel" ? 512 : NATIVE_COLLABORATION_TOOLS.length) ||
@@ -148,9 +171,14 @@ export class NativeCollaborationBroker {
       this.close({ sessionKey, runId: prior.runId });
       prior = undefined;
     }
-    if (prior && (prior.runId !== runId || prior.toolMode !== toolMode ||
-      digest(prior.tools) !== digest(tools) || digest(prior.nativeTools) !== digest(nativeTools) ||
-      prior.privateContextAllowed !== privateContextAllowed))
+    if (
+      prior &&
+      (prior.runId !== runId ||
+        prior.toolMode !== toolMode ||
+        digest(prior.tools) !== digest(tools) ||
+        digest(prior.nativeTools) !== digest(nativeTools) ||
+        prior.privateContextAllowed !== privateContextAllowed)
+    )
       throw new Error("An active collaboration grant cannot change identity or tools");
     const record: Registration = prior ?? {
       sessionKey,
@@ -179,42 +207,85 @@ export class NativeCollaborationBroker {
     }
   }
   kernelSession(sessionKey: string) {
-    try { return this.active(sessionKey).toolMode === "kernel"; }
-    catch { return false; }
+    try {
+      return this.active(sessionKey).toolMode === "kernel";
+    } catch {
+      return false;
+    }
   }
   privateContextAllowed(sessionKey: string) {
-    try { return this.active(sessionKey).privateContextAllowed; }
-    catch { return false; }
+    try {
+      return this.active(sessionKey).privateContextAllowed;
+    } catch {
+      return false;
+    }
   }
   observeResult(
-    event: { runId?: string; provider?: string; model?: string; lastAssistant?: unknown; usage?: unknown },
+    event: {
+      runId?: string;
+      provider?: string;
+      model?: string;
+      lastAssistant?: unknown;
+      usage?: unknown;
+    },
     context: { sessionKey?: string; runId?: string },
   ) {
     if (!context.sessionKey || !context.runId || event.runId !== context.runId) return;
     let record: RunReceipt;
-    try { record = this.receipt(context.sessionKey, context.runId); } catch { return; }
-    if (!object(event.lastAssistant) || event.lastAssistant.role !== "assistant" ||
-      !Array.isArray(event.lastAssistant.content) || typeof event.provider !== "string" ||
-      typeof event.model !== "string") return;
-    const text = event.lastAssistant.content.filter(part =>
-      object(part) && part.type === "text" && typeof part.text === "string")
-      .map(part => part.text).join("");
+    try {
+      record = this.receipt(context.sessionKey, context.runId);
+    } catch {
+      return;
+    }
+    if (
+      !object(event.lastAssistant) ||
+      event.lastAssistant.role !== "assistant" ||
+      !Array.isArray(event.lastAssistant.content) ||
+      typeof event.provider !== "string" ||
+      typeof event.model !== "string"
+    )
+      return;
+    const text = event.lastAssistant.content
+      .filter((part) => object(part) && part.type === "text" && typeof part.text === "string")
+      .map((part) => part.text)
+      .join("");
     if (!text || text.length > 1_000_000) return;
-    record.result = { text, provider: event.provider, model: event.model,
-      ...(object(event.usage) ? { usage: structuredClone(event.usage) } : {}) };
+    record.result = {
+      text,
+      provider: event.provider,
+      model: event.model,
+      ...(object(event.usage) ? { usage: structuredClone(event.usage) } : {}),
+    };
   }
   observeModelCall(event: NativeModelCallEnd, context: { sessionKey?: string; runId?: string }) {
-    if (!context.sessionKey || !context.runId || event.runId !== context.runId ||
-      typeof event.callId !== "string" || !event.callId || event.callId.length > 512 ||
-      typeof event.durationMs !== "number" || !Number.isFinite(event.durationMs) || event.durationMs < 0 ||
-      !["completed", "error"].includes(event.outcome ?? "")) return;
+    if (
+      !context.sessionKey ||
+      !context.runId ||
+      event.runId !== context.runId ||
+      typeof event.callId !== "string" ||
+      !event.callId ||
+      event.callId.length > 512 ||
+      typeof event.durationMs !== "number" ||
+      !Number.isFinite(event.durationMs) ||
+      event.durationMs < 0 ||
+      !["completed", "error"].includes(event.outcome ?? "")
+    )
+      return;
     let record: RunReceipt;
-    try { record = this.receipt(context.sessionKey, context.runId); } catch { return; }
+    try {
+      record = this.receipt(context.sessionKey, context.runId);
+    } catch {
+      return;
+    }
     const first = event.timeToFirstByteMs;
     record.modelCalls.set(event.callId, {
       durationMs: event.durationMs,
-      ...(typeof first === "number" && Number.isFinite(first) && first >= 0 && first <= event.durationMs
-        ? { generationDurationMs: event.durationMs - first } : {}),
+      ...(typeof first === "number" &&
+      Number.isFinite(first) &&
+      first >= 0 &&
+      first <= event.durationMs
+        ? { generationDurationMs: event.durationMs - first }
+        : {}),
     });
   }
   result(params: Record<string, unknown>) {
@@ -226,8 +297,14 @@ export class NativeCollaborationBroker {
       result.usage = {
         ...result.usage,
         modelDurationMs: calls.reduce((total, call) => total + call.durationMs, 0),
-        ...(calls.every(call => call.generationDurationMs !== undefined)
-          ? { generationDurationMs: calls.reduce((total, call) => total + call.generationDurationMs!, 0) } : {}),
+        ...(calls.every((call) => call.generationDurationMs !== undefined)
+          ? {
+              generationDurationMs: calls.reduce(
+                (total, call) => total + call.generationDurationMs!,
+                0,
+              ),
+            }
+          : {}),
       };
     }
     return { result };
@@ -238,13 +315,18 @@ export class NativeCollaborationBroker {
     try {
       const record = this.active(sessionKey);
       if (record.toolMode === "collaboration") return;
-      if (
-        (record.nativeTools.includes(name) || record.tools.some(tool => tool.name === name))) return;
-    } catch { /* Missing host grant is a denial, including after stop. */ }
+      if (record.nativeTools.includes(name) || record.tools.some((tool) => tool.name === name))
+        return;
+    } catch {
+      /* Missing host grant is a denial, including after stop. */
+    }
     try {
       const record = this.active(sessionKey);
-      (record.receipt.blockedTools ??= new Set()).add(name);
-    } catch { /* A missing grant remains denied. */ }
+      record.receipt.blockedTools ??= new Set();
+      record.receipt.blockedTools.add(name);
+    } catch {
+      /* A missing grant remains denied. */
+    }
     return { block: true as const, blockReason: "此工具未获得当前 Bot 任务的授权。" };
   }
 

@@ -1,4 +1,8 @@
-import type { DurableMemoryScope, SecretStore, SemanticMemoryProvider } from "@livingbot/adapter-kit";
+import type {
+  DurableMemoryScope,
+  SecretStore,
+  SemanticMemoryProvider,
+} from "@livingbot/adapter-kit";
 import type { PrismaClient } from "@livingbot/db";
 import { getLogger } from "@livingbot/logging";
 import {

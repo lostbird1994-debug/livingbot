@@ -1,6 +1,6 @@
+import { CONNECTION_LABEL_MAX_LENGTH } from "@livingbot/contracts";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { CONNECTION_LABEL_MAX_LENGTH } from "@livingbot/contracts";
 import {
   activeBotId,
   captureScreenshot,

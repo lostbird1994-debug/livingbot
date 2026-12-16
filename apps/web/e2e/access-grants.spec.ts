@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import type { AccessGrant } from "@livingbot/contracts";
+import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, makeAdmin, signup } from "./helpers";
 
 test("an admin grants free access to an email", async ({ page }, testInfo) => {

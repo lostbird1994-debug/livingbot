@@ -1,6 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
 import { hasActiveComputerControl } from "@livingbot/adapters";
-import { openScreenCapability, SCREEN_TARGET_ENDPOINT } from "@livingbot/core/node/screen-capability";
+import {
+  openScreenCapability,
+  SCREEN_TARGET_ENDPOINT,
+} from "@livingbot/core/node/screen-capability";
 import type { PrismaClient } from "@livingbot/db";
 import { runAsSystem } from "@livingbot/db";
 import type { Hono } from "hono";

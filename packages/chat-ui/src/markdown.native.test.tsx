@@ -4,7 +4,11 @@ import { InlineVisualSchema, inlineVisualMarkdown } from "@livingbot/contracts";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { InlineVisualImageContext, InlineVisualPickerContext, InlineWidgetContext } from "./inline-visual.native";
+import {
+  InlineVisualImageContext,
+  InlineVisualPickerContext,
+  InlineWidgetContext,
+} from "./inline-visual.native";
 
 const alert = vi.hoisted(() => vi.fn());
 
@@ -1968,13 +1972,33 @@ describe("native inline explanations", () => {
   });
 });
 
-
 it("routes raw widgets through the native isolated host with a readable fallback", () => {
-  const visual = InlineVisualSchema.parse({ version: 1, kind: "widget", title: "Native demo", description: "Demo", format: "html", code: "<button>Next</button>" });
+  const visual = InlineVisualSchema.parse({
+    version: 1,
+    kind: "widget",
+    title: "Native demo",
+    description: "Demo",
+    format: "html",
+    code: "<button>Next</button>",
+  });
   const source = inlineVisualMarkdown(visual);
-  const fallback = renderToStaticMarkup(<ChatMarkdown palette={darkTokens} colorScheme="dark">{source}</ChatMarkdown>);
+  const fallback = renderToStaticMarkup(
+    <ChatMarkdown palette={darkTokens} colorScheme="dark">
+      {source}
+    </ChatMarkdown>,
+  );
   expect(fallback).toContain("Next");
-  const rendered = renderToStaticMarkup(<InlineWidgetContext.Provider value={({ visual: value, streaming }) => <div data-native-widget={value.title} data-streaming={String(streaming)} /> }><ChatMarkdown palette={darkTokens} colorScheme="dark">{source}</ChatMarkdown></InlineWidgetContext.Provider>);
+  const rendered = renderToStaticMarkup(
+    <InlineWidgetContext.Provider
+      value={({ visual: value, streaming }) => (
+        <div data-native-widget={value.title} data-streaming={String(streaming)} />
+      )}
+    >
+      <ChatMarkdown palette={darkTokens} colorScheme="dark">
+        {source}
+      </ChatMarkdown>
+    </InlineWidgetContext.Provider>,
+  );
   expect(rendered).toContain('data-native-widget="Native demo"');
   expect(rendered).toContain('data-streaming="false"');
 });

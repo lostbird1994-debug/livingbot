@@ -3,7 +3,6 @@ import {
   chmod,
   mkdir,
   mkdtemp,
-  open,
   readFile,
   realpath,
   rename,
@@ -15,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentHomeStore } from "@livingbot/adapter-kit";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalAgentHomeStore, removeAgentHome } from "./home.js";
 
 const hooks = vi.hoisted(() => ({
@@ -537,18 +536,16 @@ describe("LocalAgentHomeStore with Go's read-only module cache", () => {
     expect((await stat(outside)).mode & 0o777).toBe(0o555);
   });
 
-  it("moves the read-only cache without changing directory permissions", async () => {
+  it("deletes a read-only module cache after moving it off the live path", async () => {
     const { root, store, home } = await fixture();
     await seedModuleCache(home, root);
-    const probe = await open(home, "r");
-    const chmodHandle = vi.spyOn(Object.getPrototypeOf(probe), "chmod");
-    await probe.close();
-    onTestFinished(() => chmodHandle.mockRestore());
+    const outside = path.join(root, "untouched.txt");
+    await writeFile(outside, "keep");
 
     await store.remove("bot-1");
 
     await expect(stat(home)).rejects.toThrow();
-    expect(chmodHandle).not.toHaveBeenCalled();
+    expect(await readFile(outside, "utf8")).toBe("keep");
   });
 
   it("moves the home without descending into its read-only module tree", async () => {

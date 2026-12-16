@@ -48,7 +48,10 @@ import {
   type Win32FileHandle,
   win32NtRelativeAvailable,
 } from "./desktop-sandbox-win32-path.js";
-import { moveNativePathToTrash, removeOwnedWorkspaceChildren } from "./desktop-workspace-cleanup.js";
+import {
+  moveNativePathToTrash,
+  removeOwnedWorkspaceChildren,
+} from "./desktop-workspace-cleanup.js";
 import { hostCommandEnvironment } from "./sandbox-command-environment.js";
 import { shouldSkipPortableWorkspaceFile } from "./workspace-save-policy.js";
 

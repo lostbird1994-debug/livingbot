@@ -1,10 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ORPCError } from "@orpc/client";
 import type { AgentSkill, AgentSkillCatalogEntry, MemoryDocument } from "@livingbot/contracts";
 import { isDeletableMemoryDocument, isEmptyBotMemory } from "@livingbot/contracts";
 import { fetchFresh, writeSaved } from "@livingbot/core/query";
 import { Badge, Button, SectionHeading, Skeleton, Textarea } from "@livingbot/ui-web";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@livingbot/ui-web/components/ui/tooltip";
+import { ORPCError } from "@orpc/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -35,7 +35,13 @@ function rowClass(open: boolean): string {
  * Bot memory. Skills belong to the person in a space, not to one bot, so they live in
  * the Skills dialog; memory shared across bots lives in the Memory settings overlay.
  */
-export function KnowledgeSection({ botId, excludePaths }: { botId: string; excludePaths?: string[] }) {
+export function KnowledgeSection({
+  botId,
+  excludePaths,
+}: {
+  botId: string;
+  excludePaths?: string[];
+}) {
   return (
     <MemoryDocumentList
       key={botId}
@@ -109,7 +115,7 @@ function MemoryDocumentList({
   const list = queries.memory.list.queryOptions({ input });
   // Bots write memory as they run, so every open refreshes behind the cached list.
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
-  const docs = (listQuery.data ?? NO_DOCS).filter(doc => !excludePaths?.includes(doc.path));
+  const docs = (listQuery.data ?? NO_DOCS).filter((doc) => !excludePaths?.includes(doc.path));
   const loading = listQuery.isPending;
   const [showAll, setShowAll] = useState(false);
   // Once shown, memory stays visible while the panel is open, even if emptied.

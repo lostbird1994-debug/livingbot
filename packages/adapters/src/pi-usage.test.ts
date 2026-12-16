@@ -74,7 +74,11 @@ describe("Pi usage accounting", () => {
     expect(event.contextTokens).toBeGreaterThan(0);
   });
   it("starts timing after reservations and includes reasoning deltas in generation time", async () => {
-    const { result: message } = await run({ prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 });
+    const { result: message } = await run({
+      prompt_tokens: 10,
+      completion_tokens: 2,
+      total_tokens: 12,
+    });
     let clock = 0;
     const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
     const events: AgentRuntimeEvent[] = [];
@@ -90,16 +94,31 @@ describe("Pi usage accounting", () => {
       }),
     } as unknown as Parameters<typeof observedPiStream>[0];
     try {
-      const stream = observedPiStream(models, model, { messages: [] }, undefined,
-        (event) => events.push(event), {
-          beforeCall: () => { clock = 5000; return "reservation"; },
-          afterCall: () => { clock = 20000; },
-        });
-      for await (const _event of stream) {}
+      const stream = observedPiStream(
+        models,
+        model,
+        { messages: [] },
+        undefined,
+        (event) => events.push(event),
+        {
+          beforeCall: () => {
+            clock = 5000;
+            return "reservation";
+          },
+          afterCall: () => {
+            clock = 20000;
+          },
+        },
+      );
+      for await (const _event of stream) {
+      }
       expect(events.find((event) => event.type === "usage")).toMatchObject({
-        modelDurationMs: 1100, generationDurationMs: 1000,
+        modelDurationMs: 1100,
+        generationDurationMs: 1000,
       });
-    } finally { now.mockRestore(); }
+    } finally {
+      now.mockRestore();
+    }
   });
   it.each([false, true])(
     "acknowledges a producer sink only after successful accounting (fails=%s)",

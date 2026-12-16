@@ -50,7 +50,10 @@ function fixture() {
       count: vi.fn(async () => 0),
     },
     externalEffect: { findMany: vi.fn(async () => []) },
-    thread: { findUniqueOrThrow: vi.fn(async () => ({ unread: false })) },
+    thread: {
+      findUniqueOrThrow: vi.fn(async () => ({ unread: false })),
+      findMany: vi.fn(async () => [{ id: row.threadId, unread: false }]),
+    },
   };
   const procedures = new Proxy({}, { get: () => ({ handler: (fn: unknown) => fn }) });
   const routes = taskSessionsRoutes({

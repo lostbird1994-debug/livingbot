@@ -102,7 +102,8 @@ export function NativeContextDocument({
       ) : (
         <>
           <p className="sticky top-0 z-10 bg-card py-2 text-xs font-medium">
-            正在编辑：{contextDocumentLabel(doc.name)}{doc.scope === "user" ? " · 工作区共享" : ""}
+            正在编辑：{contextDocumentLabel(doc.name)}
+            {doc.scope === "user" ? " · 工作区共享" : ""}
           </p>
           <Textarea
             aria-label={contextDocumentLabel(doc.name)}

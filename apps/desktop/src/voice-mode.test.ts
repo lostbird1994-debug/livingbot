@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+
 const fake = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
   register: vi.fn((_shortcut: string, _handler: () => void) => true),
@@ -16,6 +17,7 @@ vi.mock("electron", () => ({
   },
   screen: {},
 }));
+
 import { installVoiceMode, voiceOverlayState } from "./voice-mode.js";
 
 beforeEach(() => {

@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type {
   Actor,
   ConversationFindFilters,
@@ -12,6 +11,7 @@ import {
   snippetAroundMatch,
 } from "@livingbot/core";
 import type { PrismaClient } from "@livingbot/db";
+import { ORPCError } from "@orpc/server";
 
 const BATCH = 100,
   SCAN_BUDGET = 1000,
