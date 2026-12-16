@@ -9,7 +9,7 @@ import { resumeLiveNotifications } from "../../lib/live-notifications";
 import { native, useThemedStyles } from "../../lib/native";
 import { useSideInsets } from "../../lib/side-insets";
 import type { UiLocale } from "../../lib/ui-locale";
-import { UI_LOCALE_LABELS, UI_LOCALES } from "../../lib/ui-locale";
+import { UI_LOCALE_CHOICES, UI_LOCALE_LABELS } from "../../lib/ui-locale";
 
 export default function Language() {
   const sideInsets = useSideInsets();
@@ -45,7 +45,7 @@ export default function Language() {
       contentInsetAdjustmentBehavior="automatic"
     >
       <SettingsGroup accessibilityLabel={t("Language")}>
-        {UI_LOCALES.map((code) => {
+        {UI_LOCALE_CHOICES.map((code) => {
           const selected = code === locale;
           const label = UI_LOCALE_LABELS[code];
           return (

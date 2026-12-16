@@ -47,24 +47,20 @@ describe("activity preview", () => {
         ...overrides,
       });
     expect(preview()).toBe("Update from Maya: Ready");
-    resetI18nForTests("de");
-    expect(preview()).toBe("Update von Maya: Ready");
     expect(preview({ agentMessage: { fromBotName: "Maya", kind: "update", text: "" } })).toBe(
-      "Update von Maya",
+      "Update from Maya",
     );
     expect(preview({ agentMessage: { fromBotName: " ", kind: "request", text: "Ready" } })).toBe(
-      "Ein anderer Agent fragt: Ready",
+      "Another agent asked: Ready",
     );
     expect(preview({ agentMessage: { fromBotName: " ", kind: "request", text: "" } })).toBe(
-      "Ein anderer Agent fragt",
+      "Another agent asked",
     );
     expect(preview({ agentMessage: { fromBotName: "Maya", kind: "request", text: "Ready" } })).toBe(
-      "Maya fragt: Ready",
+      "Maya asked: Ready",
     );
     expect(preview({ agentMessage: null, promptSnippet: "" })).toBe("");
-    expect(preview({ agentMessage: { kind: "unknown" } })).toBe(
-      "Nachricht von einem anderen Agenten",
-    );
+    expect(preview({ agentMessage: { kind: "unknown" } })).toBe("Message from another agent");
   });
 
   it("preserves composed snippets from older servers without agentMessage", () => {

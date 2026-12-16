@@ -287,7 +287,7 @@ it("guards legacy names restored while offline", () => {
 });
 
 it("uses translated labels for legacy offline message metadata", () => {
-  resetI18nForTests("ru");
+  resetI18nForTests("zh-CN");
   try {
     const snapshot = thread(1);
     snapshot.messages[0]!.blocks = [
@@ -300,7 +300,7 @@ it("uses translated labels for legacy offline message metadata", () => {
     ];
     writeSavedThread(scope, "bot:bot-a", snapshot);
     expect(readSavedThread(scope, "bot:bot-a")?.messages[0]?.blocks[0]).toMatchObject({
-      fromBotName: "Бот",
+      fromBotName: "Bot",
       text: "Keep __TestTok1__ literal",
     });
   } finally {
@@ -309,7 +309,7 @@ it("uses translated labels for legacy offline message metadata", () => {
 });
 
 it("stores source names and relocalizes inbox and thread fallbacks after an offline language switch", () => {
-  resetI18nForTests("ru");
+  resetI18nForTests("zh-CN");
   try {
     const legacy = structuredClone(navigation);
     legacy.current.bots[0]!.name = "__TestTok1__";
@@ -349,8 +349,8 @@ it("stores source names and relocalizes inbox and thread fallbacks after an offl
     expect([...state.files.values()].join("\n")).not.toContain("Бот");
     expect([...state.files.values()].join("\n")).not.toContain("Группа");
     resetI18nForTests("de");
-    expect(readSavedInbox(scope)?.groups[0]?.name).toBe("Gruppe");
-    expect(readSavedThread(scope, "bot:bot-a")?.groupName).toBe("Gruppe");
+    expect(readSavedInbox(scope)?.groups[0]?.name).toBe("Group");
+    expect(readSavedThread(scope, "bot:bot-a")?.groupName).toBe("Group");
     // A genuine name equal to a translated noun stays literal.
     legacy.current.groups[0]!.name = "Группа";
     writeSavedInbox(scope, legacy, me);

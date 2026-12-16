@@ -127,11 +127,6 @@ jobs:
           SHARD: ${{ matrix.shard }}/${{ inputs.nightly && 4 || 2 }}
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
         run: pnpm test:e2e -- --sandbox="$SANDBOX_TEST_PROVIDER" --shard="$SHARD"
-      # Homepage screenshots only: no copy or layout assertions.
-      # Runs after product e2e so shared apps/web/test-results is not wiped by the product run.
-      - name: Capture marketing homepage screenshots
-        if: matrix.shard == 1 && always() && (steps.playwright_tests.outcome == 'success' || steps.playwright_tests.outcome == 'failure')
-        run: pnpm --filter @livingbot/www e2e
       - name: Upload shard results
         if: always()
         uses: actions/upload-artifact@v4

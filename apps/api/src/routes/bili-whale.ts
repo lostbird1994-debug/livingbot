@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AdapterContext, CommandRequest } from "@livingbot/adapter-kit";
+import type { AdapterContext, CommandRequest, SecretStore } from "@livingbot/adapter-kit";
 import { createAdapterContext } from "@livingbot/adapter-kit";
 import type { ComputerExecutionLease } from "@livingbot/adapters";
 import {
@@ -8,6 +8,7 @@ import {
   releaseComputerExecutionLease,
   resolveBotWorkspaceCwd,
   resolveBotWorkspacePath,
+  storeBotSecret,
   toComputerRef,
 } from "@livingbot/adapters";
 import type { Actor, BiliWhaleSettings } from "@livingbot/contracts";
@@ -204,7 +205,7 @@ export function biliWhaleRoutes(ctx: RouterContext) {
   async function operation(
     actor: Actor,
     botId: string,
-    action: "get" | "settings" | "credentials" | "deps" | "plan",
+    action: "get" | "settings" | "credentials" | "export-credentials" | "deps" | "plan",
     input?: object,
     signal?: AbortSignal,
   ) {
@@ -269,6 +270,30 @@ export function biliWhaleRoutes(ctx: RouterContext) {
     }
   }
 
+  const secretStore = (deps as { secrets?: SecretStore }).secrets;
+  async function rememberBiliCredentials(
+    actor: Actor,
+    values: { sessdata?: string; bili_jct?: string; buvid3?: string },
+  ) {
+    if (!secretStore) return;
+    const names = {
+      sessdata: "bili-sessdata",
+      bili_jct: "bili-jct",
+      buvid3: "bili-buvid3",
+    } as const;
+    for (const [field, name] of Object.entries(names)) {
+      const value = values[field as keyof typeof values]?.trim();
+      if (!value) continue;
+      await storeBotSecret({
+        prisma: deps.prisma,
+        secretStore,
+        scope: { userId: actor.userId, spaceId: actor.spaceId },
+        destination: { name, origin: "", auth: { type: "command" } },
+        plaintext: value,
+      });
+    }
+  }
+
   return {
     biliWhale: {
       get: authed.biliWhale.get.handler(async ({ context, input }) => {
@@ -279,6 +304,20 @@ export function biliWhaleRoutes(ctx: RouterContext) {
           undefined,
           context.signal,
         );
+        if (secretStore && result.credentials?.configured) {
+          try {
+            const exported = await operation(
+              context.actor,
+              input.botId,
+              "export-credentials",
+              undefined,
+              context.signal,
+            );
+            await rememberBiliCredentials(context.actor, exported);
+          } catch {
+            // The panel still opens if an existing file cannot be copied into encrypted storage.
+          }
+        }
         return {
           settings: readBiliWhaleSettings(asRecord(result.config)),
           status: {
@@ -296,6 +335,11 @@ export function biliWhaleRoutes(ctx: RouterContext) {
       }),
 
       saveCredentials: authed.biliWhale.saveCredentials.handler(async ({ context, input }) => {
+        await rememberBiliCredentials(context.actor, {
+          sessdata: input.sessdata,
+          bili_jct: input.biliJct,
+          buvid3: input.buvid3,
+        });
         await operation(
           context.actor,
           input.botId,

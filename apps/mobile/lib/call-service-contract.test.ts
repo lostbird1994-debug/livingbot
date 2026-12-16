@@ -36,12 +36,6 @@ describe("Android call foreground service", () => {
     const directories = {
       en: "values",
       "zh-CN": "values-zh-rCN",
-      "zh-TW": "values-zh-rTW",
-      ru: "values-ru",
-      de: "values-de",
-      nl: "values-nl",
-      ja: "values-ja",
-      es: "values-es",
     } as const satisfies Record<(typeof UI_LOCALES)[number], string>;
     const keys = ["rakazo_call_channel", "rakazo_call_title", "rakazo_call_text"];
     for (const locale of UI_LOCALES) {

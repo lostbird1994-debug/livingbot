@@ -1,7 +1,6 @@
 import type { CronLabels, CronUnit } from "@livingbot/core";
-import { ENGLISH_CRON_LABELS, localizedClock, russianInterval } from "@livingbot/core";
+import { localizedClock } from "@livingbot/core";
 import { getActiveUiLocale, t } from "./i18n";
-import type { UiLocale } from "./ui-locale";
 
 function unitLabelPlural(unit: CronUnit): string {
   switch (unit) {
@@ -34,9 +33,8 @@ function unitLabelSingular(unit: CronUnit): string {
  * picker. Russian intervals need case forms, so they share the core helper
  * instead of a catalog string.
  */
-export function cronLabels(locale: UiLocale = getActiveUiLocale()): CronLabels {
-  if (locale === "en") return ENGLISH_CRON_LABELS;
-  const listSeparator = locale === "ja" || locale === "zh-CN" || locale === "zh-TW" ? "、" : ", ";
+export function cronLabels(locale: string = getActiveUiLocale()): CronLabels {
+  const listSeparator = "、";
   return {
     oneTime: t("One-time"),
     everyHour: t("Every hour"),
@@ -56,13 +54,8 @@ export function cronLabels(locale: UiLocale = getActiveUiLocale()): CronLabels {
       t("Saturday"),
     ],
     interval: (n, unit) => {
-      if (locale === "ru") return russianInterval(n, unit);
       const unitLabel = n === 1 ? unitLabelSingular(unit) : unitLabelPlural(unit);
-      // zh/ja read most naturally as one suffix phrase ("每5分钟", "5分ごと").
-      if (locale === "zh-CN" || locale === "zh-TW" || locale === "ja") {
-        return { lead: "", detail: t("every {n} {unit}", { n, unit: unitLabel }) };
-      }
-      return { lead: t("Every"), detail: t("{n} {unit}", { n, unit: unitLabel }) };
+      return { lead: "", detail: t("every {n} {unit}", { n, unit: unitLabel }) };
     },
     atTime: (time) => t("at {time}", { time: localizedClock(time, locale) }),
     onThe1stAt: (time) => t("on the 1st at {time}", { time: localizedClock(time, locale) }),

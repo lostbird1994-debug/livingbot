@@ -94,7 +94,7 @@ function launch(extraEnv: Record<string, string> = {}) {
   });
 }
 
-test("first run offers LivingBot Cloud first, with local and existing instances", async () => {
+test("first run offers this computer, with an existing instance", async () => {
   app = await launch();
   if (process.env.RAKAZO_E2E_EXECUTABLE) {
     expect(await app.evaluate(({ app }) => app.isPackaged)).toBe(true);
@@ -103,25 +103,22 @@ test("first run offers LivingBot Cloud first, with local and existing instances"
 
   await expect(setup.getByRole("heading", { name: "Welcome to LivingBot" })).toBeVisible();
   await expect(setup.getByText("Choose which server this app should use.")).toBeVisible();
-  await expect(setup.getByText("LivingBot Cloud")).toBeVisible();
+  await expect(setup.getByText("LivingBot Cloud")).toHaveCount(0);
   await expect(setup.getByText("This computer")).toBeVisible();
   await expect(setup.getByText("Existing instance")).toBeVisible();
   await expect(setup.locator(".card")).toHaveCount(0);
 
-  // Cloud is the default: one click opens the hosted app, with nothing to fill in.
-  await expect(setup.getByRole("radio", { name: /LivingBot Cloud/ })).toBeChecked();
-  await expect(setup.locator("#panel-new")).toBeHidden();
+  // This computer is the default. There is no hosted-cloud choice.
+  await expect(setup.getByRole("radio", { name: /This computer/ })).toBeChecked();
+  await expect(setup.locator("#panel-new")).toHaveJSProperty("hidden", false);
   await expect(setup.locator("#panel-existing")).toBeHidden();
   await expect(setup.getByRole("button", { name: "Check connection" })).toBeHidden();
   await expect(setup.getByRole("button", { name: "Continue" })).toBeEnabled();
   await setup.screenshot({
-    path: path.join(import.meta.dirname, "screenshots", "00-setup-cloud.png"),
+    path: path.join(import.meta.dirname, "screenshots", "00-setup-this-computer.png"),
   });
 
-  // This computer runs the stack itself at the local address.
-  await setup.getByRole("radio", { name: /This computer/ }).check();
-  // The panel is empty until a start begins, so check the attribute rather than the box.
-  await expect(setup.locator("#panel-new")).toHaveJSProperty("hidden", false);
+  // This computer runs the stack itself at the local address. The panel is empty until a start begins.
   await expect(setup.locator("#stack")).toBeHidden();
   await expect(setup.getByRole("button", { name: "Check connection" })).toBeHidden();
   await expect(setup.locator("#panel-existing")).toBeHidden();
@@ -159,38 +156,18 @@ test("first run offers LivingBot Cloud first, with local and existing instances"
   }
 });
 
-test("LivingBot Cloud saves the hosted address and is reselected when saved", async () => {
+test("a saved hosted address is not offered as a cloud choice", async () => {
   app = await launch();
   const setup = await app.firstWindow();
-  await expect(setup.getByRole("radio", { name: /LivingBot Cloud/ })).toBeChecked();
-  await expect(setup.getByRole("button", { name: "Continue" })).toBeEnabled();
+  await expect(setup.getByText("LivingBot Cloud")).toHaveCount(0);
+  await expect(setup.getByRole("radio", { name: /This computer/ })).toBeChecked();
 
-  // Capture the request instead of reaching the hosted server, so CI stays offline.
   const { cloudUrl } = await setup.evaluate(() =>
     (
       window as typeof window & { rakazoSetup: { state: () => Promise<{ cloudUrl: string }> } }
     ).rakazoSetup.state(),
   );
   expect(cloudUrl).toMatch(/^https:\/\//);
-  await app.evaluate(({ ipcMain }) => {
-    const state = globalThis as typeof globalThis & { cloudSaves?: unknown[] };
-    state.cloudSaves = [];
-    ipcMain.removeHandler("desktop.setup.save");
-    ipcMain.handle("desktop.setup.save", (_event, payload: unknown) => {
-      state.cloudSaves?.push(payload);
-      return { ok: false, error: "Captured." };
-    });
-  });
-  await setup.getByRole("button", { name: "Continue" }).click();
-  await expect(setup.locator("#status")).toHaveText("Captured.");
-  expect(
-    await app.evaluate(
-      () => (globalThis as typeof globalThis & { cloudSaves?: unknown[] }).cloudSaves,
-    ),
-  ).toEqual([{ mode: "existing", serverUrl: cloudUrl }]);
-  expect(await readFile(path.join(userData, "setup.json"), "utf8").catch(() => null)).toBeNull();
-
-  // A saved Cloud setup reopens with Cloud chosen, not as a typed existing address.
   await app.evaluate(({ ipcMain }, url) => {
     ipcMain.removeHandler("desktop.setup.state");
     ipcMain.handle("desktop.setup.state", () => ({
@@ -200,7 +177,7 @@ test("LivingBot Cloud saves the hosted address and is reselected when saved", as
     }));
   }, cloudUrl);
   await setup.reload();
-  await expect(setup.getByRole("radio", { name: /LivingBot Cloud/ })).toBeChecked();
+  await expect(setup.getByRole("radio", { name: /This computer/ })).toBeChecked();
   await expect(setup.locator("#panel-existing")).toBeHidden();
 });
 

@@ -85,9 +85,9 @@ describe("spaceInboxItems", () => {
           .filter((item) => item.type === "heading")
           .map((item) => [item.key, item.title]),
       ).toEqual([
-        [`${input.id}:pinned`, "Angeheftet"],
+        [`${input.id}:pinned`, "Pinned"],
         [`${input.id}:section:custom`, "Pinned"],
-        [`${input.id}:unassigned`, "Nicht zugewiesen"],
+        [`${input.id}:unassigned`, "Unassigned"],
       ]);
       activateUiLocale("en");
       expect(

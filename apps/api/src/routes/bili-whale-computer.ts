@@ -64,6 +64,11 @@ if (action === "get") {
     if (!next || !["wake", "skip", "done"].includes(next.action) ||
       (next.action !== "done" && (!Number.isFinite(next.atMs) || !Number.isFinite(next.endsAt))))
       throw new Error("新计划无效，原计划已保留");
+  } else if (action === "export-credentials") {
+    const creds = (await read(credentialFile)).value;
+    const text = (key) => typeof creds[key] === "string" ? creds[key] : "";
+    console.log(JSON.stringify({ sessdata: text("sessdata"), bili_jct: text("bili_jct"), buvid3: text("buvid3") }));
+    return;
   } else {
     if (!/^[a-f0-9-]+\.json$/.test(inputName || "")) throw new Error("无效的设置请求");
     staging = path.join(project, "data/.rakazo-settings", inputName);

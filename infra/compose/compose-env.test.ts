@@ -16,7 +16,7 @@ interface ComposeService {
   environment?: Record<string, unknown>;
 }
 
-const repoRoot = path.resolve(import.meta.dirname, "../../..");
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 const composeDir = path.join(repoRoot, "infra/compose");
 
 /** Server packages the api and worker both load. UI and test-only packages are not scanned. */

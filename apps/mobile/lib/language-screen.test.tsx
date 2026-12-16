@@ -64,7 +64,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.mocked(setItemAsync).mockReset();
   vi.mocked(resumeLiveNotifications).mockClear();
-  i18n.resetI18nForTests();
+  i18n.resetI18nForTests("zh-CN");
   vi.spyOn(i18n, "setUiLocale");
   container = document.createElement("div");
   root = createRoot(container);
@@ -89,43 +89,10 @@ function expectSelected(label: string) {
   expect(row(label).querySelector('[data-symbol="checkmark"]')).not.toBeNull();
 }
 
-it.each(["ru", "de", "zh-TW"] as const)(
-  "saves and selects %s when its language row is pressed",
-  async (locale) => {
-    let finishSave!: () => void;
-    vi.mocked(setItemAsync).mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          finishSave = resolve;
-        }),
-    );
-    await act(async () => root.render(<Language />));
-    expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual(
-      UI_LOCALES.map((code) => UI_LOCALE_LABELS[code]),
-    );
-    expectSelected("English");
-
-    await act(async () => row(UI_LOCALE_LABELS[locale]).click());
-    expect(i18n.setUiLocale).toHaveBeenCalledExactlyOnceWith(locale);
-    expect(setItemAsync).toHaveBeenCalledExactlyOnceWith(UI_LOCALE_STORAGE_KEY, locale);
-    expect(i18n.getActiveUiLocale()).toBe("en");
-    expectSelected("English");
-    expect([...container.querySelectorAll("button")].every((button) => button.disabled)).toBe(true);
-
-    await act(async () => {
-      finishSave();
-      await vi.mocked(i18n.setUiLocale).mock.results[0]!.value;
-    });
-    expect(i18n.getActiveUiLocale()).toBe(locale);
-    expect(resumeLiveNotifications).toHaveBeenCalledWith(
-      "https://livingbot.test",
-      "token",
-      "space-1",
-    );
-    expectSelected(UI_LOCALE_LABELS[locale]);
-    expect(row("English").getAttribute("aria-pressed")).toBe("false");
-    expect([...container.querySelectorAll("button")].every((button) => !button.disabled)).toBe(
-      true,
-    );
-  },
-);
+it("shows 简体中文 as the only language", async () => {
+  await act(async () => root.render(<Language />));
+  expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+    "简体中文",
+  ]);
+  expectSelected("简体中文");
+});

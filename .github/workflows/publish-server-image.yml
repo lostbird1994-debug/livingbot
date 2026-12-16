@@ -22,7 +22,6 @@ on:
       - ".github/actions/publish-image/**"
       - "infra/compose/**"
       - "infra/sandboxes/**"
-      - "infra/updater/**"
       - "patches/**"
       - "**/package.json"
       - "pnpm-lock.yaml"
@@ -67,9 +66,6 @@ jobs:
         include:
           - name: app
             dockerfile: infra/compose/Dockerfile
-            context: .
-          - name: updater
-            dockerfile: infra/updater/Dockerfile
             context: .
           - name: computer
             dockerfile: infra/sandboxes/computer/Dockerfile
@@ -124,9 +120,6 @@ jobs:
           # The supervisor is not a separate published image: it runs from `app` on the internal network.
           - name: app
             dockerfile: infra/compose/Dockerfile
-            context: .
-          - name: updater
-            dockerfile: infra/updater/Dockerfile
             context: .
           - name: computer
             dockerfile: infra/sandboxes/computer/Dockerfile
@@ -216,9 +209,6 @@ jobs:
         include:
           - name: app
             dockerfile: infra/compose/Dockerfile
-            context: .
-          - name: updater
-            dockerfile: infra/updater/Dockerfile
             context: .
           - name: computer
             dockerfile: infra/sandboxes/computer/Dockerfile
