@@ -11,10 +11,13 @@ import { createBackgroundJobHandlers } from "./background-job-handlers.js";
 import { compactHistory } from "./history-compaction.js";
 import type { EncryptedSecretStore } from "./secrets.js";
 
-vi.mock("./history-compaction.js", () => ({
-  compactHistory: vi.fn(async () => undefined),
-  COMPACTION_BATCH_SIZE: 50,
-}));
+vi.mock("./history-compaction.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./history-compaction.js")>();
+  return {
+    ...actual,
+    compactHistory: vi.fn(async () => undefined),
+  };
+});
 
 const owner = { spaceId: "space-1", userId: "user-1", nextMessageSeq: 900 };
 

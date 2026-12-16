@@ -178,9 +178,10 @@ export interface AppEnv {
 }
 
 /**
- * Context assembly is a deployment choice: "current" pays for periodic summaries so long
- * threads keep their older decisions, "retrieval" re-sends the recent window only. An
- * unreadable value keeps the built-in default rather than silently changing behaviour.
+ * Context assembly is a deployment choice. Unset uses retrieval: the recent window,
+ * history search, and a background summary of messages that aged out of that window.
+ * "current" keeps the loaded transcript instead and does not offer history search.
+ * An unreadable value keeps the built-in default rather than silently changing behaviour.
  */
 function parseContextStrategy(value: string | undefined): AgentContextStrategy {
   const normalized = value?.trim().toLowerCase();

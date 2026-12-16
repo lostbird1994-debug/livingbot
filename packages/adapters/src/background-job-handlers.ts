@@ -29,7 +29,11 @@ import { rateLimitEnds, scheduleComputerSleep, sleepComputerIfIdle } from "./com
 import { performComputerUpdate } from "./computer-update.js";
 import type { createRunExecutor } from "./executor.js";
 import type { ExpoPushProvider } from "./expo-push.js";
-import { COMPACTION_BATCH_SIZE, compactHistory } from "./history-compaction.js";
+import {
+  COMPACTION_BATCH_SIZE,
+  compactHistory,
+  historyCompactionEnabled,
+} from "./history-compaction.js";
 import type { MemoryProviderResolver } from "./memory-provider-factory.js";
 import { deliverMessagingOutbound, mirrorMessagingOutbound } from "./messaging-delivery.js";
 import { pollPurchase } from "./purchase-poll.js";
@@ -221,9 +225,9 @@ export function createBackgroundJobHandlers(deps: {
       await runAsSystem("check a push receipt", () => deps.notifications?.checkReceipt(payload));
     },
     "history.compact": asOwner(thread, async (payload) => {
-      // Retrieval policies use stored context without paid message-count compaction.
-      // Skip legacy backlog work after a policy change.
-      if (deps.executor.contextStrategy && deps.executor.contextStrategy !== "current") return;
+      // Snapshot and cache-aware policies assemble stored text and skip this paid summary.
+      // A queued job from an earlier setting is dropped the same way.
+      if (!historyCompactionEnabled(deps.executor.contextStrategy)) return;
       if (deps.runtime.describe().capabilities.sessionContinuity === true) return;
       try {
         await compactHistory(
