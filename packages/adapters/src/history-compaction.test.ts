@@ -4,7 +4,7 @@ import type {
   JobPublisher,
   SemanticMemoryResponse,
 } from "@livingbot/adapter-kit";
-import { historyCompactJob } from "@livingbot/adapter-kit";
+import { DEFAULT_CONTEXT_STRATEGY, historyCompactJob } from "@livingbot/adapter-kit";
 import type { MessageBlock } from "@livingbot/contracts";
 import type { PrismaClient } from "@livingbot/db";
 import { createLogger, createTestSink, installLogger, wrapJobPayload } from "@livingbot/logging";
@@ -15,6 +15,7 @@ import {
   formatCompactedSummary,
   formatRecalledMemory,
   HISTORY_WINDOW_SIZE,
+  historyCompactionEnabled,
   historyWindowSize,
   MAX_COMPACTED_SUMMARY_CHARS,
   MAX_SUMMARIZE_PROMPT_CHARS,
@@ -28,6 +29,30 @@ import {
   shouldEnqueueCompaction,
   summarizeTimeoutMs,
 } from "./history-compaction.js";
+
+describe("historyCompactionEnabled", () => {
+  it("turns summaries on for the built-in default once a batch has aged out", () => {
+    expect(DEFAULT_CONTEXT_STRATEGY).toBe("retrieval");
+    expect(historyCompactionEnabled(undefined)).toBe(true);
+    expect(historyCompactionEnabled(DEFAULT_CONTEXT_STRATEGY)).toBe(true);
+    expect(historyCompactionEnabled("current")).toBe(true);
+    expect(
+      historyCompactionEnabled(undefined) &&
+        shouldEnqueueCompaction(100, null, HISTORY_WINDOW_SIZE, COMPACTION_BATCH_SIZE),
+    ).toBe(true);
+    expect(
+      historyCompactionEnabled(undefined) &&
+        shouldEnqueueCompaction(99, null, HISTORY_WINDOW_SIZE, COMPACTION_BATCH_SIZE),
+    ).toBe(false);
+  });
+
+  it.each(["snapshots", "cache-aware"] as const)(
+    "does not pay for a message-count summary under %s",
+    (strategy) => {
+      expect(historyCompactionEnabled(strategy)).toBe(false);
+    },
+  );
+});
 
 describe("shouldEnqueueCompaction", () => {
   it("is false when nothing has aged out of the window yet", () => {

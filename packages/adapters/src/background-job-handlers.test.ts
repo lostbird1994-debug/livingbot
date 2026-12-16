@@ -19,10 +19,13 @@ import { compactHistory } from "./history-compaction.js";
 import { deliverMessagingOutbound, mirrorMessagingOutbound } from "./messaging-delivery.js";
 import type { EncryptedSecretStore } from "./secrets.js";
 
-vi.mock("./history-compaction.js", () => ({
-  compactHistory: vi.fn(async () => undefined),
-  COMPACTION_BATCH_SIZE: 50,
-}));
+vi.mock("./history-compaction.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./history-compaction.js")>();
+  return {
+    ...actual,
+    compactHistory: vi.fn(async () => undefined),
+  };
+});
 vi.mock("./computer-control.js", async (importOriginal) => ({
   ...(await importOriginal<typeof ComputerControl>()),
   expireComputerControl: vi.fn(async () => false),
@@ -130,18 +133,52 @@ describe("createBackgroundJobHandlers", () => {
     },
   );
 
-  it.each([undefined, "retrieval", "snapshots", "cache-aware"] as const)(
-    "does not spend on a queued legacy compaction after switching to %s",
+  it.each([undefined, "retrieval"] as const)(
+    "summarizes a queued thread under the built-in default (%s)",
+    async (contextStrategy) => {
+      vi.mocked(compactHistory).mockClear();
+      const runtime = {
+        run: vi.fn(),
+        describe: () => ({ capabilities: { sessionContinuity: false } }),
+      } as unknown as AgentRuntime;
+      const executor =
+        contextStrategy === undefined
+          ? createRunExecutor({ prisma: {} as PrismaClient } as Parameters<
+              typeof createRunExecutor
+            >[0])
+          : ({ contextStrategy } as ReturnType<typeof createRunExecutor>);
+      const handlers = createBackgroundJobHandlers({
+        executor,
+        prisma: { thread: owned() } as unknown as PrismaClient,
+        sandbox: {} as unknown as SandboxProvider,
+        home: {} as unknown as AgentHomeStore,
+        artifacts: {} as unknown as ArtifactStore,
+        jobs: {} as unknown as JobPublisher,
+        events: {} as unknown as ThreadEvents,
+        workerId: "worker-fixture",
+        runtime,
+        secretStore: {} as unknown as EncryptedSecretStore,
+        memoryProviders: { resolve: vi.fn(async () => null) },
+      });
+
+      await handlers["history.compact"]({ threadId: "thread-fixture" });
+
+      expect(executor.contextStrategy ?? "retrieval").toBe("retrieval");
+      expect(compactHistory).toHaveBeenCalledWith(
+        expect.objectContaining({ prisma: expect.anything(), runtime }),
+        "thread-fixture",
+      );
+      expect(runtime.run).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["snapshots", "cache-aware"] as const)(
+    "does not spend on a queued summary after switching to %s",
     async (contextStrategy) => {
       vi.mocked(compactHistory).mockClear();
       const runtime = { run: vi.fn() } as unknown as AgentRuntime;
       const handlers = createBackgroundJobHandlers({
-        executor:
-          contextStrategy === undefined
-            ? createRunExecutor({ prisma: {} as PrismaClient } as Parameters<
-                typeof createRunExecutor
-              >[0])
-            : ({ contextStrategy } as ReturnType<typeof createRunExecutor>),
+        executor: { contextStrategy } as ReturnType<typeof createRunExecutor>,
         prisma: { thread: owned() } as unknown as PrismaClient,
         sandbox: {} as unknown as SandboxProvider,
         home: {} as unknown as AgentHomeStore,

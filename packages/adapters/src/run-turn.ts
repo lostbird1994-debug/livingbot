@@ -1,6 +1,5 @@
 import type { AgentRuntimeEvent } from "@livingbot/adapter-kit";
 import {
-  DEFAULT_CONTEXT_STRATEGY,
   historyCompactJob,
   ModelAccountError,
   ModelOutputError,
@@ -37,6 +36,7 @@ import { assertDailyReviewComplete } from "./daily-review.js";
 import {
   COMPACTION_BATCH_SIZE,
   HISTORY_WINDOW_SIZE,
+  historyCompactionEnabled,
   shouldEnqueueCompaction,
 } from "./history-compaction.js";
 import {
@@ -992,7 +992,7 @@ export async function completeRun(ctx: RunContext) {
     });
     if (
       deps.runtime.describe().capabilities.sessionContinuity !== true &&
-      (deps.contextStrategy ?? DEFAULT_CONTEXT_STRATEGY) === "current" &&
+      historyCompactionEnabled(deps.contextStrategy) &&
       shouldEnqueueCompaction(
         updatedThread.nextMessageSeq,
         updatedThread.historyCompactedUpToSeq,

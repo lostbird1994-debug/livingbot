@@ -4,6 +4,7 @@ import { DEFAULT_CONTEXT_STRATEGY } from "@livingbot/adapter-kit";
 import { getLogger } from "@livingbot/logging";
 import { describe, expect, it, vi } from "vitest";
 import { ContextBudgetError, ContextCacheTracker } from "./context-selection.js";
+import { formatCompactedSummary } from "./history-compaction.js";
 import { createRuntimeContextPolicy } from "./runtime-context.js";
 
 const model = {
@@ -695,6 +696,37 @@ describe("runtime context policy", () => {
     expect(prepared.messages[0]!.content).toBe(first.messages[0]!.content);
     expect(prepared.messages).toHaveLength(first.messages.length + 1);
   });
+  it.each([undefined, "retrieval"] as const)(
+    "keeps a rolling summary in the default window and drops older raw messages (%s)",
+    (contextStrategy) => {
+      const { request, context } = fixture(30);
+      enableHistoryRetrieval(request);
+      if (contextStrategy) request.contextStrategy = contextStrategy;
+      const summary = formatCompactedSummary("Durable approval constraint", 10);
+      request.history.unshift({ role: "user", content: summary });
+      context.messages.unshift({
+        role: "user",
+        content: summary,
+        timestamp: 0,
+        rakazoHistory: true,
+      } as Message);
+      const policy = createRuntimeContextPolicy(request);
+      const prepared = policy.prepareContext(context, model);
+      const contents = prepared.messages.map((message) =>
+        typeof message.content === "string" ? message.content : JSON.stringify(message.content),
+      );
+      expect(policy.getDecision()!.strategy).toBe("retrieval");
+      expect(policy.getDecision()!.droppedMessages).toBeGreaterThan(0);
+      expect(contents.some((content) => content.includes("Durable approval constraint"))).toBe(
+        true,
+      );
+      expect(contents.some((content) => content.includes("<compacted_thread_summary>"))).toBe(true);
+      expect(contents.some((content) => content.includes("Original discussion 0:"))).toBe(false);
+      expect(contents.some((content) => content.includes("Original discussion 29:"))).toBe(true);
+      expect(contents).toContain("Current objective");
+      expect(request.tools.map((tool) => tool.name)).toEqual(["read_history", "search_history"]);
+    },
+  );
   it("preserves an existing rolling summary when it fits", () => {
     const { request, context } = fixture();
     const summary =

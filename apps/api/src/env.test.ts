@@ -7,6 +7,20 @@ const base = {
 };
 
 describe("loadEnv", () => {
+  it("defaults conversation assembly to retrieval", () => {
+    expect(loadEnv(base).contextStrategy).toBe("retrieval");
+    expect(loadEnv({ ...base, RAKAZO_CONTEXT_STRATEGY: " " }).contextStrategy).toBe("retrieval");
+    expect(loadEnv({ ...base, RAKAZO_CONTEXT_STRATEGY: "retrieval" }).contextStrategy).toBe(
+      "retrieval",
+    );
+    expect(loadEnv({ ...base, RAKAZO_CONTEXT_STRATEGY: "CURRENT" }).contextStrategy).toBe(
+      "current",
+    );
+    expect(loadEnv({ ...base, RAKAZO_CONTEXT_STRATEGY: "snapshots" }).contextStrategy).toBe(
+      "retrieval",
+    );
+  });
+
   it("defaults the attachment count to four and accepts configured bounds", () => {
     expect(loadEnv(base).maxAttachmentsPerMessage).toBe(4);
     expect(loadEnv({ ...base, MAX_ATTACHMENTS_PER_MESSAGE: " " }).maxAttachmentsPerMessage).toBe(4);
