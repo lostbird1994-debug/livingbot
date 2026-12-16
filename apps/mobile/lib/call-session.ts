@@ -83,6 +83,8 @@ export type CallDeps = {
   speak: (botId: string, text: string) => Promise<void>;
   /** Cuts the reply off when the caller talks over it. */
   stopSpeaking: () => void;
+  /** Drops the in-flight reply on the server. Omitted in tests that only watch the device. */
+  cancelReply?: (botId: string) => void;
   /** The opening cue as the call starts, the closing one once the caller's turn is heard. */
   cue: (cue: CallCue) => Promise<void>;
   /** The soft sound while the bot works on a turn: loaded at call start, freed at hang-up. */
@@ -158,6 +160,7 @@ const interim = createInterimBargeIn(() => {
   if (state?.phase !== "speaking") return;
   bargedIn = true;
   deps.stopSpeaking();
+  deps.cancelReply?.(state.botId);
   set({ phase: "listening", caption: "" });
 });
 /** Takes over a turn that asks for another bot: the bot to hand over to, or nothing. */
@@ -426,6 +429,7 @@ async function handleTranscript(raw: string): Promise<void> {
     bargedIn = true;
     interim.clear();
     deps.stopSpeaking();
+    deps.cancelReply?.(state.botId);
     set({ phase: "thinking", caption: "" });
   }
   if (spokenMemory.isEcho(text)) {
@@ -680,6 +684,9 @@ function productionDeps(): CallDeps {
     endCall: async (botId, id) => closeCall(botId, id, await callContext()),
     speak: (botId, text) => speakReply(botId, text, speechOwner),
     stopSpeaking: () => stopSpeaking(speechOwner),
+    cancelReply: (botId) => {
+      void Promise.resolve(rpc("threads/stop", { botId })).catch(() => undefined);
+    },
     cue: playCallCue,
     waitSound: (action) => {
       if (action === "start") void startWaitSound().catch(() => undefined);

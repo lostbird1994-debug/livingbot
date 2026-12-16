@@ -1,9 +1,11 @@
 import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import {
+  endpointSilenceMs,
   narrateTool,
   speakable,
   speechFromBlocks,
+  speechGapSeconds,
   spokenDecision,
   toUtterances,
 } from "./speech-text.js";
@@ -60,6 +62,11 @@ describe("speakable", () => {
     expect(out).toContain("Scout, idle");
   });
 
+  it("does not leave markdown markers a voice would read as symbols", () => {
+    expect(speakable("See the #plan and the *notes*")).not.toMatch(/[#*]/);
+    expect(speakable("已完成。下一步，再看一眼")).toBe("已完成。下一步，再看一眼");
+  });
+
   it("drops emphasis markers, emoji and checkboxes", () => {
     expect(speakable("**Done** ✅ — [x] shipped the _thing_")).toBe("Done — shipped the thing");
   });
@@ -84,6 +91,21 @@ describe("speakable", () => {
         { kind: "ask", text: "Ship it?", status: "pending" },
       ]),
     ).toContain("Ship it?");
+  });
+});
+
+describe("spoken pacing", () => {
+  it("waits a short breath after a finished sentence and longer after an unfinished one", () => {
+    expect(endpointSilenceMs("好的。")).toBe(650);
+    expect(endpointSilenceMs("然后")).toBe(1700);
+    expect(endpointSilenceMs("我再看看，")).toBe(1700);
+    expect(endpointSilenceMs("帮我看一下邮件")).toBe(1100);
+  });
+
+  it("leaves a pause after a sentence and a shorter one after a clause", () => {
+    expect(speechGapSeconds("已经好了。")).toBe(0.22);
+    expect(speechGapSeconds("先看这个，")).toBe(0.09);
+    expect(speechGapSeconds("还没说完")).toBe(0);
   });
 });
 

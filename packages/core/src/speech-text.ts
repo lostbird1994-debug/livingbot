@@ -98,8 +98,11 @@ export function speakable(input: string): string {
   text = text.replace(/\n{2,}/g, ". ");
   text = text.replace(/\n/g, ". ");
 
+  // Leftover markers would be read aloud as symbols. Punctuation that marks a pause stays.
+  text = text.replace(/[#*_~|<>]+/g, " ");
+
   text = text.replace(/\s+/g, " ");
-  text = text.replace(/\s+([.,!?;:])/g, "$1");
+  text = text.replace(/\s+([.,!?;:，。！？、；：])/g, "$1");
   text = text.replace(/(?:\.\s*){2,}/g, ". ");
   text = text.replace(/,\s*\./g, ".");
   text = text.trim();
@@ -261,6 +264,29 @@ const YES =
   /^¡?(yes|yeah|yep|yup|ok|okay|sure|do it|go ahead|approve|confirmed|affirmative|sí|vale|okey|de acuerdo|adelante|hazlo|confirmo|aprobado)(?![\p{L}\p{N}])/iu;
 const NO =
   /^¡?(no|nope|nah|cancel|stop|don't|do not|reject|deny|negative|cancela|cancelar|cancélalo|rechaza|rechazado|mejor no|detente)(?![\p{L}\p{N}])/iu;
+
+/** Silence before a call treats the caller's words as finished. */
+const UNFINISHED_TURN = /(然后|但是|所以|因为|如果|以及|还有|and|or|but|so|because)\s*$/iu;
+
+/**
+ * How long to wait after the last word before sending the turn.
+ * A finished sentence is a short breath. A trailing "and" or comma keeps the mic open.
+ */
+export function endpointSilenceMs(transcript: string): number {
+  const text = transcript.trim();
+  if (!text) return 1400;
+  if (UNFINISHED_TURN.test(text) || /[,，、；;:：]$/.test(text)) return 1700;
+  if (/[。！？.!?]$/.test(text)) return 650;
+  return 1100;
+}
+
+/** Quiet time inserted after a spoken piece so the next clause does not run into it. */
+export function speechGapSeconds(text: string): number {
+  const trimmed = text.trim();
+  if (/[。！？.!?]$/.test(trimmed)) return 0.22;
+  if (/[，、；：,;:]$/.test(trimmed)) return 0.09;
+  return 0;
+}
 
 /** Consent must never be inferred from a sentence that merely contained "sure". */
 export function spokenDecision(transcript: string): "yes" | "no" | null {

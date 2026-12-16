@@ -4,6 +4,7 @@ import {
   readVoiceAudio,
   readVoiceError,
   requestDeadline,
+  speechGapSeconds,
   VOICE_RESPONSE_TIMEOUT_MS,
   withAbort,
 } from "@livingbot/core";
@@ -102,6 +103,7 @@ export class Speaker {
         playback = new VoicePlayback(live, (caption) => {
           this.set({ status: "speaking", botId: opts.botId, messageId: opts.messageId, caption });
         });
+        playback.setTurn(String(mine));
         this.playback = playback;
       }
       while (live()) {
@@ -117,9 +119,19 @@ export class Speaker {
           if (!live()) break;
           if (
             playback &&
-            (await this.renderStream(utterance, ++id, playback, opts, controller.signal, spaceId))
-          )
+            (await this.renderStream(
+              utterance,
+              ++id,
+              playback,
+              opts,
+              controller.signal,
+              spaceId,
+              String(mine),
+            ))
+          ) {
+            playback.gap(speechGapSeconds(utterance), String(mine));
             continue;
+          }
           const blob = await this.render(utterance, opts, controller.signal, spaceId);
           if (!live()) break;
           if (playback) {
@@ -134,7 +146,8 @@ export class Speaker {
               samples.forEach((sample, index) => {
                 view.setInt16(index * 2, Math.max(-1, Math.min(1, sample)) * 32767, true);
               });
-              await playback.push(pcm, audio.sampleRate, id, utterance);
+              await playback.push(pcm, audio.sampleRate, id, utterance, String(mine));
+              playback.gap(speechGapSeconds(utterance), String(mine));
             } finally {
               await decode.close();
             }
@@ -175,12 +188,19 @@ export class Speaker {
     opts: SpeakOptions,
     signal: AbortSignal,
     spaceId: string | null,
+    turnId: string,
   ): Promise<boolean> {
     const response = await fetch("/api/voice/speak-stream", {
       method: "POST",
       credentials: "include",
       headers: withSpaceHeaders({ "content-type": "application/json" }, spaceId),
-      body: JSON.stringify({ text, botId: opts.botId, voiceId: opts.voiceId, scope: opts.scope }),
+      body: JSON.stringify({
+        text,
+        botId: opts.botId,
+        voiceId: opts.voiceId,
+        scope: opts.scope,
+        turnId,
+      }),
       signal,
     });
     if (response.status === 409) {
@@ -202,13 +222,16 @@ export class Speaker {
           const line = pending.slice(0, end);
           pending = pending.slice(end + 1);
           if (!line) continue;
-          const chunk = JSON.parse(line) as { pcm: string; sampleRate: number };
+          const chunk = JSON.parse(line) as { pcm: string; sampleRate: number; turnId?: string };
+          if (chunk.turnId && chunk.turnId !== turnId) continue;
+          if (signal.aborted) break;
           const raw = atob(chunk.pcm);
           await playback.push(
             Uint8Array.from(raw, (char) => char.charCodeAt(0)),
             chunk.sampleRate,
             id,
             text,
+            turnId,
           );
           received = true;
         }

@@ -185,6 +185,8 @@ export class Dictation {
   private audioContext: AudioContext | null = null;
   private vadTimer: ReturnType<typeof setInterval> | undefined;
   private onFinal: ((text: string) => void) | null = null;
+  /** When set, each quiet gap uses the current transcript instead of a fixed endpoint. */
+  private silenceFor: ((transcript: string) => number) | null = null;
 
   subscribe(fn: (s: DictationSnapshot) => void): () => void {
     this.watchers.add(fn);
@@ -238,6 +240,7 @@ export class Dictation {
     }
     this.chunks = [];
     this.onFinal = null;
+    this.silenceFor = null;
     if (this.snapshot.status !== "idle" || this.snapshot.error) this.set(IDLE);
   }
 
@@ -245,9 +248,12 @@ export class Dictation {
     mode: DictationMode;
     transcribe?: boolean;
     endpointMs?: number;
+    /** Replaces the fixed quiet gap. A finished sentence waits less than an unfinished one. */
+    silenceFor?: (transcript: string) => number;
     onFinal: (text: string) => void;
   }): Promise<void> {
     this.stop("replace");
+    this.silenceFor = opts.silenceFor ?? null;
     const mine = this.token;
     const spaceId = selectedSpaceId();
     this.onFinal = opts.onFinal;
@@ -322,10 +328,13 @@ export class Dictation {
       // expires before Chrome opens its first interim for the rest of the sentence.
       if (!transcript) return;
       clearTimeout(this.silenceTimer);
-      this.silenceTimer = setTimeout(() => {
-        if (!live || this.token !== mine) return;
-        this.finish(this.snapshot.transcript, mine);
-      }, endpointMs);
+      this.silenceTimer = setTimeout(
+        () => {
+          if (!live || this.token !== mine) return;
+          this.finish(this.snapshot.transcript, mine);
+        },
+        this.quietFor(transcript, endpointMs),
+      );
     };
     rec.onerror = (event) => {
       if (!live || this.token !== mine) return;
@@ -593,7 +602,8 @@ export class Dictation {
         }
         if (!heardSpeech) return;
         silentFor += ENDPOINT_TICK_MS;
-        if (silentFor < (endpointMs >= 5000 ? Math.max(endpointMs, 12000) : endpointMs)) return;
+        const wait = this.quietFor(this.snapshot.transcript, endpointMs);
+        if (silentFor < (wait >= 5000 ? Math.max(wait, 12000) : wait)) return;
         this.stopVad();
         try {
           media.stop();
@@ -606,6 +616,13 @@ export class Dictation {
       this.stopVad();
       return false;
     }
+  }
+
+  private quietFor(transcript: string, fallback: number): number {
+    const chosen = this.silenceFor?.(transcript);
+    return typeof chosen === "number" && Number.isFinite(chosen) && chosen >= 200
+      ? chosen
+      : fallback;
   }
 
   private stopVad() {

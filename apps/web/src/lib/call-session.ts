@@ -11,6 +11,8 @@ import {
   callClientNonce,
   createCallSendTracker,
   createInterimBargeIn,
+  createSpeechOnset,
+  endpointSilenceMs,
   errorStatus,
   isCallBargeIn,
   isFarewell,
@@ -34,6 +36,7 @@ import {
 } from "./logo-avatar-activity.js";
 import { reportClientError } from "./monitoring";
 import { recheckSessionOnUnauthorized, rpc } from "./rpc.js";
+import { watchMicLevel } from "./speech-onset.js";
 import { isThreadSnapshotEvent, reduceThreadSnapshot } from "./thread-events.js";
 import { speaker } from "./tts.js";
 import { errorText } from "./user-error";
@@ -114,6 +117,8 @@ let guardTimer: ReturnType<typeof setTimeout> | null = null;
 let micOpen = false;
 /** The caller cut the reply off: there is no tail left to wait out before listening. */
 let bargedIn = false;
+/** Echo-cancelled microphone levels while a reply is playing. */
+let onsetMonitor: AbortController | null = null;
 /** A turn is in flight: its reply must be spoken even if the mic reopened meanwhile. */
 let awaitingReply = false;
 let liveReply: {
@@ -130,16 +135,50 @@ function rememberInterruptedPlayback() {
     heardText: speaker.heardText.slice(0, 8000),
   };
 }
-/** Counting down an interim phrase heard over the reply, before it counts as cutting in. */
-const interim = createInterimBargeIn(() => {
+
+/**
+ * Stop the audio on this device first, then tell the server to drop the rest of the turn.
+ * A second call while the reply is already cut does nothing, so the next user turn is not cancelled.
+ */
+function cutSpokenReply() {
   if (state?.phase !== "speaking") return;
-  // Never resume the cut-off message, and keep the idle it emits from reopening the mic.
   bargedIn = true;
   rememberInterruptedPlayback();
   liveReply?.text.close();
   if (liveReply) liveReply.finished = true;
+  interim.clear();
   speaker.stop();
+  stopOnsetMonitor();
+  const botId = state.botId;
+  void rpc.threads.stop({ botId }).catch(() => undefined);
   set({ phase: "listening", caption: "" });
+}
+
+function stopOnsetMonitor() {
+  onsetMonitor?.abort();
+  onsetMonitor = null;
+}
+
+/** Local speech energy cuts playback without waiting for a transcript or a server round trip. */
+function startOnsetMonitor() {
+  if (onsetMonitor) return;
+  if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
+  const controller = new AbortController();
+  onsetMonitor = controller;
+  const started = Date.now();
+  const onset = createSpeechOnset(() => cutSpokenReply());
+  void watchMicLevel(controller.signal, (rms) => {
+    if (controller.signal.aborted || state?.phase !== "speaking") return;
+    // Echo cancellation needs a moment after playback starts; ignore that burst.
+    if (Date.now() - started < 180) return;
+    const heard = state.heard.trim();
+    if (heard && spokenMemory.isEcho(heard)) return;
+    onset.sample(rms, Date.now());
+  });
+}
+/** Counting down an interim phrase heard over the reply, before it counts as cutting in. */
+const interim = createInterimBargeIn(() => {
+  cutSpokenReply();
 });
 const watchers = new Set<() => void>();
 
@@ -227,11 +266,15 @@ export function startCall(call: {
       if (speech.caption) spokenMemory.remember(speech.caption);
       bargedIn = false;
       set({ phase: "speaking", caption: speech.caption ?? "" });
+      startOnsetMonitor();
       // The mic stays open through playback so the caller can talk over the reply.
       void openMic();
-    } else if (speech.status === "idle" && state.phase !== "listening" && !bargedIn) {
-      set({ caption: "" });
-      guardThenListen();
+    } else {
+      stopOnsetMonitor();
+      if (speech.status === "idle" && state.phase !== "listening" && !bargedIn) {
+        set({ caption: "" });
+        guardThenListen();
+      }
     }
     if (speech.error) set({ caption: speech.error });
   });
@@ -324,6 +367,7 @@ function dropCall(): void {
   unsubDictation?.();
   unsubSpeech = null;
   unsubDictation = null;
+  stopOnsetMonitor();
   dictation.stop("cancel");
   liveReply?.text.close();
   liveReply = null;
@@ -594,7 +638,8 @@ async function openMic() {
   try {
     await dictation.listen({
       mode: "endpoint",
-      endpointMs: callId.startsWith(VOICE_MODE_CALL_PREFIX) ? 5000 : 3000,
+      endpointMs: 1400,
+      silenceFor: endpointSilenceMs,
       transcribe,
       onFinal: (text) => void handleTranscript(text),
     });
@@ -630,12 +675,7 @@ async function handleTranscript(text: string, routeWake = true) {
       return;
     }
     // The caller talked over the reply: cut the audio, and never resume that message.
-    bargedIn = true;
-    rememberInterruptedPlayback();
-    liveReply?.text.close();
-    if (liveReply) liveReply.finished = true;
-    speaker.stop();
-    set({ phase: "thinking", caption: "" });
+    cutSpokenReply();
   }
   dictation.stop("submit");
   // The microphone caught the reply, not the caller: drop it and keep listening.

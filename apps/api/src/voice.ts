@@ -647,6 +647,10 @@ export function mountVoiceHttpRoutes(
     const raw = await readBoundedBody(c.req.raw, MAX_SPEAK_REQUEST_BYTES);
     if (raw === null) return c.json({ error: "Request body is too large." }, 413);
     const body = parseVoiceRequestBody(raw) as Record<string, unknown>;
+    const turnId = optionalString(body.turnId);
+    if (turnId && !/^[A-Za-z0-9_-]{1,80}$/.test(turnId)) {
+      return c.json({ error: "Invalid speech turn." }, 400);
+    }
     const controller = new AbortController();
     const signal = AbortSignal.any([
       controller.signal,
@@ -678,10 +682,11 @@ export function mountVoiceHttpRoutes(
             }
             output.enqueue(
               encoder.encode(
-                JSON.stringify({
+                `${JSON.stringify({
                   pcm: Buffer.from(result.value.bytes).toString("base64"),
                   sampleRate: result.value.sampleRate,
-                }) + "\n",
+                  ...(turnId ? { turnId } : {}),
+                })}\n`,
               ),
             );
           } catch {
