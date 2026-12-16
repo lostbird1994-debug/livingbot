@@ -532,6 +532,50 @@ describe("prepareVoice", () => {
     ]);
   });
 
+  it("tags streamed audio with the caller's turn and stops when that turn is cancelled", async () => {
+    const deps = depsWith();
+    let cancelled = false;
+    const streamSpeech = vi.fn(async function* (request: { signal?: AbortSignal }) {
+      yield { bytes: new Uint8Array([1, 2]), sampleRate: 24000 };
+      await new Promise<void>((resolve) => {
+        if (request.signal?.aborted) {
+          cancelled = true;
+          resolve();
+          return;
+        }
+        request.signal?.addEventListener(
+          "abort",
+          () => {
+            cancelled = true;
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    });
+    vi.spyOn(adapters, "createVoiceProvider").mockReturnValue({ streamSpeech } as never);
+    const app = new Hono();
+    mountVoiceHttpRoutes(app, deps, async () => actor);
+    const caller = new AbortController();
+    const response = await app.request(
+      new Request("http://localhost/api/voice/speak-stream", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: "你好", botId: "bot-1", turnId: "turn-9" }),
+        signal: caller.signal,
+      }),
+    );
+    const reader = response.body?.getReader();
+    const first = await reader?.read();
+    expect(JSON.parse(new TextDecoder().decode(first?.value))).toEqual({
+      pcm: "AQI=",
+      sampleRate: 24000,
+      turnId: "turn-9",
+    });
+    caller.abort();
+    await vi.waitFor(() => expect(cancelled).toBe(true));
+  });
+
   it.each([
     ["Chinese", "中".repeat(2400)],
     ["Japanese", "あ".repeat(2400)],

@@ -64,6 +64,7 @@ vi.mock("./rpc.js", () => ({
       get: vi.fn(),
       head: vi.fn(),
       send: vi.fn(),
+      stop: vi.fn(async () => ({ ok: true as const })),
       subscribe: vi.fn(),
     },
   },
@@ -905,7 +906,9 @@ describe("call session", () => {
     getThread.mockReturnValue(refresh.promise as never);
     await heard("开始任务");
     expect(listen).toHaveBeenCalledTimes(2);
-    expect(listen).toHaveBeenLastCalledWith(expect.objectContaining({ endpointMs: 5000 }));
+    expect(listen).toHaveBeenLastCalledWith(
+      expect.objectContaining({ silenceFor: expect.any(Function), endpointMs: 1400 }),
+    );
     expect(getSnapshot()?.phase).toBe("thinking");
     toggleMute();
     toggleMute();
