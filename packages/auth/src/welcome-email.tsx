@@ -1,16 +1,16 @@
 /** @jsxRuntime automatic */
 import type { TransactionalEmail } from "@livingbot/adapter-kit";
-import { ANDROID_APK_URL, IOS_APP_STORE_URL } from "@livingbot/contracts";
+import { ANDROID_APK_URL, CLIENT_DOWNLOAD_URL } from "@livingbot/contracts";
 import { displayName } from "@livingbot/core";
 import { Link, Text } from "react-email";
 import { linkStyle, message } from "./email.js";
 
 const APPS = [
-  ["iPhone", IOS_APP_STORE_URL],
+  ["iPhone", CLIENT_DOWNLOAD_URL],
   ["Android", ANDROID_APK_URL],
-  ["Mac", "https://rakazo.com/api/download?platform=mac"],
-  ["Windows", "https://rakazo.com/api/download?platform=windows"],
-  ["Linux", "https://rakazo.com/api/download?platform=linux"],
+  ["Mac", CLIENT_DOWNLOAD_URL],
+  ["Windows", CLIENT_DOWNLOAD_URL],
+  ["Linux", CLIENT_DOWNLOAD_URL],
 ] as const;
 
 export function welcomeEmail(
@@ -44,7 +44,7 @@ export function welcomeEmail(
       </Text>
       <Text>
         LivingBot is open source. If you like it,{" "}
-        <Link href="https://github.com/elie222/rakazo" style={linkStyle}>
+        <Link href="https://github.com/lostbird1994-debug/livingbot" style={linkStyle}>
           a star on GitHub
         </Link>{" "}
         helps others find it.

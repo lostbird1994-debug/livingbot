@@ -194,7 +194,7 @@ jobs:
           mapfile -t packages < <(printf "%s" "$affected")
           # These read other packages' files without importing them, so the package graph misses them.
           pnpm exec vitest run "${packages[@]}" \
-            infra/updater/src/compose-env.test.ts \
+            infra/compose/compose-env.test.ts \
             packages/adapters/src/lark-lazy-loading.test.ts \
             packages/testkit/src/ios-screenshot-catalog.test.ts \
             --shard=${{ matrix.shard }}/3
@@ -320,7 +320,7 @@ jobs:
 
   publish-mobile-update:
     name: Publish compatible mobile update
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.MOBILE_UPDATE_ENABLED == 'true'
     needs: [checks, test-integration]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -497,7 +497,7 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           if [[ -z "$EXPO_TOKEN" ]]; then
-            echo "Add an EXPO_TOKEN repository secret with access to the inbox-zero/rakazo Expo project." >&2
+            echo "Add an EXPO_TOKEN repository secret for this repository's Expo project." >&2
             exit 1
           fi
 
@@ -581,7 +581,6 @@ jobs:
       queue: max
     environment:
       name: production
-      url: https://app.rakazo.com
     steps:
       - name: Configure production SSH identity
         env:

@@ -1,6 +1,10 @@
 import type { MessageBlock } from "@livingbot/contracts";
 import type { ActionApprovalRule } from "@livingbot/core";
-import { connectorKindFromToolName, inboundRoutinePrompts, siteAlwaysAllowed } from "@livingbot/core";
+import {
+  connectorKindFromToolName,
+  inboundRoutinePrompts,
+  siteAlwaysAllowed,
+} from "@livingbot/core";
 import { sitesInText, urlSite } from "@livingbot/core/egress";
 import { findAutoReviewPreference, listApprovalRules, storedBatchActions } from "@livingbot/db";
 import { SITE_SENDING_TOOLS } from "./approval-ask.js";

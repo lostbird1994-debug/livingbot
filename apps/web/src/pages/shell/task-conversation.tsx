@@ -11,6 +11,7 @@ import {
   chatUserBubbleColors,
   dismissableAskMessageIds,
   foldPeerReplies,
+  isTerminal,
   newClientId,
 } from "@livingbot/core";
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, toast } from "@livingbot/ui-web";
@@ -215,7 +216,7 @@ export function TaskConversation({
   const running = Boolean(
     snapshot?.activeRuns?.length ||
       (session &&
-        (!["completed", "failed", "cancelled"].includes(session.status) ||
+        (!isTerminal(session.status) ||
           ["unconfirmed", "stopping"].includes(session.resourceWaitReason ?? ""))),
   );
   const activeRunIds = useMemo(() => liveThreadRunIds(snapshot), [snapshot]);

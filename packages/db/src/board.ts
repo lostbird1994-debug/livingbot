@@ -1,4 +1,10 @@
-import type { Board, Ticket, TicketComment, TicketPriority, TicketStatus } from "@livingbot/contracts";
+import type {
+  Board,
+  Ticket,
+  TicketComment,
+  TicketPriority,
+  TicketStatus,
+} from "@livingbot/contracts";
 import {
   parseTicketRef,
   TicketPrioritySchema,

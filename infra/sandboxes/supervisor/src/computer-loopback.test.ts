@@ -1399,8 +1399,9 @@ describe("computer deletion", () => {
       inspect: vi.fn().mockRejectedValue(dockerError(404)),
     });
     const resets = () =>
-      commands.filter((command) => command.includes("for marker in /tmp/livingbot/browser-profile-*"))
-        .length;
+      commands.filter((command) =>
+        command.includes("for marker in /tmp/livingbot/browser-profile-*"),
+      ).length;
     return { container, resets };
   }
 
@@ -1520,11 +1521,15 @@ describe("screen registry across run boundaries", () => {
     expect(registry.get("failed-first-setup")?.get("writer")).toMatchObject({ index: 0 });
     expect(boots.get("failed-first-setup")).toBe("boot-2");
     expect(
-      commands.filter((command) => command.includes("for marker in /tmp/livingbot/browser-profile-*")),
+      commands.filter((command) =>
+        command.includes("for marker in /tmp/livingbot/browser-profile-*"),
+      ),
     ).toHaveLength(2);
     expect((await view()).status).toBe(200);
     expect(
-      commands.filter((command) => command.includes("for marker in /tmp/livingbot/browser-profile-*")),
+      commands.filter((command) =>
+        command.includes("for marker in /tmp/livingbot/browser-profile-*"),
+      ),
     ).toHaveLength(2);
   });
 
@@ -1702,8 +1707,9 @@ describe("screen registry across run boundaries", () => {
     ).length;
     expect((await view()).status).toBe(200);
     expect(
-      commands.filter((command) => command.includes("for marker in /tmp/livingbot/browser-profile-*"))
-        .length,
+      commands.filter((command) =>
+        command.includes("for marker in /tmp/livingbot/browser-profile-*"),
+      ).length,
     ).toBe(resets + 1);
   });
 
@@ -1847,8 +1853,9 @@ describe("screen registry across run boundaries", () => {
         body: JSON.stringify({ interactive: false, revokeControl: false }),
       });
     const resets = () =>
-      commands.filter((command) => command.includes("for marker in /tmp/livingbot/browser-profile-*"))
-        .length;
+      commands.filter((command) =>
+        command.includes("for marker in /tmp/livingbot/browser-profile-*"),
+      ).length;
 
     expect((await view()).status).toBe(200);
     expect(resets()).toBe(1);

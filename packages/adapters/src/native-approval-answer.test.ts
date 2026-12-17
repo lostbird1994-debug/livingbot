@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readAnsweredNativeApproval } from "./native-approval-answer.js";
+
 const ask = {
   kind: "ask",
   text: "Confirm",

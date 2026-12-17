@@ -1,10 +1,14 @@
 # What the api and worker both read. Each service adds the keys only it reads, so a process
 # only sees what it uses instead of the whole .env. A key with no value is passed through
 # when .env (or the shell) sets it and left unset otherwise. Keep in sync with the code:
-# infra/updater/src/compose-env.test.ts fails when a read is missing here or a key is unused.
+# infra/compose/compose-env.test.ts fails when a read is missing here or a key is unused.
 x-app-environment: &app-environment
   # Runtime
   NODE_ENV: ${NODE_ENV:-production}
+  # Set by the desktop app so its local processes can use Trash. Empty here, so servers delete.
+  RAKAZO_DESKTOP_STACK_TOKEN:
+  # How many independent tasks one Bot may run at once. Empty means 2.
+  LIVINGBOT_TASK_CONCURRENCY:
   FFMPEG_PATH:
   RAKAZO_CONTEXT_STRATEGY:
   # The app's own login, subject to row-level security (docs/self-host-configuration.md#database-roles).
@@ -301,7 +305,7 @@ services:
       SUPERVISOR_HOST: "0.0.0.0"
       SUPERVISOR_PORT: "7091"
       DOCKER_SOCKET: /var/run/docker.sock
-      RAKAZO_COMPUTER_IMAGE: rakazo/computer:local
+      RAKAZO_COMPUTER_IMAGE: livingbot/computer:local
       RAKAZO_COMPUTER_MEMORY: ${RAKAZO_COMPUTER_MEMORY:-2g}
       RAKAZO_COMPUTER_CPUS: ${RAKAZO_COMPUTER_CPUS:-2}
       RAKAZO_COMPUTER_PIDS_LIMIT: ${RAKAZO_COMPUTER_PIDS_LIMIT:-2048}
@@ -329,7 +333,7 @@ services:
         condition: service_completed_successfully
 
   computer:
-    image: rakazo/computer:local
+    image: livingbot/computer:local
     build:
       context: ../sandboxes/computer
     command: ["true"]

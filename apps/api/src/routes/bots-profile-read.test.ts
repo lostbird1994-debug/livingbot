@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { RouterContext } from "./context.js";
 import { botsRoutes } from "./bots.js";
+import type { RouterContext } from "./context.js";
 
 function fixture() {
   const actor = { userId: "user", spaceId: "space" };
@@ -8,16 +8,31 @@ function fixture() {
   const listBots = vi.fn(async () => [{ id: "bot", name: "Updated" }]);
   const refresh = vi.fn(async () => {});
   const handlers: Record<string, (request: any) => Promise<any>> = {};
-  const route = (path = ""): any => new Proxy({}, {
-    get: (_target, key) => key === "handler"
-      ? (handler: (request: any) => Promise<any>) => { handlers[path] = handler; return handler; }
-      : route(path ? `${path}.${String(key)}` : String(key)),
-  });
+  const route = (path = ""): any =>
+    new Proxy(
+      {},
+      {
+        get: (_target, key) =>
+          key === "handler"
+            ? (handler: (request: any) => Promise<any>) => {
+                handlers[path] = handler;
+                return handler;
+              }
+            : route(path ? `${path}.${String(key)}` : String(key)),
+      },
+    );
   botsRoutes({
-    authed: route(), repos: { getBot, listBots }, deps: { botWorkspace: { refresh } },
+    authed: route(),
+    repos: { getBot, listBots },
+    deps: { botWorkspace: { refresh } },
   } as unknown as RouterContext);
-  return { actor, getBot, listBots, refresh,
-    read: () => handlers["bots.get"]!({ context: { actor }, input: { botId: "bot" } }) };
+  return {
+    actor,
+    getBot,
+    listBots,
+    refresh,
+    read: () => handlers["bots.get"]!({ context: { actor }, input: { botId: "bot" } }),
+  };
 }
 describe("single bot profile read", () => {
   it("authorizes and refreshes only the requested bot before reading its public DTO", async () => {

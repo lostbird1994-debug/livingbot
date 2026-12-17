@@ -1,5 +1,8 @@
 import type { Credential, OAuthCredential } from "@earendil-works/pi-ai";
-import type { ModelCredentialFailedState, ModelCredentialRetireReason } from "@livingbot/adapter-kit";
+import type {
+  ModelCredentialFailedState,
+  ModelCredentialRetireReason,
+} from "@livingbot/adapter-kit";
 import { isModelCredentialRejected } from "@livingbot/adapter-kit";
 import { containsSecret, redactSecrets } from "@livingbot/core";
 import type { PrismaClient } from "@livingbot/db";

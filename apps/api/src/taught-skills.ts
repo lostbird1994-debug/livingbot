@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@livingbot/adapter-kit";
 import {
   createAdapterContext,
@@ -7,7 +6,11 @@ import {
   skillTeachingExpireJob,
   skillTeachingExpireJobKey,
 } from "@livingbot/adapter-kit";
-import type { ComputerExecutionLease, TaughtSkillRow, TeachComputerInput } from "@livingbot/adapters";
+import type {
+  ComputerExecutionLease,
+  TaughtSkillRow,
+  TeachComputerInput,
+} from "@livingbot/adapters";
 import {
   acquireComputerExecutionLease,
   appendRecordingEvent,
@@ -41,6 +44,7 @@ import {
 import type { createRepos, PrismaClient, ThreadEvents } from "@livingbot/db";
 import { clearEndedRunState, expireComputerExecutionLeases, IsolationError } from "@livingbot/db";
 import { getLogger } from "@livingbot/logging";
+import { ORPCError } from "@orpc/server";
 
 export interface TaughtSkillsDeps {
   prisma: PrismaClient;

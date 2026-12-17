@@ -2,8 +2,8 @@ import {
   INLINE_VISUAL_FENCE,
   INLINE_WIDGET_FENCES,
   parseInlineVisual,
-  parseWidgetFence,
   parseStreamingWidget,
+  parseWidgetFence,
 } from "@livingbot/contracts";
 import type { ColorTokens, ResolvedAppearance } from "@livingbot/ui-tokens";
 import {

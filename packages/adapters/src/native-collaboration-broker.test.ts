@@ -21,26 +21,48 @@ const identity = { sessionKey, runId };
 
 describe("native collaboration broker", () => {
   it("declares every registered host tool in the installable kernel manifest", () => {
-    const manifest = JSON.parse(readFileSync(
-      new URL("../extension/openclaw.plugin.json", import.meta.url), "utf8",
-    ));
+    const manifest = JSON.parse(
+      readFileSync(new URL("../extension/openclaw.plugin.json", import.meta.url), "utf8"),
+    );
     const declared = new Set(manifest.contracts.tools);
-    expect(nativeHostToolNames.filter(name => !declared.has(name))).toEqual([]);
+    expect(nativeHostToolNames.filter((name) => !declared.has(name))).toEqual([]);
   });
   it("sums measured model calls without tool wait time, duplicate callbacks or another run's timing", () => {
     const broker = new NativeCollaborationBroker();
     broker.register({ ...identity, toolMode: "kernel", tools: [] });
-    broker.observeResult({ runId, provider: "test", model: "flash", usage: { total: 150 },
-      lastAssistant: { role: "assistant", content: [{ type: "text", text: "Done" }] } }, identity);
-    const first = { runId, callId: "first", durationMs: 3000, timeToFirstByteMs: 1000, outcome: "completed" };
+    broker.observeResult(
+      {
+        runId,
+        provider: "test",
+        model: "flash",
+        usage: { total: 150 },
+        lastAssistant: { role: "assistant", content: [{ type: "text", text: "Done" }] },
+      },
+      identity,
+    );
+    const first = {
+      runId,
+      callId: "first",
+      durationMs: 3000,
+      timeToFirstByteMs: 1000,
+      outcome: "completed",
+    };
     broker.observeModelCall(first, identity);
     broker.observeModelCall(first, identity);
-    broker.observeModelCall({ ...first, callId: "second", durationMs: 5000, timeToFirstByteMs: 2000 }, identity);
+    broker.observeModelCall(
+      { ...first, callId: "second", durationMs: 5000, timeToFirstByteMs: 2000 },
+      identity,
+    );
     broker.observeModelCall({ ...first, callId: "other", runId: "other" }, identity);
     expect(broker.result(identity).result?.usage).toEqual({
-      total: 150, modelDurationMs: 8000, generationDurationMs: 5000,
+      total: 150,
+      modelDurationMs: 8000,
+      generationDurationMs: 5000,
     });
-    broker.observeModelCall({ runId, callId: "unknown-first-byte", durationMs: 100, outcome: "completed" }, identity);
+    broker.observeModelCall(
+      { runId, callId: "unknown-first-byte", durationMs: 100, outcome: "completed" },
+      identity,
+    );
     expect(broker.result(identity).result?.usage).toEqual({ total: 150, modelDurationMs: 8100 });
     broker.close(identity);
     broker.observeModelCall(first, identity);
@@ -50,16 +72,32 @@ describe("native collaboration broker", () => {
     const broker = new NativeCollaborationBroker();
     broker.register({ ...identity, toolMode: "kernel", tools: [] });
     const event = {
-      runId, provider: "test", model: "flash", usage: { input: 100, output: 10 },
+      runId,
+      provider: "test",
+      model: "flash",
+      usage: { input: 100, output: 10 },
       lastAssistant: { role: "assistant", content: [{ type: "text", text: "Task answer" }] },
     };
     broker.observeResult(event, identity);
     const other = `rakazo-${"c".repeat(64)}`;
-    broker.observeResult({ ...event, runId: other,
-      lastAssistant: { role: "assistant", content: [{ type: "text", text: "Background receipt" }] } },
-    { sessionKey, runId: other });
+    broker.observeResult(
+      {
+        ...event,
+        runId: other,
+        lastAssistant: {
+          role: "assistant",
+          content: [{ type: "text", text: "Background receipt" }],
+        },
+      },
+      { sessionKey, runId: other },
+    );
     expect(broker.result(identity)).toEqual({
-      result: { text: "Task answer", provider: "test", model: "flash", usage: { input: 100, output: 10 } },
+      result: {
+        text: "Task answer",
+        provider: "test",
+        model: "flash",
+        usage: { input: 100, output: 10 },
+      },
     });
     expect(() => broker.result({ sessionKey, runId: other })).toThrow();
     broker.close(identity);
@@ -74,20 +112,28 @@ describe("native collaboration broker", () => {
     expect(broker.nativeToolDecision(sessionKey, "message_bot")).toBeUndefined();
     for (const name of ["exec", "write", "sessions_send", "cron"])
       expect(broker.nativeToolDecision(sessionKey, name)).toMatchObject({ block: true });
-    expect(() => broker.register({
-      ...identity, toolMode: "kernel", tools, nativeTools: ["read", "exec"],
-    })).toThrow("cannot change");
+    expect(() =>
+      broker.register({
+        ...identity,
+        toolMode: "kernel",
+        tools,
+        nativeTools: ["read", "exec"],
+      }),
+    ).toThrow("cannot change");
     now = 31 * 60_000;
     expect(broker.nativeToolDecision(sessionKey, "read")).toMatchObject({ block: true });
     expect(broker.nativeToolDecision("agent:main:default", "exec")).toBeUndefined();
-    expect(new NativeCollaborationBroker().nativeToolDecision(sessionKey, "read"))
-      .toMatchObject({ block: true });
+    expect(new NativeCollaborationBroker().nativeToolDecision(sessionKey, "read")).toMatchObject({
+      block: true,
+    });
   });
   it("allows scoped product actions only in kernel mode and keeps shell execution native", async () => {
     const broker = new NativeCollaborationBroker();
     const taskTool = { ...tools[0], name: "schedule_create" };
     expect(() => broker.register({ ...identity, tools: [taskTool] })).toThrow();
-    expect(() => broker.register({ ...identity, toolMode: "kernel", tools: [{ ...taskTool, name: "shell" }] })).toThrow();
+    expect(() =>
+      broker.register({ ...identity, toolMode: "kernel", tools: [{ ...taskTool, name: "shell" }] }),
+    ).toThrow();
     broker.register({ ...identity, toolMode: "kernel", tools: [taskTool] });
     const pending = broker.call(sessionKey, runId, { ...call, name: "schedule_create" });
     await expect(broker.call(sessionKey, runId, call)).rejects.toThrow();
@@ -189,20 +235,29 @@ describe("OpenClaw plugin boundary", () => {
     const methods = new Map<string, (args: any) => void>();
     const hooks = new Map<string, any>();
     openclawPlugin.register({
-      on(name, handler) { hooks.set(name, handler); },
-      registerGatewayMethod(name, handler) { methods.set(name, handler); },
+      on(name, handler) {
+        hooks.set(name, handler);
+      },
+      registerGatewayMethod(name, handler) {
+        methods.set(name, handler);
+      },
       registerTool() {},
     });
     const invoke = (method: string, params: Record<string, unknown>) =>
-      methods.get(`rakazo.tools.${method}`)!({ params, respond(ok: boolean) { expect(ok).toBe(true); } });
-    const before = hooks.get("before_tool_call");
-    expect(before({ toolName: "read" }, { sessionKey })).toHaveProperty("block", true);
+      methods.get(`rakazo.tools.${method}`)!({
+        params,
+        respond(ok: boolean) {
+          expect(ok).toBe(true);
+        },
+      });
+    const beforeToolCall = hooks.get("before_tool_call");
+    expect(beforeToolCall({ toolName: "read" }, { sessionKey })).toHaveProperty("block", true);
     invoke("register", { ...identity, toolMode: "kernel", tools: [], nativeTools: ["read"] });
-    expect(before({ toolName: "read" }, { sessionKey })).toBeUndefined();
-    expect(before({ toolName: "exec" }, { sessionKey })).toHaveProperty("block", true);
-    expect(before({ toolName: "exec" }, { sessionKey: "agent:main:main" })).toBeUndefined();
+    expect(beforeToolCall({ toolName: "read" }, { sessionKey })).toBeUndefined();
+    expect(beforeToolCall({ toolName: "exec" }, { sessionKey })).toHaveProperty("block", true);
+    expect(beforeToolCall({ toolName: "exec" }, { sessionKey: "agent:main:main" })).toBeUndefined();
     invoke("close", identity);
-    expect(before({ toolName: "read" }, { sessionKey })).toHaveProperty("block", true);
+    expect(beforeToolCall({ toolName: "read" }, { sessionKey })).toHaveProperty("block", true);
   });
   it("exposes tools only in the registered trusted session and completes through the gateway", async () => {
     const methods = new Map<string, (args: any) => void>();
@@ -257,10 +312,22 @@ describe("OpenClaw plugin boundary", () => {
 
 it("uses the command receipt instead of an intermediate model lifecycle error", () => {
   const methods = new Map<string, (args: any) => void>();
-  openclawPlugin.register({ registerGatewayMethod(name, handler) { methods.set(name, handler); }, registerTool() {} });
+  openclawPlugin.register({
+    registerGatewayMethod(name, handler) {
+      methods.set(name, handler);
+    },
+    registerTool() {},
+  });
   const invoke = (name: string, params: any, context?: any) => {
     let payload: any;
-    methods.get(name)!({ params, context, respond(ok: boolean, value: any) { expect(ok).toBe(true); payload = value; } });
+    methods.get(name)!({
+      params,
+      context,
+      respond(ok: boolean, value: any) {
+        expect(ok).toBe(true);
+        payload = value;
+      },
+    });
     return payload;
   };
   invoke("rakazo.tools.register", { ...identity, toolMode: "kernel", tools: [], nativeTools: [] });
@@ -269,22 +336,37 @@ it("uses the command receipt instead of an intermediate model lifecycle error", 
   expect(invoke("rakazo.run.status", identity, context)).toEqual({ status: "running" });
   context.dedupe.set(`agent:${runId}`, { payload: { runId, status: "ok", summary: "completed" } });
   expect(invoke("rakazo.run.status", identity, context)).toMatchObject({ status: "ok" });
-  context.dedupe.set(`agent:${runId}`, { payload: { runId, status: "error", summary: "Retries exhausted" } });
-  expect(invoke("rakazo.run.status", identity, context)).toMatchObject({ status: "error", error: "Retries exhausted" });
-  context.dedupe.clear(); context.chatAbortControllers.clear();
+  context.dedupe.set(`agent:${runId}`, {
+    payload: { runId, status: "error", summary: "Retries exhausted" },
+  });
+  expect(invoke("rakazo.run.status", identity, context)).toMatchObject({
+    status: "error",
+    error: "Retries exhausted",
+  });
+  context.dedupe.clear();
+  context.chatAbortControllers.clear();
   expect(invoke("rakazo.run.status", identity, context)).toEqual({ status: "unconfirmed" });
-  expect(invoke("rakazo.run.status", { ...identity, runId: "unrelated" }, context)).toEqual({ status: "unconfirmed" });
+  expect(invoke("rakazo.run.status", { ...identity, runId: "unrelated" }, context)).toEqual({
+    status: "unconfirmed",
+  });
   invoke("rakazo.tools.close", identity);
 });
 
- it("keeps read-only results after expiry, late completion, close and a new run, without renewing tools", () => {
+it("keeps read-only results after expiry, late completion, close and a new run, without renewing tools", () => {
   let now = 0;
   const broker = new NativeCollaborationBroker(() => now);
   broker.register({ ...identity, toolMode: "kernel", tools: [], nativeTools: ["read"] });
   now = 31 * 60_000;
   expect(broker.nativeToolDecision(sessionKey, "read")).toHaveProperty("block", true);
-  broker.observeResult({ runId, provider: "test", model: "flash",
-    lastAssistant: { role: "assistant", content: [{ type: "text", text: "Late answer" }] } }, identity);
+  broker.observeResult(
+    {
+      runId,
+      provider: "test",
+      model: "flash",
+      lastAssistant: { role: "assistant", content: [{ type: "text", text: "Late answer" }] },
+    },
+    identity,
+  );
   expect(broker.result(identity).result?.text).toBe("Late answer");
   expect(() => broker.poll(identity)).toThrow();
   broker.register({ ...identity, toolMode: "kernel", tools: [] });
@@ -292,35 +374,72 @@ it("uses the command receipt instead of an intermediate model lifecycle error", 
   broker.close(identity);
   broker.register({ ...identity, runId: `rakazo-${"c".repeat(64)}`, tools: [] });
   expect(broker.result(identity).result?.text).toBe("Late answer");
-  expect(() => broker.result({ ...identity, sessionKey: sessionKey.replace("main", "other") })).toThrow();
+  expect(() =>
+    broker.result({ ...identity, sessionKey: sessionKey.replace("main", "other") }),
+  ).toThrow();
   broker.close({ sessionKey, runId: `rakazo-${"c".repeat(64)}` });
 });
 
 it("recognizes a previous engine instance without inferring success or replaying a task", () => {
   const methods = new Map<string, (args: any) => void>();
-  openclawPlugin.register({ registerGatewayMethod(name, handler) { methods.set(name, handler); }, registerTool() {} });
+  openclawPlugin.register({
+    registerGatewayMethod(name, handler) {
+      methods.set(name, handler);
+    },
+    registerTool() {},
+  });
   const invoke = (method: string, params: any, context?: any) => {
     let result: any;
-    methods.get(method)!({ params, context, respond(ok: boolean, value: any) { expect(ok).toBe(true); result = value; } });
+    methods.get(method)!({
+      params,
+      context,
+      respond(ok: boolean, value: any) {
+        expect(ok).toBe(true);
+        result = value;
+      },
+    });
     return result;
   };
-  const other = { sessionKey: `agent:other:rakazo:${"d".repeat(64)}`, runId: `rakazo-${"e".repeat(64)}` };
+  const other = {
+    sessionKey: `agent:other:rakazo:${"d".repeat(64)}`,
+    runId: `rakazo-${"e".repeat(64)}`,
+  };
   const context = { dedupe: new Map(), chatAbortControllers: new Map() };
-  expect(invoke("rakazo.run.status", { ...other, startedAt: 1 }, context))
-    .toMatchObject({ status: "error", reason: "engine_restarted" });
-  const registration = invoke("rakazo.tools.register", { ...other, toolMode: "kernel", tools: [], nativeTools: [] });
+  expect(invoke("rakazo.run.status", { ...other, startedAt: 1 }, context)).toMatchObject({
+    status: "error",
+    reason: "engine_restarted",
+  });
+  const registration = invoke("rakazo.tools.register", {
+    ...other,
+    toolMode: "kernel",
+    tools: [],
+    nativeTools: [],
+  });
   expect(registration.engineInstanceId).toEqual(expect.any(String));
-  expect(invoke("rakazo.run.status", { ...other, startedAt: 1, engineInstanceId: registration.engineInstanceId }, context))
-    .toEqual({ status: "unconfirmed" });
-  expect(invoke("rakazo.run.status", { ...other, engineInstanceId: "previous-process" }, context))
-    .toMatchObject({ status: "error", reason: "engine_restarted" });
+  expect(
+    invoke(
+      "rakazo.run.status",
+      { ...other, startedAt: 1, engineInstanceId: registration.engineInstanceId },
+      context,
+    ),
+  ).toEqual({ status: "unconfirmed" });
+  expect(
+    invoke("rakazo.run.status", { ...other, engineInstanceId: "previous-process" }, context),
+  ).toMatchObject({ status: "error", reason: "engine_restarted" });
   context.chatAbortControllers.set(other.runId, { sessionKey: other.sessionKey });
-  expect(invoke("rakazo.run.status", { ...other, engineInstanceId: "previous-process" }, context))
-    .toEqual({ status: "running" });
+  expect(
+    invoke("rakazo.run.status", { ...other, engineInstanceId: "previous-process" }, context),
+  ).toEqual({ status: "running" });
   context.chatAbortControllers.clear();
   context.chatAbortControllers.set("another-run", { sessionKey: other.sessionKey });
-  expect(invoke("rakazo.run.status", { ...other, startedAt: 1 }, context)).toEqual({ status: "unconfirmed" });
-  expect(invoke("rakazo.run.status", { ...other, startedAt: 1 })).toEqual({ status: "unconfirmed" });
-  expect(invoke("rakazo.run.status", { ...other, runId: "invalid", startedAt: 1 }, context)).toEqual({ status: "unconfirmed" });
+  expect(invoke("rakazo.run.status", { ...other, startedAt: 1 }, context)).toEqual({
+    status: "unconfirmed",
+  });
+  expect(invoke("rakazo.run.status", { ...other, startedAt: 1 })).toEqual({
+    status: "unconfirmed",
+  });
+  expect(
+    invoke("rakazo.run.status", { ...other, runId: "invalid", startedAt: 1 }, context),
+  ).toEqual({ status: "unconfirmed" });
   invoke("rakazo.tools.close", other);
 });

@@ -8,6 +8,7 @@ import {
   clampBotMessage,
   nextBotMessageHop,
   resolveBotAddress,
+  TERMINAL_RUN_STATUSES,
 } from "@livingbot/core";
 import type { PrismaClient } from "@livingbot/db";
 import {
@@ -185,9 +186,7 @@ export async function messageBot(
             threadId: run.threadId,
             botId: run.botId,
             userId: run.userId,
-            status: options?.allowTerminalSource
-              ? { in: ["completed", "failed", "cancelled"] }
-              : "running",
+            status: options?.allowTerminalSource ? { in: [...TERMINAL_RUN_STATUSES] } : "running",
           },
           select: { id: true },
         });
@@ -403,7 +402,7 @@ async function markBotOutcomeReturned(prisma: PrismaClient, runId: string) {
   await prisma.run.updateMany({
     where: {
       id: runId,
-      status: { in: ["completed", "failed", "cancelled"] },
+      status: { in: [...TERMINAL_RUN_STATUSES] },
       botOutcomeReturnedAt: null,
     },
     data: { botOutcomeReturnedAt: new Date() },

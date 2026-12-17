@@ -38,7 +38,7 @@ export function InlineVisualView({ visual, source }: { visual: InlineVisual; sou
   const activeStep = visual.kind === "steps" ? (visual.steps[step] ?? visual.steps[0]!) : undefined;
   const content = (large = false) =>
     visual.kind === "comparison" ? (
-      <div className="rk-inline-comparison" aria-label={visual.description}>
+      <fieldset className="rk-inline-comparison" aria-label={visual.description}>
         {visual.columns.map((column, index) => (
           <section
             key={index}
@@ -73,7 +73,7 @@ export function InlineVisualView({ visual, source }: { visual: InlineVisual; sou
             </dl>
           </section>
         ))}
-      </div>
+      </fieldset>
     ) : (
       <>
         {visual.kind === "steps" ? (

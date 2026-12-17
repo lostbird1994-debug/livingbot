@@ -3,10 +3,9 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 const include = [
-  ".agents/skills/pr-watch/*.test.ts",
   "packages/*/src/**/*.test.{ts,tsx}",
   "infra/sandboxes/supervisor/src/**/*.test.ts",
-  "infra/updater/src/**/*.test.ts",
+  "infra/compose/*.test.ts",
   "apps/desktop/src/**/*.test.ts",
   "apps/web/src/**/*.test.{ts,tsx}",
   "apps/mobile/lib/**/*.test.{ts,tsx}",
@@ -63,10 +62,7 @@ export default defineConfig({
     // react-native can be mocked in node tests.
     server: { deps: { inline: [/react-native-markdown-display/] } },
     environment: "node",
-    setupFiles: [
-      "./packages/testkit/src/trash-test-cleanup.ts",
-      "./packages/testkit/src/pin-test-env.ts",
-    ],
+    setupFiles: ["./packages/testkit/src/pin-test-env.ts"],
     testTimeout: 30_000,
     hookTimeout: 60_000,
     projects: [

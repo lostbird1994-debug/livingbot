@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@livingbot/contracts";
+import { isTerminal, TERMINAL_RUN_STATUSES } from "@livingbot/core";
 import type { PrismaClient, ThreadEvents } from "@livingbot/db";
 import {
   appendEventInTransaction,
@@ -17,7 +18,7 @@ export async function publishTaskSessionReceipts(deps: {
     deps.prisma.run.findMany({
       where: {
         thread: { taskBotId: { not: null } },
-        status: { in: ["completed", "failed", "cancelled"] },
+        status: { in: [...TERMINAL_RUN_STATUSES] },
         effects: { none: { kind: "task_work_v1" } },
         OR: [
           { resourceWaitReason: null },
@@ -35,7 +36,7 @@ export async function publishTaskSessionReceipts(deps: {
         await tx.$queryRaw`SELECT id FROM runs WHERE id = ${run.id} FOR UPDATE`;
         const current = await tx.run.findUniqueOrThrow({ where: { id: run.id } });
         if (
-          !["completed", "failed", "cancelled"].includes(current.status) ||
+          !isTerminal(current.status) ||
           ["unconfirmed", "stopping"].includes(current.resourceWaitReason ?? "") ||
           (await tx.taskSessionReceipt.findUnique({ where: { runId: run.id } }))
         )

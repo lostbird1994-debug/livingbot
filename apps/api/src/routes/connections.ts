@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { AdapterContext, ConnectorCatalogItem } from "@livingbot/adapter-kit";
 import { ConnectorAuthUnavailableError } from "@livingbot/adapter-kit";
 import {
@@ -16,6 +15,7 @@ import {
   runProviderTransaction,
 } from "@livingbot/db";
 import { getLogger } from "@livingbot/logging";
+import { ORPCError } from "@orpc/server";
 import { connectionCreatedEvent } from "../security-audit.js";
 import type { RouterContext } from "./context.js";
 

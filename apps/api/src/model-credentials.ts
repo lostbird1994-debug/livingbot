@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { CodexLiveCatalog } from "@livingbot/adapters";
 import {
   buildModelConnectPlaintext,
@@ -31,6 +30,7 @@ import {
   saveModelPreference,
   writeModelRole,
 } from "@livingbot/db";
+import { ORPCError } from "@orpc/server";
 import { mayUsePrivateEndpoint } from "./mcp-servers.js";
 import { assertNoDanglingModelPins } from "./model-pins.js";
 import type { RouterDeps } from "./router.js";

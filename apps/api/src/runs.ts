@@ -5,12 +5,12 @@ import {
   BACKGROUND_RUN_TRIGGERS,
   botMessageContext,
   displayName,
+  TERMINAL_RUN_STATUSES,
   truncatePlainText,
 } from "@livingbot/core";
 import type { PrismaClient } from "@livingbot/db";
 
 const RECENT_LIMIT = 20;
-const TERMINAL_STATUSES = ["completed", "failed", "cancelled"] as const;
 
 function promptSnippet(prompt: string, max = 120): string {
   const oneLine = prompt.replace(/\s+/g, " ").trim();
@@ -69,7 +69,7 @@ export async function listSpaceRuns(
       trigger: { notIn: [...BACKGROUND_RUN_TRIGGERS] },
       ...(filter === "active"
         ? { status: { in: [...ACTIVE_RUN_STATUSES] } }
-        : { status: { in: [...TERMINAL_STATUSES] } }),
+        : { status: { in: [...TERMINAL_RUN_STATUSES] } }),
     },
     include: {
       bot: { select: { name: true, archivedAt: true, notifyOnFinish: true } },

@@ -1,5 +1,5 @@
-import { ChatMarkdown } from "@livingbot/chat-ui/web";
 import { I18nProvider } from "@lingui/react";
+import { ChatMarkdown } from "@livingbot/chat-ui/web";
 import { InlineVisualSchema, inlineVisualMarkdown } from "@livingbot/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";

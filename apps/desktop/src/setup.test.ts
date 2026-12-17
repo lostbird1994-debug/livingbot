@@ -235,7 +235,7 @@ describe("setup", () => {
     await flush();
     expect(element<HTMLButtonElement>("continue").disabled).toBe(true);
 
-    selectMode("cloud");
+    selectMode("existing");
     await flush();
     expect(element<HTMLButtonElement>("continue").disabled).toBe(false);
 
@@ -251,7 +251,7 @@ describe("setup", () => {
     selectMode("new");
     submitForm();
     await flush();
-    selectMode("cloud");
+    selectMode("existing");
     await flush();
 
     ui.startResult.reject(new Error("renderer closed"));
@@ -266,7 +266,7 @@ describe("setup", () => {
     selectMode("new");
     submitForm();
     await flush();
-    selectMode("cloud");
+    selectMode("existing");
     await flush();
     ui.startResult.resolve(stackState("starting"));
     await flush();

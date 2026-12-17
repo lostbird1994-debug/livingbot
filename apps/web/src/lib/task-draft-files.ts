@@ -1,12 +1,22 @@
 /** File objects survive closing a task tab and reloading, until its send is accepted. */
-export interface TaskDraftFile { id: string; name: string; type: string; size: number; file?: File; artifactId?: string }
+export interface TaskDraftFile {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  file?: File;
+  artifactId?: string;
+}
 let database: Promise<IDBDatabase> | undefined;
 function db() {
   database ??= new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open("rakazo-task-drafts", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("files");
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => { database = undefined; reject(request.error); };
+    request.onerror = () => {
+      database = undefined;
+      reject(request.error);
+    };
   });
   return database;
 }

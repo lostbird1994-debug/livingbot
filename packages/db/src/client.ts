@@ -1,7 +1,7 @@
-import { PrismaPg } from "@prisma/adapter-pg";
 import type { KeyProvider } from "@livingbot/adapter-kit";
 import { resolveContentEncryption } from "@livingbot/core";
 import { getLogger } from "@livingbot/logging";
+import { PrismaPg } from "@prisma/adapter-pg";
 import type { PoolClient } from "pg";
 import { Pool } from "pg";
 import { withContentEncryption } from "./content-encryption.js";

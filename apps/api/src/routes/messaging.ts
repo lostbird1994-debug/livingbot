@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { messagingDeliverJob } from "@livingbot/adapter-kit";
 import { displayName } from "@livingbot/core";
 import type { PrismaClient } from "@livingbot/db";
@@ -9,6 +8,7 @@ import {
   runAsSystem,
 } from "@livingbot/db";
 import { getLogger } from "@livingbot/logging";
+import { ORPCError } from "@orpc/server";
 import type { RouterContext } from "./context.js";
 import { isUniqueViolation } from "./shared.js";
 

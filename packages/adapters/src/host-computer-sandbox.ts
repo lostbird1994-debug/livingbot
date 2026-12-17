@@ -239,8 +239,15 @@ export function configuredNativeHost(url?: string, token?: string): HostComputer
   if (!url || !token || !/^[a-f0-9]{64}$/.test(token))
     throw new Error("Native computer requires a valid local credential");
   const target = new URL(url);
-  if (target.protocol !== "http:" || target.hostname !== "127.0.0.1" ||
-      target.username || target.password || target.pathname !== "/" || target.search || target.hash)
+  if (
+    target.protocol !== "http:" ||
+    target.hostname !== "127.0.0.1" ||
+    target.username ||
+    target.password ||
+    target.pathname !== "/" ||
+    target.search ||
+    target.hash
+  )
     throw new Error("Native computer endpoint must be loopback HTTP");
   return new HostComputerSandbox(target.origin, token);
 }

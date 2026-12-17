@@ -121,7 +121,7 @@ Every submission is reviewed and the result is emailed to you. Approval checks t
 preview and remote endpoint safety, requires at least one skill or MCP server, and refuses
 unsupported or invalid parts. Approval lists the exact commit reviewed; later pushes do not
 automatically update the listing. Test changes and resubmit through the same form.
-The [submission API reference](https://rakazo.com/plugins/submit.md) covers submitting by API.
+This copy does not send plugins to an upstream catalog.
 
 ## Skills-only plugins
 

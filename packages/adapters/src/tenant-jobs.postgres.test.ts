@@ -49,7 +49,12 @@ describePostgres("tenant-scoped background jobs (PostgreSQL)", () => {
     });
     for (const t of tenants) {
       await o.user.create({
-        data: { id: t.userId, name: t.name, email: `${t.userId}@livingbot.test`, emailVerified: true },
+        data: {
+          id: t.userId,
+          name: t.name,
+          email: `${t.userId}@livingbot.test`,
+          emailVerified: true,
+        },
       });
       await o.space.create({ data: { id: t.spaceId, organizationId, name: t.name } });
       await o.bot.create({

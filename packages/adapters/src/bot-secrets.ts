@@ -25,7 +25,12 @@ import {
   sameLoginFieldLabel,
 } from "@livingbot/contracts";
 import type { Prisma, PrismaClient } from "@livingbot/db";
-import { lockSpaceSettings, runLoginKind, settingsTarget, withTransactionRetry } from "@livingbot/db";
+import {
+  lockSpaceSettings,
+  runLoginKind,
+  settingsTarget,
+  withTransactionRetry,
+} from "@livingbot/db";
 import { getLogger } from "@livingbot/logging";
 import { z } from "zod";
 import { combineSignals, redactConnectorPayload } from "./connector-safety.js";

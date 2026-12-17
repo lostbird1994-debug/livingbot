@@ -1,6 +1,10 @@
 # Changelog
 
-Notable product changes in LivingBot. See GitHub Releases for tagged builds.
+Notable product changes in LivingBot.
+
+Entries up to and including 0.1.0-beta, and the inherited Unreleased items below, describe the
+upstream project before this fork. They are not LivingBot releases. See docs/project-history.md.
+LivingBot's own focus, independent task sessions on one Bot, is described in the README.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 

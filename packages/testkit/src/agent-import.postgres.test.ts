@@ -723,7 +723,11 @@ describeIntegration("agent import", () => {
   });
 
   it("refuses a key the provider rejects, in words the client chooses, writing nothing", async () => {
-    const cookie = await signup(app, `import-key-rejected-${stamp}@livingbot.test`, "Rejected User");
+    const cookie = await signup(
+      app,
+      `import-key-rejected-${stamp}@livingbot.test`,
+      "Rejected User",
+    );
     const files = [
       { path: ".openclaw/workspace/SOUL.md", content: "Calm.\n" },
       { path: ".openclaw/.env", content: "OPENROUTER_API_KEY=placeholder-rejected-key\n" },

@@ -1,11 +1,10 @@
-import { ORPCError } from "@orpc/server";
-import { artifactKind } from "@livingbot/contracts";
 import type {
   Actor,
   ConversationFindFilters,
   ConversationFindItem,
   MessageBlock,
 } from "@livingbot/contracts";
+import { artifactKind } from "@livingbot/contracts";
 import {
   inferAttachmentMimeType,
   linksInText,
@@ -14,6 +13,7 @@ import {
   snippetAroundMatch,
 } from "@livingbot/core";
 import type { PrismaClient } from "@livingbot/db";
+import { ORPCError } from "@orpc/server";
 
 const BATCH = 100,
   SCAN_BUDGET = 1000,

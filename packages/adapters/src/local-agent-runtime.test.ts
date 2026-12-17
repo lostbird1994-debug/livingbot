@@ -209,8 +209,10 @@ describe("local native Agent boundary", () => {
       expect(onToolCompleted).toHaveBeenCalledWith(
         expect.objectContaining({ name: "installed_search_tools" }),
       );
-      expect(f.calls.find(call => call.method === "agent")?.params.extraSystemPrompt).toContain("installed_search_tools");
-    expect(events).toContainEqual({ type: "text", text: "Native result" });
+      expect(f.calls.find((call) => call.method === "agent")?.params.extraSystemPrompt).toContain(
+        "installed_search_tools",
+      );
+      expect(events).toContainEqual({ type: "text", text: "Native result" });
       expect(events.at(-1)?.type).toBe("done");
     },
   );

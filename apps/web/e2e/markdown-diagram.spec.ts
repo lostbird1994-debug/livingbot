@@ -255,9 +255,19 @@ test("partial widget code stays inert until the completed fence is committed", a
 
 test("raw SVG exports a PNG and retains its accessible labels", async ({ page }) => {
   await page.goto(`${fixture}?case=plain`);
-  const raw = JSON.stringify({ title: "SVG export", widget_code: '<svg viewBox="0 0 680 160" role="img" aria-label="Request to reply"><rect x="20" y="20" width="240" height="100" rx="12" fill="var(--blueFill)"/><text x="140" y="70" text-anchor="middle" class="t">Request</text><path d="M280 70H600" stroke="var(--color-text-primary)"/></svg>' });
+  const raw = JSON.stringify({
+    title: "SVG export",
+    widget_code:
+      '<svg viewBox="0 0 680 160" role="img" aria-label="Request to reply"><rect x="20" y="20" width="240" height="100" rx="12" fill="var(--blueFill)"/><text x="140" y="70" text-anchor="middle" class="t">Request</text><path d="M280 70H600" stroke="var(--color-text-primary)"/></svg>',
+  });
   await streamUpdate(page, `\`\`\`show_widget\n${raw}\n\`\`\``, false);
-  await expect(page.getByTestId("inline-widget").frameLocator('iframe[title="SVG export"]').frameLocator('iframe[title="Visual"]').getByRole("img", { name: "Request to reply" })).toBeVisible();
+  await expect(
+    page
+      .getByTestId("inline-widget")
+      .frameLocator('iframe[title="SVG export"]')
+      .frameLocator('iframe[title="Visual"]')
+      .getByRole("img", { name: "Request to reply" }),
+  ).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download image" }).click();
   expect((await download).suggestedFilename()).toBe("SVG_export.png");

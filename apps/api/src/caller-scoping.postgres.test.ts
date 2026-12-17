@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { RPCHandler } from "@orpc/server/fetch";
 import type { SecretStore } from "@livingbot/adapter-kit";
 import type { Actor, MessageBlock } from "@livingbot/contracts";
 import type { PrismaClient } from "@livingbot/db";
 import { asSystem, createDb, runAsSystem, runAsTenant } from "@livingbot/db";
+import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { queueMcpConnectedRun } from "./mcp-approval.js";

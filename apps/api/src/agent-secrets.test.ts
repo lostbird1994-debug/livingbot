@@ -1,6 +1,6 @@
-import { ORPCError } from "@orpc/server";
 import { EncryptedSecretStore } from "@livingbot/adapters";
 import type { PrismaClient } from "@livingbot/db";
+import { ORPCError } from "@orpc/server";
 import { describe, expect, it, vi } from "vitest";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "./agent-secrets.js";
 

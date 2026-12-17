@@ -642,7 +642,7 @@ describe("sidecar boundary validation", () => {
       request: {
         repoUrl: "https://github.com/elie222/rakazo.git",
         branch: "main",
-        official: true,
+        official: false,
       },
     });
   });

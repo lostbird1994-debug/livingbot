@@ -334,12 +334,14 @@ export function userTurnInstructions(parts: {
     parts.botInstructions,
     parts.messagingContext
       ? MESSAGING_PRESENTATION_INSTRUCTION
-      : builtinOffered(parts.disabledBuiltinTools, "show_figure")
+      : builtinOffered(parts.disabledBuiltinTools, "show_figure") ||
+          (builtinOffered(parts.disabledBuiltinTools, "widget_guidelines") &&
+            builtinOffered(parts.disabledBuiltinTools, "show_widget"))
         ? WIDGET_PRESENTATION_INSTRUCTION
-      : builtinOffered(parts.disabledBuiltinTools, "visual_guidelines") &&
-          builtinOffered(parts.disabledBuiltinTools, "show_visual")
-        ? RESPONSE_PRESENTATION_INSTRUCTION
-        : "Choose compact Markdown tables for comparisons and Mermaid diagrams for relationships or processes when they help. Use prose for simple answers or when the user requests it. Never invent facts to complete a visual.",
+        : builtinOffered(parts.disabledBuiltinTools, "visual_guidelines") &&
+            builtinOffered(parts.disabledBuiltinTools, "show_visual")
+          ? RESPONSE_PRESENTATION_INSTRUCTION
+          : "Choose compact Markdown tables for comparisons and Mermaid diagrams for relationships or processes when they help. Use prose for simple answers or when the user requests it. Never invent facts to complete a visual.",
     parts.historyRetrievalEnabled &&
     builtinOffered(parts.disabledBuiltinTools, "search_history") &&
     builtinOffered(parts.disabledBuiltinTools, "read_history")

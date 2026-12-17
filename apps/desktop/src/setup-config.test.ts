@@ -29,7 +29,9 @@ describe("server address normalization", () => {
   });
 
   it("keeps an explicit secure scheme and port but stores only the origin", () => {
-    expect(normalizeServerUrl("https://livingbot.example.com")).toBe("https://livingbot.example.com");
+    expect(normalizeServerUrl("https://livingbot.example.com")).toBe(
+      "https://livingbot.example.com",
+    );
     expect(normalizeServerUrl("https://livingbot.example.com:8443/team")).toBe(
       "https://livingbot.example.com:8443",
     );
@@ -160,7 +162,11 @@ describe("server request headers", () => {
   it("saves headers for an existing server and drops an empty set", () => {
     expect(parseStoredSetup(serializeSetup(setup))).toEqual(setup);
     expect(
-      parseSetupInput({ mode: "existing", serverUrl: "https://livingbot.example.com", headers: {} }),
+      parseSetupInput({
+        mode: "existing",
+        serverUrl: "https://livingbot.example.com",
+        headers: {},
+      }),
     ).toEqual({ mode: "existing", serverUrl: "https://livingbot.example.com" });
   });
 

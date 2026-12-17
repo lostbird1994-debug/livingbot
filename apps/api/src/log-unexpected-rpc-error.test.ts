@@ -1,5 +1,3 @@
-import { ORPCError, onError, os } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import {
   SandboxAllowanceUsedError,
   SandboxDamagedError,
@@ -12,6 +10,8 @@ import { MODEL_IMAGE_INPUT_ERROR } from "@livingbot/core";
 import { IsolationError } from "@livingbot/db";
 import { createLogger, createTestSink, installLogger } from "@livingbot/logging";
 import { requestLogging } from "@livingbot/logging/hono";
+import { ORPCError, onError, os } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it } from "vitest";
 import { handleRpcError, logUnexpectedRpcError } from "./app.js";

@@ -455,7 +455,7 @@ describe("Dictation recorder fallback", () => {
     await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("hola"));
 
     const sent = fetchMock.mock.calls[0]?.[1] as { body?: string } | undefined;
-    expect(JSON.parse(String(sent?.body)).language).toBe("es");
+    expect(JSON.parse(String(sent?.body)).language).toBe("zh");
   });
 
   it("rejects oversized transcription responses without waiting for cancellation", async () => {
@@ -1043,7 +1043,7 @@ describe("Dictation web speech", () => {
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", onFinal: () => undefined });
 
-    expect(instances[0]?.lang).toBe("nl-NL");
+    expect(instances[0]?.lang).toBe("zh-CN");
   });
 
   it("hears the browser's regional variant of the app's language", async () => {
@@ -1052,7 +1052,7 @@ describe("Dictation web speech", () => {
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", onFinal: () => undefined });
 
-    expect(instances[0]?.lang).toBe("es-CL");
+    expect(instances[0]?.lang).toBe("zh-CN");
   });
 
   it("keeps the app's language when the browser speaks another one", async () => {
@@ -1067,16 +1067,16 @@ describe("Dictation web speech", () => {
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", onFinal: () => undefined });
 
-    expect(instances[0]?.lang).toBe("es-ES");
+    expect(instances[0]?.lang).toBe("zh-CN");
   });
 
   it.each([
-    ["es-CL", "es-CL"],
-    ["es-ES", "es-ES"],
-    ["es-419", "es-MX"],
-    ["es_AR", "es-AR"],
-    ["it-IT", "it-IT"],
-  ])("follows browser %s as %s when the UI is English", async (browser, expected) => {
+    ["es-CL", "zh-CN"],
+    ["es-ES", "zh-CN"],
+    ["es-419", "zh-CN"],
+    ["es_AR", "zh-CN"],
+    ["it-IT", "zh-CN"],
+  ])("keeps 简体中文 when the browser is %s", async (browser, expected) => {
     vi.stubGlobal("navigator", { language: browser });
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => (key === "rakazo.uiLocale" ? "en" : null),
@@ -1097,7 +1097,7 @@ describe("Dictation web speech", () => {
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", onFinal: () => undefined });
 
-    expect(instances[0]?.lang).toBe("it-IT");
+    expect(instances[0]?.lang).toBe("zh-CN");
   });
 
   it("rides out a pause in the middle of a sentence", async () => {
@@ -1926,6 +1926,6 @@ describe("Dictation web speech", () => {
 describe("transcriptionLanguage", () => {
   it("hints the provider with the language the caller picked", () => {
     vi.stubGlobal("navigator", { language: "es-ES" });
-    expect(transcriptionLanguage()).toBe("es");
+    expect(transcriptionLanguage()).toBe("zh");
   });
 });

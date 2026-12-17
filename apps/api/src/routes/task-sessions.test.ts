@@ -53,6 +53,7 @@ function fixture() {
     externalEffect: { findMany: vi.fn(async () => []) },
     thread: {
       findUniqueOrThrow: vi.fn(async () => ({ unread: false })),
+      findMany: vi.fn(async () => [{ id: row.threadId, unread: false }]),
       delete: vi.fn(async () => ({})),
     },
     taskSessionReceipt: { deleteMany: vi.fn(async () => ({ count: 0 })) },

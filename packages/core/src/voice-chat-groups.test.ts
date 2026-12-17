@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   groupVoiceChats,
   latestSpokenCallReply,
+  VOICE_MODE_CALL_PREFIX,
   voiceChatDuration,
   voiceChatSummary,
-  VOICE_MODE_CALL_PREFIX,
 } from "./voice-chat-groups.js";
 
 let seq = 0;

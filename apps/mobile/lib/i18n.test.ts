@@ -68,70 +68,11 @@ describe("mobile i18n", () => {
       "3 次运行，12 个 token",
     );
     expect(t("Delete {name}?", { name: "Scout" })).toBe("要删除 Scout 吗？");
-
-    resetI18nForTests("ru");
-    expect(t("Account")).toBe("Аккаунт");
-    expect(t("Sign in to LivingBot")).toBe("Войти в LivingBot");
-    expect(t("New bot")).toBe("Новый бот");
-    expect(t("{runs} runs, {tokens} tokens", { runs: 3, tokens: 12 })).toBe(
-      "Запусков: 3, токенов: 12",
-    );
-    expect(t("Delete {name}?", { name: "Scout" })).toBe("Удалить Scout?");
-
-    resetI18nForTests("nl");
-    expect(t("Account")).toBe("Account");
-    expect(t("Sign in to LivingBot")).toBe("Aanmelden bij LivingBot");
-    expect(t("New bot")).toBe("Nieuwe bot");
-    expect(t("{runs} runs, {tokens} tokens", { runs: 3, tokens: 12 })).toBe(
-      "3 uitvoeringen, 12 tokens",
-    );
-    expect(t("Delete {name}?", { name: "Scout" })).toBe("Scout verwijderen?");
-
-    resetI18nForTests("ja");
-    expect(t("Account")).toBe("アカウント");
-    expect(t("Sign in to LivingBot")).toBe("LivingBotにログイン");
-    expect(t("New bot")).toBe("新しいボット");
-    expect(t("{runs} runs, {tokens} tokens", { runs: 3, tokens: 12 })).toBe(
-      "3回の実行、12トークン",
-    );
-    expect(t("Delete {name}?", { name: "Scout" })).toBe("Scoutを削除しますか？");
-
-    resetI18nForTests("de");
-    expect(t("Account")).toBe("Konto");
-    expect(t("Sign in to LivingBot")).toBe("Bei LivingBot anmelden");
-    expect(t("New bot")).toBe("Neuer Bot");
-    expect(t("{runs} runs, {tokens} tokens", { runs: 3, tokens: 12 })).toBe(
-      "3 Ausführungen, 12 Token",
-    );
-    expect(t("Delete {name}?", { name: "Scout" })).toBe("Scout löschen?");
-
-    resetI18nForTests("es");
-    expect(t("Account")).toBe("Cuenta");
-    expect(t("Sign in to LivingBot")).toBe("Inicia sesión en LivingBot");
-    expect(t("New bot")).toBe("Nuevo bot");
-    expect(t("{runs} runs, {tokens} tokens", { runs: 3, tokens: 12 })).toBe(
-      "3 ejecuciones, 12 tokens",
-    );
-    expect(t("Delete {name}?", { name: "Scout" })).toBe("¿Eliminar Scout?");
   });
 
-  it("preserves interpolations in every non-English catalog", async () => {
+  it("preserves interpolations in the Chinese catalog", async () => {
     const { ZH_MESSAGES } = await import("./locales/zh");
-    const { ZH_TW_MESSAGES } = await import("./locales/zh-TW");
-    const { RU_MESSAGES } = await import("./locales/ru");
-    const { DE_MESSAGES } = await import("./locales/de");
-    const { NL_MESSAGES } = await import("./locales/nl");
-    const { JA_MESSAGES } = await import("./locales/ja");
-    const { ES_MESSAGES } = await import("./locales/es");
-    for (const messages of [
-      ZH_MESSAGES,
-      ZH_TW_MESSAGES,
-      RU_MESSAGES,
-      DE_MESSAGES,
-      NL_MESSAGES,
-      JA_MESSAGES,
-      ES_MESSAGES,
-    ]) {
+    for (const messages of [ZH_MESSAGES]) {
       const empty = Object.entries(messages).filter(([, value]) => !value.trim());
       const interpolationMismatches = Object.entries(messages).filter(([id, value]) => {
         const tokens = (message: string) =>
@@ -145,12 +86,6 @@ describe("mobile i18n", () => {
 
   it("translates every mobile chrome t() id in every non-English catalog", async () => {
     const { ZH_MESSAGES } = await import("./locales/zh");
-    const { ZH_TW_MESSAGES } = await import("./locales/zh-TW");
-    const { RU_MESSAGES } = await import("./locales/ru");
-    const { DE_MESSAGES } = await import("./locales/de");
-    const { NL_MESSAGES } = await import("./locales/nl");
-    const { JA_MESSAGES } = await import("./locales/ja");
-    const { ES_MESSAGES } = await import("./locales/es");
     const { EMPTY_PLUGIN_CATALOG_MESSAGE, SLASH_ACTIONS, RUN_ERROR_LIMIT_MESSAGES } = await import(
       "@livingbot/core"
     );
@@ -207,15 +142,7 @@ describe("mobile i18n", () => {
       const source = readFileSync(file, "utf8");
       for (const id of translationIds(source)) ids.add(id);
     }
-    for (const messages of [
-      ZH_MESSAGES,
-      ZH_TW_MESSAGES,
-      RU_MESSAGES,
-      DE_MESSAGES,
-      NL_MESSAGES,
-      JA_MESSAGES,
-      ES_MESSAGES,
-    ]) {
+    for (const messages of [ZH_MESSAGES]) {
       const missing = [...ids].filter((id) => !messages[id]?.trim()).sort();
       expect(missing).toEqual([]);
     }
@@ -229,18 +156,13 @@ describe("mobile i18n", () => {
     ).toEqual(['He said "hi"', "C:\\temp", "It's ready", 'Say "hi"', "AB\n"]);
   });
 
-  it.each([
-    ["de", "Dein Modellanbieter hat zu lange zum Antworten gebraucht. Versuche es erneut."],
-    ["nl", "Jouw modelaanbieder deed er te lang over om te antwoorden. Probeer het opnieuw."],
-    ["ja", "お使いのモデルプロバイダーの応答に時間がかかりすぎました。もう一度お試しください。"],
-    ["es", "Tu proveedor de modelos tardó demasiado en responder. Vuelve a intentarlo."],
-    ["ru", "Ваш поставщик моделей не ответил вовремя. Повторите попытку."],
-    ["zh-CN", "你的模型提供商响应超时。请重试。"],
-  ] as const)("renders provider errors in %s", async (locale, expected) => {
+  it("renders provider errors in 简体中文", async () => {
     const { normalizeRunError } = await import("@livingbot/core");
     const { resetI18nForTests, t, dateLocaleForUi } = await import("./i18n");
-    resetI18nForTests(locale);
-    expect(normalizeRunError("Request timed out", t, dateLocaleForUi()).summary).toBe(expected);
+    resetI18nForTests("zh-CN");
+    expect(normalizeRunError("Request timed out", t, dateLocaleForUi()).summary).toBe(
+      "你的模型提供商响应超时。请重试。",
+    );
   });
 
   it("prefers the stored locale, then activates and persists a new choice", async () => {
@@ -266,10 +188,10 @@ describe("mobile i18n", () => {
     vi.mocked(getItemAsync).mockResolvedValue("ru-RU");
     const { bootstrapI18n, dateLocaleForUi, getActiveUiLocale, t } = await import("./i18n");
 
-    await expect(bootstrapI18n()).resolves.toBe("ru");
-    expect(getActiveUiLocale()).toBe("ru");
-    expect(t("Language")).toBe("Язык");
-    expect(dateLocaleForUi()).toBe("ru");
+    await expect(bootstrapI18n()).resolves.toBe("zh-CN");
+    expect(getActiveUiLocale()).toBe("zh-CN");
+    expect(t("Language")).toBe("语言");
+    expect(dateLocaleForUi()).toBe("zh-CN");
   });
 
   it("normalizes a regional German stored locale before activation", async () => {
@@ -277,10 +199,10 @@ describe("mobile i18n", () => {
     vi.mocked(getItemAsync).mockResolvedValue("de-CH");
     const { bootstrapI18n, dateLocaleForUi, getActiveUiLocale, t } = await import("./i18n");
 
-    await expect(bootstrapI18n()).resolves.toBe("de");
-    expect(getActiveUiLocale()).toBe("de");
-    expect(t("Language")).toBe("Sprache");
-    expect(dateLocaleForUi()).toBe("de");
+    await expect(bootstrapI18n()).resolves.toBe("zh-CN");
+    expect(getActiveUiLocale()).toBe("zh-CN");
+    expect(t("Language")).toBe("语言");
+    expect(dateLocaleForUi()).toBe("zh-CN");
   });
 
   it("keeps the last locale when rapid setUiLocale calls finish out of order", async () => {
@@ -314,22 +236,22 @@ describe("mobile i18n", () => {
   });
 });
 
-it("restores Traditional Chinese after saving the language choice", async () => {
+it("keeps 简体中文 after saving the language choice", async () => {
   const { getItemAsync, setItemAsync } = await import("expo-secure-store");
   const { applyMobileUiDirection } = await import("./ui-direction");
   const { bootstrapI18n, dateLocaleForUi, resetI18nForTests, setUiLocale, t } = await import(
     "./i18n"
   );
-  const { ZH_TW_MESSAGES } = await import("./locales/zh-TW");
-  await setUiLocale("zh-TW");
-  expect(setItemAsync).toHaveBeenLastCalledWith("rakazo.uiLocale", "zh-TW");
+  const { ZH_MESSAGES } = await import("./locales/zh");
+  await setUiLocale("zh-CN");
+  expect(setItemAsync).toHaveBeenLastCalledWith("rakazo.uiLocale", "zh-CN");
   resetI18nForTests();
-  vi.mocked(getItemAsync).mockResolvedValue("zh-TW");
-  await expect(bootstrapI18n()).resolves.toBe("zh-TW");
-  expect(dateLocaleForUi()).toBe("zh-TW");
-  expect(applyMobileUiDirection).toHaveBeenLastCalledWith("zh-TW");
-  expect(t("Language")).toBe(ZH_TW_MESSAGES.Language);
+  vi.mocked(getItemAsync).mockResolvedValue("zh-CN");
+  await expect(bootstrapI18n()).resolves.toBe("zh-CN");
+  expect(dateLocaleForUi()).toBe("zh-CN");
+  expect(applyMobileUiDirection).toHaveBeenLastCalledWith("zh-CN");
+  expect(t("Language")).toBe(ZH_MESSAGES.Language);
   expect(t("Delete {name}?", { name: "Scout" })).toBe(
-    ZH_TW_MESSAGES["Delete {name}?"]?.replace("{name}", "Scout"),
+    ZH_MESSAGES["Delete {name}?"]?.replace("{name}", "Scout"),
   );
 });

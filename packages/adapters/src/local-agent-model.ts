@@ -13,7 +13,10 @@ export function parseLocalAgentSelection(id: string): LocalAgentSelection | unde
       if (
         !modelId ||
         modelId.trim() !== modelId ||
-        /[\u0000-\u001f\u007f]/.test(modelId) ||
+        [...modelId].some((char) => {
+          const code = char.charCodeAt(0);
+          return code <= 0x1f || code === 0x7f;
+        }) ||
         encodeURIComponent(modelId) !== encoded ||
         id.length > 200
       )

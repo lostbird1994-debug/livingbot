@@ -3,12 +3,12 @@ import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { ORPCError } from "@orpc/server";
 import type { ArtifactStore } from "@livingbot/adapter-kit";
 import { createAdapterContext } from "@livingbot/adapter-kit";
 import type { Actor } from "@livingbot/contracts";
 import { attachmentFileName, isLocalDocumentName } from "@livingbot/core";
 import type { PrismaClient } from "@livingbot/db";
+import { ORPCError } from "@orpc/server";
 
 const MAX_NAME_LENGTH = 120;
 
@@ -66,30 +66,44 @@ type SourceDeps = {
   resolveSourceDocument?: (botId: string, reference: string) => Promise<string | undefined>;
 };
 async function resolveArtifactSource(
-  deps: SourceDeps, actor: Actor, row: { id: string; botId: string | null; runId: string | null },
+  deps: SourceDeps,
+  actor: Actor,
+  row: { id: string; botId: string | null; runId: string | null },
 ) {
   // Recover provenance from the completed attachment operation, matched by
   // artifact ID and owner. An attachment title alone cannot identify a source.
   let source: string | undefined;
   if (row.botId && row.runId && deps.resolveSourceDocument) {
     const effects = await deps.prisma.externalEffect.findMany({
-      where: { spaceId: actor.spaceId, runId: row.runId, kind: "attach_file", status: "completed",
-        run: { botId: row.botId, userId: actor.userId, spaceId: actor.spaceId } },
+      where: {
+        spaceId: actor.spaceId,
+        runId: row.runId,
+        kind: "attach_file",
+        status: "completed",
+        run: { botId: row.botId, userId: actor.userId, spaceId: actor.spaceId },
+      },
       select: { request: true, result: true },
     });
     const references = new Set<string>();
     for (const effect of effects) {
       const result = effect.result as { ok?: unknown; artifactId?: unknown; path?: unknown } | null;
       const request = effect.request as { path?: unknown } | null;
-      if (result?.ok === true && result.artifactId === row.id &&
-          typeof result.path === "string" && result.path === request?.path)
+      if (
+        result?.ok === true &&
+        result.artifactId === row.id &&
+        typeof result.path === "string" &&
+        result.path === request?.path
+      )
         references.add(result.path);
     }
     if (references.size === 1) {
       const candidate = await deps.resolveSourceDocument(row.botId, [...references][0]!);
       if (candidate) {
-        try { if ((await stat(candidate)).isFile()) source = await realpath(candidate); }
-        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+        try {
+          if ((await stat(candidate)).isFile()) source = await realpath(candidate);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
       }
     }
   }
@@ -97,15 +111,19 @@ async function resolveArtifactSource(
 }
 
 export async function localArtifactInfo(
-  deps: SourceDeps & { localHost: boolean; platform?: string }, actor: Actor, artifactId: string,
+  deps: SourceDeps & { localHost: boolean; platform?: string },
+  actor: Actor,
+  artifactId: string,
 ) {
   const row = await deps.prisma.artifact.findFirst({
     where: { id: artifactId, spaceId: actor.spaceId, userId: actor.userId },
     select: { id: true, botId: true, runId: true, size: true },
   });
   if (!row) throw new ORPCError("NOT_FOUND", { message: "This file is not available." });
-  const sourcePath = deps.localHost && (deps.platform ?? process.platform) === "darwin"
-    ? await resolveArtifactSource(deps, actor, row) : undefined;
+  const sourcePath =
+    deps.localHost && (deps.platform ?? process.platform) === "darwin"
+      ? await resolveArtifactSource(deps, actor, row)
+      : undefined;
   return { sourcePath: sourcePath ?? null, ...(row.size === undefined ? {} : { size: row.size }) };
 }
 
@@ -134,7 +152,15 @@ export async function openLocalArtifactFile(
       spaceId: actor.spaceId,
       userId: actor.userId,
     },
-    select: { id: true, name: true, mimeType: true, storageKey: true, botId: true, groupId: true, runId: true },
+    select: {
+      id: true,
+      name: true,
+      mimeType: true,
+      storageKey: true,
+      botId: true,
+      groupId: true,
+      runId: true,
+    },
   });
   if (!row) throw new ORPCError("NOT_FOUND", { message: "This file is not available." });
 
@@ -147,14 +173,24 @@ export async function openLocalArtifactFile(
     });
   }
 
-  const source = input.action === "open" && input.version === "attachment"
-    ? undefined : await resolveArtifactSource(deps, actor, row);
-  const launch = deps.open ?? (async (target: string, action: "open" | "reveal") => {
-    await promisify(execFile)("/usr/bin/open", [...(action === "reveal" ? ["-R"] : []), "--", target], { timeout: 15_000 });
-  });
+  const source =
+    input.action === "open" && input.version === "attachment"
+      ? undefined
+      : await resolveArtifactSource(deps, actor, row);
+  const launch =
+    deps.open ??
+    (async (target: string, action: "open" | "reveal") => {
+      await promisify(execFile)(
+        "/usr/bin/open",
+        [...(action === "reveal" ? ["-R"] : []), "--", target],
+        { timeout: 15_000 },
+      );
+    });
   if (source) {
     if (input.action === "open" && !isLocalDocumentName(source))
-      throw new ORPCError("PRECONDITION_FAILED", { message: "This file type opens from Finder only." });
+      throw new ORPCError("PRECONDITION_FAILED", {
+        message: "This file type opens from Finder only.",
+      });
     await launch(source, input.action);
     return { ok: true as const };
   }

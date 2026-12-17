@@ -20,7 +20,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { AdapterContext, AgentHomeStore, PortableFile } from "@livingbot/adapter-kit";
-import { moveNativePathToTrash } from "./desktop-workspace-cleanup.js";
+import {
+  appTrashDirsToPurge,
+  moveNativePathToTrash,
+  purgeExpiredAppTrash,
+} from "./desktop-workspace-cleanup.js";
 import { fileHandlePath } from "./file-handle-path.js";
 import { shouldSkipPortableWorkspaceFile } from "./workspace-save-policy.js";
 
@@ -138,6 +142,7 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     ]);
     const doomed = [...staged, ...homes, ...temporary];
     for (const entry of doomed) await moveNativePathToTrash(entry);
+    await purgeExpiredAppTrash(appTrashDirsToPurge(this.root));
     return doomed.length;
   }
 
@@ -483,6 +488,26 @@ async function removeContainedDirectory(root: string, parent: string, name: stri
  * handle is still inside the tree are changed; a parent swapped for a link during the walk stops it.
  */
 async function removeTree(target: string) {
+  // Rename the whole directory off the live path before walking it. A child swapped for a
+  // link during a walk cannot redirect deletion, and a read-only module cache can move
+  // without changing the live tree. The renamed copy is then deleted for real.
+  const staged = path.join(
+    path.dirname(target),
+    `.${path.basename(target)}.removing-${randomUUID()}`,
+  );
+  try {
+    await rename(target, staged);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return;
+    if (code !== "EXDEV") throw error;
+    await deleteOwnedTree(target);
+    return;
+  }
+  await deleteOwnedTree(staged);
+}
+
+async function deleteOwnedTree(target: string) {
   try {
     await rm(target, { recursive: true, force: true });
   } catch (error) {

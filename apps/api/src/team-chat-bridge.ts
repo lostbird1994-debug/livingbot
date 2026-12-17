@@ -8,7 +8,11 @@ import type {
 import { runContinueJob } from "@livingbot/adapter-kit";
 import type { MessageBlock } from "@livingbot/contracts";
 import { ATTACHMENT_MAX_COUNT, AutomatedSenderPoliciesSchema } from "@livingbot/contracts";
-import { botMessageMaxHops, messageBlockForArtifact, promptTextForAttachments } from "@livingbot/core";
+import {
+  botMessageMaxHops,
+  messageBlockForArtifact,
+  promptTextForAttachments,
+} from "@livingbot/core";
 import type { PrismaClient, ThreadEvents } from "@livingbot/db";
 import { clearEndedRunState } from "@livingbot/db";
 import { getLogger } from "@livingbot/logging";

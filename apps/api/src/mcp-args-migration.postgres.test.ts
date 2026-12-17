@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EncryptedSecretStore, FakeSandboxProvider, withSecretPersistence } from "@livingbot/adapters";
+import {
+  EncryptedSecretStore,
+  FakeSandboxProvider,
+  withSecretPersistence,
+} from "@livingbot/adapters";
 import type { PrismaClient } from "@livingbot/db";
 import { createDb, runAsSystem } from "@livingbot/db";
 import { createLogger, createTestSink, installLogger } from "@livingbot/logging";

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { HistoryReadInput, HistorySearchInput } from "@livingbot/contracts";
 import { HistoryQueriesSchema } from "@livingbot/contracts";
-import { shortenedTextLength, textBoundary } from "@livingbot/core";
+import { isTerminal, shortenedTextLength, textBoundary } from "@livingbot/core";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { searchTerms } from "./content-crypto.js";
@@ -510,9 +510,7 @@ export async function readHistory(
         createdAt: row.createdAt.toISOString(),
         version: createHash("sha256").update(JSON.stringify(row.blocks)).digest("hex"),
         topic: reference(row, "", 200).text,
-        openRunIds: linkedRuns
-          .filter((run) => !["completed", "failed", "cancelled"].includes(run.status))
-          .map((run) => run.id),
+        openRunIds: linkedRuns.filter((run) => !isTerminal(run.status)).map((run) => run.id),
         outcome: outcome ? reference(outcome, "", 200).text : null,
         source: "original" as const,
       };

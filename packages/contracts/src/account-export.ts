@@ -93,9 +93,20 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("thread"),
     taskBotId: Id.nullable().optional(),
-    taskSession: z.object({ id: Id, title: z.string(), contextSnapshot: z.string().nullable(),
-      modelProvider: z.string().nullable(), modelId: z.string().nullable(), thinkingLevel: z.string().nullable(),
-      createdAt: IsoDate, updatedAt: IsoDate, archivedAt: IsoDate.nullable() }).nullable().optional(),
+    taskSession: z
+      .object({
+        id: Id,
+        title: z.string(),
+        contextSnapshot: z.string().nullable(),
+        modelProvider: z.string().nullable(),
+        modelId: z.string().nullable(),
+        thinkingLevel: z.string().nullable(),
+        createdAt: IsoDate,
+        updatedAt: IsoDate,
+        archivedAt: IsoDate.nullable(),
+      })
+      .nullable()
+      .optional(),
     id: Id,
     botId: Id.nullable(),
     groupId: Id.nullable(),

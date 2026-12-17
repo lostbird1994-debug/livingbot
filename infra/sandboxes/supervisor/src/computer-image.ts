@@ -46,10 +46,10 @@ async function provideComputerImage(docker: Docker, image: string, context: stri
     );
     return;
   }
-  // Every LivingBot build path tags the stock image rakazo/computer. Any other name may be a custom
+  // Local builds tag the stock image livingbot/computer. Any other name may be a custom
   // build, such as a Brave image, which a stock build must not replace. dockerode's tar packer
   // crashes the process on a context file it cannot read.
-  if (!/^rakazo\/computer(:[\w][\w.-]*)?$/.test(image) || !(await contextReadable(context))) {
+  if (!/^livingbot\/computer(:[\w][\w.-]*)?$/.test(image) || !(await contextReadable(context))) {
     throw new Error(
       `Missing ${image}. Build it with: docker build -t ${image} infra/sandboxes/computer`,
     );

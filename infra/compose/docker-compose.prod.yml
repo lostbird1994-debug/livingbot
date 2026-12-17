@@ -11,10 +11,14 @@ x-logging: &logging
 # What the api and worker both read. Each service adds the keys only it reads, so a process
 # only sees what it uses instead of the whole .env. A key with no value is passed through
 # when .env (or the shell) sets it and left unset otherwise. Keep in sync with the code:
-# infra/updater/src/compose-env.test.ts fails when a read is missing here or a key is unused.
+# infra/compose/compose-env.test.ts fails when a read is missing here or a key is unused.
 x-app-environment: &app-environment
   # Runtime
   NODE_ENV: production
+  # Set by the desktop app so its local processes can use Trash. Empty here, so servers delete.
+  RAKAZO_DESKTOP_STACK_TOKEN:
+  # How many independent tasks one Bot may run at once. Empty means 2.
+  LIVINGBOT_TASK_CONCURRENCY:
   FFMPEG_PATH:
   RAKAZO_CONTEXT_STRATEGY:
   # The app's own login, subject to row-level security (docs/self-host-configuration.md#database-roles).
@@ -370,7 +374,7 @@ services:
   # container gets the owner login: the API and worker connect as rakazo_app, which row-level
   # security binds, so code running in either cannot find a login that bypasses it.
   migrate:
-    image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-local}
+    image: ${RAKAZO_IMAGE:-ghcr.io/lostbird1994-debug/livingbot/app}:${RAKAZO_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -402,7 +406,7 @@ services:
     # The default tag is `local`, which no registry serves, so a fresh install builds from the
     # checkout via `up -d --build` instead of failing on a `pull` of an image that does not exist
     # yet. Once a release is published, pin RAKAZO_IMAGE_TAG to it and the pull path takes over.
-    image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-local}
+    image: ${RAKAZO_IMAGE:-ghcr.io/lostbird1994-debug/livingbot/app}:${RAKAZO_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -498,7 +502,7 @@ services:
       start_interval: 1s
 
   worker:
-    image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-local}
+    image: ${RAKAZO_IMAGE:-ghcr.io/lostbird1994-debug/livingbot/app}:${RAKAZO_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -539,7 +543,7 @@ services:
         condition: service_healthy
 
   web:
-    image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-local}
+    image: ${RAKAZO_IMAGE:-ghcr.io/lostbird1994-debug/livingbot/app}:${RAKAZO_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -590,74 +594,6 @@ services:
       retries: 20
       start_period: 2m
       start_interval: 1s
-
-  # The updater holds the Docker socket, which is root-equivalent on the host, so it is opt-in and
-  # deliberately the narrowest service here: no `ports` (nothing on the host), only the dedicated
-  # `control` network shared with the API, and no `env_file` — secrets stay in the bind-mounted
-  # `.env` that Compose reads for interpolation, not in this process. Caddy has no route to it. The
-  # API reaches it as http://updater:7092 with the shared token. It is also the one service the
-  # update never recreates, because it is the process performing the update.
-  updater:
-    profiles: [updater]
-    # Pinned separately from the application image: the updater does not recreate itself, so moving
-    # its own version is an operator action, not something an update can do underneath itself.
-    image: ${RAKAZO_UPDATER_IMAGE:-ghcr.io/elie222/rakazo/updater}:${RAKAZO_UPDATER_IMAGE_TAG:-local}
-    build:
-      context: ../..
-      dockerfile: infra/updater/Dockerfile
-      args:
-        GIT_SHA: ${GIT_SHA:-}
-    restart: unless-stopped
-    init: true
-    logging: *logging
-    user: root
-    security_opt:
-      - no-new-privileges:true
-    pids_limit: 256
-    mem_limit: 1g
-    environment:
-      NODE_ENV: production
-      # Keep interpolation optional so deployments that do not enable this profile need no token.
-      # resolveUpdaterConfig still refuses to start the sidecar without a dedicated secure value.
-      RAKAZO_UPDATER_TOKEN: ${RAKAZO_UPDATER_TOKEN:-}
-      RAKAZO_UPDATER_HOST: "0.0.0.0"
-      RAKAZO_UPDATER_PORT: "7092"
-      RAKAZO_IMAGE: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}
-      # `-p` is available to Compose interpolation but is not injected into containers unless it is
-      # declared here. The sidecar must target the project the operator actually started.
-      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-rakazo-prod}
-      # Must equal the host path it is mounted from, or every relative bind mount in this file would
-      # resolve somewhere else. /srv/rakazo is the supported Linux production layout.
-      RAKAZO_DEPLOY_DIR: ${RAKAZO_DEPLOY_DIR:-/srv/rakazo}
-      # A deployment that layers an overlay has to be reconciled with the same file list and the
-      # same services the operator runs by hand, so these are read from the environment rather
-      # than pinned to the base stack. Defaults reproduce the previous behaviour exactly.
-      RAKAZO_COMPOSE_FILE: ${RAKAZO_COMPOSE_FILE:-infra/compose/docker-compose.prod.yml}
-      RAKAZO_UPDATE_SERVICES: ${RAKAZO_UPDATE_SERVICES:-}
-      COMPOSE_PATH_SEPARATOR: ${COMPOSE_PATH_SEPARATOR:-}
-      LOG_LEVEL: ${LOG_LEVEL:-info}
-      LOG_FORMAT: ${LOG_FORMAT:-}
-      AXIOM_TOKEN: ${AXIOM_TOKEN:-}
-      AXIOM_DATASET: ${AXIOM_DATASET:-}
-      AXIOM_EDGE: ${AXIOM_EDGE:-}
-      AXIOM_EDGE_URL: ${AXIOM_EDGE_URL:-}
-      SENTRY_DSN: ${SENTRY_DSN:-}
-      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
-      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ${RAKAZO_DEPLOY_DIR:-/srv/rakazo}:${RAKAZO_DEPLOY_DIR:-/srv/rakazo}
-    networks:
-      - control
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:7092/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
-      interval: 15s
-      timeout: 5s
-      retries: 10
 
   caddy:
     image: ${CADDY_IMAGE:-caddy:2@sha256:df7f1c2fb114453b951de51a98efc010db1655a92c2e86be6706714e2417a78d}

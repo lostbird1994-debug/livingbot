@@ -549,7 +549,15 @@ export const appContract = {
     capabilities: oc
       .input(z.object({}))
       .output(z.object({ enabled: z.boolean(), concurrency: z.number().int() })),
-    list: oc.input(botId).output(z.array(TaskSessionSchema)),
+    list: oc
+      .input(
+        botId.safeExtend({
+          includeArchived: z.boolean().optional(),
+          limit: z.number().int().min(1).max(200).optional(),
+          cursor: Id.optional(),
+        }),
+      )
+      .output(z.array(TaskSessionSchema)),
     start: oc
       .input(
         threadSendFields

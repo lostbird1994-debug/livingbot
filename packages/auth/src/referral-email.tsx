@@ -25,7 +25,7 @@ export function referralEmail(
       <Text>Have any questions? Just reply to this email.</Text>
       <Text>
         If you're enjoying LivingBot,{" "}
-        <Link href="https://github.com/elie222/rakazo" style={linkStyle}>
+        <Link href="https://github.com/lostbird1994-debug/livingbot" style={linkStyle}>
           give us a star on GitHub
         </Link>
         .

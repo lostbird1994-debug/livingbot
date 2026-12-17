@@ -1,5 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { MessagingChannelMembership, MessagingInstallationsStatus } from "@livingbot/contracts";
+import type {
+  MessagingChannelMembership,
+  MessagingInstallationsStatus,
+} from "@livingbot/contracts";
 import { isRetryableError, messagingConnectOptions } from "@livingbot/core";
 import { fetchFresh, writeSaved } from "@livingbot/core/query";
 import {

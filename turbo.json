@@ -1,6 +1,10 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalPassThroughEnv": ["COREPACK_ENABLE_DOWNLOAD_PROMPT"],
+  "globalPassThroughEnv": [
+    "COREPACK_ENABLE_DOWNLOAD_PROMPT",
+    "OPENCLAW_RUNTIME",
+    "LIVINGBOT_TASK_CONCURRENCY"
+  ],
   "globalDependencies": ["scripts/build-server.mjs", "tsconfig.base.json"],
   "tasks": {
     "generate": {

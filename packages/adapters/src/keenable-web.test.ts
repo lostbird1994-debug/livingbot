@@ -44,7 +44,7 @@ describe("optional Keenable web provider", () => {
       expect(request.url).toBe("https://api.keenable.ai/mcp");
       expect(request.headers.get("x-keenable-title")).toBe("rakazo");
       expect(request.headers.get("user-agent")).toBe(
-        "LivingBot/0.1 (+https://github.com/elie222/rakazo; web tools)",
+        "LivingBot/0.1 (+https://github.com/lostbird1994-debug/livingbot; web tools)",
       );
       expect(request.headers.has("x-api-key")).toBe(false);
       expect(request.headers.has("authorization")).toBe(false);

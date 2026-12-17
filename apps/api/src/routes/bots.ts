@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import { runContinueJob } from "@livingbot/adapter-kit";
 import type { getBotSecretMetadata } from "@livingbot/adapters";
 import {
@@ -44,6 +43,7 @@ import {
   settingsTarget,
 } from "@livingbot/db";
 import { getLogger } from "@livingbot/logging";
+import { ORPCError } from "@orpc/server";
 import type { AgentImportServices } from "../agent-import.js";
 import { agentImportSetupState, createImportedBot, previewAgentImport } from "../agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../agent-secrets.js";
@@ -252,11 +252,14 @@ export function botsRoutes(ctx: RouterContext) {
   const listBots = async (actor: Actor, options?: { archived?: boolean }) => {
     if (deps.botWorkspace) {
       const bots = await deps.prisma.bot.findMany({
-        where: { spaceId: actor.spaceId, userId: actor.userId,
-          archivedAt: options?.archived ? { not: null } : null },
+        where: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          archivedAt: options?.archived ? { not: null } : null,
+        },
         select: { id: true },
       });
-      await Promise.all(bots.map(bot => deps.botWorkspace!.refresh(actor, bot.id)));
+      await Promise.all(bots.map((bot) => deps.botWorkspace!.refresh(actor, bot.id)));
     }
     return repos.listBots(actor, options);
   };
@@ -376,51 +379,53 @@ export function botsRoutes(ctx: RouterContext) {
         const thinkingLevel = input.thinkingLevel;
         if (!existing.thread) throw new IsolationError();
         const threadId = existing.thread.id;
-        await editProfile(context.actor, input.botId, () => commitBotUpdate({
-          prisma: deps.prisma,
-          notify: (threadId, seq) => deps.events.notify(threadId, seq),
-          spaceId: context.actor.spaceId,
-          threadId,
-          botId: input.botId,
-          emitBotUpdated:
-            botProfileLabelsChanged(input) ||
-            input.expectedSettings !== undefined ||
-            input.roleCard !== undefined,
-          expectedInstructions: input.expectedInstructions,
-          expectedRoleCard: input.expectedRoleCard,
-          expectedSettings: input.expectedSettings,
-          data: {
-            name: input.name,
-            description: input.description,
-            instructions: input.instructions,
-            roleCard: input.roleCard,
-            notifyOnFinish: input.notifyOnFinish,
-            color: input.color,
-            avatarSet: input.avatarSet,
-            pinned: input.pinned,
-            memoryScope: input.memoryScope,
-            sectionId: input.sectionId,
-            voiceId: input.voiceId,
-            autoSpeak: input.autoSpeak,
-            ...(input.modelProvider !== undefined
-              ? { modelProvider: input.modelProvider, modelId: input.modelId ?? null }
-              : {}),
-            ...(input.thinkingLevel !== undefined ? { thinkingLevel } : {}),
-            ...(input.teamChatAmbientEnabled !== undefined
-              ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
-              : {}),
-            ...(input.teamChatRules !== undefined ? { teamChatRules: input.teamChatRules } : {}),
-            ...(input.crossSpaceCommunication !== undefined
-              ? { crossSpaceCommunication: input.crossSpaceCommunication }
-              : {}),
-            ...(input.fleetManagement !== undefined
-              ? { fleetManagement: input.fleetManagement }
-              : {}),
-            ...(input.disabledBuiltinTools !== undefined
-              ? { disabledBuiltinTools: input.disabledBuiltinTools }
-              : {}),
-          },
-        })).catch((error) => {
+        await editProfile(context.actor, input.botId, () =>
+          commitBotUpdate({
+            prisma: deps.prisma,
+            notify: (threadId, seq) => deps.events.notify(threadId, seq),
+            spaceId: context.actor.spaceId,
+            threadId,
+            botId: input.botId,
+            emitBotUpdated:
+              botProfileLabelsChanged(input) ||
+              input.expectedSettings !== undefined ||
+              input.roleCard !== undefined,
+            expectedInstructions: input.expectedInstructions,
+            expectedRoleCard: input.expectedRoleCard,
+            expectedSettings: input.expectedSettings,
+            data: {
+              name: input.name,
+              description: input.description,
+              instructions: input.instructions,
+              roleCard: input.roleCard,
+              notifyOnFinish: input.notifyOnFinish,
+              color: input.color,
+              avatarSet: input.avatarSet,
+              pinned: input.pinned,
+              memoryScope: input.memoryScope,
+              sectionId: input.sectionId,
+              voiceId: input.voiceId,
+              autoSpeak: input.autoSpeak,
+              ...(input.modelProvider !== undefined
+                ? { modelProvider: input.modelProvider, modelId: input.modelId ?? null }
+                : {}),
+              ...(input.thinkingLevel !== undefined ? { thinkingLevel } : {}),
+              ...(input.teamChatAmbientEnabled !== undefined
+                ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
+                : {}),
+              ...(input.teamChatRules !== undefined ? { teamChatRules: input.teamChatRules } : {}),
+              ...(input.crossSpaceCommunication !== undefined
+                ? { crossSpaceCommunication: input.crossSpaceCommunication }
+                : {}),
+              ...(input.fleetManagement !== undefined
+                ? { fleetManagement: input.fleetManagement }
+                : {}),
+              ...(input.disabledBuiltinTools !== undefined
+                ? { disabledBuiltinTools: input.disabledBuiltinTools }
+                : {}),
+            },
+          }),
+        ).catch((error) => {
           if (input.expectedSettings && isRecordNotFound(error))
             throw new ORPCError("CONFLICT", {
               message: "Settings changed; review the current settings first.",
@@ -445,17 +450,19 @@ export function botsRoutes(ctx: RouterContext) {
         if (!bot.thread) throw new IsolationError();
         const threadId = bot.thread.id;
         try {
-          await editProfile(context.actor, bot.id, () => commitBotUpdate({
-            prisma: deps.prisma,
-            notify: (threadId, seq) => deps.events.notify(threadId, seq),
-            spaceId: context.actor.spaceId,
-            threadId,
-            botId: bot.id,
-            data: {},
-            emitBotUpdated: true,
-            expectedInstructions: input.expectedInstructions,
-            instructionRestore: { versionId: input.versionId, undo: input.undo },
-          }));
+          await editProfile(context.actor, bot.id, () =>
+            commitBotUpdate({
+              prisma: deps.prisma,
+              notify: (threadId, seq) => deps.events.notify(threadId, seq),
+              spaceId: context.actor.spaceId,
+              threadId,
+              botId: bot.id,
+              data: {},
+              emitBotUpdated: true,
+              expectedInstructions: input.expectedInstructions,
+              instructionRestore: { versionId: input.versionId, undo: input.undo },
+            }),
+          );
         } catch (error) {
           if (!(error instanceof InstructionConflictError)) throw error;
           throw new ORPCError("CONFLICT", { message: error.message });
