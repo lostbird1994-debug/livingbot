@@ -530,6 +530,9 @@ async function privateSessions(connection: Connection, botId: string): Promise<T
   return (snapshot.conversations ?? [])
     .filter((entry) => entry.kind === "private" && (entry.botIds ?? []).includes(botId))
     .filter((entry) => entry.id !== main)
+    // The Bot's built-in sub-agent helpers live in a hidden conversation; they belong in
+    // the background-task list (livingbot_background), never in the user's session list.
+    .filter((entry) => entry.helperFor === undefined)
     .sort(
       (a, b) =>
         Number(Boolean(a.archivedAt)) - Number(Boolean(b.archivedAt)) ||
@@ -1781,7 +1784,10 @@ export async function localRpc(
     const visible = new Set(
       snapshot.conversations
         .filter(
-          (conversation) => (conversation.spaceId ?? "local") === selectedLocalSpaceId(connection),
+          (conversation) =>
+            (conversation.spaceId ?? "local") === selectedLocalSpaceId(connection) &&
+            // A Bot's hidden background-task conversation is not a sidebar session.
+            conversation.helperFor === undefined,
         )
         .map((conversation) => conversation.id),
     );

@@ -9,6 +9,9 @@ const calls: { path: string; method: string; body: Record<string, unknown> }[] =
 const conversations = [
   { id: "main", kind: "private", botIds: ["bot-1"], title: "主会话", createdAt: 1 },
   { id: "session-a", kind: "private", botIds: ["bot-1"], title: "会话 A", createdAt: 2 },
+  // The Bot's built-in sub-agent helpers live in a hidden conversation; the session list
+  // shows background work through the background-task tool, never as a user session.
+  { id: "main-helpers", kind: "private", botIds: ["bot-1"], title: "后台任务", createdAt: 3, helperFor: "bot-1" },
 ];
 const message = {
   id: "message-1",

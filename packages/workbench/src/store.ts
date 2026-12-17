@@ -978,7 +978,8 @@ export class WorkbenchStore extends EventEmitter {
 
   privateConversation(botId: string): Conversation {
     const privateOnes = this.list<Conversation>("conversations", -1).filter(
-      (conversation) => conversation.kind === "private" && conversation.botIds[0] === botId,
+      (conversation) => conversation.kind === "private" && conversation.botIds[0] === botId &&
+        conversation.helperFor === undefined,
     );
     // The home thread is marked; older records without the mark adopt their oldest
     // private conversation. Picking by id alone would hand back a task session,

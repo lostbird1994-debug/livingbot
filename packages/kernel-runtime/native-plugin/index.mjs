@@ -402,5 +402,39 @@ export default definePluginEntry({
         };
       },
     }, { name: "livingbot_assign_group", workspaceAccess: false });
+    api.registerTool({
+      contextVersion: 2,
+      create(context) {
+        if (!context.agentId || !context.sessionKey || !context.runId) return null;
+        return {
+          name: "livingbot_background", label: "后台任务",
+          description: "Inspect, wait for, or stop the background helpers this Bot spawned for a conversation: sessions the agent started with sessions_spawn (runtime subagent or acp) or the subagents tool's own runs. Use it when the user asks what is still running in the background, or asks you to cancel a background task; do not poll it to wait for results, wait for completion announcements instead. Each entry carries its task id, title, executor, status, and original request. Cancelling stops that task and its descendants and returns after the stop is confirmed.",
+          parameters: {
+            type: "object", additionalProperties: false, required: ["operation"],
+            properties: {
+              operation: { type: "string", enum: ["list", "cancel"] },
+              taskId: { type: "string", description: "Task id from a list result; required for cancel." },
+              conversationId: { type: "string", description: "Optional conversation filter; defaults to the current conversation." },
+            },
+          },
+          async execute(toolCallId, args, signal) {
+            context.assertInvocationCurrent();
+            const response = await fetch(new URL("/api/kernel/background-tasks", target), {
+              method: "POST", redirect: "error",
+              signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
+              headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+              body: JSON.stringify({
+                operation: args.operation, taskId: args.taskId, conversationId: args.conversationId,
+                agentId: context.agentId, sessionKey: context.sessionKey, runId: context.runId, toolCallId,
+              }),
+            });
+            const result = await response.json();
+            context.assertInvocationCurrent();
+            if (!response.ok) throw new Error(result.error ?? "Background task operation failed");
+            return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+          },
+        };
+      },
+    }, { name: "livingbot_background", workspaceAccess: false });
   },
 });

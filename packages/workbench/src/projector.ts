@@ -84,7 +84,7 @@ export class EngineProjector {
     }
   }
 
-  frame(generation: number, frame: KernelFrame, endedAt?: number): void {
+  frame(generation: number, frame: KernelFrame, endedAt?: number, replay = false): void {
     if (frame.event !== "agent" && frame.event !== "chat") return;
     const payload = frame.payload ?? {};
     if (typeof payload.runId !== "string" || typeof payload.sessionKey !== "string") return;
@@ -93,12 +93,13 @@ export class EngineProjector {
       // raise a result notification: nothing was produced to announce.
       let unconfirmedResult = false;
       const identity = this.store.engineIdentity(generation, frame.event, payload);
-      const run = this.store.ensureRun(payload.runId as string, payload.sessionKey as string, generation);
+      let run = this.ensureFrameOwner(generation, frame, payload);
       if (!run) {
+        if (!replay && !this.store.acceptEngineFrame(identity)) return;
         this.store.retainUnassociatedFrame(identity, payload.runId as string, generation, frame);
         return;
       }
-      if (!this.store.acceptEngineFrame(identity)) return;
+      if (!replay && !this.store.acceptEngineFrame(identity)) return;
       const task = this.store.get<Task>("tasks", run.taskId);
       if (!task) return;
       const sequence = typeof payload.seq === "number" ? payload.seq : run.lastSequence + 1;
@@ -301,11 +302,31 @@ export class EngineProjector {
     });
   }
 
+  /**
+   * A native sub-agent reports its final under `agent:<id>:subagent:<uuid>`, which has no
+   * product conversation suffix. When it belongs to a helper the parent already owns, the
+   * frame is adopted and written into the parent's conversation before the parent's announce
+   * turn (or a reconnect replay) reaches the same text.
+   */
+  private ensureFrameOwner(generation: number, frame: KernelFrame, payload: Record<string, unknown>): Run | undefined {
+    const sessionKey = payload.sessionKey as string;
+    const existing = this.store.get<Run>("runs", payload.runId as string);
+    if (existing) return existing;
+    // An adopted helper's native session has no product conversation suffix; it belongs
+    // to the child task already recorded for that exact session key.
+    const helper = this.store.list<Task>("tasks", -1).find((task) => task.delegation?.sessionKey === sessionKey);
+    const adopted = this.store.ensureRun(payload.runId as string, sessionKey, generation, helper?.id);
+    if (adopted && helper && frame.event === "agent" && object(payload.data).phase === "start") {
+      this.store.updateTask(helper.id, "running");
+    }
+    return adopted;
+  }
+
   replayPending(runId: string): void {
     this.store.transaction(() => {
       for (const pending of this.store.pendingFrames<KernelFrame>(runId)) {
         if (pending.frame.event !== "agent" && pending.frame.event !== "chat") continue;
-        this.frame(pending.generation, pending.frame);
+        this.frame(pending.generation, pending.frame, undefined, true);
         this.store.associatePendingFrame(pending.identity);
       }
     });

@@ -584,6 +584,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         "做不完也要交：只能完成一部分时，交付已完成的部分，并标清哪些没做完、哪些是推测；不要因为不能全做完就什么都不交。",
         "收尾时反推一遍：哪一步如果换了做法、结果会差最多，那一步就是关键；记下这类判断，下次同类场景直接照用。",
         "文件交付：用户需要看到或留下的东西，最终回复前用 livingbot_deliver_file 交付——包括你截的过程图。文件在工作区里就给 tasks/ 或 projects/ 下的相对路径，在桌面或其他目录就给绝对路径，它会把文件复制一份发出去。只有收到成功结果才能说已交付；没交付就别在回复里贴路径当成交付。",
+        "后台任务：耗时较长、与当前回复无关的活，用 sessions_spawn 派给后台子代理（runtime 用 subagent，自带隔离上下文），主对话可以继续。可用 livingbot_background 查看本对话还在跑的后台任务，或在用户要求时取消某一条；不要用轮询等结果，子代理做完会把结果带回来。",
       ];
       const privateSession = /^agent:[^:]+:explicit:livingbot-([a-zA-Z0-9-]+)$/.exec(sessionKey);
       const conversation = privateSession
@@ -924,6 +925,39 @@ export function createWorkbenchApi(options: ApiOptions) {
         })),
       });
       return;
+    }
+    if (method === "POST" && url.pathname === "/api/kernel/background-tasks") {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      const agentId = string(input.agentId, "agentId");
+      const sessionKey = string(input.sessionKey, "sessionKey");
+      const runId = string(input.runId, "runId");
+      const bot = store.list<Bot>("bots", -1).find((candidate) => candidate.agentId === agentId);
+      const match = /^agent:(.+):livingbot:group:(.+)$/.exec(sessionKey) ??
+        /^agent:(.+):explicit:livingbot-(.+)$/.exec(sessionKey);
+      const current = match && match[1] === agentId ? store.get<Conversation>("conversations", match[2]!) : undefined;
+      if (!bot || !current?.botIds.includes(bot.id) || store.engineSessionKey(current.id, bot.id, { allowArchived: true }) !== sessionKey)
+        throw new HttpFailure(403, "No active native conversation authority");
+      const operation = string(input.operation, "operation");
+      const conversationId = typeof input.conversationId === "string" && input.conversationId
+        ? input.conversationId : current.id;
+      if (operation === "list") {
+        const tasks = options.service.backgroundTasks(bot.id, conversationId);
+        json(response, 200, { tasks: tasks.map((task) => options.service.backgroundTaskView(task)) });
+        return;
+      }
+      if (operation === "cancel") {
+        const taskId = string(input.taskId, "taskId");
+        const task = store.get<Task>("tasks", taskId);
+        // Only this Bot's helpers are reachable from the tool; another Bot's task is refused.
+        if (!task || task.botId !== bot.id || task.delegation === undefined)
+          throw new HttpFailure(404, "Unknown background task");
+        const stopped = await options.service.cancel(taskId);
+        json(response, 200, { task: options.service.backgroundTaskView(stopped) });
+        return;
+      }
+      throw new HttpFailure(400, "Unsupported background task operation");
     }
     authenticate(request, options.token);
     if (method === "POST" && url.pathname === "/api/file-batches") {
@@ -1499,7 +1533,9 @@ export function createWorkbenchApi(options: ApiOptions) {
         return;
       }
       // Search the whole journal in message order, then page backwards from `before`.
-      const conversations = store.list<Conversation>("conversations", -1);
+      // A Bot's hidden background-task conversation is not searchable user history.
+      const conversations = store.list<Conversation>("conversations", -1)
+        .filter((conversation) => conversation.helperFor === undefined);
       const bots = new Map(store.list<Bot>("bots", -1).map((bot) => [bot.id, bot]));
       const rows = conversations
         .filter((conversation) => !conversationId || conversation.id === conversationId)

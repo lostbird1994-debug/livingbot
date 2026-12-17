@@ -228,6 +228,14 @@ export async function launchWorkbench(options: {
       }
     }
     const config = existingConfig ?? buildKernelConfig(paths, port, token, agents, options.connection, embeddings);
+    // Older configs were written before background helpers carried a timeout; a helper
+    // that never ends would hold its slot forever. Default one hour unless the operator
+    // already chose a value (0 keeps "no timeout" as an explicit choice).
+    const agentsDefaults = (config.agents as { defaults?: Record<string, unknown> } | undefined)?.defaults;
+    if (agentsDefaults) {
+      const subagents = agentsDefaults.subagents as { runTimeoutSeconds?: number } | undefined;
+      if (subagents?.runTimeoutSeconds === undefined) agentsDefaults.subagents = { ...subagents, runTimeoutSeconds: 3600 };
+    }
     const mcp = config.mcp as { apps?: { enabled?: boolean; sandboxPort?: number } } | undefined;
     config.mcp = {
       ...mcp, apps: {

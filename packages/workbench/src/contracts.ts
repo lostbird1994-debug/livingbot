@@ -61,6 +61,8 @@ export type Conversation = {
   clearedAt?: number;
   /** The Bot's own conversation. Task sessions are private too, but never the home one. */
   main?: boolean;
+  /** The Bot's hidden conversation for its built-in sub-agent helpers. */
+  helperFor?: string;
   pinned?: boolean;
   sectionId?: string;
   updatedAt?: number;

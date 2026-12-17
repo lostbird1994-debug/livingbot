@@ -24,6 +24,8 @@ import type { RoutineProvider } from "../../kernel-runtime/src/routines.ts";
 import { routineExecutionId } from "../../kernel-runtime/src/routines.ts";
 import { nativeWidgets } from "./widgets.ts";
 
+const backgroundStatuses = new Set<Task["status"]>(["queued", "running", "waiting", "stopping"]);
+
 export interface KernelControl extends GatewayRequests {
   readonly maintenance?: boolean;
   generation: number;
@@ -647,6 +649,34 @@ export class WorkbenchService {
     return task;
   }
 
+  /**
+   * A native helper (`sessions_spawn`) recorded as a child of some parent task in this Bot's
+   * conversation. Listing includes finished ones so the reader can see what ran; `active` marks
+   * the ones that still own work or can be stopped.
+   */
+  backgroundTaskView(task: Task): {
+    taskId: string; title: string; executor: string; sessionKey: string; parentTaskId?: string;
+    conversationId: string; status: Task["status"]; active: boolean; stopRequestedAt?: number;
+    createdAt: number; updatedAt: number; error?: string;
+  } {
+    return {
+      taskId: task.id, title: task.title, executor: task.delegation?.executor ?? "",
+      sessionKey: task.delegation?.sessionKey ?? "", ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
+      conversationId: task.reportConversationId, status: task.status,
+      active: backgroundStatuses.has(task.status), ...(task.stopRequestedAt !== undefined ? { stopRequestedAt: task.stopRequestedAt } : {}),
+      createdAt: task.createdAt, updatedAt: task.updatedAt, ...(task.error ? { error: task.error } : {}),
+    };
+  }
+
+  /** The native helpers spawned from a Bot's current or given conversation, newest first. */
+  backgroundTasks(botId: string, conversationId?: string): Task[] {
+    return this.store.list<Task>("tasks", -1)
+      .filter((task) => task.delegation !== undefined && task.botId === botId &&
+        (conversationId === undefined || task.reportConversationId === conversationId ||
+          task.conversationId === conversationId))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
   async cancel(taskId: string): Promise<Task> {
     const pending = [this.task(taskId)];
     const root = pending[0];
@@ -900,7 +930,11 @@ export class WorkbenchService {
     if (!sourceId || !["user", "assistant", "system", "toolResult"].includes(String(record.role))) return;
     if (this.restoreScheduledResult(sessionKey, entry, record, sourceId)) return;
     const provenance = asObject(record.provenance);
-    if (provenance.kind === "internal_system") {
+    // Native completion announcements (a sub-agent finishing) arrive as a requester turn
+    // with inter_session provenance. Like internal_system they are kernel coordination, not
+    // user text: record the fact, never render them as a chat message.
+    if (provenance.kind === "internal_system" ||
+      provenance.kind === "inter_session" && ["subagent_announce", "subagent_settle"].includes(String(provenance.sourceTool ?? ""))) {
       const id = `system-input:${sessionKey}:${sourceId}`;
       if (!this.store.get("settings", id)) this.store.put("settings", {
         id, sessionKey, sourceId,
@@ -949,14 +983,15 @@ export class WorkbenchService {
       else blocks = blocks.map((block) => block.kind === "tool" && block.id === `tool:${record.toolCallId}`
         ? { ...block, phase: record.isError ? "error" : "result" } : block);
       const now = Date.now();
-      this.store.put<Message>("messages", { ...existing, id, conversationId: task.conversationId,
-        botId: task.botId, taskId: task.id, runId: knownRun.id, role: "assistant", blocks,
+      const restored = { ...existing, id, conversationId: task.conversationId,
+        botId: task.botId, taskId: task.id, runId: knownRun.id, role: "assistant" as const, blocks,
         ...(task.routine ? { routine: true } : {}),
         ...(record.role === "assistant" && record.stopReason === "stop" ? { nativeFinalMessageId: sourceId } : {}),
         final: existing?.final ?? ["completed", "failed", "cancelled"].includes(knownRun.state),
-        createdAt: existing?.createdAt ?? (typeof record.timestamp === "number" ? record.timestamp : now), updatedAt: now });
-      if (task.reportConversationId !== task.conversationId && existing?.final) {
-        this.store.put<Message>("messages", { ...this.store.get<Message>("messages", id)!, id: `report:${task.id}`, conversationId: task.reportConversationId });
+        createdAt: existing?.createdAt ?? (typeof record.timestamp === "number" ? record.timestamp : now), updatedAt: now };
+      this.store.put<Message>("messages", restored);
+      if (task.reportConversationId !== task.conversationId && restored.final) {
+        this.store.put<Message>("messages", { ...restored, id: `report:${task.id}`, conversationId: task.reportConversationId });
       }
       if (record.role === "assistant") {
         this.scheduleReplyMedia(id);

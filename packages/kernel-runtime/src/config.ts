@@ -112,6 +112,9 @@ export function buildKernelConfig(
         workspace: join(paths.workspaces, agents[0]!.id),
         systemAgent: { agentId: agents[0]!.id },
         authInheritance: { agentId: agents[0]!.id },
+        // A background helper that never ends would hold its slot forever. One hour is
+        // long enough for real work and short enough that a stuck child is noticed.
+        subagents: { runTimeoutSeconds: 3600 },
         ...(connection
           ? {
               model: { primary: `${connection.id}/${connection.model}` },
