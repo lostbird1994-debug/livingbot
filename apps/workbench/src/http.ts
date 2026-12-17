@@ -2327,6 +2327,23 @@ export function createWorkbenchApi(options: ApiOptions) {
       response.end(bytes);
       return;
     }
+    if (method === "GET" && url.pathname === "/api/background-tasks") {
+      // Background helpers of one conversation: the Bot's sub-agent child tasks, live and
+      // settled. The list is read-only; stopping calls the ordinary task cancel endpoint.
+      const conversationId = url.searchParams.get("conversationId") ?? "";
+      if (!store.get<Conversation>("conversations", conversationId))
+        throw new HttpFailure(404, "Unknown conversation");
+      const conversation = store.get<Conversation>("conversations", conversationId)!;
+      const views = conversation.botIds.flatMap((botId) =>
+        options.service.backgroundTasks(botId, conversationId).map((task) =>
+          options.service.backgroundTaskView(task),
+        ),
+      );
+      json(response, 200, {
+        tasks: views.sort((left, right) => right.updatedAt - left.updatedAt),
+      });
+      return;
+    }
     if (method === "GET" && url.pathname === "/api/snapshot") {
       if (url.searchParams.get("head") === "1") {
         json(response, 200, { cursor: store.cursor() });

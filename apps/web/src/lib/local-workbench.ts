@@ -2115,6 +2115,22 @@ export async function localRpc(
         },
       );
   }
+  if (path === "taskSessions.background") {
+    const body = (input ?? {}) as { conversationId?: string };
+    return request<{ tasks: unknown[] }>(
+      connection,
+      `/api/background-tasks?conversationId=${encodeURIComponent(body.conversationId ?? "")}`,
+    );
+  }
+  if (path === "taskSessions.stopBackground") {
+    const body = (input ?? {}) as { taskId?: string };
+    await request<unknown>(
+      connection,
+      `/api/tasks/${encodeURIComponent(String(body.taskId ?? ""))}/cancel`,
+      { method: "POST", body: "{}" },
+    );
+    return { ok: true as const };
+  }
   if (path === "taskSessions.capabilities") return { enabled: true, concurrency: 2 };
   if (
     path === "taskSessions.list" ||

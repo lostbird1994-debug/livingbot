@@ -19,3 +19,20 @@ export const TaskSessionSchema = z.object({
   resourceWaitReason: z.string().nullable(),
 });
 export type TaskSession = z.infer<typeof TaskSessionSchema>;
+
+/** One background helper (a sub-agent child task) as the chat's task strip shows it. */
+export const BackgroundTaskSchema = z.object({
+  taskId: Id,
+  title: z.string(),
+  executor: z.string(),
+  sessionKey: z.string(),
+  parentTaskId: Id.optional(),
+  conversationId: Id,
+  status: z.string(),
+  active: z.boolean(),
+  stopRequestedAt: z.number().optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  error: z.string().optional(),
+});
+export type BackgroundTask = z.infer<typeof BackgroundTaskSchema>;

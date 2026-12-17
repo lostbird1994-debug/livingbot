@@ -166,3 +166,28 @@ test("a helper that survives a kernel restart is recovered from its own native h
     assert.equal(view.executor, "内置子代理");
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
+
+test("the conversation reads its background helpers and stops one through the cancel route", async () => {
+  const f = await fixture();
+  try {
+    const parent = await f.service.submit({ submissionId: "parent-5", conversationId: f.conversation.id, botId: f.bot.id, message: "READ HELPERS" });
+    const send = (event: string, payload: Record<string, unknown>) => f.kernel.emit("observation", { type: "frame", generation: 1, frame: { event, payload } });
+    send("agent", { runId: "parent-5", sessionKey: f.sessionKey, seq: 1, stream: "tool",
+      data: { name: "sessions_spawn", phase: "start", toolCallId: "spawn-5", args: { task: "Summarize", label: "总结报告", runtime: "subagent" } } });
+    send("agent", { runId: "parent-5", sessionKey: f.sessionKey, seq: 2, stream: "tool",
+      data: { name: "sessions_spawn", phase: "result", toolCallId: "spawn-5", args: { task: "Summarize", label: "总结报告", runtime: "subagent" },
+        result: { details: { status: "accepted", runId: "child-run-5", childSessionKey: "agent:example:subagent:mno" } } } });
+    const child = f.store.find<{ id: string }>("tasks", "parentTaskId", parent.id)[0]!;
+    const response = await fetch(`${f.url}/api/background-tasks?conversationId=${f.conversation.id}`, { headers: body(f) });
+    assert.equal(response.status, 200);
+    const { tasks } = await response.json() as { tasks: { taskId: string; title: string; active: boolean }[] };
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0]!.taskId, child.id);
+    assert.equal(tasks[0]!.title, "总结报告");
+    assert.equal(tasks[0]!.active, true);
+    assert.equal((await fetch(`${f.url}/api/background-tasks?conversationId=nope`, { headers: body(f) })).status, 404);
+    const cancel = await fetch(`${f.url}/api/tasks/${child.id}/cancel`, { method: "POST", headers: body(f), body: "{}" });
+    assert.equal(cancel.status, 202);
+    assert.ok(f.kernel.aborted.some((entry) => entry.runId === "child-run-5"));
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});

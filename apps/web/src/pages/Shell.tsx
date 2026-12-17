@@ -119,6 +119,7 @@ import { ChatContextMenu } from "./shell/chat-context-menu";
 import { ChatHeader } from "./shell/chat-header";
 import { FALLBACK_BOT_COLOR } from "./shell/chat-shared";
 import type { CommandPaletteAction } from "./shell/command-palette";
+import { BackgroundTaskBar } from "./shell/background-task-bar";
 import { Composer } from "./shell/composer";
 import { ComposerUsage } from "./shell/composer-usage";
 import { ComputerOverlay } from "./shell/computer-overlay";
@@ -1572,6 +1573,11 @@ function SpaceShell() {
                   <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
                 </div>
               ) : null}
+              <BackgroundTaskBar
+                rpc={rpc}
+                queries={queries}
+                conversationId={activeSnapshot?.threadId}
+              />
               <Composer
                 draftKey={inGroup ? `group:${groupId}` : `bot:${active?.id}`}
                 enterToSend={enterToSend}

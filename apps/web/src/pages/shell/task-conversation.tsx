@@ -33,6 +33,7 @@ import type { TranscriptSpot } from "../../lib/transcript-scroll";
 import { useTurnRailPreference } from "../../lib/turn-rail-preference";
 import { useTurnTitleBackfill } from "../../lib/turn-title-backfill";
 import { errorText } from "../../lib/user-error";
+import { BackgroundTaskBar } from "./background-task-bar";
 import { Composer } from "./composer";
 import { ComposerUsage } from "./composer-usage";
 import { ConversationFindPanel } from "./conversation-find-panel";
@@ -453,6 +454,11 @@ export function TaskConversation({
         </div>
       )}
       <div className="relative z-20 -mt-7">
+        <BackgroundTaskBar
+          rpc={rpc}
+          queries={queries}
+          conversationId={session?.threadId}
+        />
         <Composer
           draftKey={draftKey}
           artifactTarget={artifactTarget}

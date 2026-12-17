@@ -176,7 +176,7 @@ import { SearchQueryOutputSchema } from "./search.js";
 import { SecurityEventListInputSchema, SecurityEventSchema } from "./security-events.js";
 import { SettingsScopeSchema, SpaceSettingSchema, settingsScopeInput } from "./settings-scope.js";
 
-import { TaskSessionSchema } from "./task-sessions.js";
+import { BackgroundTaskSchema, TaskSessionSchema } from "./task-sessions.js";
 
 const botId = z.object({ botId: Id });
 const groupId = z.object({ groupId: Id });
@@ -532,6 +532,14 @@ export const appContract = {
     ),
   },
   taskSessions: {
+    /** Background helpers (sub-agent children) of one conversation, live and settled. */
+    background: oc
+      .input(z.object({ conversationId: Id }))
+      .output(z.object({ tasks: z.array(BackgroundTaskSchema) })),
+    /** Stop one background helper by task id; returns the task as it settled. */
+    stopBackground: oc
+      .input(z.object({ taskId: Id }))
+      .output(z.object({ ok: z.literal(true) })),
     activeRuns: oc.input(botId).output(
       z.array(
         z.object({
