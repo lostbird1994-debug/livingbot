@@ -1,5 +1,5 @@
 import type { AdapterContext, AgentRunRequest, AgentRuntimeEvent } from "@livingbot/adapter-kit";
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { OpenClawAgentRuntime } from "./openclaw-kernel.js";
 import type { NativeRecord, NativeStore } from "./openclaw-native-driver.js";
 

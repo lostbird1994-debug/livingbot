@@ -861,6 +861,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   );
 });
 
+export { FigureView, setFigureFetcher } from "./figure.web";
 export type { ChatMarkdownProps, LinkFavicons } from "./markdown";
 export {
   InlineVisualReferenceContext,
@@ -872,4 +873,3 @@ export {
 export type { MarkdownCopy } from "./markdown-copy";
 export { defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown-copy";
 export { MarkdownLinkPromptProvider } from "./markdown-link-prompt";
-export { FigureView, setFigureFetcher } from "./figure.web";

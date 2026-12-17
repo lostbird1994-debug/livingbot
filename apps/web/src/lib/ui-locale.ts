@@ -1,5 +1,5 @@
-import { persistLocalUiPreference } from "./local-ui-preferences";
 import { matchUiLocale } from "@livingbot/core";
+import { persistLocalUiPreference } from "./local-ui-preferences";
 
 export const UI_LOCALES = ["en", "zh-CN"] as const;
 
