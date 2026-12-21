@@ -7,7 +7,7 @@ import { isPeerReceiptBlocks, isSecretAskBlock, isToolActivityBlock } from "@liv
 import { BotAvatar, Button, cn, resolvePersonaColorDef } from "@livingbot/ui-web";
 import type { InteractionDraft } from "@livingbot/ui-web/native-interaction";
 import { InteractionCard } from "@livingbot/ui-web/native-interaction";
-import { UserRound } from "lucide-react";
+import { Phone, UserRound } from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArtifactFileCard } from "../../components/ArtifactFileCard";
@@ -20,6 +20,7 @@ import { LocalMessageFileLink } from "../../components/LocalMessageFileLink";
 import { MessageDeliveryFiles } from "../../components/MessageDeliveryFiles";
 import { PacedMarkdown } from "../../components/PacedMarkdown";
 import { SubagentCard } from "../../components/SubagentCard";
+import { VoiceTaskCard } from "../../components/call/VoiceTaskCard";
 import {
   ActivityTimeline,
   LIVE_TOOL_STEP_WINDOW,
@@ -829,6 +830,34 @@ export const MessageView = memo(function MessageView({
                   onDismiss={() => onAnswer(message, "", undefined, true)}
                 />
                 {block === blocks[hoverAnchorIndex] ? hoverActions : null}
+              </div>
+            );
+          }
+          if (block.kind === "voice_task") {
+            return (
+              <div key={i} className="flex justify-start">
+                <VoiceTaskCard block={block} botId={message.botId} />
+              </div>
+            );
+          }
+          if (block.kind === "voice_call") {
+            // A call card normally lives in the voiceChat group; one that arrives
+            // outside a group still renders as a card instead of an empty bubble.
+            const seconds = block.durationSeconds;
+            const duration =
+              seconds !== undefined
+                ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+                : "";
+            return (
+              <div key={i} className="flex justify-start">
+                <div
+                  data-testid="voice-chat-card"
+                  className="flex items-center gap-2 rounded-[16px] border border-border/60 bg-card/60 px-3 py-2 text-sm text-muted-foreground"
+                >
+                  <Phone className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="font-medium text-foreground">{block.title || t`Phone call`}</span>
+                  {duration ? <span className="tabular-nums">{duration}</span> : null}
+                </div>
               </div>
             );
           }

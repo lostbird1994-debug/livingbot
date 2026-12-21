@@ -239,6 +239,9 @@ export function TaskConversation({
     if (!filesReady || sending || !canContinue) return false;
     setSending(true);
     setError(null);
+    // The reply leaves with the message it was armed for; a refused send hands it back.
+    const armed = reply;
+    if (armed) setReply(null);
     try {
       await fileWrite.current;
       const artifactIds: string[] = [];
@@ -296,18 +299,20 @@ export function TaskConversation({
         await rpc.threads.send({
           ...input,
           taskSessionId: tabKey,
-          replyToMessageId: reply?.message.id,
-          replyQuote: reply?.quote,
+          replyToMessageId: armed?.message.id,
+          replyQuote: armed?.quote,
         });
         await saveFiles([]);
-        setReply(null);
         await refresh();
       }
       if (mounted.current) setSent((value) => value + 1);
       void onChanged();
       return true;
     } catch (caught) {
-      if (mounted.current) setError(errorText(caught));
+      if (mounted.current) {
+        setError(errorText(caught));
+        if (armed) setReply(armed);
+      }
       return false;
     } finally {
       if (mounted.current) setSending(false);

@@ -38,6 +38,15 @@ import { isThreadSnapshotEvent, reduceThreadSnapshot } from "./thread-events.js"
 import { speaker } from "./tts.js";
 import { errorText } from "./user-error";
 import { createSpeechFeed, stableSpeechPrefix } from "./voice-playback.js";
+import {
+  endRealtimeCall,
+  getRealtimeVoiceState,
+  setRealtimeMuted,
+  startRealtimeCall,
+  subscribeRealtimeVoice,
+} from "./realtime-voice.js";
+
+export { saveRealtimeVoiceDiagnostics } from "./realtime-voice.js";
 
 /** `ringing` until the call picks up; the rest describe the conversation. */
 type CallPhase = "ringing" | "listening" | "thinking" | "speaking";
@@ -57,6 +66,13 @@ export interface CallState {
   caption: string;
   heard: string;
   exchanges: CallExchange[];
+  /** "realtime" calls run on the full-duplex engine; the state machine above then
+   *  only carries what the call card shows (phase, caption, exchanges). */
+  engine?: "realtime";
+  /** RSS of the microphone (0–1) while a realtime call is listening. */
+  micLevel?: number;
+  /** The realtime engine could not connect: the card shows why. */
+  error?: string;
 }
 
 const RUN_ACTIVE = ["running", "queued", "leased"];
@@ -180,6 +196,85 @@ function set(patch: Partial<CallState>) {
   emit();
 }
 
+/** Starts a full-duplex call on the qwen-audio-agent engine (same call card). */
+export function startRealtimeCallTo(call: {
+  botId: string;
+  botName: string;
+  botColor?: string;
+  botAvatarSet?: BotAvatarSet;
+}): void {
+  if (leaving) return;
+  announcer.clear();
+  endCall();
+  callId = `rt-${newClientId()}`;
+  transcribe = false;
+  spokenMemory.clear();
+  interim.clear();
+  micOpen = false;
+  bargedIn = false;
+  awaitingReply = false;
+  state = {
+    botId: call.botId,
+    botName: call.botName,
+    botColor: call.botColor ?? "",
+    botAvatarSet: call.botAvatarSet,
+    connectedAt: null,
+    phase: "listening",
+    muted: false,
+    minimized: false,
+    transcriptOpen: false,
+    caption: "",
+    heard: "",
+    exchanges: [],
+    engine: "realtime",
+    micLevel: 0,
+  };
+  emit();
+  const callEpoch = callId;
+  const isCurrent = () => callId === callEpoch && state?.engine === "realtime";
+  const unsub = subscribeRealtimeVoice(() => {
+    if (!isCurrent()) return;
+    const next = getRealtimeVoiceState();
+    const patch: Partial<CallState> = {
+      micLevel: next.micLevel,
+      heard: next.heard,
+      caption: next.reply,
+      phase: next.speaking ? "speaking" : "listening",
+    };
+    if (next.status === "failed" || next.status === "reconnecting") {
+      patch.caption =
+        next.status === "reconnecting" ? t`Reconnecting…` : t`Voice connection failed`;
+    }
+    if (next.status === "ready" && !state?.connectedAt) patch.connectedAt = Date.now();
+    set(patch);
+  });
+  unsubRealtimeVoice = () => unsub();
+  // The transcript finished on the server side needs a stable "exchanges" list:
+  // watch the engine's own transcript callbacks via a separate subscription is
+  // overkill; the card shows `caption`/`heard` live, and the completed lines are
+  // appended from the transcript events below.
+  startRealtimeCall({
+    botId: call.botId,
+    path: "/qwen-audio",
+    onTranscript: (role, text) => {
+      if (!isCurrent()) return;
+      const exchange: CallExchange = { role: role === "user" ? "user" : "bot", text: text.trim() };
+      if (!exchange.text) return;
+      set({ exchanges: [...(state?.exchanges ?? []), exchange] });
+    },
+    onError: (message) => {
+      if (!isCurrent()) return;
+      set({ caption: message, error: message });
+    },
+  }).catch((error) => {
+    if (!isCurrent()) return;
+    const message = error instanceof Error ? error.message : String(error);
+    set({ caption: message, error: message });
+  });
+}
+
+let unsubRealtimeVoice: (() => void) | null = null;
+
 export function startCall(call: {
   botId: string;
   botName: string;
@@ -194,7 +289,13 @@ export function startCall(call: {
   firstUtterance?: string;
   /** Voice mode already has its own floating controls; leave the normal chat visible. */
   voiceMode?: boolean;
+  /** Start on the full-duplex realtime engine instead of the turn pipeline. */
+  realtime?: boolean;
 }): void {
+  if (call.realtime) {
+    startRealtimeCallTo(call);
+    return;
+  }
   if (leaving) return;
   announcer.clear();
   endCall();
@@ -280,6 +381,46 @@ export function startCall(call: {
 }
 
 export function endCall(): void {
+  // A realtime call has no server-side call session in the chat thread: hanging up
+  // only closes the engine connection and the card. The server still files one
+  // call card for it (and the Bot's wrap-up reply), never the per-line turns.
+  if (state?.engine === "realtime") {
+    const { botId, connectedAt, exchanges } = state;
+    const closingCallId = callId;
+    const epoch = sessionEpoch;
+    const durationSeconds =
+      connectedAt === null ? undefined : Math.max(0, Math.round((Date.now() - connectedAt) / 1000));
+    const transcript = exchanges.filter((line) => line.text.trim()).slice(-400);
+    const closeServerCall = async () => {
+      if (epoch !== sessionEpoch) return;
+      try {
+        await rpc.threads.endCall({
+          botId,
+          callId: closingCallId,
+          ...(durationSeconds === undefined ? {} : { durationSeconds }),
+          ...(transcript.length ? { transcript } : {}),
+        });
+      } catch (error) {
+        // Retry once: a card that failed to land is an invisible hang-up.
+        console.warn("endCall failed, retrying", error);
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        if (epoch !== sessionEpoch) return;
+        await rpc.threads
+          .endCall({
+            botId,
+            callId: closingCallId,
+            ...(durationSeconds === undefined ? {} : { durationSeconds }),
+            ...(transcript.length ? { transcript } : {}),
+          })
+          .catch(() => undefined);
+      }
+    };
+    const closed = callSends.closeAfterSends(closingCallId, closeServerCall);
+    hangUps.add(closed);
+    void closed.then(() => hangUps.delete(closed));
+    dropCall();
+    return;
+  }
   // A caller hang-up closes the call server-side, which files the marker and the wrap-up
   // run. The bot's own end_call already did that, so only tell the server when it did not.
   if (state && !botEndedCall) {
@@ -310,6 +451,9 @@ function dropCall(): void {
   openingPending = false;
   feed?.controller.abort();
   feed = null;
+  unsubRealtimeVoice?.();
+  unsubRealtimeVoice = null;
+  endRealtimeCall();
   hangUpAfterReply = false;
   botEndedCall = false;
   if (hangUpTimer) clearTimeout(hangUpTimer);
@@ -434,6 +578,11 @@ export function toggleMute(): void {
   if (!state) return;
   const muted = !state.muted;
   set({ muted });
+  if (state.engine === "realtime") {
+    setRealtimeMuted(muted);
+    if (muted) set({ heard: "" });
+    return;
+  }
   if (muted) {
     dictation.stop("cancel");
     micOpen = false;

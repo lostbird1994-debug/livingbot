@@ -1,12 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { NavLink } from "@livingbot/contracts";
 import {
-  AppMarkStack,
   Button,
   buttonVariants,
   Popover,
   PopoverContent,
   PopoverTrigger,
+  toast,
 } from "@livingbot/ui-web";
 import {
   BookOpen,
@@ -15,14 +15,14 @@ import {
   Gauge,
   Link2,
   LogOut,
-  Plug,
   ScrollText,
   Settings,
   SquareKanban,
   UserPlus,
   UserRound,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { localVoiceFetch } from "../lib/local-workbench";
 import type { SettingsPanel } from "../pages/settings-nav";
 import { useSidebarUpdate } from "./DesktopUpdates";
 import { IconTooltip } from "./IconTooltip";
@@ -32,11 +32,9 @@ type Props = {
   name: string;
   initials: string | null;
   image?: string | null;
-  logos?: Array<{ name: string; logo?: string | null }>;
   email?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onIntegrations: () => void;
   onSkills: () => void;
   onBoard?: () => void;
   links?: NavLink[];
@@ -50,21 +48,14 @@ type Props = {
   logOutError: string | null;
 };
 
-// Marks are 24px wide, overlap by 2px, and need 2px for the outer ring.
-export function sidebarMarkCount(availableWidth: number) {
-  return Math.max(0, Math.min(3, Math.floor((availableWidth - 26) / 22) + 1));
-}
-
 export function SidebarFooter({
   mini = false,
   name,
   initials,
   image,
-  logos = [],
   email,
   open,
   onOpenChange,
-  onIntegrations,
   onSkills,
   onBoard,
   links = [],
@@ -79,30 +70,34 @@ export function SidebarFooter({
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
-  const [failedImage, setFailedImage] = useState<string | null>(null);
-  const pillRef = useRef<HTMLButtonElement>(null);
-  const labelRef = useRef<HTMLSpanElement>(null);
-  const [markCount, setMarkCount] = useState(3);
-  useLayoutEffect(() => {
-    const pill = pillRef.current;
-    const label = labelRef.current;
-    if (!pill || !label || typeof ResizeObserver === "undefined") return;
-    const measure = () => {
-      const style = getComputedStyle(pill);
-      const available =
-        pill.clientWidth -
-        Number.parseFloat(style.paddingLeft) -
-        Number.parseFloat(style.paddingRight) -
-        label.scrollWidth -
-        Number.parseFloat(style.columnGap);
-      setMarkCount(sidebarMarkCount(available));
+  const [skydiveAvailable, setSkydiveAvailable] = useState(false);
+  const [skydiveBusy, setSkydiveBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    localVoiceFetch("/api/skydive/status", { method: "GET" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((status: { available?: boolean } | null) => {
+        if (alive) setSkydiveAvailable(Boolean(status?.available));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
     };
-    const observer = new ResizeObserver(measure);
-    observer.observe(pill);
-    observer.observe(label);
-    measure();
-    return () => observer.disconnect();
-  }, [mini]);
+  }, []);
+  async function launchSkydive() {
+    if (skydiveBusy) return;
+    setSkydiveBusy(true);
+    try {
+      const response = await localVoiceFetch("/api/skydive/open", { method: "POST" });
+      if (!response.ok) throw new Error(String(response.status));
+    } catch {
+      toast.error("没能打开 MiniSkydive，确认它还在本机后再试一次");
+    } finally {
+      setSkydiveBusy(false);
+    }
+  }
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const skydiveLabel = t`Wake MiniSkydive to control this Mac by voice or typing`;
   return (
     <div
       data-testid="sidebar-footer"
@@ -143,16 +138,6 @@ export function SidebarFooter({
                 <p className="truncate text-xs text-muted-foreground">{email}</p>
               ) : null}
             </div>
-            {mini ? (
-              <Button
-                variant="ghost"
-                className="h-9 w-full justify-start gap-2.5 font-normal"
-                onClick={onIntegrations}
-              >
-                <Plug className="text-muted-foreground" strokeWidth={1.75} />
-                <Trans>Connect apps</Trans>
-              </Button>
-            ) : null}
             <Button
               variant="ghost"
               data-testid="account-menu-settings"
@@ -245,18 +230,33 @@ export function SidebarFooter({
           </PopoverContent>
         ) : null}
       </Popover>
-      {!mini ? (
-        <Button
-          variant="outline"
-          ref={pillRef}
-          onClick={onIntegrations}
-          className="h-9 min-w-0 flex-1 justify-between bg-sidebar-accent hover:border-foreground/30 hover:bg-sidebar-accent dark:hover:bg-sidebar-accent"
-        >
-          <span ref={labelRef} className="min-w-0 truncate">
-            <Trans>Connect apps</Trans>
-          </span>
-          <AppMarkStack marks={logos.slice(0, markCount)} ringClassName="ring-sidebar-accent" />
-        </Button>
+      {skydiveAvailable ? (
+        <IconTooltip label={skydiveLabel}>
+          {mini ? (
+            <button
+              type="button"
+              data-testid="skydive-button"
+              aria-label={skydiveLabel}
+              disabled={skydiveBusy}
+              onClick={() => void launchSkydive()}
+              className="grid size-9 shrink-0 place-items-center rounded-full border border-[color-mix(in_srgb,var(--status-working)_28%,transparent)] bg-[color-mix(in_srgb,var(--status-working)_14%,transparent)] outline-none transition-colors hover:border-[color-mix(in_srgb,var(--status-working)_42%,transparent)] hover:bg-[color-mix(in_srgb,var(--status-working)_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+            >
+              <img src="/miniskydive.png" alt="" className="size-[20px] rounded-[5px]" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="skydive-button"
+              aria-label={skydiveLabel}
+              disabled={skydiveBusy}
+              onClick={() => void launchSkydive()}
+              className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--status-working)_28%,transparent)] bg-[color-mix(in_srgb,var(--status-working)_14%,transparent)] px-2.5 text-left text-sm font-medium text-status-working outline-none transition-colors hover:border-[color-mix(in_srgb,var(--status-working)_42%,transparent)] hover:bg-[color-mix(in_srgb,var(--status-working)_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+            >
+              <img src="/miniskydive.png" alt="" className="size-[18px] shrink-0 rounded-[5px]" />
+              <span className="truncate">MiniSkydive</span>
+            </button>
+          )}
+        </IconTooltip>
       ) : null}
       {update.available ? (
         <IconTooltip label={t`Install update`}>

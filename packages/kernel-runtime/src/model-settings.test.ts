@@ -331,3 +331,230 @@ test("unknown compatible model default defers effort to the server instead of in
   assert.equal(row.compat.supportsReasoningEffort, false);
   assert.equal(row.compat.thinkingFormat, undefined);
 });
+
+test("ordered model chain saves primary and fallbacks in order and preserves keys across reorders", async () => {
+  const { settings, config } = fixture();
+  const saved = await settings.saveChain({
+    models: [
+      {
+        model: "primary-model",
+        api: "openai-completions",
+        baseUrl: "http://127.0.0.1:9000/v1",
+        apiKey: "primary-secret",
+      },
+      {
+        model: "backup-model",
+        api: "openai-responses",
+        baseUrl: "http://127.0.0.1:9100/v1",
+        apiKey: "backup-secret",
+      },
+      {
+        id: "local-9",
+        model: "third-model",
+        api: "anthropic-messages",
+        baseUrl: "http://127.0.0.1:9200/v1",
+      },
+    ],
+  });
+  assert.equal(saved.configured, true);
+  assert.deepEqual(
+    saved.models?.map((entry) => [entry.id, entry.model, entry.baseUrl, entry.api, entry.hasKey]),
+    [
+      ["local-2", "primary-model", "http://127.0.0.1:9000/v1", "openai-completions", true],
+      ["local-3", "backup-model", "http://127.0.0.1:9100/v1", "openai-responses", true],
+      ["local-9", "third-model", "http://127.0.0.1:9200/v1", "anthropic-messages", false],
+    ],
+  );
+  assert.equal(saved.model, "primary-model");
+  assert.ok(!JSON.stringify(saved).includes("secret"));
+  const data = config as any;
+  assert.deepEqual(data.agents.defaults.model, {
+    primary: "local-2/primary-model",
+    fallbacks: ["local-3/backup-model", "local-9/third-model"],
+  });
+
+  // Reordering and removal keeps the stored credentials of entries kept by id.
+  const reordered = await settings.saveChain({
+    models: [
+      {
+        id: "local-3",
+        model: "backup-model",
+        api: "openai-responses",
+        baseUrl: "http://127.0.0.1:9100/v1",
+      },
+      {
+        id: "local-9",
+        model: "third-model",
+        api: "anthropic-messages",
+        baseUrl: "http://127.0.0.1:9200/v1",
+      },
+    ],
+  });
+  assert.deepEqual(
+    reordered.models?.map((entry) => [entry.id, entry.model, entry.hasKey]),
+    [
+      ["local-3", "backup-model", true],
+      ["local-9", "third-model", false],
+    ],
+  );
+  assert.equal(data.models.providers["local-3"].apiKey, "backup-secret");
+  assert.deepEqual(data.agents.defaults.model, {
+    primary: "local-3/backup-model",
+    fallbacks: ["local-9/third-model"],
+  });
+  assert.ok(!JSON.stringify(reordered).includes("backup-secret"));
+
+  // Editing the primary through the single-model save keeps the fallback chain.
+  await settings.save({
+    id: "local-3",
+    model: "backup-model",
+    api: "openai-responses",
+    baseUrl: "http://127.0.0.1:9100/v1",
+  });
+  assert.deepEqual(data.agents.defaults.model, {
+    primary: "local-3/backup-model",
+    fallbacks: ["local-9/third-model"],
+  });
+});
+
+test("model chain rejects invalid or duplicate entries before any native write", async () => {
+  const { settings, patches } = fixture();
+  for (const models of [
+    [],
+    [{ model: "a", api: "openai-completions", baseUrl: "file:///tmp/x" }],
+    [
+      { id: "local-2", model: "a", api: "openai-completions", baseUrl: "http://127.0.0.1:9000/v1" },
+      { id: "local-2", model: "b", api: "openai-completions", baseUrl: "http://127.0.0.1:9000/v1" },
+    ],
+    [
+      { id: "local-2", model: "a", api: "openai-completions", baseUrl: "http://127.0.0.1:9000/v1" },
+      { id: "local-2", model: "a", api: "openai-completions", baseUrl: "http://127.0.0.1:9000/v1" },
+    ],
+  ]) {
+    await assert.rejects(settings.saveChain({ models }));
+  }
+  assert.equal(patches.length, 0);
+});
+
+test("model probing lists sorted ids and reuses a stored key only for the saved endpoint", async () => {
+  const calls: Array<{ url: string; headers: Headers }> = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), headers: new Headers(init?.headers) });
+    return Response.json({
+      data: [{ id: "model-b" }, { id: "model-a" }, { id: "model-a" }, { name: "named-model" }],
+    });
+  }) as typeof fetch;
+  const { settings } = fixture(false, undefined, fetcher);
+  const listed = await settings.listModels({
+    baseUrl: "http://127.0.0.1:9000/v1",
+    api: "openai-completions",
+    id: "local",
+  });
+  assert.deepEqual(listed.models, ["model-a", "model-b", "named-model"]);
+  assert.equal(calls[0]?.url, "http://127.0.0.1:9000/v1/models");
+  assert.equal(calls[0]?.headers.get("authorization"), "Bearer synthetic-secret");
+
+  // Another endpoint never borrows the stored key.
+  await settings.listModels({
+    baseUrl: "http://127.0.0.1:9001/v1",
+    api: "openai-completions",
+    id: "local",
+  });
+  assert.equal(calls[1]?.headers.get("authorization"), null);
+
+  await settings.listModels({
+    baseUrl: "https://api.anthropic.com/v1",
+    api: "anthropic-messages",
+    apiKey: "typed-key",
+  });
+  assert.equal(calls[2]?.url, "https://api.anthropic.com/v1/models");
+  assert.equal(calls[2]?.headers.get("x-api-key"), "typed-key");
+  assert.equal(calls[2]?.headers.get("anthropic-version"), "2023-06-01");
+
+  for (const [status, pattern] of [
+    [401, /密钥被拒绝/],
+    [404, /不支持模型列表探测/],
+    [500, /返回 500/],
+  ] as const) {
+    const failing = fixture(false, undefined, (async () => new Response("{}", { status })) as typeof fetch);
+    await assert.rejects(
+      failing.settings.listModels({ baseUrl: "http://127.0.0.1:9000/v1" }),
+      pattern,
+    );
+  }
+  await assert.rejects(
+    settings.listModels({ baseUrl: "file:///tmp/models" }),
+    /请检查服务地址/,
+  );
+});
+
+test("promoting a fallback declares the fallback array replacement for native config.patch", async () => {
+  const config: Record<string, unknown> = {
+    agents: {
+      defaults: {
+        model: { primary: "alpha/example", fallbacks: ["beta/example"] },
+      },
+    },
+    models: {
+      providers: {
+        alpha: {
+          baseUrl: "http://127.0.0.1:9000/v1",
+          api: "openai-completions",
+          apiKey: "synthetic-alpha",
+          models: [{ id: "example" }],
+        },
+        beta: {
+          baseUrl: "http://127.0.0.1:9100/v1",
+          api: "openai-completions",
+          apiKey: "synthetic-beta",
+          models: [{ id: "example" }],
+        },
+      },
+    },
+  };
+  const gateway: GatewayRequests = {
+    async request<T>(method: string, params: Record<string, unknown>) {
+      if (method === "config.get")
+        return { hash: "revision", config: structuredClone(config) } as T;
+      const patch = JSON.parse(params.raw as string);
+      const replacePaths = params.replacePaths as string[];
+      // Mirrors native config.patch: dropping an existing array entry needs replacePaths.
+      const fallbackPatch = patch.agents?.defaults?.model?.fallbacks;
+      const previous = (config.agents as any).defaults.model.fallbacks as string[];
+      if (
+        Array.isArray(fallbackPatch) &&
+        previous.some((ref) => !fallbackPatch.includes(ref)) &&
+        !replacePaths.includes("agents.defaults.model.fallbacks")
+      ) {
+        throw new Error("config.patch would remove entries from array path(s)");
+      }
+      merge(config, patch);
+      return {} as T;
+    },
+  };
+  const settings = new OpenClawModelSettings(gateway);
+  const saved = await settings.saveChain({
+    models: [
+      {
+        id: "beta",
+        model: "example",
+        api: "openai-completions",
+        baseUrl: "http://127.0.0.1:9100/v1",
+      },
+      {
+        id: "alpha",
+        model: "example",
+        api: "openai-completions",
+        baseUrl: "http://127.0.0.1:9000/v1",
+      },
+    ],
+  });
+  assert.deepEqual(
+    saved.models?.map((entry) => entry.id),
+    ["beta", "alpha"],
+  );
+  assert.deepEqual((config.agents as any).defaults.model, {
+    primary: "beta/example",
+    fallbacks: ["alpha/example"],
+  });
+});

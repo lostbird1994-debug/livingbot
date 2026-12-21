@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@livingbot/contracts";
+import { callIdFromClientNonce } from "./call-nonce.js";
 import { speechFromBlocks } from "./speech-text.js";
 
 /** Voice mode uses normal chat bubbles; explicit phone calls retain their transcript card. */
@@ -10,6 +11,7 @@ export type VoiceChatMessage = {
   role: string;
   runId?: string;
   callId?: string;
+  clientNonce?: string;
   createdAt?: string;
   blocks: MessageBlock[];
 };
@@ -48,7 +50,10 @@ export function groupVoiceChats<T extends VoiceChatMessage>(
   let open: VoiceChatGroup<T> | undefined;
   let openRunIds = new Set<string>();
   const segments = new Map<string, number>();
-  for (const message of messages) {
+  for (const raw of messages) {
+    // A `voice_call` marker persisted without a callId (events stored without
+    // one) still has to close a call instead of surfacing as an empty bubble.
+    const message = withCallId(raw);
     if (open) {
       const joinsByRun = Boolean(
         message.role === "bot" && message.runId && openRunIds.has(message.runId),
@@ -121,6 +126,21 @@ export function latestSpokenCallReply<T extends VoiceChatMessage>(
 
 function isCallMarker(message: VoiceChatMessage): boolean {
   return message.role === "bot" && message.blocks[0]?.kind === "voice_call";
+}
+
+/**
+ * Item-level identity: a message that carries no callId of its own (older
+ * builds only persisted the clientNonce) is still grouped and rendered by the
+ * call it belongs to.
+ */
+const CALL_MARKER_RE = /^call:([^:]+):marker$/;
+function withCallId<T extends VoiceChatMessage>(message: T): T {
+  if (message.callId) return message;
+  // The marker id is authoritative for a call card; the clientNonce is the only
+  // identity older persisted rows carry, including for a user's own call turn.
+  const marker = CALL_MARKER_RE.exec(message.id);
+  const derived = marker ? marker[1] : callIdFromClientNonce(message.clientNonce);
+  return derived ? { ...message, callId: derived } : message;
 }
 
 /** The title the bot hung up with, else the first sentence of its first spoken reply. */

@@ -199,6 +199,13 @@ export function useComposerActions({
     setReplyTarget(null);
     setReplyQuote(null);
   }, []);
+  // A reply belongs to the send the user just made, not to the request behind it. The chip
+  // goes the moment the message is handed off, so a slow or rejected submission cannot leave
+  // it standing over a message that is already in the transcript; it comes back only when the
+  // draft itself comes back, ready to be sent again.
+  const repliesInFlight = useRef(
+    new Map<string, { target: ThreadMessage; quote: string | null }>(),
+  );
   const runError = threadRunError(activeSnapshot, dismissedRunErrorIds);
   const displayedRunError = !sendError ? runError : null;
   const displayedRunErrorId = displayedRunError ? (activeSnapshot?.run?.id ?? null) : null;
@@ -637,6 +644,17 @@ export function useComposerActions({
           record,
         ]);
       }
+      // The reply left with this send: hide the chip now, and keep it in reach only in case
+      // the draft is handed back below.
+      if (activeReplyTarget) {
+        repliesInFlight.current.set(clientNonce, {
+          target: activeReplyTarget,
+          quote: activeReplyQuote,
+        });
+        clearReply();
+      } else {
+        repliesInFlight.current.delete(clientNonce);
+      }
       const dropDelayedSetup = () => {
         // Only after successful engagement so a failed upload/send keeps the setup card.
         if (initialBotTarget && focusPromptBotIdRef.current === initialBotTarget) {
@@ -656,7 +674,7 @@ export function useComposerActions({
             accepted = true;
           }
           dropDelayedSetup();
-          clearReply();
+          repliesInFlight.current.delete(clientNonce);
           revokePendingAttachmentPreviews(attachments);
           setPendingAttachments((current) =>
             current.filter((attachment) => !attachments.includes(attachment)),
@@ -695,7 +713,7 @@ export function useComposerActions({
           );
         }
         dropDelayedSetup();
-        clearReply();
+        repliesInFlight.current.delete(clientNonce);
         revokePendingAttachmentPreviews(attachments);
         // Keep files picked while this send was in flight.
         setPendingAttachments((current) =>
@@ -761,6 +779,14 @@ export function useComposerActions({
    */
   const settleSendOutcome = useCallback(
     (nonce: string, outcome: "restored" | "kept") => {
+      const armed = repliesInFlight.current.get(nonce);
+      repliesInFlight.current.delete(nonce);
+      // The draft is back in the composer, so whatever it replied to is back on it too; a
+      // message that stays in the transcript carries its own reply instead.
+      if (outcome === "restored" && armed) {
+        setReplyTarget(armed.target);
+        setReplyQuote(armed.quote);
+      }
       const record = pendingSendsRef.current.find((send) => send.nonce === nonce);
       if (!record || record.status === "accepted") return;
       if (outcome === "restored") {

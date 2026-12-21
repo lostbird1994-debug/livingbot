@@ -33,6 +33,9 @@ const localMode = vi.hoisted(() => ({ connected: false }));
 vi.mock("../lib/local-workbench", () => ({
   localConnected: () => localMode.connected,
 }));
+vi.mock("./model-settings/native-model-settings", () => ({
+  NativeModelSettings: () => <div data-testid="native-model-settings-stub" />,
+}));
 
 vi.mock("../lib/rpc", () => {
   const rpc = {
@@ -791,67 +794,17 @@ const compatibleCredential = {
   enabledModelIds: ["model-a"],
 };
 
-it("shows only working native connection controls and retains saved advanced values", async () => {
+it("renders the native multi-model settings in local mode", async () => {
   localMode.connected = true;
   vi.mocked(rpc.me).mockResolvedValue(account("openai-compatible", "model-a"));
   models.list.mockResolvedValue([compatibleEntry]);
-  models.credentials.mockResolvedValue([
-    {
-      ...compatibleCredential,
-      contextWindow: 160000,
-      maxTokens: 32000,
-      reasoning: true,
-      thinkingLevel: "high",
-      thinkingLevels: ["low", "high", "xhigh"],
-      supportsImages: true,
-      headerNames: ["X-Synthetic"],
-    },
-  ]);
+  models.credentials.mockResolvedValue([compatibleCredential]);
   const view = await renderSettings();
   try {
+    expect(view.container.querySelector('[data-testid="native-model-settings-stub"]')).toBeTruthy();
     expect(view.container.querySelector('[data-testid="model-role-main"]')).toBeNull();
     expect(view.container.textContent).not.toContain("Approval model");
     expect(view.container.textContent).not.toContain("Add provider");
-    // The current native connection opens directly.
-    expect(view.container.textContent).not.toContain("Find models");
-    expect(view.container.textContent).not.toContain("Disconnect");
-    expect(view.container.textContent).not.toContain("Setup help");
-    expect(view.container.querySelector('input[aria-label="Context limit"]')).toHaveProperty(
-      "value",
-      "160000",
-    );
-    expect(
-      view.container.querySelector('input[aria-label="Maximum output tokens"]'),
-    ).toHaveProperty("value", "32000");
-    expect(
-      view.container.querySelector('input[aria-label="Maximum images per request"]'),
-    ).toBeNull();
-    expect(view.container.querySelector('select[aria-label="Reasoning effort"]')).toHaveProperty(
-      "value",
-      "high",
-    );
-    const efforts = view.container.querySelector(
-      'select[aria-label="Reasoning effort"]',
-    ) as HTMLSelectElement;
-    expect([...efforts.options].map((option) => option.value)).toEqual(["low", "high", "xhigh"]);
-    expect(buttons(view.container, "Refresh")).toHaveLength(1);
-    await typeInto(
-      view.container.querySelector('input[aria-label="Context limit"]') as HTMLInputElement,
-      "128000",
-    );
-    await click(buttons(view.container, "Save")[0]);
-    expect(models.connect).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        contextWindow: 128000,
-        maxTokens: 32000,
-        reasoning: true,
-        thinkingLevel: "high",
-        supportsImages: true,
-        makeDefault: true,
-      }),
-    );
-    expect(models.probeOpenAiCompatible).not.toHaveBeenCalled();
-    expect(models.rename).not.toHaveBeenCalled();
     expect(models.role).not.toHaveBeenCalled();
   } finally {
     await view.unmount();

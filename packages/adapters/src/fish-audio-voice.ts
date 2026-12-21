@@ -19,6 +19,7 @@ import {
   voiceDeadline,
   voiceRequestError,
 } from "./voice-http.js";
+import { voiceApiBase } from "./voice-secret.js";
 
 const API = "https://api.fish.audio";
 const MODEL_PAGE_SIZE = 100;
@@ -54,7 +55,7 @@ export class FishAudioVoiceProvider implements VoiceProvider {
 
   async verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult> {
     return verifyVoiceHttpGet({
-      url: `${API}/model?page_size=1&page_number=1`,
+      url: `${voiceApiBase(apiKey, API)}/model?page_size=1&page_number=1`,
       headers: fishAudioHeaders(apiKey),
       signal: context.signal,
       provider: "Fish Audio",
@@ -70,9 +71,10 @@ export class FishAudioVoiceProvider implements VoiceProvider {
     );
     const listContext = { ...context, signal };
     try {
+      const api = voiceApiBase(apiKey, API);
       const [publicModels, ownModels] = await Promise.all([
-        fetchModels(apiKey, listContext, false),
-        fetchModels(apiKey, listContext, true),
+        fetchModels(apiKey, api, listContext, false),
+        fetchModels(apiKey, api, listContext, true),
       ]);
       const seen = new Set<string>();
       return [...ownModels, ...publicModels]
@@ -91,7 +93,7 @@ export class FishAudioVoiceProvider implements VoiceProvider {
   async synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip> {
     const signal = voiceDeadline(request.signal ?? context.signal, 60_000);
     const model = resolveFishSpeechModel(request.model);
-    const res = await fetch(`${API}/v1/tts`, {
+    const res = await fetch(`${voiceApiBase(request.apiKey, API)}/v1/tts`, {
       method: "POST",
       headers: {
         ...fishAudioHeaders(request.apiKey),
@@ -131,7 +133,7 @@ export class FishAudioVoiceProvider implements VoiceProvider {
     const language = asrLanguageHint(request.language);
     if (language) form.set("language", language);
     const model = request.model || resolveFishTranscriptionModel();
-    const res = await fetch(`${API}/v1/asr`, {
+    const res = await fetch(`${voiceApiBase(request.apiKey, API)}/v1/asr`, {
       method: "POST",
       headers: { ...fishAudioHeaders(request.apiKey), model },
       body: form,
@@ -145,6 +147,7 @@ export class FishAudioVoiceProvider implements VoiceProvider {
 
 async function fetchModels(
   apiKey: string,
+  api: string,
   context: AdapterContext,
   own: boolean,
 ): Promise<Array<Record<string, unknown>>> {
@@ -155,7 +158,7 @@ async function fetchModels(
   while (pageNumber <= maxPages) {
     // Only prefetch public pages backed by a known total, within the existing cap.
     const pending = Array.from({ length: Math.min(batchSize, maxPages - pageNumber + 1) }, (_, i) =>
-      fetchModelPage(apiKey, context, own, pageNumber + i).then(
+      fetchModelPage(apiKey, api, context, own, pageNumber + i).then(
         (page) => ({ page }),
         (error: unknown) => ({ error }),
       ),
@@ -186,6 +189,7 @@ async function fetchModels(
 /** Read one page; classify HTTP errors only if the ordered walk still needs it. */
 async function fetchModelPage(
   apiKey: string,
+  api: string,
   context: AdapterContext,
   own: boolean,
   pageNumber: number,
@@ -197,7 +201,7 @@ async function fetchModelPage(
     sort_by: "score",
   });
   if (own) params.set("self", "true");
-  const res = await fetch(`${API}/model?${params}`, {
+  const res = await fetch(`${api}/model?${params}`, {
     headers: fishAudioHeaders(apiKey),
     signal: context.signal,
   });

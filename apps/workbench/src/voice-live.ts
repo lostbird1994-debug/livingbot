@@ -12,6 +12,23 @@ import crypto from "node:crypto";
 const WS_URL = "wss://dashscope.aliyuncs.com/api-ws/v1/inference";
 /** The live recognizer only answers to a streaming model; a batch one fails with `url error`. */
 const MODEL = "qwen-audio-3.0-asr-flash-streaming";
+
+/** The streaming endpoint for the dictation connection's Base URL, or the Beijing default. */
+export function liveSocketUrl(baseUrl?: string): string {
+  const raw = (baseUrl ?? "").trim();
+  if (!raw) return WS_URL;
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "ws:" || url.protocol === "wss:") {
+      return url.pathname && url.pathname !== "/" ? raw : `${url.protocol}//${url.host}/api-ws/v1/inference`;
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") return WS_URL;
+    const scheme = url.protocol === "https:" ? "wss:" : "ws:";
+    return `${scheme}//${url.host}/api-ws/v1/inference`;
+  } catch {
+    return WS_URL;
+  }
+}
 const IDLE_MS = 45_000;
 const FLUSH_WAIT_MS = 1_600;
 const MAX_QUEUED_BYTES = 48_000;
@@ -58,7 +75,7 @@ async function socketConstructor(): Promise<SocketCtor> {
 export function createVoiceLive() {
   const sessions = new Map<string, Session>();
 
-  async function open(apiKey: string, owner: string): Promise<Session> {
+  async function open(apiKey: string, owner: string, baseUrl?: string): Promise<Session> {
     const id = crypto.randomUUID();
     const taskId = crypto.randomUUID();
     const session: Session = {
@@ -88,7 +105,9 @@ export function createVoiceLive() {
     };
 
     try {
-      session.socket = new Ctor(WS_URL, { headers: { Authorization: `bearer ${apiKey}` } });
+      session.socket = new Ctor(liveSocketUrl(baseUrl), {
+        headers: { Authorization: `bearer ${apiKey}` },
+      });
     } catch (error) {
       session.error =
         error instanceof Error ? error.message : "Could not open the recognition socket.";
@@ -204,8 +223,8 @@ export function createVoiceLive() {
   sweeper.unref?.();
 
   return {
-    async start(apiKey: string, owner: string): Promise<{ id: string; model: string; error: string | null }> {
-      const session = await open(apiKey, owner);
+    async start(apiKey: string, owner: string, baseUrl?: string): Promise<{ id: string; model: string; error: string | null }> {
+      const session = await open(apiKey, owner, baseUrl);
       return { id: session.id, model: MODEL, error: session.error };
     },
 

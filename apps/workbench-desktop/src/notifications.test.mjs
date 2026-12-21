@@ -197,3 +197,36 @@ test("alerts stack from the top corner, leave on request and stay bounded", () =
     true,
   );
 });
+
+test("a toast whose page never answers leaves on its own instead of blocking the screen", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const desktop = fixture();
+  desktop.controller.receive({ id: "silent", name: "Moss", outcome: "completed", identity: "moss", color: "" });
+  const [toast] = desktop.toasts;
+  assert.equal(toast.destroyed, false);
+  t.mock.timers.tick(9000);
+  assert.equal(toast.destroyed, true);
+  assert.deepEqual(liveBounds(desktop), []);
+});
+
+test("hovering holds the fallback timer until the pointer leaves", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const desktop = fixture();
+  desktop.controller.receive({ id: "hover", name: "Fern", outcome: "completed", identity: "fern", color: "" });
+  const [toast] = desktop.toasts;
+  desktop.handlers.get("notice:hold")({ sender: toast.webContents });
+  t.mock.timers.tick(30000);
+  assert.equal(toast.destroyed, false);
+  desktop.handlers.get("notice:resume")({ sender: toast.webContents });
+  t.mock.timers.tick(9000);
+  assert.equal(toast.destroyed, true);
+});
+
+test("a toast that fails to load closes instead of lingering invisible", () => {
+  const desktop = fixture();
+  desktop.controller.receive({ id: "broken", name: "Moss", outcome: "failed", identity: "moss", color: "" });
+  const [toast] = desktop.toasts;
+  toast.webContents.emit("did-fail-load", {}, -3, "ERR_ABORTED", "http://127.0.0.1:4321/?notice=1", true);
+  assert.equal(toast.destroyed, true);
+  assert.deepEqual(liveBounds(desktop), []);
+});

@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import test from "node:test";
 import type { Acceptance, HistoryPage, RuntimeObservation, Submission } from "../../kernel-runtime/src/contracts.ts";
 import type { Files } from "./files.ts";
-import type { Message, Run, Task } from "./contracts.ts";
+import type { Message, Run, SubmissionRecord, Task } from "./contracts.ts";
 import { WorkbenchService } from "./service.ts";
 import { WorkbenchStore } from "./store.ts";
 import { nativeTask } from "./authority.ts";
@@ -1034,5 +1034,52 @@ test("durable process records enrich a live reply without ending its run and rep
     const recovered = f.store.messages(f.conversation.id).find((message) => message.role === "assistant")!;
     assert.deepEqual(recovered.blocks.map((block) => block.kind), ["reasoning", "tool", "text"]);
     assert.ok(!JSON.stringify(recovered.blocks).includes("Private raw tool bytes"));
+  } finally { f.service.detach(); f.store.close(); }
+});
+
+test("a quoted send tells the kernel which message it answers and what was quoted", async () => {
+  const f = fixture();
+  try {
+    f.store.put<Message>("messages", {
+      id: "quote-parent", conversationId: f.conversation.id, role: "assistant", botId: f.bot.id,
+      blocks: [{ id: "text", kind: "text", text: "按费用性质归并，口径是营销研制费用明细台账。" }],
+      final: true, createdAt: 1, updatedAt: 1,
+    });
+    await f.service.submit({
+      ...f.input, submissionId: "quoted-send", message: "把这个输出一个 excel 给我",
+      replyToMessageId: "quote-parent", replyQuote: "口径是营销研制费用明细台账",
+    });
+    const sent = f.kernel.sent.at(-1)!.message;
+    assert.match(sent, /用户这条消息是对下面这条消息的回复/u);
+    assert.match(sent, /<reply_to message_id="quote-parent" role="assistant" sender="Test Bot" quoted="selection">/u);
+    assert.match(sent, /口径是营销研制费用明细台账/u);
+    assert.match(sent, /把这个输出一个 excel 给我/u);
+    // The relation comes first: a reply read as a fresh instruction answers the wrong thing.
+    assert.ok(sent.indexOf("<reply_to") < sent.indexOf("把这个输出一个 excel 给我"));
+    // The stored transcript keeps the user's own words, with the reply only as metadata.
+    assert.equal(f.store.messages(f.conversation.id).find((message) => message.role === "user")?.blocks
+      .flatMap((block) => block.kind === "text" ? [block.text] : [])[0], "把这个输出一个 excel 给我");
+  } finally { f.service.detach(); f.store.close(); }
+});
+
+test("a quoted send survives a replay of its pending submission", async () => {
+  const f = fixture();
+  try {
+    f.store.put<Message>("messages", {
+      id: "quote-parent", conversationId: f.conversation.id, role: "user",
+      blocks: [{ id: "text", kind: "text", text: "合并范围是无锡 15 家" }],
+      final: true, createdAt: 1, updatedAt: 1,
+    });
+    await f.service.submit({
+      ...f.input, submissionId: "quoted-replay", message: "就按这个做",
+      replyToMessageId: "quote-parent",
+    });
+    // A lost receipt leaves the submission pending; the reconnect puts the same input back.
+    const pending = f.store.get<SubmissionRecord>("submissions", "quoted-replay")!;
+    f.store.put<SubmissionRecord>("submissions", { ...pending, state: "pending" });
+    await f.service.reconcile();
+    const sent = f.kernel.sent.at(-1)!.message;
+    assert.match(sent, /<reply_to message_id="quote-parent" role="user" sender="用户">/u);
+    assert.match(sent, /合并范围是无锡 15 家/u);
   } finally { f.service.detach(); f.store.close(); }
 });

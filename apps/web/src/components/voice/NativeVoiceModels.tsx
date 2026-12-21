@@ -16,7 +16,7 @@ import { WorkbenchClient } from "../../../../workbench-web/src/client";
 import { localConnection } from "../../lib/local-workbench";
 import { selectedSpaceId } from "../../lib/rpc";
 
-async function voiceRequest<T>(operation: string, input: unknown): Promise<T> {
+export async function voiceRequest<T>(operation: string, input: unknown): Promise<T> {
   const connection = await localConnection();
   if (!connection) throw new Error("本机服务未连接");
   return new WorkbenchClient(connection.origin, connection.token).request<T>(
@@ -117,11 +117,18 @@ export function NativeVoiceModels({
   scope,
   spaceId,
   onBusyChange,
+  title = "语音模型",
+  synthesisOnly = false,
+  onSaved,
 }: {
   provider: string;
   scope: SettingsScope;
   spaceId?: string | null;
   onBusyChange?: (busy: boolean) => void;
+  title?: string;
+  synthesisOnly?: boolean;
+  /** Tells the settings page the voice list may have changed with the new model. */
+  onSaved?: () => void;
 }) {
   const [data, setData] = useState<Models>();
   const [models, setModels] = useState<VoiceModelEntry[]>([]);
@@ -180,6 +187,7 @@ export function NativeVoiceModels({
           }),
         );
         setNotice("模型已保存");
+        onSaved?.();
       }
     } catch (cause) {
       setError(String(cause));
@@ -189,7 +197,7 @@ export function NativeVoiceModels({
   }
   return (
     <section className="mt-6 space-y-4">
-      <SectionHeading>语音模型</SectionHeading>
+      <SectionHeading>{title}</SectionHeading>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -204,7 +212,7 @@ export function NativeVoiceModels({
             models={models.filter((model) => model.synthesis !== false)}
             onChange={(ttsModel) => setData({ ...data, ttsModel })}
           />
-          {data.transcribe && (
+          {data.transcribe && !synthesisOnly && (
             <ModelField
               label="识别模型"
               value={data.sttModel}

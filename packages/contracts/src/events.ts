@@ -258,6 +258,39 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     farewell: z.string(),
     /** Connected time the caller's client measured; absent when the bot hung up. */
     durationSeconds: z.number().int().nonnegative().optional(),
+    /** Full call transcript, written by the caller's client on hang-up. */
+    transcript: z.array(z.object({ role: z.enum(["user", "bot"]), text: z.string() })).optional(),
+  }),
+  z.object({
+    /** Background work the voice call handed to the Bot: one card per task, live. */
+    kind: z.literal("voice_task"),
+    source: z.enum(["voice", "skydive"]).optional(),
+    taskId: z.string(),
+    title: z.string(),
+    status: z.enum(["queued", "running", "waiting", "completed", "failed", "cancelled"]),
+    durationSeconds: z.number().int().nonnegative().optional(),
+    latest: z.string().optional(),
+    steps: z.array(z.string()).optional(),
+    result: z.string().optional(),
+    error: z.string().optional(),
+    files: z.array(z.string()).optional(),
+    retryable: z.boolean().optional(),
+    attachments: z
+      .array(z.object({ artifactId: z.string(), name: z.string(), mediaType: z.string() }))
+      .optional(),
+    permission: z
+      .object({ id: z.string(), summary: z.string(), title: z.string().optional() })
+      .optional(),
+    /** A pending question from the task; named `question` to avoid clashing with ask-block `input`. */
+    question: z
+      .object({
+        id: z.string(),
+        prompt: z.string(),
+        url: z.string().optional(),
+        options: z.array(z.object({ id: z.string(), label: z.string(), value: z.string().optional() })).optional(),
+        allowText: z.boolean().optional(),
+      })
+      .optional(),
   }),
   z.object({
     /** The bot is calling the user; the card tracks the call from ringing to its outcome. */

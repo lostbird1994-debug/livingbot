@@ -1,4 +1,6 @@
 import { NativeVoiceModels, NativeVoiceNotification } from "../components/voice/NativeVoiceModels";
+import { VoiceSection } from "../components/voice/VoiceSection";
+import { NativeVoiceCall, NativeVoiceDictation } from "../components/voice/NativeVoiceServices";
 import { localConnected } from "../lib/local-workbench";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
@@ -106,6 +108,8 @@ export function VoiceSettingsOverlay({
   const [pending, setPending] = useState<"connect" | "disconnect" | "voice" | "test" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [dictationSummary, setDictationSummary] = useState("读取中…");
+  const [callSummary, setCallSummary] = useState("读取中…");
 
   const busy = pending !== null;
 
@@ -229,7 +233,11 @@ export function VoiceSettingsOverlay({
   // Connections are managed from the account; a Space can still connect one it lacks.
   const managesConnection = scope === "account" || !credential;
   const keyless = Boolean(selected?.keyless);
-  const canConnect = keyless || (selfHosted ? Boolean(baseUrl.trim()) : apiKey.trim().length >= 8);
+  const canConnect =
+    keyless ||
+    (selfHosted
+      ? Boolean(baseUrl.trim())
+      : apiKey.trim().length >= 8 || Boolean(credential && !apiKey.trim()));
 
   async function connectKey() {
     if (!selected || !canConnect) return;
@@ -244,11 +252,9 @@ export function VoiceSettingsOverlay({
         // The server drops this voice when the address or speech model really changed.
         voiceId: voiceId || undefined,
         ...(selected.id === "fish-audio" ? { speechModel: speechModel.trim() } : {}),
-        ...(selfHosted
-          ? {
-              baseUrl: baseUrl.trim(),
-              ...(!localConnected() || !credential ? { ttsModel: ttsModel.trim() || undefined, sttModel: sttModel.trim() || undefined } : {}),
-            }
+        ...(keyless ? {} : { baseUrl: baseUrl.trim() }),
+        ...(selfHosted && (!localConnected() || !credential)
+          ? { ttsModel: ttsModel.trim() || undefined, sttModel: sttModel.trim() || undefined }
           : {}),
       });
       setApiKey("");
@@ -343,26 +349,35 @@ export function VoiceSettingsOverlay({
     }
   }
 
-  const content = (
+  const local = localConnected();
+  const statusMessages = (
     <>
-      {loading && !catalog.length ? (
-        <div className="grid place-items-center py-10">
-          <Spinner
-            className="size-5 text-muted-foreground"
-            aria-label={t`Loading voice providers…`}
-          />
-        </div>
-      ) : null}
       {error ? <p className="mb-4 text-sm text-destructive">{error}</p> : null}
       {notice ? <p className="mb-4 text-sm text-success">{notice}</p> : null}
-      <p className="mb-6 text-xs text-muted-foreground">
-        按 ⌥ Space 开启或退出持续语音模式。桌面版支持在其他软件中使用。
-        唤醒别名与语音通知请在每个机器人的“高级”页设置，默认关闭。
-      </p>
+    </>
+  );
+  const loadingBlock =
+    loading && !catalog.length ? (
+      <div className="grid place-items-center py-10">
+        <Spinner
+          className="size-5 text-muted-foreground"
+          aria-label={t`Loading voice providers…`}
+        />
+      </div>
+    ) : null;
+
+  const providerName = selected?.name ?? provider;
+  const voiceText = voiceOptions.find((voice) => voice.id === voiceId)?.label || voiceId;
+  const speakSummary = credential
+    ? `已配置 · ${providerName}${voiceText ? ` · 音色 ${voiceText}` : ""}`
+    : "未配置";
+
+  const speakSettings = (
+    <>
       {catalog.length ? (
         <Field>
           <FieldLabel htmlFor={providerSelectId}>
-            <Trans>Provider</Trans>
+            {local ? "服务商" : t`Provider`}
           </FieldLabel>
           <NativeSelect
             id={providerSelectId}
@@ -376,7 +391,7 @@ export function VoiceSettingsOverlay({
               return (
                 <NativeSelectOption key={entry.id} value={entry.id}>
                   {entry.name}
-                  {connected ? ` (${t`Connected`})` : ""}
+                  {connected ? ` (${local ? "已连接" : t`Connected`})` : ""}
                 </NativeSelectOption>
               );
             })}
@@ -389,17 +404,17 @@ export function VoiceSettingsOverlay({
           disabled={busy}
           onClick={() => void disconnectProvider(OPENAI_COMPATIBLE_PROVIDER_ID)}
         >
-          <Trans>Disconnect Self-hosted</Trans>
+          {local ? "断开自建服务" : t`Disconnect Self-hosted`}
         </Button>
       ) : null}
       {selected ? (
         <>
           {managesConnection ? (
             <>
-              {selfHosted ? (
+              {keyless ? null : (
                 <Field className="mt-5">
                   <FieldLabel htmlFor={baseUrlId}>
-                    <Trans>Server URL</Trans>
+                    {selfHosted ? "Base URL" : local ? "Base URL（可选）" : t`Base URL（可选）`}
                   </FieldLabel>
                   <Input
                     id={baseUrlId}
@@ -411,14 +426,18 @@ export function VoiceSettingsOverlay({
                       edited.current.add("baseUrl");
                       setBaseUrl(event.target.value);
                     }}
-                    placeholder="http://192.168.1.10:8880/v1"
+                    placeholder={
+                      selfHosted
+                        ? "http://192.168.1.10:8880/v1"
+                        : (DEFAULT_BASE_PLACEHOLDERS[selected.id] ?? t`留空使用官方地址`)
+                    }
                   />
                 </Field>
-              ) : null}
+              )}
               {keyless ? null : (
                 <Field className="mt-5">
                   <FieldLabel htmlFor={apiKeyId}>
-                    <Trans>API key</Trans>
+                    {local ? "API 密钥" : <Trans>API key</Trans>}
                   </FieldLabel>
                   <Input
                     id={apiKeyId}
@@ -428,10 +447,16 @@ export function VoiceSettingsOverlay({
                     onChange={(event) => setApiKey(event.target.value)}
                     placeholder={
                       selfHosted
-                        ? t`Optional`
+                        ? local
+                          ? "可选"
+                          : t`Optional`
                         : credential
-                          ? t`Paste a replacement key`
-                          : t`Paste your API key`
+                          ? local
+                            ? "留空则保留已保存的密钥"
+                            : t`Paste a replacement key`
+                          : local
+                            ? "粘贴 API 密钥"
+                            : t`Paste your API key`
                     }
                   />
                 </Field>
@@ -440,7 +465,7 @@ export function VoiceSettingsOverlay({
                 <>
                   <Field className="mt-5">
                     <FieldLabel htmlFor={ttsModelId}>
-                      <Trans>Speech model</Trans>
+                      {local ? "朗读模型" : <Trans>Speech model</Trans>}
                     </FieldLabel>
                     <Input
                       id={ttsModelId}
@@ -455,23 +480,25 @@ export function VoiceSettingsOverlay({
                       placeholder={DEFAULT_COMPATIBLE_TTS_MODEL}
                     />
                   </Field>
-                  <Field className="mt-5">
-                    <FieldLabel htmlFor={sttModelId}>
-                      <Trans>Transcription model</Trans>
-                    </FieldLabel>
-                    <Input
-                      id={sttModelId}
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={sttModel}
-                      maxLength={200}
-                      onChange={(event) => {
-                        edited.current.add("sttModel");
-                        setSttModel(event.target.value);
-                      }}
-                      placeholder={DEFAULT_COMPATIBLE_STT_MODEL}
-                    />
-                  </Field>
+                  {!local ? (
+                    <Field className="mt-5">
+                      <FieldLabel htmlFor={sttModelId}>
+                        <Trans>Transcription model</Trans>
+                      </FieldLabel>
+                      <Input
+                        id={sttModelId}
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={sttModel}
+                        maxLength={200}
+                        onChange={(event) => {
+                          edited.current.add("sttModel");
+                          setSttModel(event.target.value);
+                        }}
+                        placeholder={DEFAULT_COMPATIBLE_STT_MODEL}
+                      />
+                    </Field>
+                  ) : null}
                 </>
               ) : null}
               {keyless && credential ? null : (
@@ -482,11 +509,13 @@ export function VoiceSettingsOverlay({
                   onClick={() => void connectKey()}
                 >
                   {pending === "connect" ? (
-                    <Trans>Connecting…</Trans>
+                    local ? "连接中…" : <Trans>Connecting…</Trans>
                   ) : credential && selfHosted ? (
-                    <Trans>Reconnect</Trans>
+                    local ? "重新连接" : <Trans>Reconnect</Trans>
                   ) : credential ? (
-                    <Trans>Replace key</Trans>
+                    local ? "更换密钥" : <Trans>Replace key</Trans>
+                  ) : local ? (
+                    "连接"
                   ) : (
                     <Trans>Connect</Trans>
                   )}
@@ -502,7 +531,9 @@ export function VoiceSettingsOverlay({
                   onClick={() => void disconnectProvider()}
                 >
                   {pending === "disconnect" ? (
-                    <Trans>Disconnecting…</Trans>
+                    local ? "断开中…" : <Trans>Disconnecting…</Trans>
+                  ) : local ? (
+                    "断开连接"
                   ) : (
                     <Trans>Disconnect</Trans>
                   )}
@@ -515,7 +546,7 @@ export function VoiceSettingsOverlay({
             <>
               <Field className="mt-6">
                 <FieldLabel htmlFor={voiceSelectId}>
-                  <Trans>Voice</Trans>
+                  {local ? "音色" : <Trans>Voice</Trans>}
                 </FieldLabel>
                 {selfHosted ? (
                   <>
@@ -591,7 +622,21 @@ export function VoiceSettingsOverlay({
                   />
                 </Field>
               ) : null}
-              {localConnected() && credential && <NativeVoiceModels key={`${provider}:${scope}`} provider={provider} scope={scope} spaceId={spaceId} onBusyChange={onBusyChange} />}
+              {local && credential && (
+                <NativeVoiceModels
+                  key={`${provider}:${scope}`}
+                  provider={provider}
+                  scope={scope}
+                  spaceId={spaceId}
+                  onBusyChange={onBusyChange}
+                  title={local ? "朗读模型" : undefined}
+                  synthesisOnly={local}
+                  onSaved={() => {
+                    edited.current.delete("voiceId");
+                    void refresh(provider, { keepForm: true });
+                  }}
+                />
+              )}
               <Button
                 type="button"
                 variant="secondary"
@@ -599,15 +644,68 @@ export function VoiceSettingsOverlay({
                 disabled={busy || !status?.ready}
                 onClick={() => void testVoice()}
               >
-                {pending === "test" ? <Trans>Playing…</Trans> : <Trans>Hear a sample</Trans>}
+                {pending === "test" ? (
+                  local ? "播放中…" : <Trans>Playing…</Trans>
+                ) : local ? (
+                  "试听声音"
+                ) : (
+                  <Trans>Hear a sample</Trans>
+                )}
               </Button>
             </>
           ) : null}
         </>
       ) : null}
-      {localConnected() && <NativeVoiceNotification key={scope} scope={scope} spaceId={spaceId} onBusyChange={onBusyChange} />}
     </>
   );
+
+  const localContent = (
+    <>
+      {loadingBlock}
+      {statusMessages}
+      <p className="mb-2 text-xs text-muted-foreground">
+        按 ⌥ Space 开启或退出持续语音模式。桌面版支持在其他软件中使用。
+        唤醒别名与语音通知开关请在每个机器人的“高级”页设置，默认关闭。
+      </p>
+      <VoiceSection title="朗读与播报" summary={speakSummary} testId="voice-section-speak">
+        {speakSettings}
+        <NativeVoiceNotification
+          key={scope}
+          scope={scope}
+          spaceId={spaceId}
+          onBusyChange={onBusyChange}
+        />
+      </VoiceSection>
+      <VoiceSection
+        title="输入框语音输入（听写）"
+        summary={dictationSummary}
+        testId="voice-section-dictation"
+      >
+        <NativeVoiceDictation
+          bare
+          onBusyChange={onBusyChange}
+          onSummaryChange={setDictationSummary}
+        />
+      </VoiceSection>
+      <VoiceSection title="实时通话" summary={callSummary} testId="voice-section-call">
+        <NativeVoiceCall bare onBusyChange={onBusyChange} onSummaryChange={setCallSummary} />
+      </VoiceSection>
+    </>
+  );
+
+  const remoteContent = (
+    <>
+      {loadingBlock}
+      {statusMessages}
+      <p className="mb-6 text-xs text-muted-foreground">
+        按 ⌥ Space 开启或退出持续语音模式。桌面版支持在其他软件中使用。
+        唤醒别名与语音通知请在每个机器人的“高级”页设置，默认关闭。
+      </p>
+      {speakSettings}
+    </>
+  );
+
+  const content = local ? localContent : remoteContent;
 
   if (embedded) {
     return <div className="max-w-[760px]" data-testid="voice-settings">{content}</div>;
@@ -659,5 +757,13 @@ function selectedProvider(
 }
 
 const NO_VOICES: VoiceInfo[] = [];
+
+const DEFAULT_BASE_PLACEHOLDERS: Record<string, string> = {
+  dashscope: "https://dashscope.aliyuncs.com",
+  openai: "https://api.openai.com/v1",
+  elevenlabs: "https://api.elevenlabs.io/v1",
+  cartesia: "https://api.cartesia.ai",
+  "fish-audio": "https://api.fish.audio",
+};
 
 type EditableField = "voiceId" | "speechModel" | "baseUrl" | "ttsModel" | "sttModel";

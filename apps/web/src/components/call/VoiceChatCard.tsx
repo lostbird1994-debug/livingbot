@@ -54,21 +54,38 @@ export function VoiceChatCard({
           ? ""
           : duration;
   const summary = missed || ringing ? (request?.reason ?? "") : voiceChatSummary(group);
+  // A realtime call's marker carries what was said on the call, so the card
+  // can be opened to the whole conversation after hang-up.
+  const savedLines =
+    group.marker?.blocks.find(
+      (block): block is Extract<typeof block, { kind: "voice_call" }> => block.kind === "voice_call",
+    )?.transcript ?? [];
   // The opening was spoken, not posted: show it as the call's first bot turn.
-  const transcript = [
-    ...(request && !missed && !ringing && request.opening
-      ? [{ id: `${group.key}:opening`, role: "bot", text: request.opening }]
-      : []),
-    ...group.messages.map((message) => ({
-      id: message.id,
-      role: message.role,
-      // The request and the marker are the card's own lines, never transcript turns.
-      text:
-        message === group.marker || callRequestBlock(message.blocks)
-          ? ""
-          : speechFromBlocks(message.blocks).trim(),
-    })),
-  ];
+  const transcript = savedLines.length
+    ? [
+        ...(request?.opening && !missed && !ringing
+          ? [{ id: `${group.key}:opening`, role: "bot", text: request.opening }]
+          : []),
+        ...savedLines.map((line, index) => ({
+          id: `${group.key}:line:${index}`,
+          role: line.role,
+          text: line.text,
+        })),
+      ]
+    : [
+        ...(request && !missed && !ringing && request.opening
+          ? [{ id: `${group.key}:opening`, role: "bot", text: request.opening }]
+          : []),
+        ...group.messages.map((message) => ({
+          id: message.id,
+          role: message.role,
+          // The request and the marker are the card's own lines, never transcript turns.
+          text:
+            message === group.marker || callRequestBlock(message.blocks)
+              ? ""
+              : speechFromBlocks(message.blocks).trim(),
+        })),
+      ];
   const expandable = transcript.some((line) => line.text);
   const Icon = !request ? Phone : missed ? PhoneMissed : PhoneIncoming;
   return (

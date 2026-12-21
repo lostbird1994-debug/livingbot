@@ -5,6 +5,8 @@ const TOAST_HEIGHT = 88;
 const TOAST_GAP = 6;
 const TOAST_EDGE = 6;
 const TOAST_STACK_LIMIT = 4;
+// A toast must never outlive its welcome: if the page never answers, the shell still clears it.
+const TOAST_HOLD_MS = 9000;
 
 /**
  * Desktop alerts drawn by our own window, so each one wears the Bot's own face —
@@ -36,7 +38,14 @@ function resultNotifications({ BrowserWindow, ipcMain, screen, getWindow, getOri
     });
   }
 
+  function armDismiss(notice, delay = TOAST_HOLD_MS) {
+    clearTimeout(notice.timer);
+    notice.timer = setTimeout(() => drop(notice), delay);
+    notice.timer.unref?.();
+  }
+
   function drop(notice) {
+    clearTimeout(notice.timer);
     const index = notices.indexOf(notice);
     if (index >= 0) notices.splice(index, 1);
     if (!notice.window.isDestroyed()) notice.window.destroy();
@@ -66,6 +75,14 @@ function resultNotifications({ BrowserWindow, ipcMain, screen, getWindow, getOri
   ipcMain.on("notice:dismiss", (event) => {
     const notice = noticeFor(event.sender);
     if (notice) drop(notice);
+  });
+  ipcMain.on("notice:hold", (event) => {
+    const notice = noticeFor(event.sender);
+    if (notice) clearTimeout(notice.timer);
+  });
+  ipcMain.on("notice:resume", (event) => {
+    const notice = noticeFor(event.sender);
+    if (notice) armDismiss(notice);
   });
 
   return {
@@ -115,7 +132,12 @@ function resultNotifications({ BrowserWindow, ipcMain, screen, getWindow, getOri
           ...(result.avatarSet ? { avatarSet: result.avatarSet } : {}),
         });
         notice.window.showInactive();
+        armDismiss(notice);
       });
+      notice.window.webContents.on("did-fail-load", (_event, _code, _description, _url, isMainFrame) => {
+        if (isMainFrame) drop(notice);
+      });
+      notice.window.webContents.on("render-process-gone", () => drop(notice));
       notice.window.on("closed", () => drop(notice));
       void notice.window.loadURL(`${origin}/?notice=1`);
     },

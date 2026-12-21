@@ -21,6 +21,7 @@ import {
   openLogoAvatarActivityFeed,
   webLogoAvatarActivity,
 } from "../../lib/logo-avatar-activity.js";
+import { askForDesktopPermissionAfterFailure } from "../../lib/desktop-permission-prompt";
 import { localConnected, localThreadEventMatches, openLocalThreadEvents } from "../../lib/local-workbench";
 import {
   beginThreadSwitch,
@@ -509,6 +510,12 @@ export function useThreadSync({
           if (event.payload.role === "bot") markBotReadIfVisible(active.id);
         }
         if (
+          event.payload.role === "bot" &&
+          (event.type === "thread.message.created" || event.type === "thread.message.updated")
+        ) {
+          void askForDesktopPermissionAfterFailure(event.payload);
+        }
+        if (
           isRunTerminalEvent(event) ||
           event.type === "run.waiting_input" ||
           event.type === "skill.teaching.stopped"
@@ -595,6 +602,12 @@ export function useThreadSync({
         );
         if (event.type === "thread.message.created" && event.payload.role === "bot") {
           markGroupReadOnReply(groupId);
+        }
+        if (
+          event.payload.role === "bot" &&
+          (event.type === "thread.message.created" || event.type === "thread.message.updated")
+        ) {
+          void askForDesktopPermissionAfterFailure(event.payload);
         }
         if (
           event.type === "run.started" ||

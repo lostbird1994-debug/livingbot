@@ -7937,3 +7937,43 @@ msgstr "Retry"
 #: src/pages/shell/bili-whale-panel.tsx
 msgid "首次配置请同时填写 SESSDATA 和 bili_jct"
 msgstr "Enter both SESSDATA and bili_jct for first-time setup"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Voice task"
+msgstr "Voice task"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Waiting"
+msgstr "Waiting"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Progress"
+msgstr "Progress"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Your answer"
+msgstr "Your answer"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Add a requirement…"
+msgstr "Add a requirement…"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Files"
+msgstr "Files"
+
+#: src/components/SidebarFooter.tsx
+msgid "Wake MiniSkydive to control this Mac by voice or typing"
+msgstr "Wake MiniSkydive to control this Mac by voice or typing"
+
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Open Settings"
+msgstr "Open Settings"
+
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Allow Accessibility for LivingBot to click and type on this Mac."
+msgstr "Allow Accessibility for LivingBot to click and type on this Mac."
+
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Allow Screen Recording for LivingBot to take screenshots."
+msgstr "Allow Screen Recording for LivingBot to take screenshots."

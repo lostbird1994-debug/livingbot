@@ -21,12 +21,18 @@ import { OpenClawMemory } from "../../../packages/kernel-runtime/src/memory.ts";
 import { OpenClawMemoryForgetPreview } from "../../../packages/kernel-runtime/src/memory-forget.ts";
 import { OpenClawAgents } from "../../../packages/kernel-runtime/src/agents.ts";
 import { GitHubPackages, Marketplace } from "../../../packages/workbench/src/marketplace.ts";
+import type { Bot } from "../../../packages/workbench/src/contracts.ts";
 import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { WorkbenchService } from "../../../packages/workbench/src/service.ts";
 import { ServiceAuthorizations } from "../../../packages/workbench/src/service-authorizations.ts";
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
 import { Files } from "../../../packages/workbench/src/files.ts";
 import { createWorkbenchApi } from "./http.ts";
+import { chatDigestText, createQwenAudio } from "./qwen-audio.ts";
+import { localVoice } from "./voice.ts";
+import { createVoiceTaskBridge } from "./qwen-audio-tasks.ts";
+import { createSkydiveTaskBridge } from "./skydive-tasks.ts";
+import type { VoiceTaskBridge } from "./http.ts";
 import { previewOpenClawFixedContext } from "../../../packages/kernel-runtime/src/context-preview.ts";
 import { SUPER_ADMIN_AGENT_ID } from "../../../packages/workbench/src/system-policy.ts";
 import { SystemSettings } from "./system-settings.ts";
@@ -106,6 +112,8 @@ export async function launchWorkbench(options: {
   port?: number;
   webRoot?: string;
   acp?: AcpExecutors;
+  /** Real-time voice calls: the qwen-audio-agent runtime; call settings live in Voice settings. */
+  qwenAudio?: { runtimeRoot?: string; realtimeApiKey?: string; realtimeModel?: string; realtimeVoice?: string };
   // Tests and operators can keep the product text-only even when assets exist.
   localEmbeddings?: boolean;
 }) {
@@ -191,12 +199,148 @@ export async function launchWorkbench(options: {
     workspaces, registration: new OpenClawAgents(kernel), capabilities: new OpenClawCapabilities(kernel),
     withChanges: (botId, action) => service.abilities!.withChanges(botId, action),
   });
+  // Real-time voice calls: a local qwen-audio-agent Gateway calls as the Bot
+  // and delegates real work back to this kernel over ACP. Optional: without its
+  // runtime there is no call. The key, address, model and voice come from the
+  // dedicated 实时通话 settings, read fresh at every Gateway start so edits apply
+  // to the next call without restarting the app.
+  const voiceSettings = localVoice(store);
+  const qwenAudio = options.qwenAudio?.runtimeRoot
+    ? createQwenAudio({
+        runtimeRoot: options.qwenAudio.runtimeRoot,
+        nodeExecutable: options.nodeExecutable,
+        dataRoot: join(paths.root, "qwen-audio"),
+        openClawBaseUrl: `http://127.0.0.1:${port}`,
+        openClawToken: token,
+        // The ACP bridge is started by the qwen-audio Gateway (a child of this
+        // process). Give it the kernel's own config/state so it talks to this
+        // kernel instead of the user's ~/.openclaw installation.
+        openClawConfigPath: paths.config,
+        openClawStateDir: paths.state,
+        openClawBin: options.kernelEntry,
+        appToken: clientToken,
+        realtime: () => voiceSettings.callTarget() ?? (options.qwenAudio?.realtimeApiKey
+          ? { apiKey: options.qwenAudio.realtimeApiKey, model: options.qwenAudio.realtimeModel,
+              voice: options.qwenAudio.realtimeVoice }
+          : undefined),
+        agentIdFor: (botId) => store.get<Bot>("bots", botId)?.agentId,
+        nameFor: (botId) => store.get<Bot>("bots", botId)?.name,
+        // Delegated work runs in the Bot's own workspace, so a file the Bot
+        // makes on a call lands beside its chat files.
+        workspaceFor: async (botId) => {
+          const bot = store.get<Bot>("bots", botId);
+          return bot ? workspaces.initialize(bot.agentId) : undefined;
+        },
+        // The Bot's persona file (SOUL.md) drives the voice front-end's
+        // assistant profile, so a call sounds like the Bot on screen.
+        personaFor: async (botId) => {
+          const bot = store.get<Bot>("bots", botId);
+          if (!bot) return undefined;
+          const base = await workspaces.initialize(bot.agentId);
+          const file = join(base, "SOUL.md");
+          return await access(file).then(() => file, () => undefined);
+        },
+        // The voice front-end shares the Bot's memory: the user model and the
+        // Bot's own notes come from the Bot's workspace (USER.md/MEMORY.md),
+        // and a digest of the latest chat turns is appended so the voice model
+        // knows what was just said in the chat.
+        memoryFor: async (botId) => {
+          const bot = store.get<Bot>("bots", botId);
+          if (!bot) return undefined;
+          const base = await workspaces.initialize(bot.agentId);
+          const read = (name: string) => readFile(join(base, name), "utf8").catch(() => "");
+          const [user, memory] = await Promise.all([read("USER.md"), read("MEMORY.md")]);
+          return { user, memory };
+        },
+        recentChatFor: async (botId) => {
+          try {
+            const conversation = store.privateConversation(botId);
+            const messages = store.messages(conversation.id).slice(-16);
+            const name = store.get<Bot>("bots", botId)?.name ?? "助手";
+            const lines: string[] = [];
+            for (const message of messages) {
+              const text = chatDigestText(message.blocks);
+              if (!text) continue;
+              // Keep the digest small: it sits in front of the Bot's notes in
+              // the Gateway's 8000-character MEMORY.md injection budget.
+              lines.push(`${message.role === "user" ? "用户" : name}: ${text.slice(0, 300)}`);
+            }
+            return lines.join("\n").slice(-3000);
+          } catch {
+            return undefined;
+          }
+        },
+      })
+    : undefined;
+  // Background work the voice call hands to the kernel is mirrored into the
+  // Bot's chat (one card per task, live), the way the voice chatbot shows it.
+  const voiceTasks = qwenAudio
+    ? createVoiceTaskBridge({
+        service,
+        dataRoot: join(paths.root, "qwen-audio"),
+        botIdForOwner: (botId) => (store.get<Bot>("bots", botId) ? botId : undefined),
+        agentIdFor: (botId) => store.get<Bot>("bots", botId)?.agentId,
+        workspaceFor: async (botId) => {
+          const bot = store.get<Bot>("bots", botId);
+          return bot ? workspaces.initialize(bot.agentId) : undefined;
+        },
+        gatewayOrigin: () => qwenAudio?.origin(),
+        log: (line) => console.error(line),
+      })
+    : undefined;
+  // MiniSkydive deep tasks mirror into the owning Bot's main chat too (skydive-tasks.ts);
+  // both bridges share the task-card HTTP routes.
+  const skydiveTasks = createSkydiveTaskBridge({
+    service,
+    log: (line) => console.error(line),
+  });
+  const taskMirror: VoiceTaskBridge = voiceTasks
+    ? {
+        start() {
+          voiceTasks.start();
+          skydiveTasks.start();
+        },
+        stop() {
+          voiceTasks.stop();
+          skydiveTasks.stop();
+        },
+        async sync() {
+          await Promise.allSettled([voiceTasks.sync(), skydiveTasks.sync()]);
+        },
+        list() {
+          return [...voiceTasks.list(), ...skydiveTasks.list()];
+        },
+        cancelTask(taskId) {
+          return voiceTasks.list().some((task) => task.id === taskId)
+            ? voiceTasks.cancelTask(taskId)
+            : skydiveTasks.cancelTask(taskId);
+        },
+        updateTask(taskId, instruction, sessionId) {
+          return voiceTasks.list().some((task) => task.id === taskId)
+            ? voiceTasks.updateTask(taskId, instruction, sessionId)
+            : skydiveTasks.updateTask(taskId, instruction);
+        },
+        respond(kind, taskId, requestId, decision, sessionId, text) {
+          return voiceTasks.list().some((task) => task.id === taskId)
+            ? voiceTasks.respond(kind, taskId, requestId, decision, sessionId, text)
+            : skydiveTasks.respond(kind, taskId, requestId, decision, sessionId, text);
+        },
+        async retryTask(taskId) {
+          if (voiceTasks.list().some((task) => task.id === taskId)) {
+            return { ok: false, message: "这个任务不支持重试" };
+          }
+          return skydiveTasks.retryTask(taskId);
+        },
+      }
+    : skydiveTasks;
   const api = createWorkbenchApi({
     service, token: clientToken, nativeToolToken, webRoot: options.webRoot,
+    voiceTasks: taskMirror,
     connections: new OpenClawConnections(kernel),
     authorizations,
     modelSettings: new OpenClawModelSettings(kernel),
     marketplace,
+    qwenAudio,
     botWorkspaces: workspaces, agentRegistration: new OpenClawAgents(kernel),
     kernelConfigPath: paths.config,
     nativeContextPreview: async (agentId, sessionKey = `agent:${agentId}:explicit:livingbot-context-preview`) => {
@@ -214,6 +358,10 @@ export async function launchWorkbench(options: {
   let warmed: Awaited<ReturnType<typeof warmLocalEmbeddings>> | undefined;
   try {
     const url = await api.listen(options.port);
+    // Local companions (the desktop voice entry) discover this instance through one file.
+    await writeFile(join(paths.root, "workbench-endpoint.json"), `${JSON.stringify({
+      origin: url, token: clientToken, pid: process.pid, updatedAt: Date.now(),
+    })}\n`, { mode: 0o600 });
     // A local embedding runtime is optional; without it the product stays text-only.
     let embeddings: Awaited<ReturnType<typeof discoverLocalEmbeddings>>;
     if (options.localEmbeddings !== false && !existingConfig) {
@@ -233,8 +381,9 @@ export async function launchWorkbench(options: {
     // already chose a value (0 keeps "no timeout" as an explicit choice).
     const agentsDefaults = (config.agents as { defaults?: Record<string, unknown> } | undefined)?.defaults;
     if (agentsDefaults) {
-      const subagents = agentsDefaults.subagents as { runTimeoutSeconds?: number } | undefined;
+      const subagents = agentsDefaults.subagents as { runTimeoutSeconds?: number; delegationMode?: string } | undefined;
       if (subagents?.runTimeoutSeconds === undefined) agentsDefaults.subagents = { ...subagents, runTimeoutSeconds: 3600 };
+      if (subagents?.delegationMode === undefined) agentsDefaults.subagents = { ...(agentsDefaults.subagents as object), delegationMode: "prefer" };
     }
     const mcp = config.mcp as { apps?: { enabled?: boolean; sandboxPort?: number } } | undefined;
     config.mcp = {
@@ -274,9 +423,11 @@ export async function launchWorkbench(options: {
     await forgetting.assertNoUnfinishedOperations();
     await kernel.start();
     await new SystemSettings(service, workspaces, new OpenClawAgents(kernel)).ensureSystemAgent();
+    taskMirror.start();
     return {
-      paths, store, kernel, service, api, url, authPath,
+      paths, store, kernel, service, api, url, authPath, voiceTasks: taskMirror,
       async close(): Promise<void> {
+        taskMirror.stop();
         // A pending sign-in holds native state; end it before the kernel stops.
         await authorizations.dispose();
         await api.close();

@@ -281,3 +281,27 @@ test("stopping while a delegated receipt is delayed retains intent and aborts it
     assert.equal(f.service.task(child.id).status, "cancelled");
   } finally { f.service.detach(); f.store.close(); }
 });
+
+test("a quoted group send reaches every recipient once, carrying the message it answers", async () => {
+  const f = fixture();
+  try {
+    f.store.put("messages", {
+      id: "group-parent", conversationId: f.group.id, role: "assistant", botId: f.bots[0]!.id,
+      blocks: [{ id: "text", kind: "text", text: "口径是营销研制费用明细台账。" }],
+      final: true, createdAt: 1, updatedAt: 1,
+    });
+    const receipt = await f.service.submitGroup({
+      ...f.input, replyToMessageId: "group-parent", replyQuote: "口径是营销研制费用明细台账",
+    });
+    assert.ok(receipt.outcomes.every((item) => item.accepted), JSON.stringify(receipt.outcomes));
+    assert.equal(f.kernel.sent.length, 2);
+    for (const sent of f.kernel.sent) {
+      assert.match(sent.message, /<reply_to message_id="group-parent" role="assistant" sender="Atlas" quoted="selection">/u);
+      assert.match(sent.message, /口径是营销研制费用明细台账/u);
+      assert.match(sent.message, /Prepare the project/u);
+    }
+    // Re-sending the same quoted input is the same input, not a conflicting one.
+    const again = await f.service.submitGroup({ ...f.input, replyToMessageId: "group-parent", replyQuote: "口径是营销研制费用明细台账" });
+    assert.ok(again.outcomes.every((item) => item.accepted), JSON.stringify(again.outcomes));
+  } finally { f.service.detach(); f.store.close(); }
+});

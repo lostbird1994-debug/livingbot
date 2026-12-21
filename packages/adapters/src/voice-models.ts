@@ -1,10 +1,19 @@
 import type { VoiceModelEntry } from "../../contracts/src/voice-models.js";
 import { CARTESIA_TTS_MODEL } from "./cartesia-voice.js";
-import { DASHSCOPE_STT_MODEL, DASHSCOPE_TTS_MODEL } from "./dashscope-voice.js";
+import {
+  DASHSCOPE_STT_MODEL,
+  DASHSCOPE_TTS_MODEL,
+  dashscopeBaseUrl,
+} from "./dashscope-voice.js";
 import { ELEVENLABS_STT_MODEL, ELEVENLABS_TTS_MODEL } from "./elevenlabs-voice.js";
 import { resolveFishSpeechModel, resolveFishTranscriptionModel } from "./fish-audio-voice.js";
-import { parseOpenAiCompatibleVoiceSecret } from "./openai-compatible-voice.js";
+import {
+  DEFAULT_COMPATIBLE_STT_MODEL,
+  DEFAULT_COMPATIBLE_TTS_MODEL,
+  parseOpenAiCompatibleVoiceSecret,
+} from "./openai-compatible-voice.js";
 import { OPENAI_STT_MODEL, OPENAI_TTS_MODEL } from "./openai-voice.js";
+import { parseVoiceConnection, voiceApiBase } from "./voice-secret.js";
 import { createOpenAiCompatibleFetch } from "./pi-openai-compatible-provider.js";
 import { readVoiceJson } from "./voice-http.js";
 
@@ -28,8 +37,16 @@ export function voiceModelDefaults(
         selectable: true,
       };
     case "openai-compatible": {
-      const config = parseOpenAiCompatibleVoiceSecret(secret);
-      return { ttsModel: config.ttsModel, sttModel: config.sttModel, selectable: true };
+      try {
+        const config = parseOpenAiCompatibleVoiceSecret(secret);
+        return { ttsModel: config.ttsModel, sttModel: config.sttModel, selectable: true };
+      } catch {
+        return {
+          ttsModel: DEFAULT_COMPATIBLE_TTS_MODEL,
+          sttModel: DEFAULT_COMPATIBLE_STT_MODEL,
+          selectable: true,
+        };
+      }
     }
     default:
       return { ttsModel: "", sttModel: "", selectable: false };
@@ -78,12 +95,12 @@ export async function discoverVoiceModels(
   } else if (provider === "dashscope" || provider === "openai") {
     url =
       provider === "dashscope"
-        ? "https://dashscope.aliyuncs.com/compatible-mode/v1/models"
-        : "https://api.openai.com/v1/models";
-    headers = { authorization: `Bearer ${secret}` };
+        ? `${dashscopeBaseUrl(secret)}/compatible-mode/v1/models`
+        : `${voiceApiBase(secret, "https://api.openai.com/v1")}/models`;
+    headers = { authorization: `Bearer ${parseVoiceConnection(secret).apiKey}` };
   } else if (provider === "elevenlabs") {
-    url = "https://api.elevenlabs.io/v1/models";
-    headers = { "xi-api-key": secret };
+    url = `${voiceApiBase(secret, "https://api.elevenlabs.io/v1")}/models`;
+    headers = { "xi-api-key": parseVoiceConnection(secret).apiKey };
   } else return { models: [] as VoiceModelEntry[], supported: false };
   const response = await request(url, {
     headers,

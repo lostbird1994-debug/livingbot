@@ -7,12 +7,14 @@ const {
   powerSaveBlocker,
   screen,
   shell,
+  systemPreferences,
 } = require("electron");
 const { resultNotifications } = require("./notifications.cjs");
 const { createRendererDiagnostics } = require("./renderer-diagnostics.cjs");
 const { createOfficePreview } = require("./office-preview.cjs");
 const { fork, spawn } = require("node:child_process");
 const { createSystemSpeech } = require("./system-speech.cjs");
+const { installVoiceMode } = require("./voice-mode.cjs");
 const {
   mkdirSync,
   openSync,
@@ -24,6 +26,16 @@ const {
 } = require("node:fs");
 const { join, isAbsolute } = require("node:path");
 
+// macOS shows its Screen Recording dialog only to the app itself, and Electron has no call
+// that raises it. The bundled addon asks CoreGraphics from inside this process; without it
+// (a smoke run from source, say) the checks fall back to Electron's own status.
+let screenPermission;
+try {
+  screenPermission = require(join(__dirname, "native", "screen_permission.node"));
+} catch {
+  screenPermission = undefined;
+}
+
 app.setName("LivingBot 2");
 const smokeIndex = process.argv.indexOf("--smoke-root");
 const smokeRoot = smokeIndex >= 0 ? process.argv[smokeIndex + 1] : undefined;
@@ -34,6 +46,8 @@ let child;
 let window;
 let connection;
 let officePreview;
+// The shortcut, its floating panel and the state they mirror; installed once a window exists.
+let voiceMode;
 // Where http(s) links handed to the shell end up; the page picks, the shell acts.
 let linkOpenMode = "system";
 let stopping = false;
@@ -105,6 +119,45 @@ function setActiveTasks(count) {
   applyPowerMode();
 }
 
+/**
+ * macOS attributes simulated input to this app and only shows its Accessibility dialog when
+ * the app asks. Ask once on launch so a missing grant is one click away, not a silent failure.
+ * The page shows a quiet reminder when the dialog is dismissed without granting.
+ */
+function askForAccessibilityAtLaunch() {
+  if (systemPreferences.isTrustedAccessibilityClient(false)) return;
+  // Let the window paint under the dialog so it is clear which app is asking.
+  setTimeout(() => {
+    if (systemPreferences.isTrustedAccessibilityClient(false)) return;
+    systemPreferences.isTrustedAccessibilityClient(true);
+  }, 600);
+}
+
+/**
+ * Screenshots taken by a tool the app starts are attributed to this app too, so macOS checks
+ * Screen Recording against it. Only the app can raise the system's Screen Recording dialog,
+ * so try once on launch, after the Accessibility dialog; the page reminds if it stays off.
+ */
+function hasScreenRecording() {
+  if (process.platform !== "darwin") return true;
+  if (screenPermission) return screenPermission.granted() === true;
+  return systemPreferences.getMediaAccessStatus("screen") === "granted";
+}
+
+function requestScreenRecording() {
+  if (process.platform !== "darwin") return true;
+  if (hasScreenRecording()) return true;
+  return screenPermission ? screenPermission.request() === true : false;
+}
+
+function askForScreenRecordingAtLaunch() {
+  if (process.platform !== "darwin" || hasScreenRecording()) return;
+  setTimeout(() => {
+    if (hasScreenRecording()) return;
+    requestScreenRecording();
+  }, 1_800);
+}
+
 const desktopNotices = resultNotifications({
   BrowserWindow,
   ipcMain,
@@ -126,6 +179,8 @@ if (!app.requestSingleInstanceLock()) {
     window?.focus();
   });
   app.on("before-quit", (event) => {
+    // The shortcut outlives a hidden window, so it must go with the process.
+    voiceMode?.dispose();
     if (stopped || !child) return;
     event.preventDefault();
     if (stopping) return;
@@ -227,9 +282,17 @@ async function start() {
     dataRoot,
     metadata: { appVersion: app.getVersion(), electronVersion: process.versions.electron },
   });
+  // Real-time voice calls: the qwen-audio-agent runtime ships in resources/qwen-audio.
+  // Missing (older builds) simply disables the voice-call button.
+  const qwenAudioRoot = join(resources, "qwen-audio");
   child = fork(
     join(runtime, "apps/workbench-desktop/src/backend.mjs"),
-    [join(dataRoot, "data"), join(runtime, "node_modules/openclaw/openclaw.mjs"), web],
+    [
+      join(dataRoot, "data"),
+      join(runtime, "node_modules/openclaw/openclaw.mjs"),
+      web,
+      existsSync(join(qwenAudioRoot, "cli", "bin", "qwenaudio.mjs")) ? qwenAudioRoot : "",
+    ],
     {
       execPath: join(resources, "bin/node"),
       execArgv: [],
@@ -361,6 +424,33 @@ async function start() {
   ipcMain.handle("desktop.links.setMode", (event, mode) => {
     requireOwnedFrame(event);
     if (mode === "system" || mode === "in-app") linkOpenMode = mode;
+  });
+  // A tool the app starts runs as this app, so macOS checks Accessibility against this app.
+  // Asking here is what raises the system's own dialog; tools cannot raise it themselves.
+  ipcMain.handle("desktop.permissions.accessibility", (event, prompt) => {
+    requireOwnedFrame(event);
+    if (process.platform !== "darwin") return true;
+    return systemPreferences.isTrustedAccessibilityClient(prompt === true);
+  });
+  ipcMain.handle("desktop.permissions.openAccessibilitySettings", (event) => {
+    requireOwnedFrame(event);
+    if (process.platform !== "darwin") return;
+    void shell.openExternal(
+      "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+    );
+  });
+  // Screenshots from a started tool are checked against this app as well.
+  ipcMain.handle("desktop.permissions.screenRecording", (event, prompt) => {
+    requireOwnedFrame(event);
+    if (process.platform !== "darwin") return true;
+    return prompt === true ? requestScreenRecording() : hasScreenRecording();
+  });
+  ipcMain.handle("desktop.permissions.openScreenRecordingSettings", (event) => {
+    requireOwnedFrame(event);
+    if (process.platform !== "darwin") return;
+    void shell.openExternal(
+      "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+    );
   });
   ipcMain.handle("desktop.system.loginItem", (event) => {
     requireOwnedFrame(event);
@@ -547,7 +637,40 @@ async function start() {
       );
     },
   );
-  if (!smokeRoot) window.once("ready-to-show", () => window.show());
+  // Voice mode belongs to the shell: the page asks for the shortcut, and this process owns the
+  // key, the panel, and the window the panel describes. Smoke mode shows no UI, so it skips this.
+  if (!smokeRoot) {
+    const ownsAppFrame = (event) => {
+      if (!window || window.isDestroyed()) return false;
+      if (event.sender !== window.webContents) return false;
+      if (event.senderFrame !== window.webContents.mainFrame) return false;
+      try {
+        return new URL(event.senderFrame.url).origin === ready.origin;
+      } catch {
+        return false;
+      }
+    };
+    voiceMode = installVoiceMode({
+      window: () => (window && !window.isDestroyed() ? window : null),
+      authorize: ownsAppFrame,
+    });
+    // Closing on macOS hides the window; leaving the microphone open behind it would be a
+    // voice assistant nobody can see, so hiding ends voice mode and takes the panel with it.
+    window.on("hide", () => {
+      if (window && !window.isDestroyed()) window.webContents.send("desktop.voice.command", "exit");
+      voiceMode?.reset();
+    });
+    window.on("closed", () => voiceMode?.reset());
+  }
+  if (!smokeRoot) {
+    window.once("ready-to-show", () => {
+      window.show();
+      if (mac) {
+        askForAccessibilityAtLaunch();
+        askForScreenRecordingAtLaunch();
+      }
+    });
+  }
   await window.loadURL(ready.origin);
   if (smokeRoot) {
     const renderer = await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {

@@ -23,7 +23,9 @@
       "livingbot_scratchpad",
       "call_user",
       "end_call",
-      "show_figure"
+      "show_figure",
+      "livingbot_background",
+      "livingbot_ask_user"
     ]
   },
   "activation": {

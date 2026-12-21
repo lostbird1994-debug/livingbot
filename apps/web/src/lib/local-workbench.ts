@@ -21,6 +21,7 @@ import {
   UpdateGroupInput,
 } from "@livingbot/contracts";
 import {
+  callIdFromClientNonce,
   createRefreshCoalescer,
   linksInText,
   previewMessageText,
@@ -426,7 +427,7 @@ export function toProductBlocks(
       });
       continue;
     }
-    if (block.kind === "voice_call" || block.kind === "call_request") {
+    if (block.kind === "voice_call" || block.kind === "call_request" || block.kind === "voice_task") {
       flushSteps();
       const { id: _id, ...call } = block;
       output.push(call);
@@ -979,6 +980,7 @@ function productMessage(
     botId: message.botId || botId || undefined,
     runId: message.runId,
     ...(message.clientNonce ? { clientNonce: message.clientNonce } : {}),
+    ...(callIdFromClientNonce(message.clientNonce) ? { callId: callIdFromClientNonce(message.clientNonce) } : {}),
     role: message.role === "assistant" ? "bot" : message.role,
     blocks,
     ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
@@ -3075,6 +3077,9 @@ export async function* localThreadSubscription(
           role: message.role === "assistant" ? "bot" : message.role,
           blocks: toProductBlocks(message.blocks, artifacts),
           ...(message.clientNonce ? { clientNonce: message.clientNonce } : {}),
+          ...(callIdFromClientNonce(message.clientNonce)
+            ? { callId: callIdFromClientNonce(message.clientNonce) }
+            : {}),
           ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
           ...(message.replyQuote ? { replyQuote: message.replyQuote } : {}),
           ...(message.replyToMessageId
@@ -3107,6 +3112,7 @@ export async function* localThreadSubscription(
 
 const localThreadEventTypes = new Set([
   "messages.changed",
+  "messages.removed",
   "conversations.changed",
   "tasks.changed",
   "runs.changed",

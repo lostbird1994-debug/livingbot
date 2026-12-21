@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { DictationStream } from "./dictation-stream";
+import { localVoiceHeaders } from "./local-workbench";
 import { selectedSpaceId, withSpaceHeaders } from "./rpc";
 import { matchWake, type WakeMatch, type WakeTarget } from "./wake-word";
 
@@ -190,28 +191,35 @@ export class WakeListener {
     this.turnAt = 0;
     this.localVoiceAt = 0;
     this.lastTextAt = Date.now();
-    void tap
-      .start(
-        stream,
-        withSpaceHeaders({}, selectedSpaceId()),
-        (text) => this.inspect(text),
-        () => {
-          if (this.tap === tap) this.stop("语音识别连接中断，请重新进入语音模式。");
-        },
-        (turn) => {
-          if (this.tap !== tap || this.finishing || this.paused) return;
-          this.turnAt = Date.now();
-          if (turn.speechProbability >= 0.7) this.hadVoice = true;
-          if (this.hadVoice) this.voiceAt = Date.now() - turn.silenceMs;
-          const minimum = this.hasCommand() ? 5000 : 600;
-          if (
-            turn.complete &&
-            turn.silenceMs >= minimum &&
-            Date.now() - this.localVoiceAt >= minimum
-          )
-            this.finishTap();
-        },
-      )
+    // The workbench API wants a bearer token, and a cookie-only request is refused there; the
+    // same helper the composer's dictation uses supplies it in local mode and stays empty in a
+    // hosted browser session, where the cookie is the credential.
+    void localVoiceHeaders(withSpaceHeaders({}, selectedSpaceId()))
+      .then((headers) => {
+        // Headers resolve asynchronously; the ear may have been closed while that happened.
+        if (this.tap !== tap || this.paused || !this.running) return false;
+        return tap.start(
+          stream,
+          headers,
+          (text) => this.inspect(text),
+          () => {
+            if (this.tap === tap) this.stop("语音识别连接中断，请重新进入语音模式。");
+          },
+          (turn) => {
+            if (this.tap !== tap || this.finishing || this.paused) return;
+            this.turnAt = Date.now();
+            if (turn.speechProbability >= 0.7) this.hadVoice = true;
+            if (this.hadVoice) this.voiceAt = Date.now() - turn.silenceMs;
+            const minimum = this.hasCommand() ? 5000 : 600;
+            if (
+              turn.complete &&
+              turn.silenceMs >= minimum &&
+              Date.now() - this.localVoiceAt >= minimum
+            )
+              this.finishTap();
+          },
+        );
+      })
       .then((started) => {
         if (!started && this.tap === tap)
           this.stop("语音识别连接失败，请检查语音提供方后重新进入语音模式。");

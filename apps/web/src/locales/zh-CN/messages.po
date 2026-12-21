@@ -7937,3 +7937,43 @@ msgstr "重试"
 #: src/pages/shell/bili-whale-panel.tsx
 msgid "首次配置请同时填写 SESSDATA 和 bili_jct"
 msgstr "首次配置请同时填写 SESSDATA 和 bili_jct"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Voice task"
+msgstr "语音任务"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Waiting"
+msgstr "等待中"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Progress"
+msgstr "进度"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Your answer"
+msgstr "你的回答"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Add a requirement…"
+msgstr "补充要求…"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Files"
+msgstr "文件"
+
+#: src/components/SidebarFooter.tsx
+msgid "Wake MiniSkydive to control this Mac by voice or typing"
+msgstr "唤醒 MiniSkydive，直接说话或打字操控这台电脑"
+
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Open Settings"
+msgstr "打开系统设置"
+
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Allow Accessibility for LivingBot to click and type on this Mac."
+msgstr "允许辅助功能，让 LivingBot 可以替你点击和输入。"
+
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Allow Screen Recording for LivingBot to take screenshots."
+msgstr "允许录屏，让 LivingBot 可以替你截取屏幕。"

@@ -57,6 +57,8 @@ const allowedKinds = new Set([
   "feedback",
   "scratchpad",
   "voiceCredentials",
+  "voiceDictation",
+  "voiceCallConfig",
 ]);
 
 /** What a transcript filter reads besides its own messages, loaded once per pass. */
@@ -489,8 +491,9 @@ export class WorkbenchStore extends EventEmitter {
       if (!result.changes) return value;
       // Voice credentials share the local database's protection, never its public
       // event journal. As with native model settings, clients receive metadata only.
-      this.recordEvent(eventType, value.id, kind === "voiceCredentials" ? { id: value.id } : value,
-        kind === "voiceCredentials" ? undefined : kind);
+      const privateVoice = kind === "voiceCredentials" || kind === "voiceDictation" || kind === "voiceCallConfig";
+      this.recordEvent(eventType, value.id, privateVoice ? { id: value.id } : value,
+        privateVoice ? undefined : kind);
       // A reply the reader has not acknowledged yet is unread from the moment it exists,
       // so the sidebar dot and the "New" divider come from the stored boundary.
       if (kind === "messages") this.noteArrival(value as unknown as Message);
@@ -651,7 +654,7 @@ export class WorkbenchStore extends EventEmitter {
       record_kind=CASE WHEN type IN ('messages.delivered') THEN 'messages'
         WHEN type='migration.changed' THEN 'settings' ELSE substr(type,1,length(type)-8) END,
       data=json_object('id',entity_id)
-      WHERE record_kind IS NULL AND type<>'voiceCredentials.changed' AND EXISTS (
+      WHERE record_kind IS NULL AND type NOT IN ('voiceCredentials.changed','voiceDictation.changed','voiceCallConfig.changed') AND EXISTS (
         SELECT 1 FROM records r WHERE r.id=events.entity_id AND r.kind=
           CASE WHEN type IN ('messages.delivered') THEN 'messages'
             WHEN type='migration.changed' THEN 'settings' ELSE substr(type,1,length(type)-8) END

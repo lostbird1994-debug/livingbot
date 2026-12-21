@@ -51,6 +51,7 @@ import {
 import { useLocation, useParams } from "react-router-dom";
 import { ChatBackgroundLayer } from "../components/ChatBackgroundLayer";
 import { ComputerUpdateProgress } from "../components/ComputerUpdateProgress";
+import { DesktopPermissionsBanner } from "../components/DesktopPermissionsBanner";
 import { CallCard, CallReturnBar } from "../components/call/CallCard";
 import { IncomingCall } from "../components/call/IncomingCall";
 import { PageLoading } from "../components/PageLoading";
@@ -77,6 +78,7 @@ import { DocumentTabsProvider, useDocumentTabs } from "../lib/document-tabs";
 import { hasOpenDialog } from "../lib/has-open-dialog";
 import {
   localConnected,
+  localConnection,
   subscribeLocalResults,
   useLocalInventoryUpdates,
   useLocalSession,
@@ -329,7 +331,8 @@ function SpaceShell() {
         : undefined;
   const call = useCallSession();
   const [avatarStudioOpen, setAvatarStudioOpen] = useState(false);
-  /** Calls a bot, or opens voice settings first when no voice is connected. */
+  /** Calls a bot: the LivingBot call card on the full-duplex engine (qwen-audio
+   *  realtime model behind it). Without a usable voice setup it opens settings. */
   const callBot = (bot: Bot) => {
     if (!bootstrapMe?.phoneCallsEnabled) return;
     if (!voiceStatus?.ready) {
@@ -341,7 +344,7 @@ function SpaceShell() {
       botName: bot.name,
       botColor: bot.color,
       botAvatarSet: bot.avatarSet,
-      transcribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
+      realtime: true,
     });
   };
   const voiceStatus: VoiceStatus | null =
@@ -391,6 +394,41 @@ function SpaceShell() {
     () => (active ? chatUserBubbleColors(active.color, active.id) : undefined),
     [active?.color, active?.id],
   );
+  const activeBotForDesktop = active?.id;
+  const fallbackBotForDesktop = active ? undefined : bots[0]?.id;
+  useEffect(() => {
+    if (!activeBotForDesktop) return;
+    void (async () => {
+      const connection = await localConnection();
+      if (!connection) return;
+      await fetch(`${connection.origin}/api/desktop/active-bot`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${connection.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ botId: activeBotForDesktop }),
+      }).catch(() => {});
+    })();
+  }, [activeBotForDesktop]);
+  // On overview views there is no open Bot yet; keep the last one, or seed the first Bot once.
+  useEffect(() => {
+    if (activeBotForDesktop || !fallbackBotForDesktop) return;
+    void (async () => {
+      const connection = await localConnection();
+      if (!connection) return;
+      const headers = { authorization: `Bearer ${connection.token}` };
+      const saved = await fetch(`${connection.origin}/api/desktop/active-bot`, { headers })
+        .then((response) => response.json())
+        .catch(() => null);
+      if (saved?.botId) return;
+      await fetch(`${connection.origin}/api/desktop/active-bot`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ botId: fallbackBotForDesktop }),
+      }).catch(() => {});
+    })();
+  }, [activeBotForDesktop, fallbackBotForDesktop]);
   const activeGroup = groups.find((group) => group.id === groupId);
   const activeBotId = useRef<string | undefined>(inGroup ? undefined : active?.id);
   activeBotId.current = inGroup ? undefined : active?.id;
@@ -738,7 +776,7 @@ function SpaceShell() {
     (botId: string | undefined) => memberName(transcriptMembers, botId),
     [transcriptMembers],
   );
-  const { composerMentionTargets, footerLogos, setFooterLogos } = useComposerMentions({
+  const { composerMentionTargets, setFooterLogos } = useComposerMentions({
     rpc,
     queries,
     bots,
@@ -1247,6 +1285,7 @@ function SpaceShell() {
           if (active) void refreshThread(active.id);
         }}
       />
+      <DesktopPermissionsBanner />
       {bootstrapMe !== undefined ? (
         <HostComputerPrompt initialMe={bootstrapMe ?? undefined} onMeUpdated={setBootstrapMe} />
       ) : null}
@@ -1313,14 +1352,10 @@ function SpaceShell() {
             setDeleteGroupTarget={dialogs.setDeleteGroupTarget}
           />
         }
-        footerLogos={footerLogos}
         user={session.data?.user}
         ticketBoardEnabled={Boolean(bootstrapMe?.ticketBoardEnabled)}
         navLinks={desktopBridge() ? [] : (bootstrapMe?.navLinks ?? [])}
         openSettings={openSettings}
-        openIntegrations={() =>
-          localConnected() ? openWorkspace("abilities") : setOverlay({ kind: "integrations" })
-        }
         openSkills={() => setOverlay({ kind: "skills" })}
       />
 

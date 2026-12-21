@@ -122,6 +122,24 @@ export interface LivingBotDesktop {
     /** Relying parties this build is associated with for system passkeys (macOS); others fail. */
     rpIds: () => Promise<string[]>;
   };
+  /**
+   * Operating-system permissions a tool may need. A tool the app starts runs as the app, so
+   * only the app can ask the system; absent outside macOS desktop releases.
+   */
+  permissions?: {
+    /** Whether the app currently holds Accessibility. Never prompts. */
+    hasAccessibility: () => Promise<boolean>;
+    /** Same check, but asks macOS for it first; false while it is still not granted. */
+    requestAccessibility: () => Promise<boolean>;
+    /** Opens the system pane where Accessibility is switched on for this app. */
+    openAccessibilitySettings?: () => Promise<void>;
+    /** Whether the app currently holds Screen Recording. Never prompts. */
+    hasScreenRecording?: () => Promise<boolean>;
+    /** Same check, but asks macOS for it first; false while it is still not granted. */
+    requestScreenRecording?: () => Promise<boolean>;
+    /** Opens the system pane where Screen Recording is switched on for this app. */
+    openScreenRecordingSettings?: () => Promise<void>;
+  };
   /** Absent on older desktop releases, which have no Settings… menu item. */
   settings?: {
     /** The app menu's Settings… item; the OS claims Cmd+, before any page keydown can. */

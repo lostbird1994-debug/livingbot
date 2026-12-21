@@ -114,7 +114,9 @@ export function buildKernelConfig(
         authInheritance: { agentId: agents[0]!.id },
         // A background helper that never ends would hold its slot forever. One hour is
         // long enough for real work and short enough that a stuck child is noticed.
-        subagents: { runTimeoutSeconds: 3600 },
+        // delegationMode prefer: tell the agent to stay responsive and delegate work
+        // that is more involved than a direct reply (prompt guidance only).
+        subagents: { runTimeoutSeconds: 3600, delegationMode: "prefer" },
         ...(connection
           ? {
               model: { primary: `${connection.id}/${connection.model}` },

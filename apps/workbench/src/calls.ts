@@ -24,7 +24,7 @@ export function localCalls(service: WorkbenchService) {
   function validateId(callId: string) {
     if (!callId || callId.length > 200 || callId.includes(":")) throw new Error("Invalid call identity");
   }
-  function marker(conversation: Conversation, callId: string, input: { title?: string; farewell?: string; durationSeconds?: number }) {
+  function marker(conversation: Conversation, callId: string, input: { title?: string; farewell?: string; durationSeconds?: number; transcript?: { role: "user" | "bot"; text: string }[] }) {
     validateId(callId);
     const id = `call:${callId}:marker`;
     const previous = store.get<Message>("messages", id);
@@ -34,9 +34,10 @@ export function localCalls(service: WorkbenchService) {
       // A retry without a farewell must not erase one already supplied.
       const title = input.title?.trim().slice(0, 120);
       const farewell = input.farewell?.trim().slice(0, 500);
+      const transcript = input.transcript?.filter((line) => line.text.trim()).slice(-400);
       const blocks = previous.blocks.map((block) =>
         block.kind === "voice_call" && block.callId === callId
-          ? { ...block, ...(title !== undefined ? { title } : {}), ...(farewell ? { farewell } : {}) }
+          ? { ...block, ...(title !== undefined ? { title } : {}), ...(farewell ? { farewell } : {}), ...(transcript?.length ? { transcript } : {}) }
           : block);
       if (JSON.stringify(blocks) === JSON.stringify(previous.blocks)) return previous;
       const message = store.put<Message>("messages", { ...previous, blocks, updatedAt: Date.now() });
@@ -45,9 +46,11 @@ export function localCalls(service: WorkbenchService) {
       return message;
     }
     const now = Date.now();
+    const transcript = input.transcript?.filter((line) => line.text.trim()).slice(-400);
     const block: Block = { id: "call", kind: "voice_call", callId,
       title: input.title?.trim().slice(0, 120) || "语音通话", farewell: input.farewell?.trim().slice(0, 500) || "",
-      ...(input.durationSeconds !== undefined ? { durationSeconds: input.durationSeconds } : {}) };
+      ...(input.durationSeconds !== undefined ? { durationSeconds: input.durationSeconds } : {}),
+      ...(transcript?.length ? { transcript } : {}) };
     const message = store.put<Message>("messages", { id, conversationId: conversation.id, botId: conversation.botIds[0],
       role: "assistant", clientNonce: id, blocks: [block], final: true, createdAt: now, updatedAt: now });
     store.recordEvent("thread.call.ended", id, { conversationId: conversation.id, ...block });
@@ -87,10 +90,28 @@ export function localCalls(service: WorkbenchService) {
       validateId(callId);
       const previous = store.get<Message>("messages", `call:${callId}:marker`);
       if (previous && previous.conversationId !== conversation.id) throw new Error("Call belongs to another conversation");
+      // Realtime voice calls keep their transcript out of the thread, so the call
+      // is identified by its prefix rather than by durable user turns. Their
+      // hang-up still leaves one call card and asks the Bot to wrap up.
+      const realtime = callId.startsWith("rt-");
       // Donor: 1.0 threads.endCall ignores calls without a durable user turn.
-      if (!store.messages(conversation.id).some((message) =>
+      if (!realtime && !store.messages(conversation.id).some((message) =>
         message.role === "user" && message.clientNonce?.startsWith(`call:${callId}:`))) return { ok: true };
-      marker(conversation, callId, { durationSeconds: input.durationSeconds as number | undefined });
+      const transcript = Array.isArray(input.transcript)
+        ? (input.transcript as unknown[])
+            .filter((line): line is { role?: unknown; text?: unknown } => Boolean(line && typeof line === "object"))
+            .map((line) => ({ role: line.role === "user" ? ("user" as const) : ("bot" as const), text: String(line.text ?? "") }))
+        : undefined;
+      marker(conversation, callId, {
+        durationSeconds: input.durationSeconds as number | undefined,
+        ...(realtime ? { title: "语音通话", farewell: "" } : {}),
+        ...(transcript?.length ? { transcript } : {}),
+      });
+      // A realtime call already had its whole conversation in the voice session;
+      // a model run on top of it would just be a second, confusing reply in the
+      // chat. Only leave the card. The turn-based call still asks the Bot to
+      // wrap up any work that was pending when the user hung up.
+      if (realtime) return { ok: true };
       // A durable submission also makes a retry after a restart finish pending
       // work, without writing another visible user message.
       await service.submit({ submissionId: `call-wrapup:${callId}`, botId, conversationId: conversation.id,

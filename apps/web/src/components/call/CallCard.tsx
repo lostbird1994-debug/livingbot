@@ -1,11 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import { BotAvatar, Button, cn, defaultBotAvatarValue } from "@livingbot/ui-web";
-import { Captions, ChevronDown, Mic, MicOff, PhoneOff, Settings } from "lucide-react";
+import { Captions, ChevronDown, Download, Mic, MicOff, PhoneOff, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { CallState } from "../../lib/call-session";
 import {
   endCall,
+  saveRealtimeVoiceDiagnostics,
   setCallMinimized,
   toggleMute,
   toggleTranscript,
@@ -56,6 +57,8 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
   if (!call || call.minimized) return null;
   const onBotScreen = botId === call.botId;
   const ringing = call.phase === "ringing";
+  const realtime = call.engine === "realtime";
+  const connecting = realtime && call.connectedAt === null && !call.error;
   const activity =
     call.phase === "speaking"
       ? t`Speaking`
@@ -69,7 +72,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
       data-testid="call-view"
       role="dialog"
       aria-label={t`Call with ${call.botName}`}
-      className="fixed inset-0 z-50 flex flex-col bg-background px-5 pt-[max(env(safe-area-inset-top),12px)] pb-[max(env(safe-area-inset-bottom),24px)] md:inset-auto md:end-4 md:top-16 md:w-[360px] md:rounded-[22px] md:border md:border-border md:bg-card md:px-4 md:pt-2 md:pb-5 md:shadow-lg"
+      className="fixed inset-0 z-50 flex flex-col bg-background px-5 pt-[max(env(safe-area-inset-top),12px)] pb-[max(env(safe-area-inset-bottom),24px)] md:inset-auto md:end-4 md:top-16 md:max-h-[calc(100dvh-5rem)] md:w-[360px] md:rounded-[22px] md:border md:border-border md:bg-card md:px-4 md:pt-2 md:pb-5 md:shadow-lg"
     >
       <div className="flex items-center gap-1">
         <Button
@@ -92,6 +95,19 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
         >
           <Captions />
         </Button>
+        {call.engine === "realtime" ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="rounded-full px-2 text-muted-foreground"
+            aria-label={t`Save voice diagnostics`}
+            title={t`Save voice diagnostics`}
+            onClick={saveRealtimeVoiceDiagnostics}
+          >
+            <Download />
+            <span>{t`Save voice diagnostics`}</span>
+          </Button>
+        ) : null}
         <Button
           variant="ghost"
           size="icon"
@@ -103,7 +119,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
         </Button>
       </div>
 
-      <div className="relative flex flex-1 flex-col items-center justify-center gap-4 py-6 md:flex-none">
+      <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden py-6 md:flex-none md:overflow-visible">
         <button
           type="button"
           aria-label={t`Open chat with ${call.botName}`}
@@ -131,11 +147,18 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
             {call.botName}
           </span>
           <span
-            className="flex gap-2 text-sm tabular-nums text-muted-foreground"
+            className={cn(
+              "flex gap-2 text-sm tabular-nums text-muted-foreground",
+              call.error && "text-destructive",
+            )}
             aria-live="polite"
           >
             {ringing ? (
               t`Calling…`
+            ) : connecting ? (
+              t`Connecting…`
+            ) : call.error ? (
+              call.error
             ) : (
               <>
                 <span>{callClock(elapsed)}</span>
@@ -146,22 +169,32 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
         </div>
         {!ringing ? (
           <div className="flex h-7 items-center gap-[4px]" aria-hidden="true">
-            {BARS.map((height, index) => (
-              <span
-                key={`bar-${index + 1}`}
-                className={cn(
-                  "w-1 rounded-full",
-                  call.phase === "speaking"
-                    ? "animate-pulse bg-foreground"
-                    : "animate-pulse bg-muted-foreground/50",
-                )}
-                style={{
-                  height,
-                  animationDelay: `${index * 90}ms`,
-                  animationDuration: call.phase === "speaking" ? "600ms" : "1400ms",
-                }}
-              />
-            ))}
+            {BARS.map((height, index) => {
+              // Realtime calls drive the bars with the live microphone level, so
+              // the caller can see the voice was heard; other calls pulse.
+              const live = realtime && !call.muted ? (call.micLevel ?? 0) : 0;
+              return (
+                <span
+                  key={`bar-${index + 1}`}
+                  className={cn(
+                    "w-1 rounded-full transition-[height] duration-100",
+                    call.phase === "speaking"
+                      ? "animate-pulse bg-foreground"
+                      : call.muted
+                        ? "bg-muted-foreground/40"
+                        : "bg-muted-foreground/50",
+                  )}
+                  style={{
+                    height:
+                      realtime && !call.muted
+                        ? Math.max(4, Math.round(height * (0.25 + live * 1.6)))
+                        : height,
+                    animationDelay: `${index * 90}ms`,
+                    animationDuration: call.phase === "speaking" ? "600ms" : "1400ms",
+                  }}
+                />
+              );
+            })}
           </div>
         ) : null}
       </div>
@@ -192,7 +225,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
         </p>
       ) : null}
 
-      <div className="flex items-center justify-center gap-3">
+      <div className="flex shrink-0 items-center justify-center gap-3">
         <Button
           variant={call.muted ? "default" : "secondary"}
           size="icon-lg"

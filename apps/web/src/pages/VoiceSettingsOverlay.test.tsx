@@ -107,7 +107,8 @@ it("selects an available provider when the saved self-hosted provider is hidden"
       );
     });
     expect(container.textContent).toContain("ElevenLabs");
-    expect(container.textContent).not.toContain("Server URL");
+    expect(container.textContent).toContain("Base URL");
+    expect(container.querySelector('input[placeholder="https://api.elevenlabs.io/v1"]')).not.toBeNull();
     expect(container.querySelector('input[placeholder="Paste your API key"]')).not.toBeNull();
     expect(voice.voices).not.toHaveBeenCalled();
     const disconnect = [...container.querySelectorAll("button")].find(
@@ -270,7 +271,7 @@ it("connects a self-hosted speech server by URL without a key", async () => {
     );
     expect(connect()?.disabled).toBe(true);
 
-    await type(labelledInput(container, "Server URL"), " http://100.64.0.10:8810 ");
+    await type(labelledInput(container, "Base URL"), " http://100.64.0.10:8810 ");
     expect(connect()?.disabled).toBe(false);
     await act(async () => {
       connect()?.click();
@@ -293,7 +294,7 @@ it("connects a self-hosted speech server by URL without a key", async () => {
 });
 
 it.each([
-  { field: "Server URL", value: "http://100.64.0.11:8880/v1" },
+  { field: "Base URL", value: "http://100.64.0.11:8880/v1" },
   { field: "Speech model", value: "new-model" },
   { field: "Transcription model", value: "new-transcriber" },
   { field: "API key", value: "replacement-test-key" },
@@ -330,7 +331,7 @@ it.each([
           withQueries(<VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />),
         );
       });
-      expect(labelledInput(container, "Server URL").value).toBe(saved.endpoint);
+      expect(labelledInput(container, "Base URL").value).toBe(saved.endpoint);
       expect(labelledInput(container, "Speech model").value).toBe(saved.ttsModel);
       expect(labelledInput(container, "Transcription model").value).toBe(saved.sttModel);
       expect(labelledInput(container, "API key").value).toBe("");
@@ -352,7 +353,7 @@ it.each([
           provider: saved.provider,
           // The API decides whether a new server or model invalidates this voice.
           voiceId: saved.voiceId,
-          baseUrl: field === "Server URL" ? value : saved.endpoint,
+          baseUrl: field === "Base URL" ? value : saved.endpoint,
           ttsModel: field === "Speech model" ? value : saved.ttsModel,
           sttModel: field === "Transcription model" ? value : saved.sttModel,
         }),
@@ -616,7 +617,7 @@ it("lets a background refresh update untouched fields but keeps edited ones", as
   try {
     const first = await mount();
     await vi.waitFor(() =>
-      expect(labelledInput(container, "Server URL").value).toBe(saved.endpoint),
+      expect(labelledInput(container, "Base URL").value).toBe(saved.endpoint),
     );
     await act(async () => first.unmount());
 
@@ -746,7 +747,7 @@ it("saves a typed self-hosted voice on blur without dropping other unsaved edits
     await blur(labelledInput(container, "Voice"));
     expect(voice.setVoice).not.toHaveBeenCalled();
 
-    await type(labelledInput(container, "Server URL"), "http://127.0.0.1:9000/v1");
+    await type(labelledInput(container, "Base URL"), "http://127.0.0.1:9000/v1");
     await type(labelledInput(container, "Voice"), " am_custom ");
     await blur(labelledInput(container, "Voice"));
     expect(voice.setVoice).toHaveBeenCalledWith({
@@ -755,7 +756,7 @@ it("saves a typed self-hosted voice on blur without dropping other unsaved edits
       provider: "openai-compatible",
     });
     await vi.waitFor(() => expect(voice.credentials).toHaveBeenCalledTimes(2));
-    expect(labelledInput(container, "Server URL").value).toBe("http://127.0.0.1:9000/v1");
+    expect(labelledInput(container, "Base URL").value).toBe("http://127.0.0.1:9000/v1");
   } finally {
     await act(async () => root.unmount());
     container.remove();

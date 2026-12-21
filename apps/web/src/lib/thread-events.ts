@@ -10,6 +10,7 @@ import type {
 } from "@livingbot/contracts";
 import { RUN_TRIGGERS, TaskResultSchema } from "@livingbot/contracts";
 import {
+  callIdFromClientNonce,
   isActive,
   isBackgroundRunTrigger,
   isRunTerminalEvent,
@@ -591,7 +592,14 @@ export function reduceThreadSnapshot(
       blocks,
       botId: event.botId,
       runId: event.runId,
-      callId: typeof event.payload.callId === "string" ? event.payload.callId : known?.callId,
+      callId:
+        typeof event.payload.callId === "string"
+          ? event.payload.callId
+          : (callIdFromClientNonce(
+              typeof event.payload.clientNonce === "string"
+                ? event.payload.clientNonce
+                : known?.clientNonce,
+            ) ?? known?.callId),
       ...replyMetadata(event.payload, known),
       createdAt: known?.createdAt ?? event.createdAt,
     };

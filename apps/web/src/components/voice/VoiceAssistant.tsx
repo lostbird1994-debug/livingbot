@@ -121,7 +121,9 @@ export function VoiceAssistant({
     if (next) announcer.clear();
     if (!next) {
       listener.current?.stop();
-      if (callRef.current) endCall();
+      // Hiding the desktop window disarms wake-word listening, but must not hang up
+      // an active full-duplex realtime call. The call owns its microphone session.
+      if (callRef.current && callRef.current.engine !== "realtime") endCall();
     }
     setActive(next);
     setMuted(false);

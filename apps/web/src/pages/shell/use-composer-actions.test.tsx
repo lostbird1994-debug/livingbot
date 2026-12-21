@@ -351,6 +351,74 @@ it("stops showing the bubble once the accepted message is in the transcript", as
   expect(latest.pendingSends).toEqual([]);
 });
 
+it("hides the reply the moment the message is sent, not when its receipt lands", async () => {
+  let finishSend!: (value: unknown) => void;
+  rpc.threads.send.mockReturnValue(
+    new Promise((resolve) => {
+      finishSend = resolve;
+    }),
+  );
+  act(() => {
+    latest.setReplyTarget({
+      id: "original",
+      threadId: "thread-1",
+      seq: 1,
+      role: "bot" as const,
+      botId: "bot-1",
+      blocks: [{ kind: "text" as const, text: "Original answer" }],
+      createdAt: "2026-01-01T00:00:00.000Z",
+    });
+    latest.setReplyQuote("Original");
+  });
+  let sent!: Promise<boolean>;
+  act(() => {
+    sent = latest.sendMessage("follow up", [], "slow-send");
+  });
+  await flush();
+  // The transcript already shows the message; a submission still in flight must not keep
+  // the composer claiming it is replying.
+  expect(latest.pendingSends).toHaveLength(1);
+  expect(latest.replyTarget).toBeNull();
+  expect(latest.replyQuote).toBeNull();
+  await act(async () => {
+    finishSend({ runId: "run-1", taskId: "task-1", messageId: "input:slow-send" });
+    await sent;
+  });
+  await flush();
+  expect(latest.replyTarget).toBeNull();
+});
+
+it("brings the reply back only when the failed draft comes back", async () => {
+  rpc.threads.send.mockRejectedValue(new Error("offline"));
+  const parent = {
+    id: "original",
+    threadId: "thread-1",
+    seq: 1,
+    role: "bot" as const,
+    botId: "bot-1",
+    blocks: [{ kind: "text" as const, text: "Original answer" }],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  act(() => {
+    latest.setReplyTarget(parent);
+    latest.setReplyQuote("Original");
+  });
+  await act(async () => {
+    await latest.sendMessage("restored", [], "restored-send");
+    latest.settleSendOutcome("restored-send", "restored");
+  });
+  expect(latest.replyTarget?.id).toBe("original");
+  expect(latest.replyQuote).toBe("Original");
+
+  await act(async () => {
+    latest.setReplyTarget(parent);
+    await latest.sendMessage("kept", [], "kept-send");
+    latest.settleSendOutcome("kept-send", "kept");
+  });
+  // The transcript owns the message and its reply; the composer stays free for the next one.
+  expect(latest.replyTarget).toBeNull();
+});
+
 it("captures the quoted parent before the draft is cleared and retains it on failure", async () => {
   const parent = {
     id: "original",

@@ -18,6 +18,7 @@ import {
   voiceDeadline,
   voiceRequestError,
 } from "./voice-http.js";
+import { voiceApiBase } from "./voice-secret.js";
 
 const API = "https://api.elevenlabs.io/v1";
 export const ELEVENLABS_TTS_MODEL = "eleven_flash_v2_5";
@@ -36,7 +37,7 @@ export class ElevenLabsVoiceProvider implements VoiceProvider {
 
   async verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult> {
     return verifyVoiceHttpGet({
-      url: `${API}/voices`,
+      url: `${voiceApiBase(apiKey, API)}/voices`,
       headers: { "xi-api-key": apiKey },
       signal: context.signal,
       provider: "ElevenLabs",
@@ -44,7 +45,7 @@ export class ElevenLabsVoiceProvider implements VoiceProvider {
   }
 
   async listVoices(apiKey: string, context: AdapterContext): Promise<VoiceInfo[]> {
-    const res = await fetch(`${API}/voices`, {
+    const res = await fetch(`${voiceApiBase(apiKey, API)}/voices`, {
       headers: { "xi-api-key": apiKey },
       signal: voiceDeadline(context.signal, 20_000),
     });
@@ -66,7 +67,7 @@ export class ElevenLabsVoiceProvider implements VoiceProvider {
   async synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip> {
     const signal = voiceDeadline(request.signal ?? context.signal, 60_000);
     const res = await fetch(
-      `${API}/text-to-speech/${encodeURIComponent(request.voiceId)}?output_format=${FORMAT}`,
+      `${voiceApiBase(request.apiKey, API)}/text-to-speech/${encodeURIComponent(request.voiceId)}?output_format=${FORMAT}`,
       {
         method: "POST",
         headers: {
@@ -93,7 +94,7 @@ export class ElevenLabsVoiceProvider implements VoiceProvider {
       new Blob([new Uint8Array(request.audio)], { type: request.mimeType || "audio/webm" }),
       speechUploadName(request.mimeType),
     );
-    const res = await fetch(`${API}/speech-to-text`, {
+    const res = await fetch(`${voiceApiBase(request.apiKey, API)}/speech-to-text`, {
       method: "POST",
       headers: { "xi-api-key": request.apiKey },
       body: form,

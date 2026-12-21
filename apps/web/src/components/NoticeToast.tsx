@@ -14,6 +14,8 @@ type NoticeBridge = {
   onShow: (listener: (notice: DesktopNotice) => void) => void;
   open: () => void;
   dismiss: () => void;
+  hold?: () => void;
+  resume?: () => void;
 };
 
 const LINGER_MS = 5200;
@@ -52,8 +54,14 @@ export function NoticeToast() {
         <button
           type="button"
           onClick={() => bridge?.open()}
-          onMouseEnter={() => clearTimeout(timer.current)}
-          onMouseLeave={linger}
+          onMouseEnter={() => {
+            clearTimeout(timer.current);
+            bridge?.hold?.();
+          }}
+          onMouseLeave={() => {
+            bridge?.resume?.();
+            linger();
+          }}
           className="flex w-full cursor-default items-start gap-3 px-3.5 py-3 text-left"
         >
           <BotAvatar

@@ -18,6 +18,7 @@ import {
   voiceDeadline,
   voiceRequestError,
 } from "./voice-http.js";
+import { voiceApiBase } from "./voice-secret.js";
 
 const API = "https://api.openai.com/v1";
 export const OPENAI_TTS_MODEL = "gpt-4o-mini-tts";
@@ -50,8 +51,9 @@ export class OpenAIVoiceProvider implements VoiceProvider {
   }
 
   async verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult> {
+    const api = voiceApiBase(apiKey, API);
     return verifyVoiceHttpGet({
-      url: `${API}/models`,
+      url: `${api}/models`,
       headers: { authorization: `Bearer ${apiKey}` },
       signal: context.signal,
       provider: "OpenAI",
@@ -64,7 +66,7 @@ export class OpenAIVoiceProvider implements VoiceProvider {
 
   async synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip> {
     const signal = voiceDeadline(request.signal ?? context.signal, 60_000);
-    const res = await fetch(`${API}/audio/speech`, {
+    const res = await fetch(`${voiceApiBase(request.apiKey, API)}/audio/speech`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${request.apiKey}`,
@@ -93,7 +95,7 @@ export class OpenAIVoiceProvider implements VoiceProvider {
       new Blob([new Uint8Array(request.audio)], { type: request.mimeType || "audio/webm" }),
       speechUploadName(request.mimeType),
     );
-    const res = await fetch(`${API}/audio/transcriptions`, {
+    const res = await fetch(`${voiceApiBase(request.apiKey, API)}/audio/transcriptions`, {
       method: "POST",
       headers: { authorization: `Bearer ${request.apiKey}` },
       body: form,

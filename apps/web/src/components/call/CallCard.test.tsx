@@ -24,6 +24,7 @@ vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn(), useParams: () =
 let session: CallState | null = null;
 vi.mock("../../lib/call-session", () => ({
   endCall: vi.fn(),
+  saveRealtimeVoiceDiagnostics: vi.fn(),
   setCallMinimized: vi.fn(),
   toggleMute: vi.fn(),
   toggleTranscript: vi.fn(),
@@ -109,4 +110,19 @@ it("leaves focus in the app beside the desktop card", async () => {
   expect(container.querySelector('[data-testid="call-view"]')).not.toBeNull();
   expect(document.activeElement).toBe(composer);
   expect(composer.closest('[aria-hidden="true"]')).toBeNull();
+});
+
+it("keeps the hang-up button on a realtime card without a task list", async () => {
+  viewport(1024);
+  render({
+    engine: "realtime",
+    exchanges: [{ role: "user", text: "帮我查一下今天的日程" }],
+  });
+  await flushFocus();
+  expect(container.querySelector('[data-testid="call-tasks"]')).toBeNull();
+  const hangUp = container.querySelector('button[aria-label="Hang up"]');
+  expect(hangUp).not.toBeNull();
+  expect(container.querySelector('[data-testid="call-view"]')?.className).toContain(
+    "md:max-h-[calc(100dvh-5rem)]",
+  );
 });

@@ -728,6 +728,11 @@ export const appContract = {
             .nonnegative()
             .max(7 * 24 * 60 * 60)
             .optional(),
+          /** The spoken lines so far, so the card can reopen them after hang-up. */
+          transcript: z
+            .array(z.object({ role: z.enum(["user", "bot"]), text: z.string().max(4000) }))
+            .max(400)
+            .optional(),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),

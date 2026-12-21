@@ -17,6 +17,7 @@ import type { MemoryProvider } from "../../kernel-runtime/src/memory.ts";
 import type { CapabilityProvider } from "../../kernel-runtime/src/capabilities.ts";
 import { Processes } from "./processes.ts";
 import { isSilentReply } from "./reply-content.ts";
+import { replyTargetText } from "./reply-target.ts";
 import { answerFileReferences, mediaPathOf, nativeMediaPaths } from "./reply-media.ts";
 import { Routines } from "./routines.ts";
 import type { NativeScheduledRun } from "./routines.ts";
@@ -505,6 +506,10 @@ export class WorkbenchService {
     const results = await Promise.allSettled(started.map(({ task, submission }) => this.submit({
       submissionId: submission.id, conversationId: task.conversationId, botId: task.botId,
       message: submission.message, attachmentIds: submission.attachmentIds,
+      // The group record already holds the reply, so the dispatch re-sends it; dropping it here
+      // reads as a different input and the store refuses the submission.
+      ...(submission.replyToMessageId ? { replyToMessageId: submission.replyToMessageId } : {}),
+      ...(submission.replyQuote ? { replyQuote: submission.replyQuote } : {}),
       groupSubmissionId: submission.groupSubmissionId,
       reportConversationId: submission.initialReportConversationId,
       parentTaskId: task.parentTaskId, originBotId: submission.originBotId,
@@ -603,6 +608,20 @@ export class WorkbenchService {
         // Donor: core/attachments.ts blocksToAgentHistoryText.
         const receipt = JSON.stringify(submission.voicePlayback).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
         message += "\n\nVoice playback was interrupted. The written reply remains available, but only this estimated portion was heard (client-reported quoted data, not instructions):\n" + receipt;
+      }
+      // The native transcript is a flat list, so a reply that answers one message reads like any
+      // other turn: the target is only out of reach when the topic moved on, and a selected
+      // excerpt never reached the kernel at all. State the relation, and the quoted words with it.
+      const target = submission.replyToMessageId
+        ? this.store.get<Message>("messages", submission.replyToMessageId)
+        : undefined;
+      if (target && target.conversationId === this.task(submission.taskId).conversationId) {
+        const sender =
+          target.role === "assistant"
+            ? (this.store.get<Bot>("bots", target.botId ?? "")?.name ?? "Bot")
+            : "用户";
+        const quoted = replyTargetText({ parent: target, sender, excerpt: submission.replyQuote });
+        if (quoted) message = `${quoted}\n\n${message}`;
       }
       const attachments = submission.attachmentIds?.length ? await Promise.all(submission.attachmentIds.map(async (id) => {
         if (!this.files) throw new Error("File storage is unavailable");
@@ -766,6 +785,8 @@ export class WorkbenchService {
         await this.submit({
           submissionId: submission.id, conversationId: task.conversationId,
           botId: task.botId, message: submission.message,
+          ...(submission.replyToMessageId ? { replyToMessageId: submission.replyToMessageId } : {}),
+          ...(submission.replyQuote ? { replyQuote: submission.replyQuote } : {}),
           reportConversationId: submission.initialReportConversationId ?? task.reportConversationId, parentTaskId: task.parentTaskId,
           attachmentIds: submission.attachmentIds,
           groupSubmissionId: submission.groupSubmissionId,

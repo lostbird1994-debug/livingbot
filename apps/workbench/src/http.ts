@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, resolve, sep } from "node:path";
+import type { Duplex } from "node:stream";
 import type { AgentRegistration } from "../../../packages/kernel-runtime/src/agents.ts";
 import { OpenClawApprovalSettings } from "../../../packages/kernel-runtime/src/approval-settings.ts";
 import type {
@@ -73,6 +74,7 @@ import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
 import { BotRemoval } from "./bot-removal.ts";
 import { localCalls } from "./calls.ts";
+import { openSkydive, skydiveAppPath } from "./skydive.ts";
 import type { AuditSettingsInput } from "./system-settings.ts";
 import { SystemSettings } from "./system-settings.ts";
 import { nameTurnTitles, readKernelConfig } from "./turn-titles.ts";
@@ -105,12 +107,80 @@ type ApiOptions = {
   connections?: ServiceConnections;
   authorizations?: ServiceAuthorizations;
   modelSettings?: Pick<OpenClawModelSettings, "read" | "save"> &
-    Partial<Pick<OpenClawModelSettings, "discover">>;
+    Partial<Pick<OpenClawModelSettings, "discover" | "saveChain" | "listModels">>;
   botWorkspaces?: Workspaces;
   agentRegistration?: AgentRegistration;
   nativeContextPreview?: (agentId: string, sessionKey?: string) => Promise<NativeContextPreview>;
   /** The gateway's own configuration, for the model the turn names run on. */
   kernelConfigPath: string;
+  /** Real-time voice calls served by a local qwen-audio-agent Gateway. */
+  qwenAudio?: QwenAudioApi;
+  /** Voice-call background tasks mirrored into the Bot's chat (qwen-audio-tasks.ts). */
+  voiceTasks?: VoiceTaskBridge;
+};
+
+/** Minimal surface of the voice task bridge the HTTP layer needs. */
+export type VoiceTaskBridge = {
+  start(): void;
+  stop(): void;
+  sync(): Promise<unknown>;
+  list(): { id: string; botId: string; status: string; objective: string; latest?: string }[];
+  cancelTask(taskId: string): Promise<{ ok: boolean; message?: string }>;
+  updateTask(taskId: string, instruction: string, sessionId: string): Promise<{ ok: boolean }>;
+  respond(kind: "permission" | "input", taskId: string, requestId: string, decision: string, sessionId: string, text?: string): Promise<{ ok: boolean; message?: string }>;
+  retryTask?(taskId: string): Promise<{ ok: boolean; message?: string }>;
+};
+
+/** A question the background agent wants the voice front-end to put to the user. */
+export type QwenAudioAskInput = {
+  prompt: string;
+  mode?: "text" | "form" | "url";
+  schema?: Record<string, unknown>;
+  url?: string;
+  timeoutSeconds?: number;
+};
+
+/** Outcome of a background question on the call: still waiting, answered, or withdrawn. */
+export type QwenAudioAskState = {
+  inputRequestId: string;
+  taskId: string | null;
+  status: "pending" | "accepted" | "declined" | "cancelled";
+  content?: Record<string, unknown>;
+};
+
+/** Same-origin bridge to the qwen-audio-agent Gateway used for voice calls. */
+export type QwenAudioApi = {
+  /** Where the Gateway is listening, once it is running. */
+  origin(): string | undefined;
+  /** The page-facing base path, always same-origin. */
+  mountPath: string;
+  /** Start (or reuse) a Gateway that calls as the given Bot. */
+  ensure(botId: string): Promise<{ origin: string }>;
+  /** A short-lived ticket that lets one browser navigation load the call page. */
+  issueTicket(): string;
+  /** True when the request carries a valid ticket (page load) or the app token. */
+  accepts(ticket: string | null, authorization: string | undefined): boolean;
+  /** True when the request carries a ticket or the app token, or comes with one of the
+   *  call-page session cookies the first ticketed page load set. */
+  acceptsRequest(ticket: string | null, authorization: string | undefined, cookie: string | undefined): boolean;
+  /** Set-Cookie headers that bind this browser session to the call page (after a ticketed load). */
+  ticketCookies(ticket: string): string[];
+  /** Forward one HTTP request to the Gateway. */
+  forward(request: IncomingMessage, response: ServerResponse): void;
+  /** A background agent on a call asks the user a question through the voice
+   *  front-end. The request joins the call's Task pipeline and waits for the
+   *  answer (or timeout / task end). */
+  askUser(input: QwenAudioAskInput, botId: string): Promise<QwenAudioAskState>;
+  /** Whether a question opened by askUser has been answered yet (one bounded wait). */
+  askUserState(inputRequestId: string, botId: string): Promise<QwenAudioAskState>;
+  /** Withdraw a pending question (the asking tool went away). */
+  cancelAskUser(inputRequestId: string, botId: string): Promise<void>;
+  /** Number of live realtime call connections (0 when nobody is on a call). */
+  activeCalls(): number;
+  /** Forward a WebSocket upgrade to the Gateway. */
+  upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
+  /** Stop the Gateway and release its resources. */
+  close(): Promise<void>;
 };
 
 /**
@@ -430,6 +500,29 @@ export function createWorkbenchApi(options: ApiOptions) {
     }
     const url = new URL(request.url ?? "/", `http://${host}`);
     const method = request.method;
+    // Real-time voice calls: the qwen-audio-agent Gateway's own page and API,
+    // reached under one same-origin prefix so its Origin check accepts us.
+    if (
+      options.qwenAudio &&
+      (url.pathname === options.qwenAudio.mountPath ||
+        url.pathname.startsWith(`${options.qwenAudio.mountPath}/`))
+    ) {
+      // The page and its script/asset loads are plain navigations that cannot
+      // carry a Bearer header; a one-time ticket in the query lets those in.
+      // The first ticketed page load also sets a session cookie, because the
+      // page's own <script> requests and its WebSocket carry no ticket.
+      const ticket = url.searchParams.get("ticket");
+      if (!options.qwenAudio.acceptsRequest(ticket, request.headers.authorization, request.headers.cookie)) {
+        throw new HttpFailure(401, "Authentication required");
+      }
+      if (ticket && options.qwenAudio.accepts(ticket, undefined)) {
+        const existing = response.getHeader("set-cookie");
+        const fresh = options.qwenAudio.ticketCookies(ticket);
+        response.setHeader("set-cookie", existing ? [...(Array.isArray(existing) ? existing : [String(existing)]), ...fresh] : fresh);
+      }
+      options.qwenAudio.forward(request, response);
+      return;
+    }
     if (method === "GET" && !url.pathname.startsWith("/api/") && options.webRoot) {
       const root = await realpath(options.webRoot);
       const name =
@@ -584,7 +677,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         "做不完也要交：只能完成一部分时，交付已完成的部分，并标清哪些没做完、哪些是推测；不要因为不能全做完就什么都不交。",
         "收尾时反推一遍：哪一步如果换了做法、结果会差最多，那一步就是关键；记下这类判断，下次同类场景直接照用。",
         "文件交付：用户需要看到或留下的东西，最终回复前用 livingbot_deliver_file 交付——包括你截的过程图。文件在工作区里就给 tasks/ 或 projects/ 下的相对路径，在桌面或其他目录就给绝对路径，它会把文件复制一份发出去。只有收到成功结果才能说已交付；没交付就别在回复里贴路径当成交付。",
-        "后台任务：耗时较长、与当前回复无关的活，用 sessions_spawn 派给后台子代理（runtime 用 subagent，自带隔离上下文），主对话可以继续。可用 livingbot_background 查看本对话还在跑的后台任务，或在用户要求时取消某一条；不要用轮询等结果，子代理做完会把结果带回来。",
+        "后台任务：长活先派后台，别闷头自己干到底。用 sessions_spawn（runtime 用 subagent，自带隔离上下文）派后台子代理，回用户一句「我让后台去弄」，你继续聊别的，子代理做完会把结果带回来。该派：要花几十秒以上的；多步骤、要一步步操作用户一串动作的（例如代办报销流程、批量整理一批文件、逐个查网页）；彼此独立的并行活。别派：一步能做完的；要立刻给出结果的（查一下、读一下、算一下）；需要和用户来回确认的。判据不是「能不能自己做」，是「这件事适不适合让用户在等」。用户明确要你派，就开工第一步就派，光说不动或说「我让后台去弄」却不调工具不算。用户中途发新消息时，手上那件还没干完的活如果还要很久，先用 sessions_spawn 把它转后台，再用 sessions_yield 结束本轮，回头接用户的新消息。可用 livingbot_background 查看本对话还在跑的后台任务，或在用户要求时取消某一条；不要用轮询等结果，子代理做完会把结果带回来。",
       ];
       const privateSession = /^agent:[^:]+:explicit:livingbot-([a-zA-Z0-9-]+)$/.exec(sessionKey);
       const conversation = privateSession
@@ -959,7 +1052,96 @@ export function createWorkbenchApi(options: ApiOptions) {
       }
       throw new HttpFailure(400, "Unsupported background task operation");
     }
+    if (method === "POST" && url.pathname === "/api/kernel/ask-user") {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      const agentId = string(input.agentId, "agentId");
+      const sessionKey = string(input.sessionKey, "sessionKey");
+      const bot = store.list<Bot>("bots", -1).find((candidate) => candidate.agentId === agentId);
+      if (!bot) throw new HttpFailure(404, "Unknown Bot");
+      // Only a voice call surfaces questions through the realtime front-end; a chat
+      // turn already has ask_user. Refuse anything that is not this Bot's call session.
+      const onCall = sessionKey.startsWith(`agent:${agentId}:qwen-audio-agent:`)
+        || sessionKey.startsWith(`agent:${agentId}:subagent:`);
+      if (!onCall) throw new HttpFailure(403, "No active voice call authority");
+      if (!options.qwenAudio || !options.qwenAudio.origin())
+        throw new HttpFailure(409, "当前没有正在进行的语音通话");
+      const operation = typeof input.operation === "string" && input.operation
+        ? input.operation : "ask";
+      if (operation === "cancel") {
+        await options.qwenAudio.cancelAskUser(string(input.inputRequestId, "inputRequestId"), bot.id);
+        json(response, 200, { status: "cancelled" });
+        return;
+      }
+      if (operation === "poll") {
+        const state = await options.qwenAudio.askUserState(
+          string(input.inputRequestId, "inputRequestId"),
+          bot.id,
+        );
+        json(response, 200, {
+          input_request_id: state.inputRequestId,
+          task_id: state.taskId,
+          status: state.status,
+          ...(state.content ? { content: state.content } : {}),
+        });
+        return;
+      }
+      if (operation !== "ask") throw new HttpFailure(400, "Unsupported ask-user operation");
+      const prompt = string(input.prompt, "prompt").trim();
+      if (!prompt) throw new HttpFailure(400, "prompt is required");
+      const mode = input.mode === "form" || input.mode === "url" ? input.mode : "text";
+      const timeoutSeconds = Number(input.timeoutSeconds);
+      const state = await options.qwenAudio.askUser({
+        prompt,
+        mode,
+        ...(input.schema && typeof input.schema === "object" && !Array.isArray(input.schema)
+          ? { schema: input.schema as Record<string, unknown> }
+          : {}),
+        ...(typeof input.url === "string" && input.url ? { url: input.url } : {}),
+        ...(Number.isFinite(timeoutSeconds) && timeoutSeconds > 0
+          ? { timeoutSeconds: Math.min(timeoutSeconds, 600) }
+          : {}),
+      }, bot.id);
+      json(response, 200, {
+        input_request_id: state.inputRequestId,
+        task_id: state.taskId,
+        status: state.status,
+      });
+      return;
+    }
     authenticate(request, options.token);
+    // Which Bot the desktop window is looking at right now, so a local companion task
+    // lands in the same Bot's home conversation without asking again.
+    if (url.pathname === "/api/desktop/active-bot" && (method === "GET" || method === "POST")) {
+      if (method === "POST") {
+        const input = await body(request);
+        const botId = string(input.botId, "botId");
+        if (!store.get<Bot>("bots", botId)) throw new HttpFailure(404, "Unknown bot");
+        store.put("settings", { id: "desktop-active-bot", botId, updatedAt: Date.now() });
+        json(response, 200, { botId });
+        return;
+      }
+      const saved = store.get<{ id: string; botId?: string }>("settings", "desktop-active-bot");
+      const bot = saved?.botId ? store.get<Bot>("bots", saved.botId) : undefined;
+      json(response, 200, { botId: bot?.id ?? null, bot: bot ?? null });
+      return;
+    }
+    // The sidebar's computer-control button wakes MiniSkydive: the capsule on this Mac
+    // that drives the screen and hands deep work to the open Bot.
+    if (method === "GET" && url.pathname === "/api/skydive/status") {
+      json(response, 200, { available: Boolean(await skydiveAppPath()) });
+      return;
+    }
+    if (method === "POST" && url.pathname === "/api/skydive/open") {
+      try {
+        await openSkydive();
+      } catch {
+        throw new HttpFailure(503, "MiniSkydive 没有安装在这台 Mac 上");
+      }
+      json(response, 200, { ok: true });
+      return;
+    }
     if (method === "POST" && url.pathname === "/api/file-batches") {
       const input = await body(request);
       if (
@@ -1362,6 +1544,74 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, await voice.rpc(voiceOperation[1], await body(request)));
       return;
     }
+    if (method === "GET" && url.pathname === "/api/voice/qwen-audio/status") {
+      json(response, 200, { active: Boolean(options.qwenAudio && options.qwenAudio.activeCalls() > 0) });
+      return;
+    }
+    // Real-time voice call: boot the qwen-audio-agent Gateway for this Bot and
+    // hand back the same-origin page to open the call in.
+    if (method === "POST" && url.pathname === "/api/voice/qwen-audio/start") {
+      if (!options.qwenAudio) throw new HttpFailure(503, "实时语音服务尚未配置");
+      const input = await body(request);
+      const botId = string(input.botId, "botId");
+      await options.qwenAudio.ensure(botId);
+      const ticket = options.qwenAudio.issueTicket();
+      json(response, 200, { path: `${options.qwenAudio.mountPath}/?ticket=${encodeURIComponent(ticket)}` });
+      return;
+    }
+    // Live view of the voice-call background tasks for this Bot: what the
+    // call card polls while it is on the line and right after hanging up.
+    if (method === "GET" && url.pathname === "/api/voice/tasks") {
+      const botId = url.searchParams.get("botId") ?? "";
+      if (!botId) throw new HttpFailure(400, "botId is required");
+      if (options.voiceTasks) await options.voiceTasks.sync().catch(() => undefined);
+      json(response, 200, {
+        tasks: (options.voiceTasks?.list() ?? []).filter((task) => task.botId === botId),
+      });
+      return;
+    }
+    // Stop a voice-call task from its chat card (the card has no call connection any more).
+    const cancelTask = /^\/api\/voice\/tasks\/([^/]+)\/cancel$/.exec(url.pathname);
+    if (method === "POST" && cancelTask) {
+      if (!options.voiceTasks) throw new HttpFailure(503, "语音任务服务不可用");
+      const result = await options.voiceTasks.cancelTask(decodeURIComponent(cancelTask[1]!));
+      json(response, result.ok ? 200 : 409, result);
+      return;
+    }
+    // Run a failed task again from its card.
+    const retryTask = /^\/api\/voice\/tasks\/([^/]+)\/retry$/.exec(url.pathname);
+    if (method === "POST" && retryTask) {
+      if (!options.voiceTasks?.retryTask) throw new HttpFailure(503, "任务服务不可用");
+      const result = await options.voiceTasks.retryTask(decodeURIComponent(retryTask[1]!));
+      json(response, result.ok ? 200 : 409, result);
+      return;
+    }
+    // Add a requirement to a running task, or answer a question it asked.
+    const updateTask = /^\/api\/voice\/tasks\/([^/]+)\/update$/.exec(url.pathname);
+    if (method === "POST" && updateTask) {
+      if (!options.voiceTasks) throw new HttpFailure(503, "语音任务服务不可用");
+      const input = await body(request);
+      const instruction = string(input.instruction, "instruction").trim();
+      if (!instruction) throw new HttpFailure(400, "instruction is required");
+      const sessionId = string(input.sessionId, "sessionId");
+      const result = await options.voiceTasks.updateTask(decodeURIComponent(updateTask[1]!), instruction, sessionId);
+      json(response, result.ok ? 200 : 502, result);
+      return;
+    }
+    // Answer a pending permission request or input question shown on the task card.
+    const respondTask = /^\/api\/voice\/tasks\/([^/]+)\/respond$/.exec(url.pathname);
+    if (method === "POST" && respondTask) {
+      if (!options.voiceTasks) throw new HttpFailure(503, "语音任务服务不可用");
+      const input = await body(request);
+      const kind = input.kind === "input" ? "input" : "permission";
+      const decision = string(input.decision, "decision");
+      const sessionId = string(input.sessionId, "sessionId");
+      const text = typeof input.text === "string" ? input.text : undefined;
+      const requestId = string(kind === "permission" ? (input.permissionId ?? "") : (input.inputId ?? ""), "requestId");
+      const result = await options.voiceTasks.respond(kind, decodeURIComponent(respondTask[1]!), requestId, decision, sessionId, text);
+      json(response, result.ok ? 200 : 502, result);
+      return;
+    }
     if (method === "POST" && url.pathname === "/api/voice/speak-stream") {
       json(response, 409, { error: "Use complete audio clips" });
       return;
@@ -1400,7 +1650,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!target) throw new HttpFailure(404, "Streaming dictation is unavailable");
       const owner = "local";
       if (action === "start") {
-        const started = await voiceLive.start(target.apiKey, owner);
+        const started = await voiceLive.start(target.apiKey, owner, target.baseUrl);
         if (started.error) throw new HttpFailure(502, started.error);
         json(response, 200, { id: started.id, model: started.model });
         return;
@@ -2560,6 +2810,19 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, await options.modelSettings.discover());
       return;
     }
+    if (url.pathname === "/api/model-settings/chain" && method === "POST") {
+      if (!options.modelSettings?.saveChain)
+        throw new HttpFailure(503, "Model settings are unavailable");
+      if (store.hasUnfinishedWork()) throw new HttpFailure(409, "请等待当前工作结束后切换模型");
+      json(response, 200, await options.modelSettings.saveChain(await body(request)));
+      return;
+    }
+    if (url.pathname === "/api/model-settings/list-models" && method === "POST") {
+      if (!options.modelSettings?.listModels)
+        throw new HttpFailure(503, "Model discovery is unavailable");
+      json(response, 200, await options.modelSettings.listModels(await body(request)));
+      return;
+    }
     if (url.pathname === "/api/model-settings" && (method === "GET" || method === "POST")) {
       if (!options.modelSettings) throw new HttpFailure(503, "Model settings are unavailable");
       if (method === "POST" && store.hasUnfinishedWork())
@@ -3444,7 +3707,37 @@ export function createWorkbenchApi(options: ApiOptions) {
 
   return {
     server,
+    /** Real-time voice calls through the qwen-audio-agent Gateway. */
+    async qwenAudioStart(botId: string): Promise<{ origin: string }> {
+      if (!options.qwenAudio) throw new HttpFailure(503, "实时语音服务尚未配置");
+      return options.qwenAudio.ensure(botId);
+    },
     async listen(port = 0): Promise<string> {
+      if (options.qwenAudio) {
+        server.on("upgrade", (request, socket, head) => {
+          const requestUrl = new URL(request.url ?? "/", "http://127.0.0.1");
+          const path = requestUrl.pathname;
+          if (
+            path === options.qwenAudio!.mountPath ||
+            path.startsWith(`${options.qwenAudio!.mountPath}/`)
+          ) {
+            const ticket = requestUrl.searchParams.get("ticket");
+            if (
+              !options.qwenAudio!.acceptsRequest(
+                ticket,
+                request.headers.authorization,
+                request.headers.cookie,
+              )
+            ) {
+              socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+              return;
+            }
+            options.qwenAudio!.upgrade(request, socket, head);
+          } else {
+            socket.destroy();
+          }
+        });
+      }
       await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
         server.listen(port, "127.0.0.1", () => {
@@ -3457,6 +3750,8 @@ export function createWorkbenchApi(options: ApiOptions) {
     async close(): Promise<void> {
       options.service.store.off("event", invalidateTranscripts);
       for (const stream of streams) stream.end();
+      options.voiceTasks?.stop();
+      await options.qwenAudio?.close().catch(() => undefined);
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       );

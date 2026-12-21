@@ -355,35 +355,240 @@ describe("local model settings adapter", () => {
   });
 });
 
-it("refreshes only the saved endpoint and returns declared effort choices", async () => {
+it("probes any compatible endpoint through the native model list endpoint and keeps declared effort choices", async () => {
   settings.thinkingLevels = ["low", "high", "xhigh"];
+  const calls: Array<{ path: string; init?: RequestInit }> = [];
+  const probeRequest = (async <T>(
+    _connection: LocalModelSettingsConnection,
+    path: string,
+    init?: RequestInit,
+  ) => {
+    calls.push({ path, init });
+    if (path === "/api/model-settings/list-models") {
+      return { models: ["model-a", "model-b"] } as T;
+    }
+    return settings as T;
+  }) as LocalModelSettingsRequest;
   const refreshed = await handleLocalModelSettings(
     "models.probeOpenAiCompatible",
     {
-      baseUrl: settings.baseUrl,
-      credentialId: "local:local",
-      apiProtocol: "chat-completions",
+      baseUrl: "https://other.invalid/v1",
+      apiProtocol: "anthropic-messages",
+      apiKey: "synthetic",
     },
     connection,
-    async <T>() => settings as T,
+    probeRequest,
   );
-  expect(refreshed).toMatchObject({ handled: true, value: { models: [settings.model] } });
-  await expect(
-    handleLocalModelSettings(
-      "models.probeOpenAiCompatible",
-      {
-        baseUrl: "https://other.invalid/v1",
-        credentialId: "local:local",
-      },
-      connection,
-      request,
-    ),
-  ).rejects.toThrow("请先保存");
+  expect(refreshed).toEqual({ handled: true, value: { models: ["model-a", "model-b"] } });
+  expect(calls[0]?.path).toBe("/api/model-settings/list-models");
+  expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+    baseUrl: "https://other.invalid/v1",
+    api: "anthropic-messages",
+    apiKey: "synthetic",
+  });
   const result = await handleLocalModelSettings(
     "models.credentials",
     undefined,
     connection,
-    request,
+    probeRequest,
   );
   expect(result).toMatchObject({ value: [{ thinkingLevels: ["low", "high", "xhigh"] }] });
+});
+
+describe("local model chain adapter", () => {
+  const chain: ModelSettings["models"] = [
+    {
+      id: "local",
+      model: "primary-model",
+      baseUrl: "https://one.invalid/v1",
+      api: "openai-completions",
+      hasKey: true,
+      input: ["text"],
+      thinkingLevel: "high",
+    },
+    {
+      id: "local-2",
+      model: "backup-model",
+      baseUrl: "https://two.invalid/v1",
+      api: "openai-responses",
+      hasKey: false,
+      input: ["text", "image"],
+    },
+  ];
+
+  it("maps the ordered native chain to primary and backup credentials and role views", async () => {
+    settings = { ...settings, models: chain };
+    const credentials = await handleLocalModelSettings(
+      "models.credentials",
+      undefined,
+      connection,
+      request,
+    );
+    expect(credentials).toMatchObject({
+      handled: true,
+      value: [
+        { id: "local:local", modelId: "primary-model", isDefault: true },
+        { id: "local:local-2", modelId: "backup-model", isDefault: false },
+      ],
+    });
+    if (credentials.handled) ModelCredentialSchema.array().parse(credentials.value);
+    const role = await handleLocalModelSettings("models.role", { role: "main" }, connection, request);
+    expect(role).toEqual({
+      handled: true,
+      value: {
+        primary: {
+          provider: "openai-compatible",
+          modelId: "primary-model",
+          credentialId: "local:local",
+          thinkingLevel: "high",
+        },
+        backups: [
+          {
+            provider: "openai-compatible",
+            modelId: "backup-model",
+            credentialId: "local:local-2",
+          },
+        ],
+      },
+    });
+    if (role.handled) ModelRoleViewSchema.parse(role.value);
+    expect(
+      await handleLocalModelSettings("models.backups", undefined, connection, request),
+    ).toEqual({
+      handled: true,
+      value: [{ provider: "openai-compatible", modelId: "backup-model" }],
+    });
+  });
+
+  it("reorders the native chain when backups are set", async () => {
+    settings = { ...settings, models: chain };
+    const posted: unknown[] = [];
+    const chainRequest = (async <T>(
+      _connection: LocalModelSettingsConnection,
+      path: string,
+      init?: RequestInit,
+    ) => {
+      if (path === "/api/model-settings/chain" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as {
+          models: Array<{ id: string; model: string }>;
+        };
+        posted.push(body);
+        const byId = new Map((settings.models ?? []).map((entry) => [entry.id, entry]));
+        settings = {
+          ...settings,
+          models: body.models.map((item) => byId.get(item.id)!),
+        };
+      }
+      return settings as T;
+    }) as LocalModelSettingsRequest;
+    const reordered = await handleLocalModelSettings(
+      "models.setRole",
+      {
+        role: "main",
+        primary: {
+          provider: "openai-compatible",
+          modelId: "backup-model",
+          credentialId: "local:local-2",
+        },
+        backups: [
+          {
+            provider: "openai-compatible",
+            modelId: "primary-model",
+            credentialId: "local:local",
+          },
+        ],
+      },
+      connection,
+      chainRequest,
+    );
+    expect(posted).toEqual([
+      {
+        models: [
+          {
+            id: "local-2",
+            model: "backup-model",
+            api: "openai-responses",
+            baseUrl: "https://two.invalid/v1",
+          },
+          {
+            id: "local",
+            model: "primary-model",
+            api: "openai-completions",
+            baseUrl: "https://one.invalid/v1",
+          },
+        ],
+      },
+    ]);
+    expect(reordered).toMatchObject({
+      handled: true,
+      value: {
+        primary: { credentialId: "local:local-2", modelId: "backup-model" },
+        backups: [{ credentialId: "local:local", modelId: "primary-model" }],
+      },
+    });
+  });
+
+  it("appends a new connection as a backup without replacing the primary", async () => {
+    settings = { ...settings, models: [chain[0]!] };
+    const posted: unknown[] = [];
+    const chainRequest = (async <T>(
+      _connection: LocalModelSettingsConnection,
+      path: string,
+      init?: RequestInit,
+    ) => {
+      if (path === "/api/model-settings/chain" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as {
+          models: Array<{ id?: string; model: string; api: string; baseUrl: string }>;
+        };
+        posted.push(body);
+        settings = {
+          ...settings,
+          models: body.models.map((item) => ({
+            id: item.id ?? "local-2",
+            model: item.model,
+            api: item.api as "openai-completions",
+            baseUrl: item.baseUrl,
+            hasKey: false,
+            input: ["text" as const],
+          })),
+        };
+      }
+      return settings as T;
+    }) as LocalModelSettingsRequest;
+    const added = await handleLocalModelSettings(
+      "models.connect",
+      {
+        provider: "openai-compatible",
+        credentialId: null,
+        makeDefault: false,
+        baseUrl: "https://three.invalid/v1",
+        modelId: "third-model",
+      },
+      connection,
+      chainRequest,
+    );
+    expect(posted).toEqual([
+      {
+        models: [
+          {
+            id: "local",
+            model: "primary-model",
+            api: "openai-completions",
+            baseUrl: "https://one.invalid/v1",
+          },
+          {
+            model: "third-model",
+            api: "openai-completions",
+            baseUrl: "https://three.invalid/v1",
+            input: ["text"],
+            discover: true,
+          },
+        ],
+      },
+    ]);
+    expect(added).toMatchObject({
+      handled: true,
+      value: { id: "local:local-2", modelId: "third-model", isDefault: false },
+    });
+  });
 });

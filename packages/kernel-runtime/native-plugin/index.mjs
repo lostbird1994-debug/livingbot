@@ -436,5 +436,97 @@ export default definePluginEntry({
         };
       },
     }, { name: "livingbot_background", workspaceAccess: false });
+    // On a voice call the realtime front-end (Qianwen) relays to the user, while
+    // this backend has no ask_user. This tool asks through the call: the question
+    // is presented as a structured backend input request and the tool waits for
+    // the spoken answer, so the same task continues after the user replies.
+    api.registerTool({
+      contextVersion: 2,
+      create(context) {
+        if (!context.agentId || !context.sessionKey || !context.runId) return null;
+        // Only the voice-call backend (coordinator and its subagents); chat has ask_user.
+        const onCall = context.sessionKey.startsWith(`agent:${context.agentId}:qwen-audio-agent:`)
+          || context.sessionKey.startsWith(`agent:${context.agentId}:subagent:`);
+        if (!onCall) return null;
+        return {
+          name: "livingbot_ask_user", label: "向通话中的用户提问",
+          description: "Ask the user a question during a live voice call and wait for their answer. Use it whenever this task cannot continue without the user: a verification code (SMS/email), a choice between options, a password or account, or any missing material. The voice front-end speaks the question to the user and returns their reply here; then continue the same task. Do not end the task with a question in your final message — that ends the turn without an answer. Keep the question short and concrete, say why you need it, and prefer text mode; form mode takes a JSON schema of fields. Returns status accepted with the user's answer in content, or declined/cancelled/timeout when there is no answer.",
+          parameters: {
+            type: "object", additionalProperties: false, required: ["question"],
+            properties: {
+              question: { type: "string", maxLength: 2000, description: "What to ask the user, in plain Chinese." },
+              mode: { type: "string", enum: ["text", "form"], description: "text (default): one free-form reply. form: structured fields via schema." },
+              schema: { type: "object", description: "JSON Schema (object with properties) describing the fields for mode=form." },
+              timeoutSeconds: { type: "integer", minimum: 5, maximum: 600, description: "How long to wait for an answer; default 600." },
+            },
+          },
+          async execute(toolCallId, args, signal) {
+            context.assertInvocationCurrent();
+            const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+            const timeout = (ms) => signal
+              ? AbortSignal.any([signal, AbortSignal.timeout(ms)])
+              : AbortSignal.timeout(ms);
+            const post = async (payload, ms) => {
+              const response = await fetch(new URL("/api/kernel/ask-user", target), {
+                method: "POST", redirect: "error", signal: timeout(ms), headers,
+                body: JSON.stringify({
+                  ...payload, toolCallId, agentId: context.agentId,
+                  sessionKey: context.sessionKey, runId: context.runId,
+                }),
+              });
+              const result = await response.json().catch(() => ({}));
+              context.assertInvocationCurrent();
+              if (!response.ok) throw new Error(result.error ?? "向用户提问失败");
+              return result;
+            };
+            const waitSeconds = Number(args.timeoutSeconds) > 0
+              ? Math.min(Number(args.timeoutSeconds), 600) : 600;
+            const deadline = Date.now() + waitSeconds * 1000;
+            const opened = await post({
+              operation: "ask",
+              prompt: args.question,
+              mode: args.mode === "form" ? "form" : "text",
+              ...(args.mode === "form" && args.schema ? { schema: args.schema } : {}),
+              timeoutSeconds: waitSeconds,
+            }, 20_000);
+            let state = {
+              status: opened.status ?? "pending",
+              input_request_id: opened.input_request_id,
+              task_id: opened.task_id ?? null,
+            };
+            // Each poll blocks on the Gateway at most 25s; keep polling until the
+            // answer arrives, the wait runs out, or the Task stops (abort signal).
+            while (state.status === "pending" && Date.now() < deadline && !signal?.aborted) {
+              try {
+                const polled = await post({
+                  operation: "poll",
+                  inputRequestId: state.input_request_id,
+                }, 33_000);
+                state = { ...state, ...polled };
+              } catch (error) {
+                if (signal?.aborted) break;
+                throw error;
+              }
+            }
+            if (state.status === "pending" && signal?.aborted) {
+              await post({ operation: "cancel", inputRequestId: state.input_request_id }, 5_000).catch(() => {});
+              state = { ...state, status: "cancelled" };
+            }
+            const result = {
+              status: state.status,
+              input_request_id: state.input_request_id,
+              task_id: state.task_id ?? null,
+              ...(state.content ? { content: state.content } : {}),
+              ...(state.status === "pending"
+                ? { message: "用户尚未回答。是否继续等待由你决定；任务仍在等待时不要当作已完成。" }
+                : state.status === "accepted"
+                  ? { message: "用户已回答；把 content 里的回答用于当前任务并继续。" }
+                  : { message: "用户没有提供回答，问题已撤回。请如实说明并决定是否以阻塞结束。" }),
+            };
+            return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+          },
+        };
+      },
+    }, { name: "livingbot_ask_user", workspaceAccess: false });
   },
 });

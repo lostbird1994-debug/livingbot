@@ -22,4 +22,6 @@ contextBridge.exposeInMainWorld("notice", {
   },
   open: () => ipcRenderer.send("notice:open"),
   dismiss: () => ipcRenderer.send("notice:dismiss"),
+  hold: () => ipcRenderer.send("notice:hold"),
+  resume: () => ipcRenderer.send("notice:resume"),
 });

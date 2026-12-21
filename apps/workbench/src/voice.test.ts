@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import type { ProductEvent } from "../../../packages/workbench/src/contracts.ts";
-import { localVoice } from "./voice.ts";
+import { localVoice, voiceSynthesisError } from "./voice.ts";
 
 // Expected fixture contract from the existing scripted provider. Keep these
 // local so the server check does not import the legacy adapter type graph.
@@ -91,14 +91,18 @@ test("original scripted provider completes the local voice lifecycle without lea
   }), { text: SCRIPTED_TRANSCRIPT });
   f.assertPrivate(credential, await f.voice.rpc("credentials"));
   assert.deepEqual(await f.voice.rpc("disconnect", { provider: "scripted" }), { ok: true });
-  assert.deepEqual(await f.voice.rpc("status"), disconnected);
+  // Speech and transcription are separate settings: the seeded dictation profile keeps working.
+  assert.deepEqual(await f.voice.rpc("status"), { ...disconnected, transcribe: true });
   assert.deepEqual(await f.voice.rpc("credentials"), []);
   await assert.rejects(f.voice.synthesize({ text: "Hello." }));
+  assert.deepEqual(await f.voice.transcribe({ audioBase64: "AQ==" }), { text: SCRIPTED_TRANSCRIPT });
+  assert.equal((await f.voice.rpc("disconnectDictation")).configured, false);
+  assert.deepEqual(await f.voice.rpc("status"), disconnected);
   await assert.rejects(f.voice.transcribe({ audioBase64: "AQ==" }));
   assert.deepEqual(await f.voice.rpc("disconnect", { provider: "scripted" }), { ok: true });
   f.assertPrivate();
   await f.connect();
-  assert.deepEqual(await f.voice.rpc("status"), connected);
+  assert.deepEqual(await f.voice.rpc("status"), { ...connected, transcribe: false });
   f.assertPrivate(await f.voice.rpc("credentials"));
 });
 
@@ -129,6 +133,52 @@ test("transcription rejects malformed, empty and oversized recordings before the
   }
   assert.deepEqual(await f.voice.transcribe({ audioBase64: "AQ==" }), { text: SCRIPTED_TRANSCRIPT });
   f.assertPrivate();
+});
+
+test("dictation and realtime call keep independent settings without exposing keys", async (t) => {
+  const f = fixture(t);
+  const call = await f.voice.rpc("callConfig");
+  assert.equal(call.configured, false);
+  assert.equal(call.provider, "dashscope");
+  assert.equal(call.defaultModel, "qwen-audio-3.1-realtime-plus");
+  assert.equal(call.defaultVoice, "longanqian_v3.1");
+  assert(call.models.length >= 4);
+  assert(call.models[0].voices.some((entry: { id: string }) => entry.id === "qiaoxiaojiao_v3.1"));
+  const initial = await f.voice.rpc("dictationConfig");
+  assert.equal(initial.configured, false);
+  assert(initial.providers.some((entry: { id: string }) => entry.id === "scripted"));
+
+  const saved = await f.voice.rpc("saveDictationConfig", {
+    provider: "scripted", apiKey: secret, model: "test-asr", baseUrl: "",
+  });
+  assert.equal(saved.configured, true);
+  assert.equal(saved.provider, "scripted");
+  assert.equal(saved.model, "test-asr");
+  assert.equal(saved.hasKey, true);
+  assert.deepEqual(await f.voice.transcribe({ audioBase64: "AQ==" }), { text: SCRIPTED_TRANSCRIPT });
+  assert.deepEqual(await f.voice.rpc("status"), { ...disconnected, transcribe: true });
+  assert.equal((await f.voice.rpc("callConfig")).configured, false);
+
+  await assert.rejects(f.voice.rpc("saveDictationConfig", {
+    provider: "macos", apiKey: "", model: "", baseUrl: "",
+  }));
+  await assert.rejects(f.voice.rpc("saveCallConfig", { apiKey: "", baseUrl: "", model: "", voice: "" }));
+  await assert.rejects(f.voice.rpc("saveCallConfig", {
+    apiKey: secret, baseUrl: "", model: "unknown-model", voice: "",
+  }));
+  await assert.rejects(f.voice.rpc("saveCallConfig", {
+    apiKey: secret, baseUrl: "", model: "qwen-audio-3.1-realtime-plus", voice: "longanqian",
+  }));
+  assert.equal((await f.voice.rpc("callConfig")).configured, false);
+
+  const serialized = JSON.stringify([
+    saved,
+    initial,
+    await f.voice.rpc("callConfig"),
+    await f.voice.rpc("dictationConfig"),
+    f.store.eventsAfter(0),
+  ]);
+  assert.equal(serialized.includes(secret), false, "secret leaked into a public payload");
 });
 
 function seedDistinctPreferences(store: WorkbenchStore) {
@@ -207,6 +257,47 @@ const macOptions = {
   skip: process.platform !== "darwin" || process.env.LIVINGBOT_TEST_MACOS_VOICE !== "1",
   timeout: 90_000,
 };
+
+test("dashscope qwen-audio 3.0 synthesis models use their own voices and repair a mismatched choice", async (t) => {
+  const f = fixture(t);
+  f.store.put("voiceCredentials", {
+    id: "voice-credential:dashscope", provider: "dashscope", secret: "sk-synthetic-dashscope-key",
+    voiceId: "qiaoxiaojiao_v3.1", speechModel: "", baseUrl: "", ttsModel: "qwen-audio-3.1-tts-flash",
+    sttModel: "qwen-audio-3.1-asr-flash", transcribe: true, isDefault: true,
+  });
+  const v31 = (await f.voice.rpc("voices", { scope: "account" })) as Array<{ id: string }>;
+  assert(v31.some((voice) => voice.id === "qiaoxiaojiao_v3.1"));
+  const saved = (await f.voice.rpc("saveModels", {
+    scope: "account", provider: "dashscope", ttsModel: "qwen-audio-3.0-tts-plus",
+    sttModel: "qwen-audio-3.1-asr-flash",
+  })) as { ttsModel: string; voiceId: string };
+  assert.equal(saved.ttsModel, "qwen-audio-3.0-tts-plus");
+  assert.equal(saved.voiceId, "longanqian");
+  const v30 = (await f.voice.rpc("voices", { scope: "account" })) as Array<{ id: string }>;
+  assert.equal(v30.some((voice) => voice.id === "qiaoxiaojiao_v3.1"), false);
+  assert(v30.some((voice) => voice.id === "longanqian"));
+  assert.equal(((await f.voice.rpc("status", { scope: "account" })) as { voiceId: string }).voiceId, "longanqian");
+  // A stored preference left on a 3.1 voice with a 3.0 model is corrected on read.
+  f.store.put("settings", {
+    id: "voice-preference:account", provider: "dashscope", voiceId: "qiaoxiaojiao_v3.1",
+    ttsModel: "qwen-audio-3.0-tts-plus", sttModel: "qwen-audio-3.1-asr-flash",
+  });
+  assert.equal(((await f.voice.rpc("status", { scope: "account" })) as { voiceId: string }).voiceId, "longanqian");
+  await assert.rejects(f.voice.rpc("setVoice", {
+    scope: "account", provider: "dashscope", voiceId: "qiaoxiaojiao_v3.1",
+  }));
+});
+
+test("failed synthesis reports a readable reason instead of raw engine text", () => {
+  const engine = new Error("[cosyvoice:]Engine error [411]: TTS speak operation failed");
+  assert.match(voiceSynthesisError("qwen-audio-3.0-tts-plus", "qiaoxiaojiao_v3.1", engine), /不支持音色/);
+  assert.match(
+    voiceSynthesisError("qwen-audio-3.1-tts-flash", "qiaoxiaojiao_v3.1", new Error("Model not exist.:InvalidParameter")),
+    /不支持朗读模型/,
+  );
+  assert.equal(voiceSynthesisError(undefined, "alloy", new Error("Bailian speech timed out.")), "Bailian speech timed out.");
+  assert.match(voiceSynthesisError(undefined, "alloy", new Error("[weird] raw")), /朗读服务调用失败/);
+});
 
 test("opt-in macOS voice creates a silent WAV clip and recovers its temporary audio to Trash", macOptions, async (t) => {
   const f = fixture(t);

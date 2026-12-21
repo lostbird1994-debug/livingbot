@@ -169,6 +169,37 @@ export type Block = (
       title: string;
       farewell: string;
       durationSeconds?: number;
+      /** Everything that was said on the call, kept so the card can open it after hang-up. */
+      transcript?: { role: "user" | "bot"; text: string }[];
+    }
+  | {
+      id: string;
+      kind: "voice_task";
+      /** Where the task came from: a voice call (default) or MiniSkydive's deep path. */
+      source?: "voice" | "skydive";
+      taskId: string;
+      title: string;
+      status: "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled";
+      durationSeconds?: number;
+      latest?: string;
+      steps?: string[];
+      result?: string;
+      error?: string;
+      files?: string[];
+      /** Failed tasks can be retried from the card. */
+      retryable?: boolean;
+      /** The files the task produced, as LivingBot artifacts the reader can open. */
+      attachments?: { artifactId: string; name: string; mediaType: string }[];
+      /** A pending decision this task needs from the user. */
+      permission?: { id: string; summary: string; title?: string };
+      /** A pending question this task needs answered. */
+      question?: {
+        id: string;
+        prompt: string;
+        url?: string;
+        options?: { id: string; label: string; value?: string }[];
+        allowText?: boolean;
+      };
     }
   | {
       id: string;

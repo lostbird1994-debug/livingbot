@@ -14,6 +14,7 @@ import type {
   VoiceVerifyResult,
 } from "@livingbot/adapter-kit";
 import { MAX_SPEAK_CHARS } from "./voice-http.js";
+import { parseVoiceConnection, voiceSocketUrl } from "./voice-secret.js";
 
 /**
  * Alibaba Cloud Bailian (DashScope) speech.
@@ -35,7 +36,33 @@ export const DASHSCOPE_VOICE_CATALOG_ENTRY = {
 } as const;
 
 const CLOUD_BASE = "https://dashscope.aliyuncs.com";
-const TTS_URL = "wss://dashscope.aliyuncs.com/api-ws/v1/inference";
+/** Paths callers sometimes paste together with the service address; only the origin is kept. */
+const BASE_SUFFIXES = ["/compatible-mode/v1", "/api-ws/v1/inference", "/api/v1", "/compatible-mode"];
+const TTS_PATH = "/api-ws/v1/inference";
+
+/** The Bailian service address for this connection: a custom Base URL or the Beijing default. */
+export function dashscopeBaseUrl(secret: string): string {
+  const custom = parseVoiceConnection(secret).baseUrl ?? "";
+  let base = custom.trim().replace(/\/+$/, "");
+  for (const suffix of BASE_SUFFIXES) {
+    if (base.endsWith(suffix)) {
+      base = base.slice(0, -suffix.length).replace(/\/+$/, "");
+      break;
+    }
+  }
+  return base || CLOUD_BASE;
+}
+/** The qwen-audio 3.0 synthesis voices; 3.1 voice ids are rejected by the 3.0 engine. */
+const VOICES_30 = new Set(["longanqian", "longanlingxin", "longanlingxi", "longanlufeng"]);
+
+/** Keeps a voice the chosen model accepts and falls back to the default otherwise. */
+function synthesisVoice(voiceId: string | undefined, model: string | undefined): string {
+  if (!voiceId) return DEFAULT_VOICE;
+  if (CLOUD_VOICES.some((entry) => entry.id === voiceId)) return voiceId;
+  if (/^qwen-audio-3\.0-tts/i.test((model ?? "").trim()) && VOICES_30.has(voiceId)) return voiceId;
+  return DEFAULT_VOICE;
+}
+
 export const DASHSCOPE_TTS_MODEL = "qwen-audio-3.1-tts-flash";
 const TTS_RATE = 24_000;
 const DEFAULT_VOICE = "longanhuan_v3.1";
@@ -133,12 +160,14 @@ async function asBuffer(data: unknown): Promise<Buffer> {
 async function synthesizeOverSocket(
   text: string,
   voice: string,
-  apiKey: string,
+  secret: string,
   signal: AbortSignal,
   onChunk?: (chunk: Buffer) => void,
   model = DASHSCOPE_TTS_MODEL,
 ): Promise<Buffer> {
   const Ctor = await dashscopeSocketConstructor();
+  const apiKey = parseVoiceConnection(secret).apiKey;
+  const socketUrl = voiceSocketUrl(secret, TTS_PATH, "wss://dashscope.aliyuncs.com/api-ws/v1/inference");
   return new Promise((resolve, reject) => {
     const taskId = crypto.randomUUID();
     const header = (action: string) => ({
@@ -176,7 +205,7 @@ async function synthesizeOverSocket(
     signal.addEventListener("abort", onAbort, { once: true });
 
     try {
-      socket = new Ctor(TTS_URL, { headers: { Authorization: `bearer ${apiKey}` } });
+      socket = new Ctor(socketUrl, { headers: { Authorization: `bearer ${apiKey}` } });
     } catch (error) {
       finish(error instanceof Error ? error : new Error("Could not open the speech socket."));
       return;
@@ -297,9 +326,10 @@ export class DashScopeVoiceProvider implements VoiceProvider {
     };
   }
 
-  async verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult> {
+  async verify(secret: string, context: AdapterContext): Promise<VoiceVerifyResult> {
+    const apiKey = parseVoiceConnection(secret).apiKey;
     try {
-      const res = await fetch(CLOUD_BASE + MODELS_PATH, {
+      const res = await fetch(dashscopeBaseUrl(secret) + MODELS_PATH, {
         headers: { authorization: `Bearer ${apiKey}` },
         signal: AbortSignal.any(
           [context.signal, AbortSignal.timeout(VERIFY_TIMEOUT_MS)].filter(Boolean) as AbortSignal[],
@@ -335,9 +365,7 @@ export class DashScopeVoiceProvider implements VoiceProvider {
       ...(request.signal ? [request.signal] : []),
       AbortSignal.timeout(TTS_TIMEOUT_MS),
     ]);
-    const voice = CLOUD_VOICES.some((entry) => entry.id === request.voiceId)
-      ? request.voiceId
-      : DEFAULT_VOICE;
+    const voice = synthesisVoice(request.voiceId, request.model);
     const queue: Buffer[] = [];
     let queuedBytes = 0;
     let done = false;
@@ -381,9 +409,7 @@ export class DashScopeVoiceProvider implements VoiceProvider {
     const text = request.text.trim();
     if (!text) throw new Error("Nothing to speak.");
     if (text.length > MAX_SPEAK_CHARS) throw new Error("That utterance is too long to speak.");
-    const voice = CLOUD_VOICES.some((entry) => entry.id === request.voiceId)
-      ? request.voiceId
-      : DEFAULT_VOICE;
+    const voice = synthesisVoice(request.voiceId, request.model);
     const pcm = await synthesizeOverSocket(
       text,
       voice,
@@ -448,10 +474,11 @@ export class DashScopeVoiceProvider implements VoiceProvider {
       throw new Error("Transcription needs ffmpeg to convert the recording to 16 kHz wav.");
     }
 
-    const res = await fetch(CLOUD_BASE + GENERATION_PATH, {
+    const apiKey = parseVoiceConnection(request.apiKey).apiKey;
+    const res = await fetch(dashscopeBaseUrl(request.apiKey) + GENERATION_PATH, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${request.apiKey}`,
+        authorization: `Bearer ${apiKey}`,
         "content-type": "application/json",
         "X-DashScope-SSE": "disable",
       },

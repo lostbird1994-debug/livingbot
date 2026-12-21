@@ -77,7 +77,7 @@ process.once("disconnect", () => {
 });
 
 try {
-  const [root, kernelEntry, webRoot] = process.argv.slice(2);
+  const [root, kernelEntry, webRoot, qwenAudioRoot] = process.argv.slice(2);
   if (!process.send || !root || !kernelEntry || !webRoot)
     throw new Error("Desktop backend requires its parent");
   instance = await launchWorkbench({
@@ -85,6 +85,9 @@ try {
     nodeExecutable: process.execPath,
     kernelEntry,
     webRoot,
+    // Real-time voice calls need the qwen-audio-agent runtime beside the web
+    // assets; without it (older or minimal bundles) calls stay off.
+    ...(qwenAudioRoot ? { qwenAudio: { runtimeRoot: qwenAudioRoot } } : {}),
   });
   if (closing || !process.connected) {
     await instance.close();

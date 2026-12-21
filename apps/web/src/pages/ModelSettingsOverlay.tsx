@@ -34,6 +34,7 @@ import type { ModelRoleConnectIntent } from "./ModelRoleSettings";
 import { ModelRoleSettings } from "./ModelRoleSettings";
 import { CompatibleModelFields } from "./model-settings/compatible-model-fields";
 import { CompatibleKeyControls, ConnectionControls } from "./model-settings/connection-controls";
+import { NativeModelSettings } from "./model-settings/native-model-settings";
 import { ConnectionNameField, ProvidersSection } from "./model-settings/providers-section";
 import type { ConnectableProvider } from "./model-settings/role-model-picker";
 import { SpaceBotsModelNotice } from "./model-settings/space-bots-model";
@@ -166,19 +167,6 @@ export function ModelSettingsOverlay({
     setConnectionAt(at);
   }
 
-  const openedNative = useRef(false);
-  useEffect(() => {
-    if (!native || loading || !me || openedNative.current) return;
-    openedNative.current = true;
-    const first = credentials[0];
-    openConnection(
-      { id: first?.provider ?? OPENAI_COMPATIBLE_PROVIDER_ID, name: "兼容服务" },
-      null,
-      first?.id ?? null,
-      first ? `providers:${first.id}` : "providers:add",
-    );
-  }, [native, loading, me, credentials]);
-
   function closeConnection() {
     cancelOAuthAttempt();
     intentRef.current = null;
@@ -299,7 +287,9 @@ export function ModelSettingsOverlay({
     </div>
   );
 
-  const content = (
+  const content = native ? (
+    <NativeModelSettings onBusyChange={onBusyChange} />
+  ) : (
     <>
       {error && !connectionAt ? (
         <p className="mb-4 text-sm text-destructive" role="alert">

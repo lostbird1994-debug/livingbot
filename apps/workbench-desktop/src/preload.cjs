@@ -36,6 +36,20 @@ const bridge = Object.freeze({
       return () => ipcRenderer.removeListener("desktop.speech.event", handler);
     },
   },
+  /**
+   * Persistent voice mode: the page decides when the ear is on, the shell owns the shortcut and
+   * the small panel that says what the microphone is doing.
+   */
+  voice: {
+    connect: () => ipcRenderer.invoke("desktop.voice.connect"),
+    update: (state) => ipcRenderer.invoke("desktop.voice.update", state),
+    reveal: () => ipcRenderer.invoke("desktop.voice.reveal"),
+    onCommand: (listener) => {
+      const handler = (_event, command) => listener(command);
+      ipcRenderer.on("desktop.voice.command", handler);
+      return () => ipcRenderer.removeListener("desktop.voice.command", handler);
+    },
+  },
   /** The app menu's Settings… item; Cmd+, is claimed by the OS, not the page. */
   settings: {
     onOpen: (open) => {
@@ -47,6 +61,20 @@ const bridge = Object.freeze({
   /** Where a link the page hands over goes, and whether the app starts with the computer. */
   links: {
     setMode: (mode) => ipcRenderer.invoke("desktop.links.setMode", mode),
+  },
+  /**
+   * macOS permissions tools inherit from this app. Only the app can raise the system's own
+   * prompt, so the page asks here when a tool reports the permission is missing.
+   */
+  permissions: {
+    hasAccessibility: () => ipcRenderer.invoke("desktop.permissions.accessibility", false),
+    requestAccessibility: () => ipcRenderer.invoke("desktop.permissions.accessibility", true),
+    openAccessibilitySettings: () =>
+      ipcRenderer.invoke("desktop.permissions.openAccessibilitySettings"),
+    hasScreenRecording: () => ipcRenderer.invoke("desktop.permissions.screenRecording", false),
+    requestScreenRecording: () => ipcRenderer.invoke("desktop.permissions.screenRecording", true),
+    openScreenRecordingSettings: () =>
+      ipcRenderer.invoke("desktop.permissions.openScreenRecordingSettings"),
   },
   system: {
     loginItem: () => ipcRenderer.invoke("desktop.system.loginItem"),

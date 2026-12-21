@@ -16,6 +16,7 @@ import {
   voiceDeadline,
   voiceRequestError,
 } from "./voice-http.js";
+import { voiceApiBase } from "./voice-secret.js";
 
 const API = "https://api.cartesia.ai";
 // From 2026-03-01 errors are JSON with a `message`; `/voices` pages with `limit`.
@@ -38,7 +39,7 @@ export class CartesiaVoiceProvider implements VoiceProvider {
 
   async verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult> {
     return verifyVoiceHttpGet({
-      url: `${API}/voices?limit=${VERIFY_PAGE_LIMIT}`,
+      url: `${voiceApiBase(apiKey, API)}/voices?limit=${VERIFY_PAGE_LIMIT}`,
       headers: cartesiaHeaders(apiKey),
       signal: context.signal,
       provider: "Cartesia",
@@ -54,7 +55,7 @@ export class CartesiaVoiceProvider implements VoiceProvider {
     for (let page = 0; page < VOICE_MAX_PAGES; page++) {
       const params = new URLSearchParams({ limit: String(VOICE_PAGE_LIMIT) });
       if (startingAfter) params.set("starting_after", startingAfter);
-      const res = await fetch(`${API}/voices?${params}`, {
+      const res = await fetch(`${voiceApiBase(apiKey, API)}/voices?${params}`, {
         headers: cartesiaHeaders(apiKey),
         signal,
       });
@@ -77,7 +78,7 @@ export class CartesiaVoiceProvider implements VoiceProvider {
 
   async synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip> {
     const signal = voiceDeadline(request.signal ?? context.signal, 60_000);
-    const res = await fetch(`${API}/tts/bytes`, {
+    const res = await fetch(`${voiceApiBase(request.apiKey, API)}/tts/bytes`, {
       method: "POST",
       headers: {
         ...cartesiaHeaders(request.apiKey),
