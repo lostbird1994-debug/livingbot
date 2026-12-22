@@ -110,6 +110,109 @@ describe("save_shared_memory", () => {
   });
 });
 
+describe("remember", () => {
+  it("appends a new fact and skips an exact duplicate", async () => {
+    const { context, call, commit } = setup();
+    await memoryTools.remember!(context, call("remember", { content: "new fact" }));
+    expect(commit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: "MEMORY.md",
+        content: `${summary}\nnew fact\n`,
+        expectedRevision: 3,
+      }),
+      expect.anything(),
+    );
+    commit.mockClear();
+    await memoryTools.remember!(context, call("remember", { content: summary }));
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("ignores a stray expected_revision on an ordinary append", async () => {
+    const { context, call, commit } = setup();
+    const result = await memoryTools.remember!(
+      context,
+      call("remember", { content: "new fact", expected_revision: 1 }),
+    );
+    expect(commit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: "MEMORY.md",
+        content: `${summary}\nnew fact\n`,
+        expectedRevision: 3,
+      }),
+      expect.anything(),
+    );
+    expect(result).toMatchObject({ ok: true, path: "MEMORY.md", revision: 4 });
+  });
+
+  it("replaces one exact passage at the revision the caller read", async () => {
+    const { context, call, read, commit } = setup();
+    read.mockResolvedValue({
+      documents: [{ ...documents[0]!, content: "Old rule\nKeep this", revision: 9 }],
+    });
+    await memoryTools.remember!(
+      context,
+      call("remember", {
+        content: "New rule",
+        replaces: "Old rule",
+        expected_revision: 9,
+      }),
+    );
+    expect(commit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: "MEMORY.md",
+        content: "New rule\nKeep this",
+        expectedRevision: 9,
+      }),
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    [{ content: "New", replaces: "Old" }, "expected_revision"],
+    [{ content: "New", replaces: "Missing", expected_revision: 3 }, "not found"],
+  ])("rejects unsafe or stale targeted replacements", async (args, message) => {
+    const { context, call, commit } = setup();
+    const result = await memoryTools.remember!(
+      context,
+      call("remember", args as Record<string, unknown>),
+    );
+    expect(JSON.stringify(result)).toContain(message as string);
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("rejects a replacement when the document revision is stale", async () => {
+    const { context, call, read, commit } = setup();
+    read.mockResolvedValue({ documents: [{ ...documents[0]!, content: "Old rule", revision: 4 }] });
+    const result = await memoryTools.remember!(
+      context,
+      call("remember", {
+        content: "New rule",
+        replaces: "Old rule",
+        expected_revision: 3,
+      }),
+    );
+    expect(result).toHaveProperty("error", expect.stringContaining("changed since you read it"));
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("refuses ambiguous exact passages rather than replacing multiple rules", async () => {
+    const { context, call, read, commit } = setup();
+    read.mockResolvedValue({
+      documents: [{ ...documents[0]!, content: "Rule\nOther\nRule", revision: 3 }],
+    });
+    const result = await memoryTools.remember!(
+      context,
+      call("remember", {
+        content: "Corrected",
+        replaces: "Rule",
+        expected_revision: 3,
+      }),
+    );
+    expect(result).toHaveProperty("error", expect.stringContaining("more than once"));
+    expect(commit).not.toHaveBeenCalled();
+  });
+});
+
 describe("restricted consolidation", () => {
   it("never offers automatic organization to an ordinary run, even if called directly", async () => {
     const { context, call, commit } = setup();

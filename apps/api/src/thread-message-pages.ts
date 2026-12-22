@@ -122,13 +122,24 @@ async function withViewerFeedback(
   if (!ids.length) return messages;
   const rows = await prisma.messageFeedback.findMany({
     where: { messageId: { in: ids }, userId: viewerId },
-    select: { messageId: true, sentiment: true },
+    select: { messageId: true, sentiment: true, reasons: true, note: true },
   });
   if (!rows.length) return messages;
-  const verdicts = new Map(rows.map((row) => [row.messageId, row.sentiment as "up" | "down"]));
+  const verdicts = new Map(rows.map((row) => [row.messageId, row]));
   return messages.map((message) => {
-    const feedback = verdicts.get(message.id);
-    return feedback ? { ...message, feedback } : message;
+    const verdict = verdicts.get(message.id);
+    if (!verdict) return message;
+    const feedback = verdict.sentiment as "up" | "down";
+    // The reasons and note only exist on a down vote; an up vote always comes back bare.
+    const reasons = feedback === "down" ? verdict.reasons : [];
+    return {
+      ...message,
+      feedback,
+      ...(reasons.length
+        ? { feedbackReasons: reasons as ThreadMessage["feedbackReasons"] }
+        : {}),
+      ...(feedback === "down" && verdict.note ? { feedbackNote: verdict.note } : {}),
+    };
   });
 }
 

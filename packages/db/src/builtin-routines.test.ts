@@ -11,8 +11,9 @@ it("creates built-ins with their product defaults, and never changes an existing
   await ensureBuiltinRoutines(db as never, { spaceId: "space", userId: "user" } as never, "bot");
   expect(upsert).toHaveBeenCalledTimes(4);
   for (const [args] of upsert.mock.calls) {
+    // A new Bot starts with daily review, memory and workspace maintenance on.
     expect(args.create).toMatchObject({
-      active: args.create.builtinKind === "context-audit",
+      active: true,
       notify: false,
       timezone: "Asia/Tokyo",
       botId: "bot",

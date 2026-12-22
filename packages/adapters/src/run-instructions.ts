@@ -1,4 +1,5 @@
 import { botRoleCard, FLEET_WRITE_TOOL_NAMES } from "@livingbot/contracts";
+import { MEMORY_SKILL_WRITE_GUIDANCE } from "@livingbot/contracts/memory-skill-guidance";
 import { runReadsThreadHistory, toolRequiresExplicitApproval } from "@livingbot/core";
 import {
   MESSAGING_PRESENTATION_INSTRUCTION,
@@ -289,12 +290,16 @@ function toolUsageLine(parts: {
     builtinOffered(disabled, "connect_app")
       ? "Use connect_app when an app needs connecting or the user asks to connect one, then wait for them."
       : undefined,
-    builtinOffered(disabled, "remember") ? "Use remember for durable facts." : undefined,
+    ["remember", "write_memory", "save_shared_memory", "skill_create", "skill_update"].some(
+      (name) => builtinOffered(disabled, name),
+    )
+      ? MEMORY_SKILL_WRITE_GUIDANCE
+      : undefined,
     builtinOffered(disabled, "read_memory") && builtinOffered(disabled, "search_memory")
       ? 'Memory inlines summaries and indexes other documents. Use qualified paths with read_memory, search_memory for a literal phrase, or read_memory(path="") to browse omitted documents. A partial summary keeps its beginning and recent tail, with the missing middle marked: read all pages before rewriting. Page tool reads with nextOffset; offsets count the redacted text, not the inlined summary. Do not reread documents fully in context.'
       : undefined,
     builtinOffered(disabled, "write_memory")
-      ? "Keep MEMORY.md a concise summary of current facts and pointers; put detailed records in memory/<topic>.md. Read every page before rewriting and pass the revision you read. Save topic documents before replacing the summary. Stop and reread on a revision conflict. Propose consolidation when the summary is truncated; never reconstruct missing text by guess."
+      ? "For a targeted correction, use remember with the exact unique old passage and the revision read; if it is absent or ambiguous, read the complete document and use write_memory. For full rewrites, read every page and pass the revision; stop and reread on conflict. Keep MEMORY.md as a concise summary of current facts, not a log."
       : undefined,
     scratchpadClause(disabled),
     builtinOffered(disabled, "request_takeover")

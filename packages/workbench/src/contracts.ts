@@ -66,6 +66,8 @@ export type Conversation = {
   pinned?: boolean;
   sectionId?: string;
   updatedAt?: number;
+  /** Present when this group is a cross-machine shared group hosted on this install. */
+  sharedGroupId?: string;
 };
 
 export type ProductSpace = {
@@ -246,10 +248,21 @@ export type Message = {
   interruptions?: { afterMessageId: string; createdAt: number; blocks: Block[] }[];
   /** Exact durable final model-message receipt, distinct from the delivery summary. */
   nativeFinalMessageId?: string;
-  /** The reply answers a routine's schedule rather than a question, so no turn retry owns it. */
+  /** The reply answers a routine's schedule rather than a question; retrying it runs that routine again. */
   routine?: boolean;
   /** A retried turn's replies leave the transcript while the native evidence stays stored. */
   removedAt?: number;
+  /** Who spoke, for shared-group messages. Local chat records may omit this. */
+  author?: MessageAuthor;
+  /** Idempotency key from a remote group member's client. */
+  clientMsgId?: string;
+};
+
+export type MessageAuthor = {
+  kind: "owner" | "member" | "bot" | "system";
+  memberId?: string;
+  botId?: string;
+  name: string;
 };
 
 export type Ability = {
@@ -458,10 +471,14 @@ export const FEEDBACK_REASON_CODES = [
   "misunderstood_question",
   "wrong_context",
   "vague_answer",
-  "code_error",
   "unprofessional",
-  "code_format",
+  "too_slow",
+  "repeated_mistake",
+  "forgot",
   "other",
+  // Retired codes stay accepted so earlier stored verdicts still read back.
+  "code_error",
+  "code_format",
 ] as const;
 
 export type FeedbackReasonCode = (typeof FEEDBACK_REASON_CODES)[number];
@@ -545,3 +562,707 @@ export type InteractionAnswer =
   | { resolutionId: string; answers: Record<string, string[]> }
   | { resolutionId: string; decision: "allow-once" | "allow-always" | "deny" }
   | { resolutionId: string; cancel: true };
+
+// ---- Run insights (运行看板) ----
+
+/** Which runs the board counts: all, ordinary conversations, routines, or delegated work. */
+export type InsightsSource = "all" | "chat" | "routine" | "delegation";
+
+export type InsightsRunOutcome = "completed" | "failed" | "cancelled" | "interrupted" | "active";
+
+export type InsightsTokenSummary = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total: number;
+  calls: number;
+  /** Reported cost; stays 0 with priced=false when the provider recorded no pricing. */
+  cost: number;
+  priced: boolean;
+};
+
+export type InsightsModelSummary = {
+  calls: number;
+  failed: number;
+  durationP50Ms: number | null;
+  ttfbP50Ms: number | null;
+};
+
+export type InsightsMetrics = {
+  runs: number;
+  completed: number;
+  failed: number;
+  cancelled: number;
+  interrupted: number;
+  active: number;
+  /** completed / (completed + failed); null when there is no finished outcome. */
+  successRate: number | null;
+  durationSamples: number;
+  durationP50Ms: number | null;
+  durationP90Ms: number | null;
+  firstResponseSamples: number;
+  firstResponseP50Ms: number | null;
+  queueSamples: number;
+  queueP50Ms: number | null;
+  toolCalls: number;
+  toolFailed: number;
+  /** Derived count: runs whose id carries the `retry:engine:` prefix. */
+  retries: number;
+  model: InsightsModelSummary;
+  tokens: InsightsTokenSummary;
+};
+
+export type InsightsPoint = {
+  /** Local calendar day, YYYY-MM-DD. */
+  day: string;
+  from: number;
+  to: number;
+  runs: number;
+  completed: number;
+  failed: number;
+  cancelled: number;
+  interrupted: number;
+  active: number;
+  durationP50Ms: number | null;
+  durationP90Ms: number | null;
+  firstResponseP50Ms: number | null;
+  queueP50Ms: number | null;
+  toolCalls: number;
+  tokensTotal: number;
+  /** Run-level throughput (output tokens ÷ run duration) on this day. */
+  runSpeedP50: number | null;
+  runSpeedN: number;
+  sources: Record<"chat" | "routine" | "delegation", InsightsOutcomeCounts>;
+};
+
+export type InsightsOutcomeCounts = {
+  runs: number;
+  completed: number;
+  failed: number;
+  cancelled: number;
+  interrupted: number;
+  active: number;
+};
+
+/** A median/P90 speed sample; n < 3 is shown as insufficient. */
+export type InsightsSpeed = { p50: number | null; p90: number | null; n: number };
+
+export type InsightsBreakdownRow = {
+  kind: "bot" | "routine";
+  id: string;
+  name: string;
+  botId: string;
+  botName: string;
+  routineId?: string;
+  type: "chat" | "routine";
+  metrics: InsightsMetrics;
+  /** Same row over the previous period, for change columns. */
+  previous?: { runs: number; failed: number; durationP50Ms: number | null };
+};
+
+export type InsightsToolRow = { name: string; calls: number; failed: number; share: number };
+
+export type InsightsFeedbackEntry = {
+  sentiment: "up" | "down";
+  reasons: string[];
+  note?: string;
+  createdAt: number;
+  botId?: string;
+  botName?: string;
+};
+
+export type InsightsFeedback = {
+  up: number;
+  down: number;
+  recent: InsightsFeedbackEntry[];
+};
+
+export type InsightsRunRow = {
+  runId: string;
+  taskId: string;
+  conversationId: string;
+  botId: string;
+  botName: string;
+  routineId?: string;
+  routineName?: string;
+  source: "chat" | "routine" | "delegation";
+  title: string;
+  outcome: InsightsRunOutcome;
+  createdAt: number;
+  endedAt?: number;
+  durationMs: number | null;
+  queueMs: number | null;
+  firstResponseMs: number | null;
+  toolCalls: number;
+  error?: string;
+};
+
+export type InsightsAux = {
+  tools: InsightsToolRow[];
+  feedback: InsightsFeedback;
+  failures: InsightsRunRow[];
+  slowest: InsightsRunRow[];
+  /** Plain-language caveats the page shows under the auxiliary area. */
+  notes: string[];
+};
+
+export type InsightsSummary = {
+  range: { from: number; to: number; previousFrom: number; previousTo: number };
+  filters: { botId: string | null; source: InsightsSource };
+  options: {
+    bots: { id: string; name: string }[];
+    routines: { id: string; name: string; botId: string }[];
+  };
+  metrics: InsightsMetrics;
+  previous: InsightsMetrics;
+  series: InsightsPoint[];
+  previousSeries: InsightsPoint[];
+  breakdown: InsightsBreakdownRow[];
+  aux: InsightsAux;
+  /** Kernel usage that maps to no current Bot; totals above exclude it. */
+  unassignedTokens: InsightsTokenSummary;
+  /** The three sources side by side, with their own run and token figures. */
+  bySource: { source: "chat" | "routine" | "delegation"; metrics: InsightsMetrics }[];
+  /** Token usage per model in the selected range. */
+  byModel: InsightsTokenBreakdownRow[];
+  toolSummary: { calls: number; failed: number; toolCount: number; runsWithTools: number };
+  /** Run-level throughput across completed runs: output tokens ÷ run duration. */
+  runSpeed: InsightsSpeed;
+  /** Non-routine breakdown for the tasks tab; respects the Bot filter but not the source filter. */
+  nonRoutine: {
+    chat: {
+      /** Distinct conversations with at least one chat run in the range. */
+      conversations: number;
+      runs: number;
+      /** Visible user submissions on those runs' tasks inside the range. */
+      submissions: number;
+      avgTurnsPerConversation: number | null;
+      feedback: { up: number; down: number };
+      /** completed ÷ (completed + failed) across ordinary-chat runs; null without finished runs. */
+      successRate: number | null;
+      firstResponseSamples: number;
+      firstResponseP50Ms: number | null;
+      toolCalls: number;
+      tokensTotal: number;
+      /** Run-level throughput of ordinary-chat runs (output tokens ÷ run duration). */
+      runSpeed: InsightsSpeed;
+      /** Per-Bot ordinary-chat performance, ranked by run count. */
+      byBot: {
+        botId: string;
+        botName: string;
+        runs: number;
+        successRate: number | null;
+        firstResponseP50Ms: number | null;
+        firstResponseSamples: number;
+        tokensTotal: number;
+      }[];
+    };
+    delegation: {
+      runs: number;
+      bots: number;
+      executors: {
+        executor: string;
+        runs: number;
+        completed: number;
+        failed: number;
+        successRate: number | null;
+      }[];
+    };
+  };
+  /** Set when the request focused the lower sections on one calendar day. */
+  focus?: { day: string; from: number; to: number } | null;
+};
+
+export type InsightsDetail = {
+  range: InsightsSummary["range"];
+  filters: { botId: string | null; source: InsightsSource };
+  target: {
+    kind: "bot" | "routine";
+    id: string;
+    name: string;
+    botId: string;
+    botName: string;
+    routineId?: string;
+  };
+  metrics: InsightsMetrics;
+  previous: InsightsMetrics;
+  series: InsightsPoint[];
+  previousSeries: InsightsPoint[];
+  /** Routine rows of the Bot (empty for a routine target). */
+  routines: InsightsBreakdownRow[];
+  /** The Bot's non-routine runs (ordinary conversations and delegations); null for a routine target. */
+  chat: InsightsBreakdownRow | null;
+  runs: InsightsRunRow[];
+  aux: InsightsAux;
+  runSpeed: InsightsSpeed;
+  /** Kernel usage that maps to no current Bot; totals above exclude it. */
+  unassignedTokens: InsightsTokenSummary;
+};
+
+export type InsightsRunsResponse = {
+  runs: InsightsRunRow[];
+  total: number;
+};
+
+export type InsightsDigest = {
+  date: string;
+  from: number;
+  to: number;
+  metrics: InsightsMetrics;
+  breakdown: { kind: "bot" | "routine"; name: string; botName: string; metrics: InsightsMetrics }[];
+  tools: InsightsToolRow[];
+  failures: InsightsRunRow[];
+  slowest: InsightsRunRow[];
+  notes: string[];
+  unassignedTokens: InsightsTokenSummary;
+};
+
+// ---- Run insights v2 (board tabs) ----
+
+export type InsightsToolCategory = "builtin" | "connector" | "skill" | "action";
+
+export type InsightsSourceBucket = "chat" | "routine" | "delegation" | "other" | "unassigned";
+
+export type InsightsTokenSlice = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total: number;
+  calls: number;
+};
+
+export type InsightsTokenDayPoint = InsightsTokenSlice & {
+  day: string;
+  models: Record<string, InsightsTokenSlice>;
+  sources: Record<InsightsSourceBucket, InsightsTokenSlice>;
+  bots: Record<string, InsightsTokenSlice>;
+};
+
+export type InsightsTokenBreakdownRow = {
+  key: string;
+  label: string;
+  botId?: string;
+  slice: InsightsTokenSlice;
+  share: number;
+  runs?: number;
+  avgPerRun: number | null;
+  previousTotal: number | null;
+  change: number | null;
+  priced: boolean;
+};
+
+export type InsightsOtherKind = "voice" | "cron" | "subagent" | "other";
+
+export type InsightsOtherBreakdownRow = {
+  key: InsightsOtherKind;
+  label: string;
+  slice: InsightsTokenSlice;
+};
+
+export type InsightsSessionTokenRow = {
+  sessionId: string;
+  botId: string | null;
+  botName: string;
+  source: InsightsSourceBucket;
+  title: string;
+  startedAt: number;
+  endedAt: number;
+  slice: InsightsTokenSlice;
+  /** Median end-to-end Tok/S of model calls that carry an output token count. */
+  speedP50: number | null;
+  speedN: number;
+  /** Median run-level throughput of the runs in this session. */
+  runSpeedP50: number | null;
+  runSpeedN: number;
+  taskId?: string;
+  runId?: string;
+};
+
+export type InsightsTokensResponse = {
+  range: { from: number; to: number; previousFrom: number; previousTo: number };
+  filters: { botId: string | null; source: InsightsSource };
+  summary: InsightsTokenSummary;
+  previous: InsightsTokenSummary;
+  /** Distinct sessions with attributed usage in the slice, before the top-10 cut. */
+  sessions: number;
+  series: InsightsTokenDayPoint[];
+  previousSeries: InsightsTokenDayPoint[];
+  byModel: InsightsTokenBreakdownRow[];
+  bySource: InsightsTokenBreakdownRow[];
+  /** What makes up the "other" source bucket: voice assistant backend, cron, subagents… */
+  otherBreakdown: InsightsOtherBreakdownRow[];
+  byBot: InsightsTokenBreakdownRow[];
+  topSessions: InsightsSessionTokenRow[];
+  speed: {
+    calls: {
+      p50: number | null;
+      p90: number | null;
+      ttfbP50: number | null;
+      n: number;
+      hasData: boolean;
+    };
+    runs: InsightsSpeed;
+    series: { day: string; p50: number | null; p90: number | null; n: number }[];
+    previousSeries: { day: string; p50: number | null; p90: number | null; n: number }[];
+    byModel: {
+      model: string;
+      p50: number | null;
+      p90: number | null;
+      calls: number;
+      outputTokens: number;
+      ttfbP50: number | null;
+    }[];
+    bySource: {
+      source: InsightsSourceBucket;
+      p50: number | null;
+      p90: number | null;
+      calls: number;
+      outputTokens: number;
+    }[];
+  };
+  unassigned: InsightsTokenSummary;
+  notes: string[];
+};
+
+export type InsightsToolBoardRow = {
+  tool: string;
+  alias: string;
+  target: string;
+  category: InsightsToolCategory;
+  connector: string | null;
+  calls: number;
+  failed: number;
+  failureRate: number;
+  share: number;
+  avgDurationMs: number | null;
+  durationSamples: number;
+  botCount: number;
+  lastAt: number | null;
+  bots: { botId: string; botName: string; calls: number; failed: number }[];
+  trend: { day: string; calls: number }[];
+};
+
+export type InsightsToolInstalled = {
+  tool: string;
+  alias: string;
+  category: InsightsToolCategory;
+  connector: string | null;
+  source: string;
+};
+
+export type InsightsRareTool = {
+  tool: string;
+  alias: string;
+  category: InsightsToolCategory;
+  connector: string | null;
+  source?: string;
+  calls: number;
+  lastAt: number | null;
+  daysSince: number | null;
+  installed: boolean;
+};
+
+export type InsightsToolsSummary = {
+  calls: number;
+  failed: number;
+  failureRate: number;
+  toolCount: number;
+  avgToolsPerRun: number;
+  runsWithToolsShare: number | null;
+  avgDurationMs: number | null;
+  durationSamples: number;
+};
+
+export type InsightsToolsResponse = {
+  range: { from: number; to: number; previousFrom: number; previousTo: number };
+  filters: { botId: string | null; source: InsightsSource };
+  summary: InsightsToolsSummary;
+  previous: InsightsToolsSummary;
+  series: {
+    day: string;
+    calls: number;
+    failed: number;
+    categories: Record<InsightsToolCategory, number>;
+    top: Record<string, number>;
+    other: number;
+  }[];
+  trendTools: string[];
+  byCategory: { category: InsightsToolCategory; calls: number; failed: number; share: number }[];
+  tools: InsightsToolBoardRow[];
+  rare: {
+    never: InsightsRareTool[];
+    seldom: InsightsRareTool[];
+    stale: InsightsRareTool[];
+  };
+  catalog: { tools: number; connectors: number; skills: number };
+  notes: string[];
+};
+
+export type InsightsActivityDay = {
+  day: string;
+  runs: number;
+  failed: number;
+  tokens: number;
+  toolCalls: number;
+  toolsFailed: number;
+};
+
+export type InsightsActivityResponse = { days: InsightsActivityDay[] };
+
+export type InsightsConnectorToolRow = {
+  tool: string;
+  alias: string;
+  calls: number;
+  failed: number;
+  avgDurationMs: number | null;
+};
+
+export type InsightsAbilityConnectorRow = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  connected: boolean;
+  state: "connected" | "configured" | "disabled" | "unknown";
+  reason?: string;
+  calls: number;
+  failed: number;
+  failureRate: number;
+  avgDurationMs: number | null;
+  durationSamples: number;
+  botCount: number;
+  botIds: string[];
+  lastAt: number | null;
+  topTools: InsightsConnectorToolRow[];
+  tools: InsightsConnectorToolRow[];
+};
+
+export type InsightsAbilitySkillRow = {
+  name: string;
+  alias: string;
+  source?: string;
+  /** False when the read target is not in the installed skill inventory. */
+  installed: boolean;
+  calls: number;
+  failed: number;
+  failureRate: number;
+  botCount: number;
+  lastAt: number | null;
+  avgDurationMs: number | null;
+  durationSamples: number;
+};
+
+export type InsightsAbilitiesResponse = {
+  range: { from: number; to: number; previousFrom: number; previousTo: number };
+  filters: { botId: string | null; source: InsightsSource };
+  summary: {
+    installed: { skills: number; connectors: number; tools: number; total: number };
+    used: { skills: number; connectors: number; tools: number; total: number };
+    coverage: number | null;
+    zeroUsed: number;
+    uses: number;
+    bots: number;
+  };
+  connectors: InsightsAbilityConnectorRow[];
+  skills: {
+    used: InsightsAbilitySkillRow[];
+    unused: { name: string; alias: string; source: string }[];
+    installed: number;
+    usedCount: number;
+  };
+  tools: { installed: number; used: number };
+  notes: string[];
+};
+
+/** One tool-timing sample written by the native after_tool_call hook. */
+export type ToolUsageRecord = {
+  id: string;
+  toolCallId: string;
+  /** Normalized tool name, matching the kernel tool aggregation. */
+  toolName: string;
+  target?: string;
+  category?: InsightsToolCategory;
+  agentId: string;
+  sessionKey?: string;
+  runId?: string;
+  durationMs: number;
+  error?: string;
+  at: number;
+  recordedAt: number;
+};
+
+
+// ---------------------------------------------------------------------------
+// Remote collaboration (shared groups across LivingBot installations)
+// ---------------------------------------------------------------------------
+
+export type SharedGroup = {
+  id: string;
+  title: string;
+  ownerMemberId: string;
+  botIds: string[];
+  /** Read-only folders the group's Bot may read (absolute paths on this host). */
+  readFolders: string[];
+  /** Conversation that carries this shared group's messages. */
+  conversationId: string;
+  /** Rotated to give a shared Bot a fresh native session (clearing context or switching to persistent sessions). */
+  contextEpoch: number;
+  /** @deprecated No longer read: shared Bots keep one persistent session per group. */
+  contextLimit?: number;
+  /** Set once a group runs on the persistent Bot session model. */
+  sessionMode?: "persistent";
+  maxFileBytes?: number;
+  createdAt: number;
+  sharedAt?: number;
+  /** Bot context was cleared at this time; earlier messages are not sent to Bots. */
+  contextClearedAt?: number;
+  disbandedAt?: number;
+};
+
+export type SharedGroupMember = {
+  id: string;
+  groupId: string;
+  displayName: string;
+  devicePubKey: string;
+  role: "owner" | "member";
+  status: "active" | "removed";
+  invitedBy?: string;
+  joinedAt: number;
+  lastSeenAt?: number;
+  removedAt?: number;
+};
+
+export type SharedGroupInvite = {
+  id: string;
+  groupId: string;
+  codeHash: string;
+  createdBy: string;
+  createdAt: number;
+  /** 0 means the invite never expires. */
+  expiresAt: number;
+  /** @deprecated No longer limits use; kept for old records. */
+  maxUses?: number;
+  /** How many members joined through this invite. */
+  uses: number;
+  revokedAt?: number;
+};
+
+/** A guest whose invite expired asks the host to extend it. */
+export type SharedGroupRenewalRequest = {
+  id: string;
+  groupId: string;
+  inviteId: string;
+  devicePubKey: string;
+  displayName: string;
+  createdAt: number;
+  status: "pending" | "dismissed" | "renewed";
+  /** Last time the host panel surfaced this request (one reminder per hour). */
+  remindedAt?: number;
+};
+
+export type SharedGroupToken = {
+  id: string;
+  groupId: string;
+  memberId: string;
+  tokenHash: string;
+  issuedAt: number;
+  revokedAt?: number;
+};
+
+export type SharedGroupAudit = {
+  id: string;
+  groupId: string;
+  at: number;
+  actorId: string;
+  action: string;
+  detail: string;
+};
+
+export type SharedGroupFile = {
+  id: string;
+  groupId: string;
+  conversationId: string;
+  messageId: string;
+  botId: string;
+  name: string;
+  size: number;
+  path: string;
+  sha256: string;
+  mediaType: string;
+  createdAt: number;
+};
+
+export type RemoteGroupRecord = {
+  id: string;
+  hostOrigin: string;
+  hostDeviceId: string;
+  groupId: string;
+  groupTitle: string;
+  memberId: string;
+  displayName: string;
+  /** Bearer token issued by the host for this device; kept only in this local store. */
+  memberToken: string;
+  joinedAt: number;
+  cursor?: number;
+  lastSyncedAt?: number;
+  state?: "active" | "removed" | "left" | "disbanded";
+  online?: boolean;
+  lastError?: string;
+  members?: RemoteGroupMemberView[];
+  bots?: RemoteGroupBotView[];
+  updatedAt?: number;
+};
+
+export type RemoteGroupMemberView = {
+  id: string;
+  displayName: string;
+  role: "owner" | "member";
+  status: "active" | "removed";
+  online: boolean;
+  invitedBy?: string;
+  lastSeenAt?: number;
+};
+
+export type RemoteGroupBotView = {
+  id: string;
+  name: string;
+  avatarSet?: string;
+  color?: string;
+};
+
+export type RemoteOutboxRecord = {
+  id: string;
+  groupId: string;
+  clientMsgId: string;
+  text: string;
+  createdAt: number;
+  status: "pending" | "sent" | "failed";
+};
+
+export type RemoteCachedMessage = {
+  id: string;
+  groupId: string;
+  hostMessageId: string;
+  seq: number;
+  role: "user" | "assistant" | "system";
+  author: MessageAuthor;
+  text: string;
+  blocks: {
+    id: string;
+    kind: "text" | "file" | "tool";
+    text?: string;
+    fileId?: string;
+    name?: string;
+    mediaType?: string;
+    size?: number;
+    title?: string;
+  }[];
+  createdAt: number;
+  updatedAt?: number;
+  final?: boolean;
+  clientMsgId?: string;
+  pending?: boolean;
+  /** Local-only hint from the host about this message (e.g. an unmatched @ target). */
+  notice?: string;
+};

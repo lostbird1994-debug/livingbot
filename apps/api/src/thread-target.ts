@@ -8,6 +8,7 @@ import { runContinueJob } from "@livingbot/adapter-kit";
 import { cancelComputerRunWork, screenLeaseIdForRun, toComputerRef } from "@livingbot/adapters";
 import type {
   Actor,
+  AgentSkill,
   GroupMember,
   MessageBlock,
   ReplyPreview,
@@ -22,6 +23,7 @@ import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
+  expandSkillReferencesInPrompt,
   isConversationalRun,
   messageBypassesTakeoverWait,
   projectMessages,
@@ -61,6 +63,7 @@ import {
   rewindArtifactsForRuns,
 } from "./artifacts.js";
 import { resolveBusyBotName, toComputerStatus } from "./computer-status.js";
+import { createRoutineTestRun, routineTestRunNonce } from "./routines.js";
 import { withSerializableRetry } from "./serializable-retry.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
@@ -1414,12 +1417,15 @@ export async function sendThreadMessage(
  * Runs the newest turn again: the bot messages it produced are removed and the question that
  * opened it runs once more with the model and connections the first attempt used. Any turn but
  * the latest, and any turn still working, is refused so nothing a reader already sees shifts.
+ * A routine's reply answers its schedule instead of a question, so running it again starts that
+ * routine once more, exactly like a test run, and keeps the earlier reply in place.
  */
 export async function retryThreadTurn(
   deps: {
     prisma: PrismaClient;
     events: ThreadEvents;
     jobs: JobPublisher;
+    agentSkills: { listWithContent(actor: Actor): Promise<AgentSkill[]> };
   },
   actor: Actor,
   target: Extract<ThreadTarget, { kind: "bot" }>,
@@ -1433,16 +1439,44 @@ export async function retryThreadTurn(
         select: { id: true, seq: true, role: true, blocks: true, runId: true },
       });
       if (!source) throw new ORPCError("NOT_FOUND", { message: "找不到这条消息" });
-      // A reply carries the run that produced it. A routine answers its schedule rather
-      // than a question, so nothing here can run it again.
+      // A reply carries the run that produced it. A routine's reply answers its schedule,
+      // so running it again means running that routine once more.
       const sourceRun = source.runId
         ? await tx.run.findFirst({
             where: { id: source.runId },
-            select: { trigger: true },
+            select: { trigger: true, routineId: true },
           })
         : null;
-      if (sourceRun?.trigger === "routine")
-        throw new ORPCError("BAD_REQUEST", { message: "定时任务的回复不在这里重跑" });
+      if (sourceRun?.trigger === "routine") {
+        const routine = sourceRun.routineId
+          ? await tx.routine.findFirst({
+              where: {
+                id: sourceRun.routineId,
+                spaceId: actor.spaceId,
+                userId: actor.userId,
+                botId: target.botId,
+              },
+            })
+          : null;
+        if (!routine) throw new ORPCError("NOT_FOUND", { message: "找不到这个定时任务" });
+        const active = await tx.run.findFirst({
+          where: { threadId: target.threadId, status: { in: [...ACTIVE_RUN_STATUSES] } },
+          select: { id: true },
+        });
+        if (active) throw new ORPCError("CONFLICT", { message: "本轮还在生成，请先停止再重试" });
+        const prompt = expandSkillReferencesInPrompt(
+          routine.prompt,
+          await deps.agentSkills.listWithContent(actor),
+        );
+        const run = await createRoutineTestRun(
+          tx,
+          actor,
+          { routine, botId: target.botId, threadId: target.threadId },
+          prompt,
+          routineTestRunNonce(actor, `retry:${source.id}:${crypto.randomUUID()}`),
+        );
+        return { run, messageId: source.id, seq: source.seq, eventSeq: null };
+      }
       // The button sits on a reply, but a turn is defined by the question that opened it.
       const question =
         source.role === "user"
@@ -1558,10 +1592,12 @@ export async function retryThreadTurn(
       };
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );
-  await deps.events.notify(target.threadId, committed.eventSeq).catch((error) => {
-    // Subscribers catch up from the durable event cursor after a missed realtime wake.
-    getLogger().error("thread retry realtime notification", error);
-  });
+  if (committed.eventSeq !== null) {
+    await deps.events.notify(target.threadId, committed.eventSeq).catch((error) => {
+      // Subscribers catch up from the durable event cursor after a missed realtime wake.
+      getLogger().error("thread retry realtime notification", error);
+    });
+  }
   await enqueueRunsNeedingContinue(deps.jobs, [committed.run]);
   return { runId: committed.run.id, messageId: committed.messageId, seq: committed.seq };
 }

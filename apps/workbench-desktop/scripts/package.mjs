@@ -92,7 +92,14 @@ for (const name of ["kernel-runtime", "workbench"]) {
 }
 // Native model settings reuse the same defaults and header validation as web.
 await mkdir(join(runtime, "packages/contracts/src"), { recursive: true });
-for (const name of ["model-defaults.ts", "model-headers.ts", "shared-rules.ts", "widget-code.ts"]) {
+for (const name of [
+  "events.ts",
+  "memory-skill-guidance.ts",
+  "model-defaults.ts",
+  "model-headers.ts",
+  "shared-rules.ts",
+  "widget-code.ts",
+]) {
   await cp(
     join(root, "packages/contracts/src", name),
     join(runtime, "packages/contracts/src", name),
@@ -100,16 +107,12 @@ for (const name of ["model-defaults.ts", "model-headers.ts", "shared-rules.ts", 
 }
 // Voice connection secret helpers are shared by the local voice RPC and the bundled adapters.
 await mkdir(join(runtime, "packages/adapters/src"), { recursive: true });
-await cp(
-  join(root, "packages/adapters/src/voice-secret.ts"),
-  join(runtime, "packages/adapters/src/voice-secret.ts"),
-);
-// Voice connection secret helpers are shared by the local voice RPC and the bundled adapters.
-await mkdir(join(runtime, "packages/adapters/src"), { recursive: true });
-await cp(
-  join(root, "packages/adapters/src/voice-secret.ts"),
-  join(runtime, "packages/adapters/src/voice-secret.ts"),
-);
+for (const name of ["dashscope-voice.ts", "voice-secret.ts"]) {
+  await cp(
+    join(root, "packages/adapters/src", name),
+    join(runtime, "packages/adapters/src", name),
+  );
+}
 // Written the same way in both products; each of these files import nothing of their own.
 await mkdir(join(runtime, "packages/core/src"), { recursive: true });
 for (const name of ["turn-title.ts", "local-file-reference.ts"]) {

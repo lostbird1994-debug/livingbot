@@ -238,14 +238,11 @@ export const Transcript = memo(function Transcript({
     return map;
   }, [messages]);
   // Only the newest reply can be run again; an older one is history behind a newer question.
-  // A routine's reply answers its schedule, so it never offers the turn's retry.
+  // A routine's reply runs its schedule once more rather than answering a question again.
   const retryableMessageId = useMemo(() => {
     const lastReply = [...messages]
       .reverse()
-      .find(
-        (message) =>
-          message.role === "bot" && !message.id.startsWith("progress:") && !message.routine,
-      );
+      .find((message) => message.role === "bot" && !message.id.startsWith("progress:"));
     if (!lastReply) return undefined;
     const answeredLater = messages.some(
       (message) => message.role === "user" && message.seq > lastReply.seq,
@@ -1070,9 +1067,22 @@ export const Transcript = memo(function Transcript({
               {message.id === unreadDividerId ? (
                 <UnreadDivider afterSeparator={separatorIds.has(message.id)} />
               ) : null}
-              {/* The mounted window is what bounds this list's cost. Skipping layout for off-screen
+              {message.role === "system" ? (
+                <div
+                  data-message-id={message.id}
+                  data-turn-of={turnOf.get(message.id)}
+                  className="flex justify-center px-4 py-2 text-xs text-muted-foreground"
+                >
+                  <span className="max-w-[80%] text-center">
+                    {message.blocks
+                      .flatMap((block) => (block.kind === "text" ? [block.text] : []))
+                      .join("\n")}
+                  </span>
+                </div>
+              ) : (
+              /* The mounted window is what bounds this list's cost. Skipping layout for off-screen
                   rows would need a reserved height per row, and wherever the estimate disagreed with
-                  the real one the scroll position jumped when the row was measured. */}
+                  the real one the scroll position jumped when the row was measured. */
               <div
                 data-message-id={message.id}
                 data-turn-anchor={message.role === "user" && !peerReceipt ? message.id : undefined}
@@ -1083,6 +1093,11 @@ export const Transcript = memo(function Transcript({
                     : `group/message relative hover:z-[1] ${message.role === "user" && index > 0 ? "mt-6 md:mt-8" : ""}`
                 }
               >
+                {message.role === "user" && message.senderName ? (
+                  <div className="mb-1 flex justify-end px-1 text-xs text-muted-foreground">
+                    {message.senderName}
+                  </div>
+                ) : null}
                 <div
                   className={
                     peerReceipt
@@ -1152,6 +1167,7 @@ export const Transcript = memo(function Transcript({
                   </div>
                 </div>
               </div>
+              )}
             </Fragment>
           );
         })}

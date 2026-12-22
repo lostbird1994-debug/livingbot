@@ -12,6 +12,7 @@ import {
   parametersFor,
   prepareFleetArguments,
 } from "./pi-runtime-tool-parameters.js";
+import { toAgentTools } from "./pi-runtime-tools.js";
 
 describe("jsonSchemaParameters", () => {
   it("keeps the history query either/or guidance on the provider wire without a root union", () => {
@@ -450,6 +451,48 @@ describe("update_bot parameters", () => {
       color: "#8B5CF6",
       artifact_id: "art-1",
       use_attached_image: true,
+    });
+  });
+});
+
+describe("remember parameters", () => {
+  it("preserves the optional exact-replacement passage and revision", () => {
+    const tool = builtinAgentTools.find((entry) => entry.name === "remember");
+    expect(tool).toBeTruthy();
+    const schema = JSON.parse(JSON.stringify(parametersFor(tool!))) as Record<string, unknown>;
+    expect(
+      parseConnectorToolArgs(schema, {
+        content: "New rule",
+        path: "MEMORY.md",
+        replaces: "Old rule",
+        expected_revision: 4,
+      }),
+    ).toEqual({
+      content: "New rule",
+      path: "MEMORY.md",
+      replaces: "Old rule",
+      expected_revision: 4,
+    });
+    expect(() =>
+      parseConnectorToolArgs(schema, {
+        content: "New rule",
+        replaces: "Old rule",
+        expected_revision: -1,
+      }),
+    ).toThrow();
+    const agentTool = toAgentTools([tool!], {} as never)[0]!;
+    expect(
+      agentTool.prepareArguments?.({
+        content: "New rule",
+        path: "MEMORY.md",
+        replaces: "Old rule",
+        expected_revision: 4,
+      }),
+    ).toEqual({
+      content: "New rule",
+      path: "MEMORY.md",
+      replaces: "Old rule",
+      expected_revision: 4,
     });
   });
 });

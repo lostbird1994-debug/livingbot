@@ -2,8 +2,8 @@ import { routineJobKey, routineWakeupJob, runContinueJob } from "@livingbot/adap
 import { parseRoutineWatch, stableStringify, validateRoutineWatch } from "@livingbot/adapters";
 import { canonicalPiProviderId } from "@livingbot/contracts";
 import {
+  builtinRoutineEditablePatch,
   builtinRoutineKind,
-  builtinRoutineToggleOnly,
   expandSkillReferencesInPrompt,
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
@@ -97,9 +97,9 @@ export function routinesRoutes(ctx: RouterContext) {
           },
         });
         if (!existing) throw new ORPCError("NOT_FOUND");
-        if (builtinRoutineKind(existing) && !builtinRoutineToggleOnly(input))
+        if (builtinRoutineKind(existing) && !builtinRoutineEditablePatch(existing, input))
           throw new ORPCError("BAD_REQUEST", {
-            message: "Built-in routines can only be enabled or disabled.",
+            message: "Built-in routines can only be enabled, disabled, or rescheduled.",
           });
         const bot = await repos.getBot(context.actor, existing.botId);
         const active = input.active ?? existing.active;

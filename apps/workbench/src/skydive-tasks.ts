@@ -8,7 +8,7 @@
  * only watches that file and writes product messages. It never submits work to
  * the Bot, so the main conversation is not run again.
  */
-import { readFile, stat } from "node:fs/promises";
+import { readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
 import type { Block, Bot, Conversation, Message } from "../../../packages/workbench/src/contracts.ts";
@@ -31,6 +31,8 @@ type DeepRecord = {
   short_id?: string;
   prompt?: string;
   title?: string;
+  /** The LivingBot task the brain submitted; the card can stop it without the brain. */
+  lb_task_id?: string | null;
   bot?: { id?: string; name?: string } | null;
   state?: string;
   steps?: string[];
@@ -38,6 +40,7 @@ type DeepRecord = {
   result_text?: string;
   artifacts?: DeepArtifact[];
   question?: DeepQuestion | null;
+  pending?: unknown;
   error?: string | null;
   created_at?: number;
   updated_at?: number;
@@ -328,7 +331,9 @@ export function createSkydiveTaskBridge(options: SkydiveTaskBridgeOptions) {
     }
   }
 
-  async function control(payload: Record<string, unknown>): Promise<{ ok: boolean; message?: string }> {
+  async function control(
+    payload: Record<string, unknown>,
+  ): Promise<{ ok: boolean; message?: string; unreachable?: boolean }> {
     try {
       const response = await fetch(`${brainOrigin}/api/skydive/deep/control`, {
         method: "POST",
@@ -346,13 +351,69 @@ export function createSkydiveTaskBridge(options: SkydiveTaskBridgeOptions) {
         ...(body.message ? { message: body.message } : {}),
       };
     } catch {
+      return { ok: false, unreachable: true, message: "暂时连不上 MiniSkydive，稍后再试一次" };
+    }
+  }
+
+  /**
+   * The brain owns the task file, but the work itself is a LivingBot task. When
+   * MiniSkydive is closed, stopping from the card still has to work: cancel
+   * that LivingBot task and record the outcome in the task file so the card
+   * (and the brain, once it returns) both see it as cancelled.
+   */
+  async function cancelWithoutBrain(taskId: string): Promise<{ ok: boolean; message?: string }> {
+    let file: DeepTaskFile & Record<string, unknown>;
+    try {
+      file = JSON.parse(await readFile(tasksFile, "utf8")) as DeepTaskFile & Record<string, unknown>;
+    } catch {
       return { ok: false, message: "暂时连不上 MiniSkydive，稍后再试一次" };
     }
+    const record = (file.tasks ?? []).find((item) => clean(item?.local_id) === taskId);
+    if (!record) return { ok: false, message: "没有找到要停止的任务" };
+    if (record.finished) {
+      lastMtime = 0;
+      await sync().catch(() => undefined);
+      return { ok: true };
+    }
+    const livingTaskId = clean(record.lb_task_id);
+    if (livingTaskId) {
+      try {
+        await service.cancel(livingTaskId);
+      } catch (error) {
+        return {
+          ok: false,
+          message: `停止 LivingBot 任务失败：${error instanceof Error ? error.message : String(error)}`,
+        };
+      }
+    }
+    record.state = "cancelled";
+    record.finished = true;
+    record.error = "用户取消";
+    record.question = null;
+    record.pending = null;
+    record.updated_at = Date.now();
+    const temporary = `${tasksFile}.cancel-${process.pid}`;
+    try {
+      await writeFile(temporary, JSON.stringify(file), "utf8");
+      await rename(temporary, tasksFile);
+    } catch (error) {
+      return {
+        ok: false,
+        message: `写入任务状态失败：${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+    lastMtime = 0;
+    await sync().catch(() => undefined);
+    return { ok: true };
   }
 
   return {
     async cancelTask(taskId: string): Promise<{ ok: boolean; message?: string }> {
-      return control({ action: "cancel", task_id: taskId });
+      const result = await control({ action: "cancel", task_id: taskId });
+      if (result.ok || !result.unreachable) {
+        return result.ok ? { ok: true } : { ok: false, ...(result.message ? { message: result.message } : {}) };
+      }
+      return cancelWithoutBrain(taskId);
     },
     async updateTask(taskId: string, instruction: string): Promise<{ ok: boolean; message?: string }> {
       return control({ action: "update", task_id: taskId, text: instruction });

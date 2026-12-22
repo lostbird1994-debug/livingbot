@@ -120,3 +120,25 @@ it("gives the pressed state back when the verdict never reaches the server", asy
   expect(helpful().getAttribute("aria-pressed")).toBe("false");
   expect(helpful().querySelector("svg")?.getAttribute("fill")).toBe("none");
 });
+
+it("reopens the down-vote panel with the reasons and note already saved", async () => {
+  await mount(async () => true, {
+    ...reply,
+    feedback: "down",
+    feedbackReasons: ["too_slow"],
+    feedbackNote: "等了很久才出结果",
+  });
+  const down = container.querySelector('button[aria-label="Not helpful"]');
+  if (!down) throw new Error("missing Not helpful");
+
+  await act(async () => {
+    down.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+
+  const note = document.body.querySelector("textarea");
+  expect(note?.value).toBe("等了很久才出结果");
+  const tooSlow = [...document.body.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent?.trim() === "Too slow",
+  );
+  expect(tooSlow?.getAttribute("aria-pressed")).toBe("true");
+});

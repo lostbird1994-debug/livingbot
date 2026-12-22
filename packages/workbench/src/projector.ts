@@ -1,5 +1,5 @@
 import type { KernelFrame, RuntimeObservation } from "../../kernel-runtime/src/contracts.ts";
-import type { Block, Message, Run, SubmissionRecord, Task, TaskStatus } from "./contracts.ts";
+import type { Block, Conversation, Message, Run, SubmissionRecord, Task, TaskStatus } from "./contracts.ts";
 import type { WorkbenchStore } from "./store.ts";
 import { recordNativeDelegation } from "./delegations.ts";
 import { recordNativeProcess } from "./processes.ts";
@@ -296,7 +296,12 @@ export class EngineProjector {
       }
       this.store.put("runs", current);
       if (changed) this.store.put("messages", { ...message, updatedAt: now });
-      if (visibleTerminal && !unconfirmedResult && ["completed", "failed"].includes(current.state)) {
+      if (
+        visibleTerminal &&
+        !unconfirmedResult &&
+        ["completed", "failed"].includes(current.state) &&
+        !this.store.get<Conversation>("conversations", task.conversationId)?.sharedGroupId
+      ) {
         this.store.notifyResult(task.id, run.id, task.reportConversationId === task.conversationId ? message.id : `report:${task.id}`);
       }
     });

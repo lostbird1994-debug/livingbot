@@ -69,3 +69,37 @@ it("sends card actions through the authenticated local fetch", async () => {
     expect.objectContaining({ method: "POST" }),
   );
 });
+
+it("shows the refusal reason a failed action returns instead of its status code", async () => {
+  localVoiceFetch.mockResolvedValueOnce(
+    new Response(
+      JSON.stringify({ ok: false, message: "暂时连不上 MiniSkydive，稍后再试一次" }),
+      { status: 409 },
+    ),
+  );
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <VoiceTaskCard
+        botId="bot-1"
+        block={{
+          kind: "voice_task",
+          taskId: "task_39",
+          title: "查询报销单",
+          status: "running",
+          durationSeconds: 12,
+        }}
+      />,
+    );
+  });
+  const stop = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Stop"),
+  );
+  await act(async () => {
+    stop!.click();
+  });
+  expect(container.textContent).toContain("暂时连不上 MiniSkydive");
+  expect(container.textContent).not.toContain("409");
+});

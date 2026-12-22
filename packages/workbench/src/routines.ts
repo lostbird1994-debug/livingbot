@@ -18,12 +18,40 @@ import {
   DAILY_REVIEW_PROMPT,
   dailyReviewRoutineId,
 } from "./daily-review.ts";
+import {
+  MEMORY_ORGANIZATION_CRON,
+  MEMORY_ORGANIZATION_KIND,
+  MEMORY_ORGANIZATION_NAME,
+  MEMORY_ORGANIZATION_PROMPT,
+  memoryOrganizationRoutineId,
+  WORKSPACE_ORGANIZATION_CRON,
+  WORKSPACE_ORGANIZATION_KIND,
+  WORKSPACE_ORGANIZATION_NAME,
+  WORKSPACE_ORGANIZATION_PROMPT,
+  workspaceOrganizationRoutineId,
+} from "./daily-maintenance.ts";
 import type { WorkbenchStore } from "./store.ts";
+
+type BuiltinKind =
+  | typeof DAILY_REVIEW_KIND
+  | typeof BOT_HEALTH_KIND
+  | typeof MEMORY_ORGANIZATION_KIND
+  | typeof WORKSPACE_ORGANIZATION_KIND;
+
+type ScheduledBuiltin = {
+  id: string;
+  kind: BuiltinKind;
+  name: string;
+  cron: string;
+  prompt: string;
+  /** The first line of the canonical brief, used to adopt an older manual schedule. */
+  promptStart: string;
+};
 
 export type RoutineInput = {
   id: string; botId: string; conversationId: string; name: string; message: string; schedule: RoutineSchedule;
   /** System-defined work the product maintains; the user only controls its settings. */
-  builtinKind?: typeof DAILY_REVIEW_KIND | typeof BOT_HEALTH_KIND;
+  builtinKind?: BuiltinKind;
 };
 export type Routine = RoutineInput & {
   state: "pending" | "ready" | "unavailable" | "removed";
@@ -362,50 +390,49 @@ export class Routines {
     });
   }
   /**
-   * System-defined self check. Created once for every Bot; the user controls only
-   * whether it runs and when, through the same routine settings as any schedule.
+   * System-defined work created once for every Bot. The user controls only whether it
+   * runs and when, through the same routine settings as any schedule.
    */
-  async ensureBotHealth(botId: string): Promise<void> {
+  private async ensureScheduledBuiltin(botId: string, spec: ScheduledBuiltin): Promise<void> {
     const bot = this.store.get<Bot>("bots", botId);
     if (!bot || bot.removedAt || bot.archivedAt) return;
-    const id = `${BOT_HEALTH_KIND}:${botId}`;
     const rows = this.list();
     const existing =
-      this.store.get<Routine>("routines", id) ??
-      rows.find((row) => row.botId === botId && row.builtinKind === BOT_HEALTH_KIND) ??
+      this.store.get<Routine>("routines", spec.id) ??
+      rows.find((row) => row.botId === botId && row.builtinKind === spec.kind) ??
       rows.find(
         (row) =>
           row.botId === botId &&
           row.state !== "removed" &&
-          row.name === BOT_HEALTH_NAME &&
-          row.message.startsWith("Bot 体检与维护"),
+          row.name === spec.name &&
+          row.message.startsWith(spec.promptStart),
       );
     if (existing) {
       // A removed row means the user took it out of the schedule on purpose.
       if (existing.state === "removed") return;
       let row =
-        existing.builtinKind === BOT_HEALTH_KIND
+        existing.builtinKind === spec.kind
           ? existing
           : this.store.put<Routine>("routines", {
               ...existing,
-              builtinKind: BOT_HEALTH_KIND,
+              builtinKind: spec.kind,
               updatedAt: Date.now(),
             });
       if (!row.nativeId) {
-        if (row.message !== BOT_HEALTH_PROMPT)
+        if (row.message !== spec.prompt)
           row = this.store.put<Routine>("routines", {
             ...row,
-            message: BOT_HEALTH_PROMPT,
+            message: spec.prompt,
             updatedAt: Date.now(),
           });
         await this.install(row);
         return;
       }
-      if (row.message !== BOT_HEALTH_PROMPT && row.revision) {
+      if (row.message !== spec.prompt && row.revision) {
         try {
           await this.update(row.id, row.revision, {
             name: row.name,
-            message: BOT_HEALTH_PROMPT,
+            message: spec.prompt,
             schedule: row.schedule,
           });
         } catch (error) {
@@ -422,13 +449,46 @@ export class Routines {
     }
     const conversation = this.store.privateConversation(botId);
     await this.create({
-      id,
+      id: spec.id,
       botId,
       conversationId: conversation.id,
+      name: spec.name,
+      message: spec.prompt,
+      schedule: { kind: "cron", expr: spec.cron, tz: localTimezone() },
+      builtinKind: spec.kind,
+    });
+  }
+  /** System-defined self check. */
+  async ensureBotHealth(botId: string): Promise<void> {
+    return this.ensureScheduledBuiltin(botId, {
+      id: `${BOT_HEALTH_KIND}:${botId}`,
+      kind: BOT_HEALTH_KIND,
       name: BOT_HEALTH_NAME,
-      message: BOT_HEALTH_PROMPT,
-      schedule: { kind: "cron", expr: BOT_HEALTH_CRON, tz: localTimezone() },
-      builtinKind: BOT_HEALTH_KIND,
+      cron: BOT_HEALTH_CRON,
+      prompt: BOT_HEALTH_PROMPT,
+      promptStart: "Bot 体检与维护",
+    });
+  }
+  /** Daily memory tidy: merges duplicates and compresses the Bot's own notes. */
+  async ensureMemoryOrganization(botId: string): Promise<void> {
+    return this.ensureScheduledBuiltin(botId, {
+      id: memoryOrganizationRoutineId(botId),
+      kind: MEMORY_ORGANIZATION_KIND,
+      name: MEMORY_ORGANIZATION_NAME,
+      cron: MEMORY_ORGANIZATION_CRON,
+      prompt: MEMORY_ORGANIZATION_PROMPT,
+      promptStart: "记忆整理",
+    });
+  }
+  /** Daily workspace tidy: moves duplicate documents and stale scripts to the Trash. */
+  async ensureWorkspaceOrganization(botId: string): Promise<void> {
+    return this.ensureScheduledBuiltin(botId, {
+      id: workspaceOrganizationRoutineId(botId),
+      kind: WORKSPACE_ORGANIZATION_KIND,
+      name: WORKSPACE_ORGANIZATION_NAME,
+      cron: WORKSPACE_ORGANIZATION_CRON,
+      prompt: WORKSPACE_ORGANIZATION_PROMPT,
+      promptStart: "工作区整理",
     });
   }
   async ensureBuiltinRoutines(): Promise<void> {
@@ -444,6 +504,8 @@ export class Routines {
         try {
           await this.ensureDailyReview(botId);
           await this.ensureBotHealth(botId);
+          await this.ensureMemoryOrganization(botId);
+          await this.ensureWorkspaceOrganization(botId);
         } catch {
           // One Bot's kernel job must not block the rest; its routine row keeps the error.
           failed.push(botId);
@@ -505,12 +567,17 @@ export class Routines {
             continue;
           }
           const now = Date.now();
-          const builtinId = dailyReviewRoutineId(bot.id);
-          const builtin = native.declarationKey === this.declarationKey(builtinId);
+          const builtins: { id: string; kind: BuiltinKind }[] = [
+            { id: dailyReviewRoutineId(bot.id), kind: DAILY_REVIEW_KIND },
+            { id: `${BOT_HEALTH_KIND}:${bot.id}`, kind: BOT_HEALTH_KIND },
+            { id: memoryOrganizationRoutineId(bot.id), kind: MEMORY_ORGANIZATION_KIND },
+            { id: workspaceOrganizationRoutineId(bot.id), kind: WORKSPACE_ORGANIZATION_KIND },
+          ];
+          const builtin = builtins.find((item) => native.declarationKey === this.declarationKey(item.id));
           this.accept({
-            id: builtin ? builtinId : `native:${native.id}`, botId: bot.id, conversationId: conversation.id,
+            id: builtin ? builtin.id : `native:${native.id}`, botId: bot.id, conversationId: conversation.id,
             name: native.name, message: native.message, schedule: native.schedule,
-            ...(builtin ? { builtinKind: DAILY_REVIEW_KIND } : {}),
+            ...(builtin ? { builtinKind: builtin.kind } : {}),
             nativeId: native.id, nativeOrigin: true,
             state: "ready", enabled: native.enabled, createdAt: now, updatedAt: now,
           }, native);

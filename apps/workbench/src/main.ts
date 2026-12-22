@@ -3,6 +3,7 @@ import { access, lstat, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { hostname as osHostname } from "node:os";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
@@ -21,7 +22,7 @@ import { OpenClawMemory } from "../../../packages/kernel-runtime/src/memory.ts";
 import { OpenClawMemoryForgetPreview } from "../../../packages/kernel-runtime/src/memory-forget.ts";
 import { OpenClawAgents } from "../../../packages/kernel-runtime/src/agents.ts";
 import { GitHubPackages, Marketplace } from "../../../packages/workbench/src/marketplace.ts";
-import type { Bot } from "../../../packages/workbench/src/contracts.ts";
+import type { Bot, SharedGroup } from "../../../packages/workbench/src/contracts.ts";
 import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { WorkbenchService } from "../../../packages/workbench/src/service.ts";
 import { ServiceAuthorizations } from "../../../packages/workbench/src/service-authorizations.ts";
@@ -36,6 +37,17 @@ import type { VoiceTaskBridge } from "./http.ts";
 import { previewOpenClawFixedContext } from "../../../packages/kernel-runtime/src/context-preview.ts";
 import { SUPER_ADMIN_AGENT_ID } from "../../../packages/workbench/src/system-policy.ts";
 import { SystemSettings } from "./system-settings.ts";
+import {
+  DEFAULT_REMOTE_PORT,
+  guestAgentEntry,
+  loadDeviceIdentity,
+  RemoteGroups,
+  sharedGroupGuestSpecs,
+} from "./remote-groups.ts";
+import type { GuestAgentSpec } from "./remote-groups.ts";
+import { probeTailscale, readRemoteConfig, startRemoteServer } from "./remote-server.ts";
+import type { RemoteServerHandle, RemoteStatus } from "./remote-server.ts";
+import { RemoteClient } from "./remote-client.ts";
 
 export async function freeLoopbackPort(): Promise<number> {
   const reservation = createServer();
@@ -116,6 +128,8 @@ export async function launchWorkbench(options: {
   qwenAudio?: { runtimeRoot?: string; realtimeApiKey?: string; realtimeModel?: string; realtimeVoice?: string };
   // Tests and operators can keep the product text-only even when assets exist.
   localEmbeddings?: boolean;
+  /** Start the Tailscale-bound remote listener and member sync loop (default true). */
+  remote?: boolean;
 }) {
   if (!isAbsolute(options.nodeExecutable) || !isAbsolute(options.kernelEntry)) {
     throw new Error("Node and kernel entry paths must be absolute");
@@ -137,6 +151,7 @@ export async function launchWorkbench(options: {
   try { existingConfig = await existingJson(paths.config); } catch (error) { store.close(); throw error; }
   if (!store.snapshot().bots.length) store.createBot({ name: "Living", agentId: "living" });
   const workspaces = new Workspaces(paths.workspaces);
+  const identity = loadDeviceIdentity(paths.root);
   const agents = await Promise.all(store.snapshot().bots.map(async (bot) => ({
     id: bot.agentId, workspace: await workspaces.initialize(bot.agentId), rememberAcrossConversations: true,
   })));
@@ -146,8 +161,30 @@ export async function launchWorkbench(options: {
       workspace: await workspaces.initialize(SUPER_ADMIN_AGENT_ID),
       rememberAcrossConversations: true,
     };
+    // Shared-group guest agents are born on first config too, so a newly shared
+    // group never needs a restart to get its isolated agent.
+    const guests = store
+      .list<SharedGroup>("sharedGroups", -1)
+      .filter((group) => !group.disbandedAt)
+      .flatMap((group) => sharedGroupGuestSpecs(paths.root, group))
+      .map((spec) => {
+        const entry = guestAgentEntry(spec);
+        return {
+          id: spec.agentId,
+          workspace: spec.workspace,
+          rememberAcrossConversations: false,
+          tools: entry.tools as Record<string, unknown>,
+          skills: [],
+        };
+      });
     // The native config chooses its first entry as ambient owner on first launch.
-    agents.splice(0, agents.length, administrator, ...agents.filter(agent => agent.id !== administrator.id));
+    agents.splice(
+      0,
+      agents.length,
+      administrator,
+      ...agents.filter(agent => agent.id !== administrator.id),
+      ...guests,
+    );
   }
   const gateway = existingConfig?.gateway as { port?: number; auth?: { token?: string } } | undefined;
   const port = gateway?.port ?? await freeLoopbackPort();
@@ -189,6 +226,33 @@ export async function launchWorkbench(options: {
   });
   const service = new WorkbenchService(store, kernel, new OpenClawCapabilities(kernel), new Files(store, workspaces), memory, new OpenClawRoutines(kernel));
   const nativeToolToken = randomBytes(32).toString("base64url");
+  const agentRegistration = new OpenClawAgents(kernel);
+  const log = (line: string) => console.error(line);
+  // Remote collaboration: shared groups keep their guest agents, read-only files
+  // and outbox under this data root; the owner's own Bot workspaces stay untouched.
+  const remoteGroups = new RemoteGroups({
+    store, service, root: paths.root, identity,
+    ensureGuestAgents: async (specs: GuestAgentSpec[]) => {
+      for (const spec of specs) {
+        const entry = guestAgentEntry(spec);
+        await agentRegistration.ensure({
+          agentId: spec.agentId,
+          workspace: spec.workspace,
+          tools: entry.tools as Record<string, unknown>,
+          skills: [],
+          rememberAcrossConversations: false,
+        });
+      }
+    },
+    resetSessions: async (sessionKeys: string[]) => {
+      for (const key of sessionKeys) {
+        await kernel
+          .request("sessions.delete", { key, deleteTranscript: true, emitLifecycleHooks: false }, 10_000)
+          .catch(() => undefined);
+      }
+    },
+    log,
+  });
   const authorizations = new ServiceAuthorizations(store, new OpenClawMcpAuthorizations({
     commands: new OpenClawAuthorizationCommands({
       nodeExecutable: options.nodeExecutable, entry: options.kernelEntry, paths,
@@ -196,7 +260,7 @@ export async function launchWorkbench(options: {
     pauseKernel: (operation) => kernel.offlineMaintenance(operation),
   }));
   const marketplace = new Marketplace(store, new GitHubPackages(), {
-    workspaces, registration: new OpenClawAgents(kernel), capabilities: new OpenClawCapabilities(kernel),
+    workspaces, registration: agentRegistration, capabilities: new OpenClawCapabilities(kernel),
     withChanges: (botId, action) => service.abilities!.withChanges(botId, action),
   });
   // Real-time voice calls: a local qwen-audio-agent Gateway calls as the Bot
@@ -333,6 +397,96 @@ export async function launchWorkbench(options: {
         },
       }
     : skydiveTasks;
+  const remoteClient = new RemoteClient({ store, root: paths.root, identity, log });
+  const remoteConfig = readRemoteConfig(paths.root);
+  const remoteStatus: RemoteStatus = {
+    enabled: false,
+    port: remoteConfig.port ?? DEFAULT_REMOTE_PORT,
+    tailscaleState: "checking",
+    hostname: osHostname(),
+    deviceId: identity.deviceId,
+    devicePubKey: identity.publicKey,
+    ...(remoteConfig.disabled ? { error: "远程协作已在 remote-config.json 中关闭" } : {}),
+  };
+  let remoteServer: RemoteServerHandle | undefined;
+  let remoteStarted = false;
+  let remoteClosed = false;
+  let remoteRetry: NodeJS.Timeout | undefined;
+  let remoteStarting = false;
+  // 3s → 6s → 12s → 30s cap; a successful start stops retrying and resets the backoff.
+  const REMOTE_RETRY_DELAYS = [3000, 6000, 12_000, 30_000];
+  let remoteRetryAttempt = 0;
+  const scheduleRemoteRetry = () => {
+    if (remoteClosed || remoteRetry || options.remote === false || remoteConfig.disabled) return;
+    const delay = REMOTE_RETRY_DELAYS[Math.min(remoteRetryAttempt, REMOTE_RETRY_DELAYS.length - 1)]!;
+    remoteRetryAttempt += 1;
+    remoteRetry = setTimeout(() => {
+      remoteRetry = undefined;
+      void startRemote();
+    }, delay);
+    remoteRetry.unref?.();
+  };
+  const startRemote = async (): Promise<void> => {
+    if (
+      options.remote === false ||
+      remoteConfig.disabled ||
+      remoteClosed ||
+      remoteServer ||
+      remoteStarting
+    )
+      return;
+    remoteStarting = true;
+    try {
+      if (!remoteStatus.error) remoteStatus.error = "正在检测 Tailscale 连接…";
+      let address = remoteConfig.address;
+      if (!address) {
+        const probe = await probeTailscale().catch(() => undefined);
+        const state = probe?.state ?? "not-connected";
+        remoteStatus.tailscaleState = state;
+        if (state === "not-installed") {
+          remoteStatus.error = "还没安装 Tailscale";
+          log("tailscale not installed; waiting for install");
+          return;
+        }
+        if (state === "not-connected") {
+          remoteStatus.error = "Tailscale 已安装，但还没连接";
+          log("tailscale installed but not connected; waiting for connection");
+          return;
+        }
+        address = probe?.address;
+      }
+      if (!address) {
+        remoteStatus.tailscaleState = "not-connected";
+        remoteStatus.error = "Tailscale 已安装，但还没连接";
+        return;
+      }
+      try {
+        const handle = await startRemoteServer({
+          remoteGroups, address, port: remoteConfig.port ?? DEFAULT_REMOTE_PORT, log,
+        });
+        if (remoteClosed) {
+          await handle.close().catch(() => undefined);
+          return;
+        }
+        remoteServer = handle;
+        remoteStatus.enabled = true;
+        remoteStatus.tailscaleState = "ready";
+        remoteStatus.address = handle.address;
+        remoteStatus.port = handle.port;
+        remoteStatus.origin = handle.origin;
+        delete remoteStatus.error;
+        remoteRetryAttempt = 0;
+        log(`remote collaboration listening on ${handle.origin}`);
+      } catch (error) {
+        remoteStatus.tailscaleState = "ready";
+        remoteStatus.error = `远程端口启动失败：${error instanceof Error ? error.message : String(error)}`;
+        log(remoteStatus.error);
+      }
+    } finally {
+      remoteStarting = false;
+      if (!remoteServer && !remoteClosed) scheduleRemoteRetry();
+    }
+  };
   const api = createWorkbenchApi({
     service, token: clientToken, nativeToolToken, webRoot: options.webRoot,
     voiceTasks: taskMirror,
@@ -341,8 +495,12 @@ export async function launchWorkbench(options: {
     modelSettings: new OpenClawModelSettings(kernel),
     marketplace,
     qwenAudio,
-    botWorkspaces: workspaces, agentRegistration: new OpenClawAgents(kernel),
+    botWorkspaces: workspaces, agentRegistration,
     kernelConfigPath: paths.config,
+    remoteGroups,
+    remoteClient,
+    remoteStatus: () => remoteStatus,
+    remoteHost: () => osHostname(),
     nativeContextPreview: async (agentId, sessionKey = `agent:${agentId}:explicit:livingbot-context-preview`) => {
       const hookResult = await kernel.request<Record<string, unknown>>(
         "livingbot.context.hooks", { agentId, sessionKey },
@@ -422,12 +580,23 @@ export async function launchWorkbench(options: {
     await service.memories!.reconcileForgetOutcomes();
     await forgetting.assertNoUnfinishedOperations();
     await kernel.start();
-    await new SystemSettings(service, workspaces, new OpenClawAgents(kernel)).ensureSystemAgent();
+    await new SystemSettings(service, workspaces, agentRegistration).ensureSystemAgent();
+    await remoteGroups.ensureAllGuestAgents().catch((error: unknown) => log(`guest agents: ${String(error)}`));
+    if (options.remote !== false) {
+      remoteClient.start();
+      remoteStarted = true;
+      void startRemote();
+    }
     taskMirror.start();
     return {
       paths, store, kernel, service, api, url, authPath, voiceTasks: taskMirror,
+      remoteGroups, remoteClient, remoteStatus,
       async close(): Promise<void> {
+        remoteClosed = true;
+        if (remoteRetry) clearTimeout(remoteRetry);
         taskMirror.stop();
+        if (remoteStarted) remoteClient.stop();
+        if (remoteServer) await remoteServer.close().catch(() => undefined);
         // A pending sign-in holds native state; end it before the kernel stops.
         await authorizations.dispose();
         await api.close();

@@ -447,7 +447,7 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         if (target.kind !== "bot")
           throw new ORPCError("BAD_REQUEST", { message: "Only a bot conversation can retry a turn." });
-        return retryThreadTurn(deps, context.actor, target, input);
+        return retryThreadTurn({ ...deps, agentSkills }, context.actor, target, input);
       }),
       edit: authed.threads.edit.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);

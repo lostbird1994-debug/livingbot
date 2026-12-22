@@ -567,6 +567,10 @@ msgstr "请在设置中添加模型后再使用。"
 msgid "Add a passkey for faster sign-in?"
 msgstr "添加通行密钥以更快登录？"
 
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Add a requirement…"
+msgstr "补充要求…"
+
 #: src/pages/shell/use-routine-editor.ts
 msgid "Add a run time for this one-shot."
 msgstr "为此一次性任务添加运行时间。"
@@ -733,8 +737,13 @@ msgid "All statuses"
 msgstr "全部状态"
 
 #: src/components/ApprovalRulesSettings.tsx
+#: src/components/call/VoiceTaskCard.tsx
 msgid "Allow"
 msgstr "允许"
+
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Allow Accessibility for LivingBot to click and type on this Mac."
+msgstr "允许辅助功能，让 LivingBot 可以替你点击和输入。"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Allow cross-space bot communication"
@@ -751,6 +760,10 @@ msgstr "请在系统设置中允许 LivingBot 使用语音识别和麦克风。"
 #: src/components/AskCard.tsx
 msgid "Allow once"
 msgstr "允许一次"
+
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Allow Screen Recording for LivingBot to take screenshots."
+msgstr "允许录屏，让 LivingBot 可以替你截取屏幕。"
 
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 msgid "Allow writing"
@@ -1094,6 +1107,10 @@ msgstr "{botName} 的背景预览"
 msgid "Base URL"
 msgstr "Base URL"
 
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "Base URL（可选）"
+msgstr ""
+
 #: src/components/VaultSettings.tsx
 msgid "Basic auth"
 msgstr "基本认证"
@@ -1346,6 +1363,7 @@ msgid "cancelled"
 msgstr "已取消"
 
 #: src/components/AskCard.tsx
+#: src/components/call/VoiceTaskCard.tsx
 #: src/pages/ActivityList.tsx
 msgid "Cancelled"
 msgstr "已取消"
@@ -1534,6 +1552,10 @@ msgstr "清空与 {0} 的对话？"
 #: src/pages/BotContextMenu.tsx
 msgid "Clear conversation"
 msgstr "清空对话"
+
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "Clear duplicate documents and old scripts"
+msgstr "清重复文档与旧脚本"
 
 #: src/pages/ActivityList.tsx
 msgid "Clear filter {label}"
@@ -1799,7 +1821,6 @@ msgstr "运行机器人前，请先在设置中连接模型。"
 msgid "Connect API key"
 msgstr "连接 API 密钥"
 
-#: src/components/SidebarFooter.tsx
 #: src/pages/Shell.tsx
 msgid "Connect apps"
 msgstr "连接应用"
@@ -1845,6 +1866,7 @@ msgstr "已连接"
 msgid "Connected {0}."
 msgstr "已连接 {0}。"
 
+#: src/components/call/CallCard.tsx
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
@@ -2237,9 +2259,9 @@ msgstr "无法加载 Bot。请重新加载后再试。"
 msgid "Could not load credentials."
 msgstr "无法加载凭据。"
 
-#: src/pages/DailyReviewSettings.tsx
-msgid "Could not load daily review settings"
-msgstr "无法加载每日复盘设置"
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "Could not load daily maintenance settings"
+msgstr "无法加载每日整理设置"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not load integrations"
@@ -2428,9 +2450,9 @@ msgstr "无法保存"
 msgid "Could not save Auto Review"
 msgstr "无法保存自动审核"
 
-#: src/pages/DailyReviewSettings.tsx
-msgid "Could not save daily review settings"
-msgstr "无法保存每日复盘设置"
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "Could not save daily maintenance settings"
+msgstr "无法保存每日整理设置"
 
 #: src/pages/shell/use-composer-actions.ts
 msgid "Could not save feedback"
@@ -2736,10 +2758,10 @@ msgstr "黛蓝"
 msgid "Daily check, or earlier after 30 messages or a large summary. At least 6 hours between checks."
 msgstr "每天检查；累计 30 条用户消息或摘要过长时提前检查，两次检查至少间隔 6 小时。"
 
-#: src/pages/DailyReviewSettings.tsx
+#: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/settings-nav.ts
-msgid "Daily review"
-msgstr "每日复盘"
+msgid "Daily maintenance"
+msgstr "每日整理"
 
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
@@ -2895,6 +2917,7 @@ msgid "Denied"
 msgstr "已拒绝"
 
 #: src/components/AskCard.tsx
+#: src/components/call/VoiceTaskCard.tsx
 msgid "Deny"
 msgstr "拒绝"
 
@@ -2990,6 +3013,7 @@ msgstr "正在断开…"
 
 #: src/components/AskCard.tsx
 #: src/components/ComputerUpdateProgress.tsx
+#: src/components/DesktopPermissionsBanner.tsx
 #: src/components/PasskeyOffer.tsx
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/pages/shell/message-cards.tsx
@@ -3037,6 +3061,7 @@ msgid "Don’t have an account?"
 msgstr "还没有账户？"
 
 #: src/components/AccountDataSettings.tsx
+#: src/components/call/VoiceTaskCard.tsx
 #: src/components/ToolActivityDisclosure.tsx
 #: src/lib/ticket-status.ts
 #: src/pages/ActivityList.tsx
@@ -3161,11 +3186,7 @@ msgstr "把验证码发到我的邮箱"
 msgid "Email verification required"
 msgstr "需要验证邮箱"
 
-#: src/pages/MemoryOrganizationSettings.tsx
-msgid "Enable automatic organization"
-msgstr "启用自动整理"
-
-#: src/pages/DailyReviewSettings.tsx
+#: src/pages/DailyMaintenanceSettings.tsx
 msgid "Enabled"
 msgstr "已启用"
 
@@ -3257,6 +3278,7 @@ msgid "Every {n} hours at :{minute}"
 msgstr "每{n}小时{minute}分"
 
 #: src/lib/cron.ts
+#: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "Every day"
@@ -3352,6 +3374,7 @@ msgstr "极高"
 msgid "failed"
 msgstr "失败"
 
+#: src/components/call/VoiceTaskCard.tsx
 #: src/components/SubagentCard.tsx
 #: src/pages/ActivityList.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
@@ -3391,6 +3414,10 @@ msgstr "要比较的字段，例如 id, modifiedTime（可选）"
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "File"
+msgstr "文件"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Files"
 msgstr "文件"
 
 #: src/pages/RoutineEditor.tsx
@@ -3775,6 +3802,15 @@ msgstr "收件箱和邮件"
 msgid "Include API keys"
 msgstr "包含 API 密钥"
 
+#. placeholder {0}: present.length
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "Includes {0} items"
+msgstr "包含 {0} 项"
+
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "Includes 1 item"
+msgstr "包含 1 项"
+
 #: src/pages/shell/composer-usage.tsx
 msgid "Includes model calls during tool use and subagents. Speed excludes tool and approval waits. Missing provider data stays unknown. Context is the last prepared input estimate."
 msgstr "含工具调用期间和子任务的模型用量。速度不含工具执行及审批等待；服务未提供的数据保留为空。上下文为最近一次准备发送的输入估算。"
@@ -4123,7 +4159,7 @@ msgstr "正在加载语音提供方…"
 #: src/components/PageLoading.tsx
 #: src/pages/AdminAccessPage.tsx
 #: src/pages/Artifacts.tsx
-#: src/pages/DailyReviewSettings.tsx
+#: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/IntegrationSetup.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/PeerMessagesOverlay.tsx
@@ -4328,6 +4364,10 @@ msgstr "提到：{mentions}"
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Menus opacity"
 msgstr "菜单与浮层不透明度"
+
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "Merge duplicates and compress summaries"
+msgstr "合并重复、压缩摘要"
 
 #: src/pages/shell/chat-shared.ts
 #: src/pages/shell/composer.tsx
@@ -4688,9 +4728,9 @@ msgstr "没有匹配的 Bot"
 msgid "No changes; model was not called"
 msgstr "记忆未变化，本次未调用模型"
 
-#: src/pages/DailyReviewSettings.tsx
-msgid "No daily review for this Bot yet."
-msgstr "这个 Bot 还没有每日复盘"
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "No daily maintenance for this Bot yet."
+msgstr "这个 Bot 还没有每日整理任务。"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "No earlier versions"
@@ -4940,6 +4980,14 @@ msgstr "{day}日 {time}"
 msgid "on the 1st at {0}"
 msgstr "1 日 {0}"
 
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "Once a day, these run on their own."
+msgstr "每天一次，自动完成下面这些整理，不用你手动操作。"
+
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "Once a day: review the day's conversations, tidy memory, and tidy the workspace."
+msgstr "每天一次：复盘对话、整理记忆、清理工作区。"
+
 #: src/lib/cron.ts
 msgid "One-time"
 msgstr "一次性"
@@ -5009,6 +5057,10 @@ msgstr "在完整窗口中打开"
 #: src/pages/shell/chat-header.tsx
 msgid "Open navigation"
 msgstr "打开导航"
+
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Open Settings"
+msgstr "打开系统设置"
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "Open work"
@@ -5209,6 +5261,7 @@ msgid "Personality"
 msgstr "性格"
 
 #: src/components/call/VoiceChatCard.tsx
+#: src/pages/shell/message-view.tsx
 msgid "Phone call"
 msgstr "电话"
 
@@ -5341,6 +5394,10 @@ msgstr "对其他 Bot 展示的简介"
 msgid "Program: {name}"
 msgstr "程序：{name}"
 
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Progress"
+msgstr "进度"
+
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "Protected input"
 msgstr "受保护输入"
@@ -5441,6 +5498,10 @@ msgstr "重新连接 OAuth"
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Reconnecting"
 msgstr "正在重新连接"
+
+#: src/lib/call-session.ts
+msgid "Reconnecting…"
+msgstr ""
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording may have started, but the view could not refresh"
@@ -5790,7 +5851,7 @@ msgstr "正在恢复工作区"
 #: src/components/PasskeySettings.tsx
 #: src/pages/AdminAccessPage.tsx
 #: src/pages/Auth.tsx
-#: src/pages/DailyReviewSettings.tsx
+#: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/LoadedContextPanel.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/ModelRoleSettings.tsx
@@ -5825,6 +5886,10 @@ msgstr "返回 LivingBot"
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Review completed; no documents changed"
 msgstr "检查完成，本次未修改文档"
+
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "Review conversations"
+msgstr "复盘对话"
 
 #: src/lib/model-connection-preflight.ts
 msgid "Review provider settings and test again."
@@ -5904,6 +5969,7 @@ msgstr "运行时间必须是将来的时间。"
 msgid "running"
 msgstr "运行中"
 
+#: src/components/call/VoiceTaskCard.tsx
 #: src/components/SubagentCard.tsx
 #: src/pages/ActivityList.tsx
 #: src/pages/RoutineEditor.tsx
@@ -5981,6 +6047,10 @@ msgstr "先保存这个例行任务，再试运行"
 msgid "Save to Vault"
 msgstr "保存到保管库"
 
+#: src/components/call/CallCard.tsx
+msgid "Save voice diagnostics"
+msgstr ""
+
 #: src/components/AskCard.tsx
 #: src/components/teach/SkillDraftCard.tsx
 #: src/pages/ExternalConversationSettings.tsx
@@ -6029,10 +6099,6 @@ msgstr "正在保存…"
 #: src/lib/call-session.ts
 msgid "Say yes or no, or answer in a sentence."
 msgstr "回答是或否，或一句话说明。"
-
-#: src/pages/DailyReviewSettings.tsx
-msgid "Schedule"
-msgstr "执行计划"
 
 #: src/components/ModelCredits.tsx
 msgid "Scheduled routines"
@@ -6152,6 +6218,7 @@ msgstr "全选"
 msgid "Self-hosted"
 msgstr "自托管"
 
+#: src/components/call/VoiceTaskCard.tsx
 #: src/pages/shell/composer.tsx
 #: src/pages/shell/message-view.tsx
 msgid "Send"
@@ -6218,7 +6285,6 @@ msgstr "服务器名称"
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
-#: src/pages/VoiceSettingsOverlay.tsx
 msgid "Server URL"
 msgstr "服务器 URL"
 
@@ -6565,6 +6631,7 @@ msgstr "状态"
 msgid "Steps"
 msgstr "步骤"
 
+#: src/components/call/VoiceTaskCard.tsx
 #: src/pages/shell/composer.tsx
 #: src/pages/shell/computer-overlay.tsx
 msgid "Stop"
@@ -6746,6 +6813,10 @@ msgstr "连接超时。"
 #: src/pages/Artifacts.tsx
 msgid "The file goes to the macOS Trash and can be recovered."
 msgstr "文件会移到 macOS 废纸篓，可以恢复。"
+
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "The items run about ten minutes apart, starting at this time."
+msgstr "各项依次错开约 10 分钟，从上面的时间开始。"
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -6998,6 +7069,15 @@ msgstr "这个工作区自己的一份"
 msgid "Thursday"
 msgstr "周四"
 
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "Tidy memory"
+msgstr "整理记忆"
+
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "Tidy workspace"
+msgstr "整理工作区"
+
+#: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "Time of day"
 msgstr "时间"
@@ -7183,6 +7263,7 @@ msgstr "上一级"
 msgid "Up to date"
 msgstr "已是最新"
 
+#: src/components/call/VoiceTaskCard.tsx
 #: src/components/ModelCredits.tsx
 msgid "Update"
 msgstr "更新"
@@ -7423,6 +7504,10 @@ msgstr "语音"
 msgid "Voice and notifications"
 msgstr "语音与通知"
 
+#: src/lib/call-session.ts
+msgid "Voice connection failed"
+msgstr ""
+
 #: src/components/composer/DictationInput.tsx
 msgid "Voice input"
 msgstr "语音输入"
@@ -7435,9 +7520,17 @@ msgstr "语音偏好"
 msgid "Voice request timed out."
 msgstr "语音请求超时。"
 
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Voice task"
+msgstr "语音任务"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Wait a moment and test again."
 msgstr "请稍候并重新测试。"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Waiting"
+msgstr "等待中"
 
 #: src/lib/roster-status.ts
 msgid "Waiting in line…"
@@ -7454,6 +7547,10 @@ msgstr "等待中…"
 #: src/pages/shell/computer-panel.tsx
 msgid "Wake"
 msgstr "唤醒"
+
+#: src/components/SidebarFooter.tsx
+msgid "Wake MiniSkydive to control this Mac by voice or typing"
+msgstr "唤醒 MiniSkydive，直接说话或打字操控这台电脑"
 
 #: src/pages/settings-nav.ts
 msgid "Wallet"
@@ -7561,6 +7658,10 @@ msgstr "何时使用"
 msgid "Where should bots run?"
 msgstr "Bot 应在哪里运行？"
 
+#: src/pages/MemoryOrganizationSettings.tsx
+msgid "Whether each Bot runs organization is set in that Bot's Daily maintenance."
+msgstr "每个 Bot 是否执行整理，由该 Bot 设置里的「每日整理」控制。"
+
 #: src/lib/ticket-status.ts
 msgid "Won't do"
 msgstr "不做"
@@ -7602,6 +7703,10 @@ msgstr "工作区设置"
 #: src/pages/LoadedContextPanel.tsx
 msgid "Workspace-shared memory"
 msgstr "工作区共享记忆"
+
+#: src/pages/DailyMaintenanceSettings.tsx
+msgid "Write down memories and skills"
+msgstr "写下记忆和技能"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Writing a file"
@@ -7652,6 +7757,10 @@ msgstr "你已拒接"
 #: src/pages/shell/computer-overlay.tsx
 msgid "You have control"
 msgstr "你已接管"
+
+#: src/components/call/VoiceTaskCard.tsx
+msgid "Your answer"
+msgstr "你的回答"
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -7890,6 +7999,10 @@ msgstr "爱看什么"
 msgid "用顿号或逗号分隔"
 msgstr "用顿号或逗号分隔"
 
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "留空使用官方地址"
+msgstr ""
+
 #: src/pages/shell/bili-whale-panel.tsx
 msgid "监听会真的发请求，新号别开"
 msgstr "监听会真的发请求，新号别开"
@@ -7938,42 +8051,18 @@ msgstr "重试"
 msgid "首次配置请同时填写 SESSDATA 和 bili_jct"
 msgstr "首次配置请同时填写 SESSDATA 和 bili_jct"
 
-#: src/components/call/VoiceTaskCard.tsx
-msgid "Voice task"
-msgstr "语音任务"
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Too slow"
+msgstr "速度太慢"
 
-#: src/components/call/VoiceTaskCard.tsx
-msgid "Waiting"
-msgstr "等待中"
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Repeats mistakes"
+msgstr "重复犯错"
 
-#: src/components/call/VoiceTaskCard.tsx
-msgid "Progress"
-msgstr "进度"
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Forgets earlier context"
+msgstr "忘记之前说过的话"
 
-#: src/components/call/VoiceTaskCard.tsx
-msgid "Your answer"
-msgstr "你的回答"
-
-#: src/components/call/VoiceTaskCard.tsx
-msgid "Add a requirement…"
-msgstr "补充要求…"
-
-#: src/components/call/VoiceTaskCard.tsx
-msgid "Files"
-msgstr "文件"
-
-#: src/components/SidebarFooter.tsx
-msgid "Wake MiniSkydive to control this Mac by voice or typing"
-msgstr "唤醒 MiniSkydive，直接说话或打字操控这台电脑"
-
-#: src/components/DesktopPermissionsBanner.tsx
-msgid "Open Settings"
-msgstr "打开系统设置"
-
-#: src/components/DesktopPermissionsBanner.tsx
-msgid "Allow Accessibility for LivingBot to click and type on this Mac."
-msgstr "允许辅助功能，让 LivingBot 可以替你点击和输入。"
-
-#: src/components/DesktopPermissionsBanner.tsx
-msgid "Allow Screen Recording for LivingBot to take screenshots."
-msgstr "允许录屏，让 LivingBot 可以替你截取屏幕。"
+#: src/pages/settings-nav.ts
+msgid "Mini Skydive"
+msgstr "Mini Skydive"

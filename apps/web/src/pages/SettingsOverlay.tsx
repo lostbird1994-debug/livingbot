@@ -35,7 +35,7 @@ import {
   UsageSettingsPanel,
 } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
-import { DailyReviewSettings } from "./DailyReviewSettings";
+import { DailyMaintenanceSettings } from "./DailyMaintenanceSettings";
 import { LocalKnowledgeSettings } from "./LocalKnowledgeSettings";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
 import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
@@ -43,6 +43,7 @@ import { ModelSettingsOverlay } from "./ModelSettingsOverlay";
 import { NativeAdvancedSettings, NativeMemorySettings } from "./NativeSystemSettings";
 import { PaymentWalletSettingsPanel } from "./PaymentWalletSettingsPanel";
 import { SpaceRulesSection } from "./SpaceRulesSection";
+import { SkydiveModelSettings } from "./SkydiveModelSettings";
 import { SpaceSettingSection } from "./SpaceSettingSection";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 import type { SettingsPanel } from "./settings-nav";
@@ -234,6 +235,9 @@ function GlobalPages({
     return (
       <VoiceSettingsOverlay embedded scope="account" onClose={onClose} onBusyChange={onVoiceBusy} />
     );
+  }
+  if (section === "skydive" && localConnected()) {
+    return <SkydiveModelSettings />;
   }
   return null;
 }
@@ -470,7 +474,7 @@ function BotPages({
               <BotPageStatus bot={bot} page={page} />
             )}
             {section === "bot-review" ? (
-              <DailyReviewSettings key={bot.id} botId={bot.id} />
+              <DailyMaintenanceSettings key={bot.id} botId={bot.id} />
             ) : localConnected() && page === "model" ? (
               <SpaceRpcProvider spaceId={null}>
                 <NativeModelInheritance onEdit={() => onSectionChange("models")} />

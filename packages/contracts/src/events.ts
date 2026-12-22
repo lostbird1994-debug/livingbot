@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { AgentImportSetupItemSchema } from "./agent-import-setup.js";
 import { botSecretDestinationSchema, LoginFieldLabels } from "./bot-secrets.js";
-import { FeedbackSentimentSchema } from "./feedback.js";
+import { FeedbackReasonSchema, FeedbackSentimentSchema } from "./feedback.js";
 import { Id, ThinkingLevelSchema } from "./ids.js";
 import { McpTransportSchema } from "./mcp.js";
 
@@ -577,10 +577,15 @@ export const ThreadMessageSchema = z.object({
   routine: z.boolean().optional(),
   /** Name of the routine that produced this reply, for the bubble's origin label. */
   routineName: z.string().optional(),
+  /** Name of another person who sent this user message (shared remote group). */
+  senderName: z.string().optional(),
   /** Set when the message was sent from a live voice call; groups one call's transcript. */
   callId: z.string().optional(),
   /** The reader's own verdict, so a reply they rated comes back still rated. */
   feedback: FeedbackSentimentSchema.optional(),
+  /** The reasons and note a thumbs-down carried, so reopening the panel shows them again. */
+  feedbackReasons: z.array(FeedbackReasonSchema).optional(),
+  feedbackNote: z.string().optional(),
   createdAt: z.string(),
 });
 export type ThreadMessage = z.infer<typeof ThreadMessageSchema>;

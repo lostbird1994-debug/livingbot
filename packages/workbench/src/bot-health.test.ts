@@ -49,6 +49,7 @@ async function fixture() {
   const service = new WorkbenchService(store, kernel);
   const health = new BotHealth(service, workspaces, {
     recoveryRoot: join(process.cwd(), root, "health-revisions"),
+    trashRoot: join(process.cwd(), root, "Trash"),
   });
   const authority = { agentId: bot.agentId, sessionKey, runId: "run-health" };
   return { store, bot: bot as Bot, conversation, workspace, health, authority };
@@ -115,6 +116,37 @@ test("a new file needs the absent digest and still gets both sides", async () =>
     assert.equal(created.after, "正文\n");
     assert.equal(created.backup, undefined);
     assert.equal(await readFile(join(f.workspace, "created.md"), "utf8"), "正文\n");
+  } finally {
+    f.store.close();
+  }
+});
+
+test("a trash move checks the digest and keeps the file recoverable outside the workspace", async () => {
+  const f = await fixture();
+  try {
+    await mkdir(join(f.workspace, "tasks"), { recursive: true });
+    await writeFile(join(f.workspace, "tasks", "old.md"), "旧版本\n");
+    const info = (await f.health.invoke({
+      ...f.authority, operation: "file_info", path: "tasks/old.md",
+    })) as { digest: string };
+    await writeFile(join(f.workspace, "tasks", "old.md"), "后来改过\n");
+    await assert.rejects(
+      f.health.invoke({
+        ...f.authority, operation: "trash_file", path: "tasks/old.md", digest: info.digest,
+      }),
+      /文件已变化/,
+    );
+    assert.equal(await readFile(join(f.workspace, "tasks", "old.md"), "utf8"), "后来改过\n");
+
+    const current = (await f.health.invoke({
+      ...f.authority, operation: "file_info", path: "tasks/old.md",
+    })) as { digest: string };
+    const moved = (await f.health.invoke({
+      ...f.authority, operation: "trash_file", path: "tasks/old.md", digest: current.digest,
+    })) as { path: string; recovery: string };
+    assert.equal(moved.path, "tasks/old.md");
+    assert.equal(await readFile(moved.recovery, "utf8"), "后来改过\n");
+    await assert.rejects(readFile(join(f.workspace, "tasks", "old.md"), "utf8"), /ENOENT/);
   } finally {
     f.store.close();
   }

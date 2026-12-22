@@ -33,7 +33,7 @@ const reply = {
 };
 
 function fixture(
-  options: { newer?: boolean; active?: boolean; routineSource?: boolean } = {},
+  options: { newer?: boolean; active?: boolean; routineSource?: boolean; routineMissing?: boolean } = {},
 ) {
   const writes: string[] = [];
   const tx = {
@@ -66,7 +66,11 @@ function fixture(
       findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
         if (where.status) return options.active ? { id: "run-active" } : null;
         // Reading the reply's own run decides whether a routine produced it.
-        if (where.id) return { trigger: options.routineSource ? "routine" : "user" };
+        if (where.id)
+          return {
+            trigger: options.routineSource ? "routine" : "user",
+            routineId: options.routineSource ? "routine-a" : null,
+          };
         return {
           id: "run-previous",
           taskId: "task-previous",
@@ -96,6 +100,24 @@ function fixture(
       }),
       updateMany: vi.fn(async () => ({ count: 0 })),
     },
+    routine: {
+      findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+        where.id === "routine-a" && !options.routineMissing
+          ? {
+              id: "routine-a",
+              spaceId: "space",
+              userId: "user",
+              botId: "bot-a",
+              prompt: "汇总今天的日程",
+            }
+          : null,
+      ),
+      findUnique: vi.fn(async () => ({
+        modelProvider: "openai",
+        modelId: "gpt-5",
+        thinkingLevel: null,
+      })),
+    },
     thread: { update: vi.fn(async () => ({ nextEventSeq: 42 })) },
     event: { create: vi.fn(async () => ({ seq: 42 })), findMany: vi.fn(async () => []) },
   };
@@ -110,6 +132,9 @@ function fixture(
     jobs: { enqueue: vi.fn(async () => undefined) } as unknown as Parameters<
       typeof retryThreadTurn
     >[0]["jobs"],
+    agentSkills: { listWithContent: vi.fn(async () => []) } as unknown as Parameters<
+      typeof retryThreadTurn
+    >[0]["agentSkills"],
   };
   return { tx, deps, writes, prisma };
 }
@@ -181,13 +206,46 @@ describe("retryThreadTurn", () => {
     ).rejects.toMatchObject({ message: "本轮还在生成，请先停止再重试" });
   });
 
-  it("refuses a reply a routine produced", async () => {
+  it("runs a reply a routine produced as another routine run", async () => {
     const { tx, deps, writes } = fixture({ routineSource: true });
+    const result = await retryThreadTurn(deps, actor, target, { messageId: "msg-reply" });
+
+    expect(result).toEqual({ runId: "run-retry", messageId: "msg-reply", seq: 11 });
+    expect(writes).toEqual(["lock", "create-task", "create-run"]);
+    expect(tx.message.deleteMany).not.toHaveBeenCalled();
+    expect(tx.task.create).toHaveBeenCalledWith({
+      data: {
+        spaceId: "space",
+        botId: "bot-a",
+        threadId: "thread-a",
+        userId: "user",
+        prompt: "汇总今天的日程",
+        status: "queued",
+      },
+    });
+    expect(tx.run.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        taskId: "task-retry",
+        threadId: "thread-a",
+        status: "queued",
+        trigger: "routine",
+        routineId: "routine-a",
+        modelProvider: "openai",
+        modelId: "gpt-5",
+        clientNonce: expect.stringMatching(/^routine-run:user:retry:msg-reply:/),
+      }),
+      select: { id: true, status: true },
+    });
+    expect(deps.events.notify).not.toHaveBeenCalled();
+    expect(deps.jobs.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to run a routine this member does not own", async () => {
+    const { deps, tx } = fixture({ routineSource: true, routineMissing: true });
     await expect(
       retryThreadTurn(deps, actor, target, { messageId: "msg-reply" }),
-    ).rejects.toMatchObject({ message: "定时任务的回复不在这里重跑" });
-    expect(tx.message.deleteMany).not.toHaveBeenCalled();
-    expect(writes).toEqual(["lock"]);
+    ).rejects.toMatchObject({ message: "找不到这个定时任务" });
+    expect(tx.run.create).not.toHaveBeenCalled();
   });
 
   it("refuses a message that is not in this thread", async () => {

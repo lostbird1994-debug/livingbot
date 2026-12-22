@@ -264,13 +264,6 @@ export const MessageView = memo(function MessageView({
       />
     </>
   );
-  // Anchored below the speaker and reply line so the rail centers on the bubble itself.
-  // A message with text and attachments anchors it on its first text bubble.
-  const textAnchorIndex = message.blocks.findIndex((block) => block.kind === "text");
-  const hoverAnchorIndex =
-    textAnchorIndex === -1
-      ? message.blocks.findIndex((block) => block.kind === "ask")
-      : textAnchorIndex;
   const hoverActions = peerReceipt ? null : (
     <MessageHoverActions
       message={message}
@@ -538,7 +531,6 @@ export const MessageView = memo(function MessageView({
                   ) : null}
                   {written ? <LinkifiedText>{written}</LinkifiedText> : null}
                 </div>
-                {hoverActions}
               </div>
             );
           }
@@ -779,7 +771,6 @@ export const MessageView = memo(function MessageView({
                     </ChatMarkdown>
                   </div>
                 </div>
-                {block === blocks[hoverAnchorIndex] ? hoverActions : null}
               </div>
             );
           }
@@ -829,7 +820,6 @@ export const MessageView = memo(function MessageView({
                   }
                   onDismiss={() => onAnswer(message, "", undefined, true)}
                 />
-                {block === blocks[hoverAnchorIndex] ? hoverActions : null}
               </div>
             );
           }
@@ -923,7 +913,7 @@ export const MessageView = memo(function MessageView({
           return null;
         })}
         {deliveredFiles}
-        {hoverAnchorIndex === -1 && userBubbleBlocks.length === 0 ? hoverActions : null}
+        {hoverActions}
       </div>
     </>
   );

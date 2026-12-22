@@ -284,9 +284,9 @@ test("Bot and user actions both sit below the bubble, and replies link to parent
   // stay the same while the button records the reader's answer.
   const rowsBeforeVerdict = await transcript.locator("[data-message-id]").count();
   await rateDown.click();
-  await expect(page.getByRole("button", { name: "Wrong code", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Too slow", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "message-feedback-panel");
-  await page.getByRole("button", { name: "Wrong code", exact: true }).click();
+  await page.getByRole("button", { name: "Too slow", exact: true }).click();
   await page.getByRole("button", { name: "Submit feedback", exact: true }).click();
   await expect(rateDown).toHaveAttribute("aria-pressed", "true");
   await expect(transcript.locator("[data-message-id]")).toHaveCount(rowsBeforeVerdict);

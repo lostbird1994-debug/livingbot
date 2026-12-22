@@ -267,6 +267,10 @@ function toAgentTool(
         return {
           content: String(raw.content ?? ""),
           path: String(raw.path ?? "MEMORY.md"),
+          ...(typeof raw.replaces === "string" ? { replaces: raw.replaces } : {}),
+          ...(typeof raw.expected_revision === "number"
+            ? { expected_revision: raw.expected_revision }
+            : {}),
         };
       }
       if (tool.name === "request_takeover") {

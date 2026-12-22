@@ -164,7 +164,6 @@ it("shows actual instructions and saves a separate organizer model through the r
     await act(async () => save.click());
     expect(api.update).toHaveBeenCalledWith({
       routineId: "a",
-      active: true,
       modelProvider: "example-provider",
       modelId: "chosen-model",
     });

@@ -3,10 +3,16 @@ import type { Bot, Group } from "@livingbot/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, GROUP_NAME_MAX_LENGTH } from "@livingbot/contracts";
 import { BotAvatar, Button, Checkbox, Input } from "@livingbot/ui-web";
 import { X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from "react";
 import { errorText } from "../lib/user-error";
 import { DeleteItemDialog } from "./shell/dialogs";
 import { PanelHeader } from "./shell/panel-header";
+
+const SharedGroupPanel = lazy(() =>
+  import("../components/remote/SharedGroupPanel").then((module) => ({
+    default: module.SharedGroupPanel,
+  })),
+);
 
 function validSelection(name: string, selected: readonly string[]) {
   return (
@@ -255,6 +261,7 @@ export function GroupSettings({
   }
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [tab, setTab] = useState<"settings" | "share">("settings");
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(false);
 
@@ -327,11 +334,44 @@ export function GroupSettings({
           </Button>
         }
       />
-      {error ? (
+      <div className="mt-3 flex gap-1 rounded-lg bg-accent/40 p-1" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "settings"}
+          className={`flex-1 rounded-md px-2 py-1 text-sm ${tab === "settings" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}
+          onClick={() => setTab("settings")}
+        >
+          <Trans>Group</Trans>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "share"}
+          className={`flex-1 rounded-md px-2 py-1 text-sm ${tab === "share" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}
+          onClick={() => setTab("share")}
+        >
+          共享给同事
+        </button>
+      </div>
+      {tab === "share" ? (
+        <div className="rk-scroll min-h-0 flex-1 overflow-y-auto">
+          <Suspense fallback={<p className="mt-4 text-sm text-muted-foreground">正在读取共享状态…</p>}>
+            <SharedGroupPanel
+              conversationId={group.id}
+              groupName={group.name}
+              memberBotIds={group.members.map((member) => member.botId)}
+            />
+          </Suspense>
+        </div>
+      ) : null}
+      {tab === "settings" && error ? (
         <p role="alert" className="mt-4 mb-3 text-sm text-destructive">
           {error}
         </p>
       ) : null}
+      {tab === "settings" ? (
+        <>
       <label htmlFor={nameId} className="mt-4 block text-sm text-muted-foreground">
         <Trans>Name</Trans>
         <Input
@@ -365,6 +405,8 @@ export function GroupSettings({
           onCancel={() => setConfirmingDelete(false)}
           onConfirm={onRemove}
         />
+      ) : null}
+        </>
       ) : null}
     </div>
   );

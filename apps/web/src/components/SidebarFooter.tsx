@@ -250,7 +250,7 @@ export function SidebarFooter({
               aria-label={skydiveLabel}
               disabled={skydiveBusy}
               onClick={() => void launchSkydive()}
-              className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--status-working)_28%,transparent)] bg-[color-mix(in_srgb,var(--status-working)_14%,transparent)] px-2.5 text-left text-sm font-medium text-status-working outline-none transition-colors hover:border-[color-mix(in_srgb,var(--status-working)_42%,transparent)] hover:bg-[color-mix(in_srgb,var(--status-working)_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+              className="flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--status-working)_28%,transparent)] bg-[color-mix(in_srgb,var(--status-working)_14%,transparent)] px-2.5 text-sm font-medium text-status-working outline-none transition-colors hover:border-[color-mix(in_srgb,var(--status-working)_42%,transparent)] hover:bg-[color-mix(in_srgb,var(--status-working)_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
             >
               <img src="/miniskydive.png" alt="" className="size-[18px] shrink-0 rounded-[5px]" />
               <span className="truncate">MiniSkydive</span>

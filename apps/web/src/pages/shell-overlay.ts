@@ -12,6 +12,7 @@ const SETTINGS_SECTIONS = [
   "models",
   "memory",
   "voice",
+  "skydive",
   "confirmations",
   "vault",
   "messaging",

@@ -5,8 +5,11 @@ keep.
 
 ## What a bot remembers
 
-Each bot writes notes as it works: your preferences, facts about the job, what it tried. Its notes are
-indexed in a file called `MEMORY.md`.
+Bots keep durable, confirmed facts and decisions in memory. `MEMORY.md` is a concise summary of what
+is currently true, not a running log. Open work belongs in the scratchpad; reusable step-by-step
+procedures belong in a skill. Daily notes are kept by the system and folded into memory on its own
+schedule, so a bot does not hand-write a daily log. When correcting a fact, the bot updates the
+existing entry instead of appending a contradictory note.
 
 You can also just tell it: "remember that invoices go to the finance folder".
 

@@ -94,17 +94,39 @@ describe("built-in routine API protection", () => {
   it.each([
     { prompt: "Change behavior" },
     { name: "Rename" },
-    { crons: ["* * * * *"] },
     { modelProvider: "example", modelId: "example" },
     { notify: true },
     { watch: null },
-  ])("rejects changes beyond the toggle: %j", async (patch) => {
+  ])("rejects changes beyond the toggle and daily time: %j", async (patch) => {
     const f = setup();
     await expect(
       f.client.routines.update({ routineId: "routine", ...patch }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(f.update).not.toHaveBeenCalled();
     expect(f.getBot).not.toHaveBeenCalled();
+  });
+  it.each(["daily-review", "memory-organization", "workspace-organization"])(
+    "lets the owner reschedule %s without changing its instructions",
+    async (kind) => {
+      const f = setup(kind);
+      await f.client.routines.update({
+        routineId: "routine",
+        crons: ["5 7 * * *"],
+        timezone: "Asia/Shanghai",
+      });
+      expect(f.update).toHaveBeenCalledOnce();
+      const data = f.update.mock.calls[0]![0].data;
+      expect(data.crons).toEqual(["5 7 * * *"]);
+      expect(data.timezone).toBe("Asia/Shanghai");
+      expect(data.prompt).toBeUndefined();
+    },
+  );
+  it("keeps the usage-based audit off the calendar", async () => {
+    const f = setup("context-audit");
+    await expect(
+      f.client.routines.update({ routineId: "routine", crons: ["0 18 * * *"] }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(f.update).not.toHaveBeenCalled();
   });
 });
 

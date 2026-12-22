@@ -4,6 +4,11 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./memory-skill-guidance": {
+      "types": "./src/memory-skill-guidance.ts",
+      "development": "./src/memory-skill-guidance.ts",
+      "default": "./src/memory-skill-guidance.ts"
+    },
     "./attachments": {
       "types": "./src/attachments.ts",
       "development": "./src/attachments.ts",

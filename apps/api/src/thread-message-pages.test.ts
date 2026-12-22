@@ -62,19 +62,41 @@ describe("thread message pages", () => {
         runId: null,
         createdAt: new Date(),
       },
+      {
+        id: "reply-downed",
+        threadId: "thread",
+        seq: 3,
+        role: "bot",
+        blocks: [{ kind: "text", text: "Not quite" }],
+        botId: "bot",
+        runId: null,
+        createdAt: new Date(),
+      },
     ];
     const prisma = {
       message: { findMany: vi.fn().mockResolvedValue(rows), count: vi.fn().mockResolvedValue(0) },
       messageFeedback: {
-        findMany: vi.fn().mockResolvedValue([{ messageId: "reply-rated", sentiment: "up" }]),
+        findMany: vi.fn().mockResolvedValue([
+          { messageId: "reply-rated", sentiment: "up", reasons: [], note: null },
+          {
+            messageId: "reply-downed",
+            sentiment: "down",
+            reasons: ["repeated_mistake"],
+            note: "又忘了之前的规则",
+          },
+        ]),
       },
     } as unknown as PrismaClient;
 
-    const page = await loadMessagePage(prisma, "thread", undefined, 2, undefined, false, false, "user-1");
+    const page = await loadMessagePage(prisma, "thread", undefined, 3, undefined, false, false, "user-1");
 
     const verdicts = new Map(page.messages.map((message) => [message.id, message.feedback]));
     expect(verdicts.get("reply-rated")).toBe("up");
     expect(verdicts.get("reply-unrated")).toBeUndefined();
+    const downed = page.messages.find((message) => message.id === "reply-downed");
+    expect(downed?.feedback).toBe("down");
+    expect(downed?.feedbackReasons).toEqual(["repeated_mistake"]);
+    expect(downed?.feedbackNote).toBe("又忘了之前的规则");
   });
 
   it("caches peer-run classification for live events", async () => {

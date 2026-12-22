@@ -911,7 +911,7 @@ test("group editing preserves membership rules, cancels removed recipients and a
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).botIds, [f.bot.id, third.id]);
     assert.equal(f.store.get<{ status: string }>("tasks", task.id)?.status, "stopping");
-    const archived = await fetch(`${f.url}/api/conversations/${group.id}`, { method: "DELETE", headers: f.headers });
+    const archived = await edit({ archived: true });
     assert.equal(archived.status, 200);
     assert.equal(f.store.messages(group.id).length, 1);
     assert.throws(() => f.store.beginGroup({
@@ -919,10 +919,17 @@ test("group editing preserves membership rules, cancels removed recipients and a
     }));
     assert.equal((await edit({ archived: false })).status, 200);
     assert.equal(f.store.get<{ archivedAt?: number }>("conversations", group.id)?.archivedAt, undefined);
+    // DELETE removes the group outright: transcript and records go with it.
+    await f.service.submit({
+      submissionId: "group-delete-running", conversationId: group.id, botId: f.bot.id, message: "Still working",
+    });
+    const removed = await fetch(`${f.url}/api/conversations/${group.id}`, { method: "DELETE", headers: f.headers });
+    assert.equal(removed.status, 200);
+    assert.equal(f.store.get("conversations", group.id), undefined);
+    assert.equal(f.store.messages(group.id).length, 0);
     assert.equal((await fetch(`${f.url}/api/conversations/${f.conversation.id}`, {
       method: "DELETE", headers: f.headers,
     })).status, 404);
-    assert.equal(f.store.messages(group.id).length, 1);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -2123,18 +2130,28 @@ test("feedback rates only a bot reply and only the reasons it can aggregate", as
     });
 
     const accepted = await rate("bot-reply", {
-      sentiment: "down", reasons: ["code_error", "code_error"], note: "  没跑通 ",
+      sentiment: "down", reasons: ["repeated_mistake", "repeated_mistake"], note: "  没跑通 ",
     });
     assert.equal(accepted.status, 200);
     const stored = store.get<StoredFeedback>("feedback", "feedback:bot-reply");
-    assert.deepEqual(stored?.reasons, ["code_error"]);
+    assert.deepEqual(stored?.reasons, ["repeated_mistake"]);
     assert.equal(stored?.note, "没跑通");
 
-    // A reopened transcript reads the verdict back, so the thumbs it was given still shows.
+    // A reopened transcript reads the verdict and what it blamed back, so the thumbs and
+    // the panel it opens both show what the reader already said.
     const snapshot = (await (
       await fetch(`${origin}/api/snapshot?conversationId=${conversation.id}`, { headers })
-    ).json()) as { feedback?: { messageId: string; sentiment: string }[] };
-    assert.deepEqual(snapshot.feedback, [{ messageId: "bot-reply", sentiment: "down" }]);
+    ).json()) as {
+      feedback?: { messageId: string; sentiment: string; reasons?: string[]; note?: string }[];
+    };
+    assert.deepEqual(snapshot.feedback, [{
+      messageId: "bot-reply", sentiment: "down", reasons: ["repeated_mistake"], note: "没跑通",
+    }]);
+    // Retired reasons still post, so an older verdict can be resent without rejection.
+    assert.equal(
+      (await rate("bot-reply", { sentiment: "down", reasons: ["code_error"] })).status,
+      200,
+    );
 
     // A reader's own message has no answer quality to judge, exactly as the product API decides.
     const ownMessage = await rate("user-line", { sentiment: "up", reasons: [] });

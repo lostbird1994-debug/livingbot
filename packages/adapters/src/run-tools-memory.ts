@@ -403,15 +403,81 @@ export const memoryTools: ToolHandlers = {
     const path = String(args.path ?? "").trim() || "MEMORY.md";
     if (isMemoryReviewPath(scopedPath(path).path) || isMemoryArchivePath(scopedPath(path).path))
       return call.finish({ error: "Automatic archives and review artifacts are reserved." });
-    // A fact is added to the document, never replaces it. A concurrent save
-    // changes the revision, so re-read and append again.
+    const fact = String(args.content ?? "");
+    const replaces = args.replaces === undefined ? undefined : String(args.replaces);
+    if (!fact.trim()) return call.finish({ error: "content is required." });
+    if (replaces !== undefined && !replaces) {
+      return call.finish({ error: "replaces must contain the exact existing text." });
+    }
+    if (
+      replaces !== undefined &&
+      (!Number.isInteger(args.expected_revision) || Number(args.expected_revision) < 0)
+    ) {
+      return call.finish({ error: "Replacing memory requires the expected_revision you read." });
+    }
+
+    if (replaces !== undefined) {
+      const snapshot = await deps.memory.read({ scope: "bot", botId: bot.id, path }, context);
+      const existing = snapshot.documents[0];
+      if (!existing)
+        return call.finish({ error: "Memory document not found. Read it before replacing text." });
+      if (existing.revision !== Number(args.expected_revision)) {
+        return call.finish({
+          error: "That document changed since you read it. Read it again before replacing text.",
+          revision: existing.revision,
+        });
+      }
+      const first = existing.content.indexOf(replaces);
+      if (first < 0)
+        return call.finish({
+          error: "Exact text to replace was not found. Read the current document.",
+        });
+      if (existing.content.indexOf(replaces, first + replaces.length) >= 0) {
+        return call.finish({
+          error: "Exact text appears more than once. Provide a longer unique passage.",
+        });
+      }
+      const content =
+        existing.content.slice(0, first) + fact + existing.content.slice(first + replaces.length);
+      if (content === existing.content)
+        return call.finish({ ok: true, path: existing.path, revision: existing.revision });
+      try {
+        const saved = await deps.memory.commit(
+          {
+            scope: "bot",
+            botId: bot.id,
+            path: existing.path,
+            content,
+            expectedRevision: existing.revision,
+            sourceRunId: runId,
+            sourceThreadId: thread.id,
+          },
+          context,
+        );
+        return call.finish({ ok: true, path: saved.path, revision: saved.revision });
+      } catch (error) {
+        if (error instanceof Error && error.message === MEMORY_REVISION_CONFLICT_ERROR) {
+          return call.finish({
+            error: "Another write landed first. Read the document again before replacing text.",
+          });
+        }
+        throw error;
+      }
+    }
+
+    // New facts append idempotently. On a concurrent append, reread and retry.
     for (let attempt = 1; ; attempt += 1) {
       const snapshot = await deps.memory.read({ scope: "bot", botId: bot.id, path }, context);
       const existing = snapshot.documents[0];
-      const content = appendMemoryFact(existing?.content ?? "", String(args.content ?? ""));
-      if (content === (existing?.content ?? "")) return call.finish({ ok: true });
+      const content = appendMemoryFact(existing?.content ?? "", fact);
+      if (content === (existing?.content ?? ""))
+        return call.finish({
+          ok: true,
+          path: existing?.path ?? path,
+          revision: existing?.revision ?? 0,
+        });
       try {
-        await deps.memory.commit(
+        const saved = await deps.memory.commit(
           {
             scope: "bot",
             botId: bot.id,
@@ -423,7 +489,7 @@ export const memoryTools: ToolHandlers = {
           },
           context,
         );
-        return call.finish({ ok: true });
+        return call.finish({ ok: true, path: saved.path, revision: saved.revision });
       } catch (error) {
         const message = error instanceof Error ? error.message : "";
         if (message !== MEMORY_REVISION_CONFLICT_ERROR || attempt >= 3) throw error;

@@ -3,7 +3,7 @@ import { readFile, realpath } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { extname, resolve, sep } from "node:path";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import type { AgentRegistration } from "../../../packages/kernel-runtime/src/agents.ts";
 import { OpenClawApprovalSettings } from "../../../packages/kernel-runtime/src/approval-settings.ts";
@@ -17,7 +17,10 @@ import type { MemoryQuery } from "../../../packages/kernel-runtime/src/memory.ts
 import { memoryReference } from "../../../packages/kernel-runtime/src/memory.ts";
 import type { MemoryPreferencesInput } from "../../../packages/kernel-runtime/src/memory-settings.ts";
 import { OpenClawMemorySettings } from "../../../packages/kernel-runtime/src/memory-settings.ts";
-import type { OpenClawModelSettings } from "../../../packages/kernel-runtime/src/model-settings.ts";
+import type {
+  OpenClawModelSettings,
+  PrimaryModelConnection,
+} from "../../../packages/kernel-runtime/src/model-settings.ts";
 import {
   routineExecutionId,
   routineSchedule,
@@ -39,10 +42,12 @@ import type {
   Interaction,
   Message,
   ProductEvent,
+  RemoteGroupRecord,
   ResultNotification,
   Run,
   ScratchpadItem,
   StoredFeedback,
+  SharedGroupFile,
   SubmissionRecord,
   Task,
 } from "../../../packages/workbench/src/contracts.ts";
@@ -59,6 +64,10 @@ import {
   modelRequestDuration,
   recordModelRequestUsage,
 } from "../../../packages/workbench/src/model-usage.ts";
+import {
+  externalOfficeImportAppend,
+  importExternalOfficeFiles,
+} from "../../../packages/workbench/src/external-office-import.ts";
 import { officeRoutingAppend } from "../../../packages/workbench/src/office-routing.ts";
 import type { WorkbenchService } from "../../../packages/workbench/src/service.ts";
 import type {
@@ -71,15 +80,37 @@ import {
   spaceRulesSection,
 } from "../../../packages/workbench/src/shared-rules.ts";
 import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
+import { recordToolUsage } from "../../../packages/workbench/src/tool-usage.ts";
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
 import { BotRemoval } from "./bot-removal.ts";
 import { localCalls } from "./calls.ts";
+import {
+  dayBounds,
+  insightsAbilities,
+  insightsActivity,
+  insightsDetail,
+  insightsDigest,
+  insightsRangesValid,
+  insightsRuns,
+  insightsSummary,
+  insightsTokens,
+  insightsTools,
+  loadInsightsWorld,
+  periodOf,
+} from "./insights.ts";
 import { openSkydive, skydiveAppPath } from "./skydive.ts";
+import { SkydiveModelSync } from "./skydive-model.ts";
 import type { AuditSettingsInput } from "./system-settings.ts";
 import { SystemSettings } from "./system-settings.ts";
 import { nameTurnTitles, readKernelConfig } from "./turn-titles.ts";
 import { localVoice } from "./voice.ts";
 import { createVoiceLive } from "./voice-live.ts";
+import { RemoteClientError } from "./remote-client.ts";
+import type { RemoteClient } from "./remote-client.ts";
+import { RemoteGroupError } from "./remote-groups.ts";
+import type { RemoteGroups } from "./remote-groups.ts";
+import { openTailscaleApp } from "./remote-server.ts";
+import type { RemoteStatus } from "./remote-server.ts";
 
 class HttpFailure extends Error {
   readonly status: number;
@@ -107,7 +138,7 @@ type ApiOptions = {
   connections?: ServiceConnections;
   authorizations?: ServiceAuthorizations;
   modelSettings?: Pick<OpenClawModelSettings, "read" | "save"> &
-    Partial<Pick<OpenClawModelSettings, "discover" | "saveChain" | "listModels">>;
+    Partial<Pick<OpenClawModelSettings, "discover" | "saveChain" | "listModels" | "primaryConnection">>;
   botWorkspaces?: Workspaces;
   agentRegistration?: AgentRegistration;
   nativeContextPreview?: (agentId: string, sessionKey?: string) => Promise<NativeContextPreview>;
@@ -117,6 +148,14 @@ type ApiOptions = {
   qwenAudio?: QwenAudioApi;
   /** Voice-call background tasks mirrored into the Bot's chat (qwen-audio-tasks.ts). */
   voiceTasks?: VoiceTaskBridge;
+  /** Host side of remote collaboration: shared groups, invites, guest files. */
+  remoteGroups?: RemoteGroups;
+  /** Member side of remote collaboration: joined remote groups and offline outbox. */
+  remoteClient?: RemoteClient;
+  /** Current state of the Tailscale-bound remote listener. */
+  remoteStatus?: () => RemoteStatus;
+  /** This machine's host name, shown in invite text. */
+  remoteHost?: () => string;
 };
 
 /** Minimal surface of the voice task bridge the HTTP layer needs. */
@@ -127,7 +166,14 @@ export type VoiceTaskBridge = {
   list(): { id: string; botId: string; status: string; objective: string; latest?: string }[];
   cancelTask(taskId: string): Promise<{ ok: boolean; message?: string }>;
   updateTask(taskId: string, instruction: string, sessionId: string): Promise<{ ok: boolean }>;
-  respond(kind: "permission" | "input", taskId: string, requestId: string, decision: string, sessionId: string, text?: string): Promise<{ ok: boolean; message?: string }>;
+  respond(
+    kind: "permission" | "input",
+    taskId: string,
+    requestId: string,
+    decision: string,
+    sessionId: string,
+    text?: string,
+  ): Promise<{ ok: boolean; message?: string }>;
   retryTask?(taskId: string): Promise<{ ok: boolean; message?: string }>;
 };
 
@@ -162,7 +208,11 @@ export type QwenAudioApi = {
   accepts(ticket: string | null, authorization: string | undefined): boolean;
   /** True when the request carries a ticket or the app token, or comes with one of the
    *  call-page session cookies the first ticketed page load set. */
-  acceptsRequest(ticket: string | null, authorization: string | undefined, cookie: string | undefined): boolean;
+  acceptsRequest(
+    ticket: string | null,
+    authorization: string | undefined,
+    cookie: string | undefined,
+  ): boolean;
   /** Set-Cookie headers that bind this browser session to the call page (after a ticketed load). */
   ticketCookies(ticket: string): string[];
   /** Forward one HTTP request to the Gateway. */
@@ -366,6 +416,29 @@ export function createWorkbenchApi(options: ApiOptions) {
     }
   };
   options.service.store.on("event", invalidateTranscripts);
+  // The gateway redacts stored keys in config.get; the on-disk kernel config has the real one.
+  const primaryConnection = async (): Promise<PrimaryModelConnection | null> => {
+    const connection = await options.modelSettings?.primaryConnection?.();
+    if (!connection) return null;
+    let apiKey = connection.apiKey;
+    if (!apiKey || apiKey.includes("REDACTED")) {
+      try {
+        const config = JSON.parse(await readFile(options.kernelConfigPath, "utf8")) as {
+          models?: { providers?: Record<string, { apiKey?: unknown }> };
+        };
+        const stored = config.models?.providers?.[connection.id]?.apiKey;
+        apiKey = typeof stored === "string" ? stored : "";
+      } catch {
+        apiKey = "";
+      }
+    }
+    return { ...connection, apiKey };
+  };
+  const skydiveModel = new SkydiveModelSync({
+    store: options.service.store,
+    primaryConnection: options.modelSettings?.primaryConnection ? primaryConnection : undefined,
+    readGlobal: options.modelSettings ? () => options.modelSettings!.read() : undefined,
+  });
   const voice = localVoice(options.service.store);
   const voiceLive = createVoiceLive();
   const calls = localCalls(options.service);
@@ -436,8 +509,19 @@ export function createWorkbenchApi(options: ApiOptions) {
         response.end();
         return;
       }
-      const status = error instanceof HttpFailure ? error.status : 400;
-      json(response, status, { error: error instanceof Error ? error.message : "Request failed" });
+      const status = error instanceof HttpFailure
+        ? error.status
+        : error instanceof RemoteGroupError
+          ? error.status
+          : error instanceof RemoteClientError && error.status >= 400 && error.status < 600
+            ? error.status
+            : 400;
+      json(response, status, {
+        error: error instanceof Error ? error.message : "Request failed",
+        ...(error instanceof RemoteGroupError || error instanceof RemoteClientError
+          ? { code: error.code }
+          : {}),
+      });
     });
   });
   server.requestTimeout = 45_000;
@@ -473,6 +557,60 @@ export function createWorkbenchApi(options: ApiOptions) {
         });
       });
   }
+
+  const requireRemoteGroups = (): RemoteGroups => {
+    if (!options.remoteGroups) throw new HttpFailure(503, "远程协作不可用");
+    return options.remoteGroups;
+  };
+  const requireRemoteClient = (): RemoteClient => {
+    if (!options.remoteClient) throw new HttpFailure(503, "远程协作不可用");
+    return options.remoteClient;
+  };
+  const remoteOrigin = (): string => {
+    const status = options.remoteStatus?.();
+    if (status?.enabled && status.origin) return status.origin;
+    throw new HttpFailure(
+      409,
+      status?.error ?? "远程端口尚未就绪，请确认已连接 Tailscale 后重启 LivingBot",
+    );
+  };
+  const remoteInviteText = (
+    title: string,
+    origin: string,
+    code: string,
+    expiresAt: number,
+  ): string => {
+    const expiry =
+      expiresAt === 0
+        ? "长期有效"
+        : `有效期至 ${new Date(expiresAt).toLocaleString("zh-CN", {
+            hour12: false,
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          })}`;
+    return [
+      `邀请你加入 LivingBot 共享群「${title}」`,
+      `地址： ${origin}`,
+      `邀请码：${code}`,
+      `（在 LivingBot 打开「远程群 → 加入群」，粘贴整条消息即可，${expiry}）`,
+    ].join("\n");
+  };
+  const publicRemoteGroup = (
+    record: RemoteGroupRecord & { pendingCount?: number; lastMessage?: unknown },
+  ) => {
+    const { memberToken: _memberToken, ...safe } = record;
+    return safe;
+  };
+  const remoteSummary = () => {
+    if (!options.remoteClient && !options.remoteStatus) return undefined;
+    const status = options.remoteStatus?.();
+    return {
+      ...(status ? { status } : {}),
+      groups: (options.remoteClient?.list() ?? []).map(publicRemoteGroup),
+    };
+  };
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const store = options.service.store;
@@ -512,13 +650,24 @@ export function createWorkbenchApi(options: ApiOptions) {
       // The first ticketed page load also sets a session cookie, because the
       // page's own <script> requests and its WebSocket carry no ticket.
       const ticket = url.searchParams.get("ticket");
-      if (!options.qwenAudio.acceptsRequest(ticket, request.headers.authorization, request.headers.cookie)) {
+      if (
+        !options.qwenAudio.acceptsRequest(
+          ticket,
+          request.headers.authorization,
+          request.headers.cookie,
+        )
+      ) {
         throw new HttpFailure(401, "Authentication required");
       }
       if (ticket && options.qwenAudio.accepts(ticket, undefined)) {
         const existing = response.getHeader("set-cookie");
         const fresh = options.qwenAudio.ticketCookies(ticket);
-        response.setHeader("set-cookie", existing ? [...(Array.isArray(existing) ? existing : [String(existing)]), ...fresh] : fresh);
+        response.setHeader(
+          "set-cookie",
+          existing
+            ? [...(Array.isArray(existing) ? existing : [String(existing)]), ...fresh]
+            : fresh,
+        );
       }
       options.qwenAudio.forward(request, response);
       return;
@@ -616,6 +765,13 @@ export function createWorkbenchApi(options: ApiOptions) {
       const agentId = string(input.agentId, "agentId");
       const sessionKey = string(input.sessionKey, "sessionKey");
       const runId = string(input.runId, "runId");
+      // Shared-group guest agents get only their group-collaboration guidance:
+      // never the owner's personal rules, skills or memory hints.
+      const sharedGuidance = options.remoteGroups?.guestGuidance(sessionKey);
+      if (sharedGuidance) {
+        json(response, 200, { context: sharedGuidance, placement: "append" });
+        return;
+      }
       // The user's own rules outrank every method rule below and every batch above, so they are
       // read first and carried by both kinds of turn.
       const preferences = store.get<Record<string, unknown>>("settings", "preferences");
@@ -696,7 +852,21 @@ export function createWorkbenchApi(options: ApiOptions) {
       // extension belongs to which; a turn left to infer it reaches for a shell command or
       // writes the workbook by hand, losing the formulas and styling the skill would have kept.
       const office = officeRoutingAppend(store, runId);
-      json(response, 200, { context, ...(office ? { append: office } : {}) });
+      // A turn can name an Office file outside the Bot workspace, where the local Office
+      // adapter cannot open it. Copy it into the workspace before the turn runs and say
+      // where it is, so the model never hands a rejected path to the adapter.
+      let imports = "";
+      if (bot && options.botWorkspaces) {
+        const imported = await importExternalOfficeFiles({
+          store,
+          workspaces: options.botWorkspaces,
+          bot,
+          runId,
+        }).catch(() => []);
+        imports = externalOfficeImportAppend(imported);
+      }
+      const append = [office, imports].filter(Boolean).join("\n");
+      json(response, 200, { context, ...(append ? { append } : {}) });
       return;
     }
     if (url.pathname === "/api/kernel/figures" && method === "POST") {
@@ -780,6 +950,43 @@ export function createWorkbenchApi(options: ApiOptions) {
       }
       throw new HttpFailure(400, "Unknown scratchpad operation");
     }
+    if (url.pathname === "/api/kernel/shared-group-files" && method === "POST") {
+      if (!options.nativeToolToken || !options.remoteGroups)
+        throw new HttpFailure(404, "Shared group tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      try {
+        const result = await options.remoteGroups.guestTool({
+          agentId: string(input.agentId, "agentId"),
+          sessionKey: string(input.sessionKey, "sessionKey"),
+          runId: string(input.runId, "runId"),
+          ...(typeof input.toolCallId === "string" ? { toolCallId: input.toolCallId } : {}),
+          operation: string(input.operation, "operation"),
+          ...(typeof input.path === "string" ? { path: input.path } : {}),
+          ...(typeof input.content === "string" ? { content: input.content } : {}),
+        });
+        json(response, 200, result);
+      } catch (error) {
+        if (error instanceof RemoteGroupError) {
+          json(response, error.status, { error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+      return;
+    }
+    if (url.pathname === "/api/kernel/shared-group-denied" && method === "POST") {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      options.remoteGroups?.recordToolDenied(
+        typeof input.sessionKey === "string" ? input.sessionKey : "",
+        typeof input.toolName === "string" ? input.toolName : "unknown",
+        typeof input.reason === "string" ? input.reason : "共享群不允许该工具",
+      );
+      json(response, 200, { ok: true });
+      return;
+    }
     if (url.pathname === "/api/kernel/admin-context" && method === "POST") {
       if (!options.nativeToolToken || !administrator)
         throw new HttpFailure(404, "管理员上下文不可用");
@@ -844,6 +1051,28 @@ export function createWorkbenchApi(options: ApiOptions) {
         ...(input.timeToFirstByteMs === undefined
           ? {}
           : { timeToFirstByteMs: input.timeToFirstByteMs }),
+        ...(input.outputTokens === undefined ? {} : { outputTokens: input.outputTokens }),
+        ...(input.model === undefined ? {} : { model: input.model }),
+        ...(input.provider === undefined ? {} : { provider: input.provider }),
+      });
+      json(response, 200, { recorded: true });
+      return;
+    }
+    if (method === "POST" && url.pathname === "/api/kernel/tool-usage") {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      recordToolUsage(options.service.store, {
+        toolCallId: string(input.toolCallId, "toolCallId"),
+        toolName: string(input.toolName, "toolName"),
+        agentId: string(input.agentId, "agentId"),
+        durationMs: input.durationMs,
+        ...(input.target === undefined ? {} : { target: input.target }),
+        ...(input.category === undefined ? {} : { category: input.category }),
+        ...(input.sessionKey === undefined ? {} : { sessionKey: input.sessionKey }),
+        ...(input.runId === undefined ? {} : { runId: input.runId }),
+        ...(input.error === undefined ? {} : { error: input.error }),
+        ...(input.at === undefined ? {} : { at: input.at }),
       });
       json(response, 200, { recorded: true });
       return;
@@ -1027,17 +1256,29 @@ export function createWorkbenchApi(options: ApiOptions) {
       const sessionKey = string(input.sessionKey, "sessionKey");
       const runId = string(input.runId, "runId");
       const bot = store.list<Bot>("bots", -1).find((candidate) => candidate.agentId === agentId);
-      const match = /^agent:(.+):livingbot:group:(.+)$/.exec(sessionKey) ??
+      const match =
+        /^agent:(.+):livingbot:group:(.+)$/.exec(sessionKey) ??
         /^agent:(.+):explicit:livingbot-(.+)$/.exec(sessionKey);
-      const current = match && match[1] === agentId ? store.get<Conversation>("conversations", match[2]!) : undefined;
-      if (!bot || !current?.botIds.includes(bot.id) || store.engineSessionKey(current.id, bot.id, { allowArchived: true }) !== sessionKey)
+      const current =
+        match && match[1] === agentId
+          ? store.get<Conversation>("conversations", match[2]!)
+          : undefined;
+      if (
+        !bot ||
+        !current?.botIds.includes(bot.id) ||
+        store.engineSessionKey(current.id, bot.id, { allowArchived: true }) !== sessionKey
+      )
         throw new HttpFailure(403, "No active native conversation authority");
       const operation = string(input.operation, "operation");
-      const conversationId = typeof input.conversationId === "string" && input.conversationId
-        ? input.conversationId : current.id;
+      const conversationId =
+        typeof input.conversationId === "string" && input.conversationId
+          ? input.conversationId
+          : current.id;
       if (operation === "list") {
         const tasks = options.service.backgroundTasks(bot.id, conversationId);
-        json(response, 200, { tasks: tasks.map((task) => options.service.backgroundTaskView(task)) });
+        json(response, 200, {
+          tasks: tasks.map((task) => options.service.backgroundTaskView(task)),
+        });
         return;
       }
       if (operation === "cancel") {
@@ -1062,15 +1303,19 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!bot) throw new HttpFailure(404, "Unknown Bot");
       // Only a voice call surfaces questions through the realtime front-end; a chat
       // turn already has ask_user. Refuse anything that is not this Bot's call session.
-      const onCall = sessionKey.startsWith(`agent:${agentId}:qwen-audio-agent:`)
-        || sessionKey.startsWith(`agent:${agentId}:subagent:`);
+      const onCall =
+        sessionKey.startsWith(`agent:${agentId}:qwen-audio-agent:`) ||
+        sessionKey.startsWith(`agent:${agentId}:subagent:`);
       if (!onCall) throw new HttpFailure(403, "No active voice call authority");
       if (!options.qwenAudio || !options.qwenAudio.origin())
         throw new HttpFailure(409, "当前没有正在进行的语音通话");
-      const operation = typeof input.operation === "string" && input.operation
-        ? input.operation : "ask";
+      const operation =
+        typeof input.operation === "string" && input.operation ? input.operation : "ask";
       if (operation === "cancel") {
-        await options.qwenAudio.cancelAskUser(string(input.inputRequestId, "inputRequestId"), bot.id);
+        await options.qwenAudio.cancelAskUser(
+          string(input.inputRequestId, "inputRequestId"),
+          bot.id,
+        );
         json(response, 200, { status: "cancelled" });
         return;
       }
@@ -1092,17 +1337,20 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!prompt) throw new HttpFailure(400, "prompt is required");
       const mode = input.mode === "form" || input.mode === "url" ? input.mode : "text";
       const timeoutSeconds = Number(input.timeoutSeconds);
-      const state = await options.qwenAudio.askUser({
-        prompt,
-        mode,
-        ...(input.schema && typeof input.schema === "object" && !Array.isArray(input.schema)
-          ? { schema: input.schema as Record<string, unknown> }
-          : {}),
-        ...(typeof input.url === "string" && input.url ? { url: input.url } : {}),
-        ...(Number.isFinite(timeoutSeconds) && timeoutSeconds > 0
-          ? { timeoutSeconds: Math.min(timeoutSeconds, 600) }
-          : {}),
-      }, bot.id);
+      const state = await options.qwenAudio.askUser(
+        {
+          prompt,
+          mode,
+          ...(input.schema && typeof input.schema === "object" && !Array.isArray(input.schema)
+            ? { schema: input.schema as Record<string, unknown> }
+            : {}),
+          ...(typeof input.url === "string" && input.url ? { url: input.url } : {}),
+          ...(Number.isFinite(timeoutSeconds) && timeoutSeconds > 0
+            ? { timeoutSeconds: Math.min(timeoutSeconds, 600) }
+            : {}),
+        },
+        bot.id,
+      );
       json(response, 200, {
         input_request_id: state.inputRequestId,
         task_id: state.taskId,
@@ -1111,6 +1359,360 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     authenticate(request, options.token);
+    if (url.pathname === "/api/remote/tailscale/open" && method === "POST") {
+      json(response, 200, await openTailscaleApp());
+      return;
+    }
+    // ---- remote collaboration: host side (shared groups) -------------------
+    if (url.pathname === "/api/shared-groups" && method === "GET") {
+      const groups = options.remoteGroups;
+      json(response, 200, {
+        groups: groups
+          ? groups.listGroups().map((group) => ({
+              ...group,
+              members: groups.listMembers(group.id),
+              bots: groups.groupInfo(group).bots,
+            }))
+          : [],
+        status: options.remoteStatus?.(),
+      });
+      return;
+    }
+    if (url.pathname === "/api/shared-groups" && method === "POST") {
+      const groups = requireRemoteGroups();
+      const input = await body(request);
+      if (!Array.isArray(input.botIds) || input.botIds.some((id) => typeof id !== "string"))
+        throw new HttpFailure(400, "请选择 Bot");
+      const botIds = input.botIds as string[];
+      const readFolders = Array.isArray(input.readFolders)
+        ? input.readFolders.filter((entry): entry is string => typeof entry === "string")
+        : [];
+      const created = await groups.createGroup({
+        title: string(input.title, "title"),
+        botIds,
+        readFolders,
+        ...(typeof input.ownerDisplayName === "string"
+          ? { ownerDisplayName: input.ownerDisplayName }
+          : {}),
+        ...(typeof input.conversationId === "string" && input.conversationId
+          ? { conversationId: input.conversationId }
+          : {}),
+      });
+      json(response, 201, {
+        group: created.group,
+        conversation: created.conversation,
+        info: groups.groupInfo(created.group),
+      });
+      return;
+    }
+    const sharedGroupMatch = /^\/api\/shared-groups\/([^/]+)$/.exec(url.pathname);
+    if (sharedGroupMatch) {
+      const groups = requireRemoteGroups();
+      const groupId = decodeURIComponent(sharedGroupMatch[1]!);
+      if (method === "GET") {
+        const group = groups.getGroup(groupId);
+        json(response, 200, {
+          group,
+          info: groups.groupInfo(group),
+          invites: groups.listInvites(groupId),
+          renewalRequests: groups.listRenewalRequests(groupId),
+          audit: groups.listAudit(groupId),
+          files: store
+            .find<SharedGroupFile>("sharedGroupFiles", "groupId", groupId)
+            .map(({ path: _path, ...file }) => file),
+          status: options.remoteStatus?.(),
+        });
+        return;
+      }
+      if (method === "PATCH") {
+        const input = await body(request);
+        const patch: {
+          title?: string;
+          botIds?: string[];
+          readFolders?: string[];
+        } = {};
+        if (typeof input.title === "string") patch.title = input.title;
+        if (Array.isArray(input.botIds))
+          patch.botIds = input.botIds.filter((id): id is string => typeof id === "string");
+        if (Array.isArray(input.readFolders))
+          patch.readFolders = input.readFolders.filter(
+            (entry): entry is string => typeof entry === "string",
+          );
+        const group = await groups.updateGroup(groupId, patch);
+        json(response, 200, { group, info: groups.groupInfo(group) });
+        return;
+      }
+      if (method === "DELETE") {
+        json(response, 200, { group: await groups.disband(groupId) });
+        return;
+      }
+    }
+    const sharedInvites = /^\/api\/shared-groups\/([^/]+)\/invites$/.exec(url.pathname);
+    if (sharedInvites) {
+      const groups = requireRemoteGroups();
+      const groupId = decodeURIComponent(sharedInvites[1]!);
+      if (method === "GET") {
+        json(response, 200, { invites: groups.listInvites(groupId) });
+        return;
+      }
+      if (method === "POST") {
+        const input = await body(request);
+        const group = groups.getGroup(groupId);
+        const origin = remoteOrigin();
+        const { invite, code } = groups.createInvite(groupId, {
+          createdBy: group.ownerMemberId,
+          ...(typeof input.expiresInDays === "number"
+            ? { expiresInDays: input.expiresInDays }
+            : {}),
+          ...(typeof input.expiresInHours === "number"
+            ? { expiresInHours: input.expiresInHours }
+            : {}),
+        });
+        const { codeHash: _codeHash, ...publicInvite } = invite;
+        json(response, 201, {
+          invite: publicInvite,
+          code,
+          address: origin,
+          text: remoteInviteText(group.title, origin, code, invite.expiresAt),
+        });
+        return;
+      }
+    }
+    const sharedInviteRevoke =
+      /^\/api\/shared-groups\/([^/]+)\/invites\/([^/]+)\/revoke$/.exec(url.pathname);
+    if (sharedInviteRevoke && method === "POST") {
+      const groups = requireRemoteGroups();
+      groups.revokeInvite(
+        decodeURIComponent(sharedInviteRevoke[1]!),
+        decodeURIComponent(sharedInviteRevoke[2]!),
+      );
+      json(response, 200, { ok: true });
+      return;
+    }
+    const sharedInviteRenew =
+      /^\/api\/shared-groups\/([^/]+)\/invites\/([^/]+)\/renew$/.exec(url.pathname);
+    if (sharedInviteRenew && method === "POST") {
+      const groups = requireRemoteGroups();
+      const input = await body(request);
+      const groupId = decodeURIComponent(sharedInviteRenew[1]!);
+      const { invite, clearedRequests } = groups.renewInvite(
+        groupId,
+        decodeURIComponent(sharedInviteRenew[2]!),
+        { days: typeof input.days === "number" ? input.days : 0 },
+      );
+      const { codeHash: _codeHash, ...publicInvite } = invite;
+      json(response, 200, {
+        invite: publicInvite,
+        clearedRequests,
+        invites: groups.listInvites(groupId),
+      });
+      return;
+    }
+    const sharedRenewalDismiss =
+      /^\/api\/shared-groups\/([^/]+)\/renewal-requests\/([^/]+)\/dismiss$/.exec(url.pathname);
+    if (sharedRenewalDismiss && method === "POST") {
+      const groups = requireRemoteGroups();
+      groups.dismissRenewal(
+        decodeURIComponent(sharedRenewalDismiss[1]!),
+        decodeURIComponent(sharedRenewalDismiss[2]!),
+      );
+      json(response, 200, { ok: true });
+      return;
+    }
+    const sharedClear = /^\/api\/shared-groups\/([^/]+)\/clear-context$/.exec(url.pathname);
+    if (sharedClear && method === "POST") {
+      const groups = requireRemoteGroups();
+      const group = await groups.clearContext(decodeURIComponent(sharedClear[1]!));
+      json(response, 200, { group });
+      return;
+    }
+    const sharedMember = /^\/api\/shared-groups\/([^/]+)\/members\/([^/]+)$/.exec(url.pathname);
+    if (sharedMember && method === "DELETE") {
+      const groups = requireRemoteGroups();
+      const member = groups.removeMember(
+        decodeURIComponent(sharedMember[1]!),
+        decodeURIComponent(sharedMember[2]!),
+      );
+      json(response, 200, { member });
+      return;
+    }
+    const sharedAudit = /^\/api\/shared-groups\/([^/]+)\/audit$/.exec(url.pathname);
+    if (sharedAudit && method === "GET") {
+      const groups = requireRemoteGroups();
+      const limit = Number(url.searchParams.get("limit") ?? "200");
+      json(response, 200, {
+        audit: groups.listAudit(
+          decodeURIComponent(sharedAudit[1]!),
+          Number.isFinite(limit) ? Math.max(1, Math.min(1000, Math.trunc(limit))) : 200,
+        ),
+      });
+      return;
+    }
+    const sharedFile = /^\/api\/shared-groups\/([^/]+)\/files\/([^/]+)$/.exec(url.pathname);
+    if (sharedFile && method === "GET") {
+      const groups = requireRemoteGroups();
+      const { file, bytes } = await groups.readGroupFile(
+        decodeURIComponent(sharedFile[1]!),
+        decodeURIComponent(sharedFile[2]!),
+      );
+      response.writeHead(200, {
+        "content-type": file.mediaType || "application/octet-stream",
+        "content-length": bytes.byteLength,
+        "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name).replaceAll("'", "%27")}`,
+        "content-security-policy": "default-src 'none'; sandbox",
+      });
+      response.end(bytes);
+      return;
+    }
+    // ---- remote collaboration: member side (joined groups) -----------------
+    if (url.pathname === "/api/remote-groups" && method === "GET") {
+      requireRemoteClient();
+      json(response, 200, remoteSummary());
+      return;
+    }
+    if (url.pathname === "/api/remote-groups/join" && method === "POST") {
+      const client = requireRemoteClient();
+      const input = await body(request);
+      const joined = await client.join({
+        address: string(input.address, "address"),
+        code: typeof input.code === "string" ? input.code : "",
+        displayName: typeof input.displayName === "string" ? input.displayName : "",
+      });
+      await client.syncGroup(joined.id).catch(() => undefined);
+      json(response, 201, {
+        group: publicRemoteGroup(client.get(joined.id)),
+        messages: client.messages(joined.id),
+        status: options.remoteStatus?.(),
+      });
+      return;
+    }
+    if (url.pathname === "/api/remote-groups/renewal-request" && method === "POST") {
+      const client = requireRemoteClient();
+      const input = await body(request);
+      const result = await client.requestRenewal({
+        address: string(input.address, "address"),
+        code: typeof input.code === "string" ? input.code : "",
+        displayName: typeof input.displayName === "string" ? input.displayName : "",
+      });
+      json(response, 200, result);
+      return;
+    }
+    const remoteGroupMatch = /^\/api\/remote-groups\/([^/]+)$/.exec(url.pathname);
+    if (remoteGroupMatch) {
+      const client = requireRemoteClient();
+      const id = decodeURIComponent(remoteGroupMatch[1]!);
+      if (method === "GET") {
+        const record = client.get(id);
+        json(response, 200, {
+          group: publicRemoteGroup(record),
+          messages: client.messages(id),
+          outbox: client.outbox(id),
+          status: options.remoteStatus?.(),
+        });
+        return;
+      }
+      if (method === "DELETE") {
+        client.get(id);
+        client.forget(id);
+        json(response, 200, { ok: true });
+        return;
+      }
+    }
+    const remoteMessages = /^\/api\/remote-groups\/([^/]+)\/messages$/.exec(url.pathname);
+    if (remoteMessages) {
+      const client = requireRemoteClient();
+      const id = decodeURIComponent(remoteMessages[1]!);
+      if (method === "GET") {
+        client.get(id);
+        json(response, 200, { messages: client.messages(id) });
+        return;
+      }
+      if (method === "POST") {
+        const input = await body(request);
+        const record = client.send(id, {
+          text: string(input.text, "text"),
+          ...(typeof input.clientMsgId === "string" && input.clientMsgId
+            ? { clientMsgId: input.clientMsgId }
+            : {}),
+        });
+        await client.syncGroup(id).catch(() => undefined);
+        json(response, 201, {
+          message: record,
+          messages: client.messages(id),
+          group: publicRemoteGroup(client.get(id)),
+        });
+        return;
+      }
+    }
+    const remoteLeave = /^\/api\/remote-groups\/([^/]+)\/leave$/.exec(url.pathname);
+    if (remoteLeave && method === "POST") {
+      const client = requireRemoteClient();
+      const id = decodeURIComponent(remoteLeave[1]!);
+      await client.leave(id);
+      json(response, 200, { ok: true, group: publicRemoteGroup(client.get(id)) });
+      return;
+    }
+    const remoteRename = /^\/api\/remote-groups\/([^/]+)\/rename$/.exec(url.pathname);
+    if (remoteRename && method === "POST") {
+      const client = requireRemoteClient();
+      const id = decodeURIComponent(remoteRename[1]!);
+      const input = await body(request);
+      await client.rename(id, string(input.displayName, "displayName"));
+      json(response, 200, { ok: true, group: publicRemoteGroup(client.get(id)) });
+      return;
+    }
+    const remoteInvite = /^\/api\/remote-groups\/([^/]+)\/invite$/.exec(url.pathname);
+    if (remoteInvite && method === "POST") {
+      const client = requireRemoteClient();
+      const input = await body(request);
+      const expiresInDays = typeof input.expiresInDays === "number" ? input.expiresInDays : 0;
+      const invite = await client.createInvite(
+        decodeURIComponent(remoteInvite[1]!),
+        expiresInDays,
+      );
+      json(response, 201, { invite });
+      return;
+    }
+    const remoteSync = /^\/api\/remote-groups\/([^/]+)\/sync$/.exec(url.pathname);
+    if (remoteSync && method === "POST") {
+      const client = requireRemoteClient();
+      const id = decodeURIComponent(remoteSync[1]!);
+      await client.syncGroup(id).catch(() => undefined);
+      json(response, 200, {
+        group: publicRemoteGroup(client.get(id)),
+        messages: client.messages(id),
+      });
+      return;
+    }
+    const remoteDownload = /^\/api\/remote-groups\/([^/]+)\/download$/.exec(url.pathname);
+    if (remoteDownload && method === "POST") {
+      const client = requireRemoteClient();
+      const input = await body(request);
+      const downloaded = await client.downloadFile(
+        decodeURIComponent(remoteDownload[1]!),
+        string(input.fileId, "fileId"),
+      );
+      json(response, 200, downloaded);
+      return;
+    }
+    const remoteFile = /^\/api\/remote-groups\/([^/]+)\/files\/([^/]+)$/.exec(url.pathname);
+    if (remoteFile && method === "GET") {
+      const client = requireRemoteClient();
+      const downloaded = await client.downloadFile(
+        decodeURIComponent(remoteFile[1]!),
+        decodeURIComponent(remoteFile[2]!),
+      );
+      const bytes = await readFile(downloaded.path);
+      const mediaType = downloaded.mediaType.split(";")[0] || "application/octet-stream";
+      response.writeHead(200, {
+        "content-type": mediaType,
+        "content-length": bytes.byteLength,
+        "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(downloaded.name).replaceAll("'", "%27")}`,
+        "content-security-policy": "default-src 'none'; sandbox",
+      });
+      response.end(bytes);
+      return;
+    }
     // Which Bot the desktop window is looking at right now, so a local companion task
     // lands in the same Bot's home conversation without asking again.
     if (url.pathname === "/api/desktop/active-bot" && (method === "GET" || method === "POST")) {
@@ -1134,12 +1736,23 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     if (method === "POST" && url.pathname === "/api/skydive/open") {
+      // Apply the model settings before the capsule comes up so its brain starts with them.
+      await skydiveModel.sync().catch(() => undefined);
       try {
         await openSkydive();
       } catch {
         throw new HttpFailure(503, "MiniSkydive 没有安装在这台 Mac 上");
       }
       json(response, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === "/api/skydive/model-settings" && (method === "GET" || method === "POST")) {
+      if (method === "GET") {
+        json(response, 200, await skydiveModel.view());
+        return;
+      }
+      const input = await body(request);
+      json(response, 200, await skydiveModel.update(input));
       return;
     }
     if (method === "POST" && url.pathname === "/api/file-batches") {
@@ -1545,7 +2158,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     if (method === "GET" && url.pathname === "/api/voice/qwen-audio/status") {
-      json(response, 200, { active: Boolean(options.qwenAudio && options.qwenAudio.activeCalls() > 0) });
+      json(response, 200, {
+        active: Boolean(options.qwenAudio && options.qwenAudio.activeCalls() > 0),
+      });
       return;
     }
     // Real-time voice call: boot the qwen-audio-agent Gateway for this Bot and
@@ -1556,7 +2171,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       const botId = string(input.botId, "botId");
       await options.qwenAudio.ensure(botId);
       const ticket = options.qwenAudio.issueTicket();
-      json(response, 200, { path: `${options.qwenAudio.mountPath}/?ticket=${encodeURIComponent(ticket)}` });
+      json(response, 200, {
+        path: `${options.qwenAudio.mountPath}/?ticket=${encodeURIComponent(ticket)}`,
+      });
       return;
     }
     // Live view of the voice-call background tasks for this Bot: what the
@@ -1594,7 +2211,11 @@ export function createWorkbenchApi(options: ApiOptions) {
       const instruction = string(input.instruction, "instruction").trim();
       if (!instruction) throw new HttpFailure(400, "instruction is required");
       const sessionId = string(input.sessionId, "sessionId");
-      const result = await options.voiceTasks.updateTask(decodeURIComponent(updateTask[1]!), instruction, sessionId);
+      const result = await options.voiceTasks.updateTask(
+        decodeURIComponent(updateTask[1]!),
+        instruction,
+        sessionId,
+      );
       json(response, result.ok ? 200 : 502, result);
       return;
     }
@@ -1607,8 +2228,18 @@ export function createWorkbenchApi(options: ApiOptions) {
       const decision = string(input.decision, "decision");
       const sessionId = string(input.sessionId, "sessionId");
       const text = typeof input.text === "string" ? input.text : undefined;
-      const requestId = string(kind === "permission" ? (input.permissionId ?? "") : (input.inputId ?? ""), "requestId");
-      const result = await options.voiceTasks.respond(kind, decodeURIComponent(respondTask[1]!), requestId, decision, sessionId, text);
+      const requestId = string(
+        kind === "permission" ? (input.permissionId ?? "") : (input.inputId ?? ""),
+        "requestId",
+      );
+      const result = await options.voiceTasks.respond(
+        kind,
+        decodeURIComponent(respondTask[1]!),
+        requestId,
+        decision,
+        sessionId,
+        text,
+      );
       json(response, result.ok ? 200 : 502, result);
       return;
     }
@@ -1784,7 +2415,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       }
       // Search the whole journal in message order, then page backwards from `before`.
       // A Bot's hidden background-task conversation is not searchable user history.
-      const conversations = store.list<Conversation>("conversations", -1)
+      const conversations = store
+        .list<Conversation>("conversations", -1)
         .filter((conversation) => conversation.helperFor === undefined);
       const bots = new Map(store.list<Bot>("bots", -1).map((bot) => [bot.id, bot]));
       const rows = conversations
@@ -2195,6 +2827,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       void options.service.routines
         ?.ensureDailyReview(created.id)
         .then(() => options.service.routines?.ensureBotHealth(created.id))
+        .then(() => options.service.routines?.ensureMemoryOrganization(created.id))
+        .then(() => options.service.routines?.ensureWorkspaceOrganization(created.id))
         .catch(() => undefined);
       json(response, 201, created);
       return;
@@ -2585,9 +3219,9 @@ export function createWorkbenchApi(options: ApiOptions) {
         throw new HttpFailure(404, "Unknown conversation");
       const conversation = store.get<Conversation>("conversations", conversationId)!;
       const views = conversation.botIds.flatMap((botId) =>
-        options.service.backgroundTasks(botId, conversationId).map((task) =>
-          options.service.backgroundTaskView(task),
-        ),
+        options.service
+          .backgroundTasks(botId, conversationId)
+          .map((task) => options.service.backgroundTaskView(task)),
       );
       json(response, 200, {
         tasks: views.sort((left, right) => right.updatedAt - left.updatedAt),
@@ -2654,9 +3288,15 @@ export function createWorkbenchApi(options: ApiOptions) {
           // The verdicts this reader already gave, so a reopened transcript still shows them.
           feedback: store
             .find<StoredFeedback>("feedback", "conversationId", conversationId)
-            .map(({ messageId, sentiment }) => ({ messageId, sentiment })),
+            .map(({ messageId, sentiment, reasons, note }) => ({
+              messageId,
+              sentiment,
+              reasons,
+              ...(note ? { note } : {}),
+            })),
           cursor: store.cursor(),
           kernel: { phase: options.service.kernel.phase },
+          ...(remoteSummary() ? { remote: remoteSummary() } : {}),
         });
         return;
       }
@@ -2664,8 +3304,213 @@ export function createWorkbenchApi(options: ApiOptions) {
         ...store.snapshot(),
         runs: store.activeRuns(),
         kernel: { phase: options.service.kernel.phase },
+        ...(remoteSummary() ? { remote: remoteSummary() } : {}),
       });
       return;
+    }
+    if (method === "GET" && url.pathname.startsWith("/api/insights/")) {
+      const kernelStateRoot = options.kernelConfigPath
+        ? join(dirname(options.kernelConfigPath), "kernel-state")
+        : undefined;
+      const tokenCacheFile = options.kernelConfigPath
+        ? join(dirname(options.kernelConfigPath), "insights-kernel-cache.json")
+        : undefined;
+      const rangeOf = (): { from: number; to: number } => {
+        const fromRaw = url.searchParams.get("from");
+        const toRaw = url.searchParams.get("to");
+        const to = toRaw ? Number(toRaw) : Date.now();
+        const from = fromRaw ? Number(fromRaw) : to - 7 * 24 * 60 * 60_000;
+        if (!insightsRangesValid(from, to)) throw new HttpFailure(400, "Invalid insights range");
+        return { from, to };
+      };
+      const sourceOf = (): "all" | "chat" | "routine" | "delegation" => {
+        const raw = url.searchParams.get("source") ?? "all";
+        if (raw === "all" || raw === "chat" || raw === "routine" || raw === "delegation")
+          return raw;
+        throw new HttpFailure(400, "Invalid insights source");
+      };
+      const cleanText = (name: string): string | null => {
+        const value = url.searchParams.get(name);
+        return value && value.length <= 300 ? value : null;
+      };
+      if (url.pathname === "/api/insights/summary") {
+        const { from, to } = rangeOf();
+        const dayRaw = url.searchParams.get("day");
+        const focusBounds = dayRaw ? dayBounds(dayRaw) : null;
+        if (dayRaw && (!focusBounds || focusBounds.from < from || focusBounds.to > to))
+          throw new HttpFailure(400, "Invalid insights day");
+        const range = periodOf(from, to);
+        const world = loadInsightsWorld(store, kernelStateRoot, {
+          from: range.previousFrom,
+          to: range.to,
+          tokenCacheFile,
+          kernelConfigPath: options.kernelConfigPath,
+        });
+        json(
+          response,
+          200,
+          insightsSummary(world, {
+            from,
+            to,
+            botId: cleanText("botId"),
+            source: sourceOf(),
+            day: focusBounds ? focusBounds.day : null,
+          }),
+        );
+        return;
+      }
+      if (url.pathname === "/api/insights/detail") {
+        const { from, to } = rangeOf();
+        const kind = url.searchParams.get("kind");
+        const id = cleanText("id");
+        if ((kind !== "bot" && kind !== "routine") || !id)
+          throw new HttpFailure(400, "A Bot or routine id is required");
+        const range = periodOf(from, to);
+        const world = loadInsightsWorld(store, kernelStateRoot, {
+          from: range.previousFrom,
+          to: range.to,
+          tokenCacheFile,
+          kernelConfigPath: options.kernelConfigPath,
+        });
+        const detail = insightsDetail(world, kind, id, { from, to, source: sourceOf() });
+        if (!detail) throw new HttpFailure(404, "Insights target not found");
+        json(response, 200, detail);
+        return;
+      }
+      if (url.pathname === "/api/insights/runs") {
+        const { from, to } = rangeOf();
+        const outcomeRaw = url.searchParams.get("outcome");
+        const outcomes = ["completed", "failed", "cancelled", "interrupted", "active"];
+        if (outcomeRaw && !outcomes.includes(outcomeRaw))
+          throw new HttpFailure(400, "Invalid insights outcome");
+        const sortRaw = url.searchParams.get("sort") ?? "recent";
+        const sorts = ["recent", "duration", "failed"];
+        if (!sorts.includes(sortRaw)) throw new HttpFailure(400, "Invalid insights sort");
+        const limitRaw = url.searchParams.get("limit");
+        const limit = limitRaw ? Number(limitRaw) : undefined;
+        if (limit !== undefined && (!Number.isFinite(limit) || limit < 1 || limit > 200))
+          throw new HttpFailure(400, "Invalid insights limit");
+        const world = loadInsightsWorld(store, kernelStateRoot, {
+          from,
+          to,
+          tokenCacheFile,
+          kernelConfigPath: options.kernelConfigPath,
+        });
+        json(
+          response,
+          200,
+          insightsRuns(world, {
+            from,
+            to,
+            botId: cleanText("botId"),
+            routineId: cleanText("routineId"),
+            source: sourceOf(),
+            outcome: (outcomeRaw || null) as never,
+            sort: sortRaw as "recent" | "duration" | "failed",
+            limit,
+          }),
+        );
+        return;
+      }
+      if (url.pathname === "/api/insights/digest") {
+        const raw = url.searchParams.get("date") ?? "";
+        const bounds = dayBounds(raw || new Date().toISOString().slice(0, 10));
+        if (!bounds) throw new HttpFailure(400, "Invalid insights date");
+        const world = loadInsightsWorld(store, kernelStateRoot, {
+          ...bounds,
+          tokenCacheFile,
+          kernelConfigPath: options.kernelConfigPath,
+        });
+        json(response, 200, insightsDigest(world, bounds));
+        return;
+      }
+      if (url.pathname === "/api/insights/activity") {
+        const daysRaw = url.searchParams.get("days");
+        const days = daysRaw === null ? undefined : Number(daysRaw);
+        if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > 366))
+          throw new HttpFailure(400, "Invalid insights activity days");
+        const now = Date.now();
+        const world = loadInsightsWorld(store, kernelStateRoot, {
+          from: now - 366 * 24 * 60 * 60_000,
+          to: now,
+          tokenCacheFile,
+          kernelConfigPath: options.kernelConfigPath,
+        });
+        json(
+          response,
+          200,
+          insightsActivity(world, { botId: cleanText("botId"), source: sourceOf(), days, now }),
+        );
+        return;
+      }
+      if (url.pathname === "/api/insights/tokens") {
+        const { from, to } = rangeOf();
+        const splitRaw = url.searchParams.get("split");
+        if (
+          splitRaw !== null &&
+          splitRaw !== "model" &&
+          splitRaw !== "source" &&
+          splitRaw !== "bot"
+        )
+          throw new HttpFailure(400, "Invalid insights split");
+        const range = periodOf(from, to);
+        const world = loadInsightsWorld(store, kernelStateRoot, {
+          from: range.previousFrom,
+          to: range.to,
+          tokenCacheFile,
+          kernelConfigPath: options.kernelConfigPath,
+        });
+        json(
+          response,
+          200,
+          insightsTokens(world, {
+            from,
+            to,
+            botId: cleanText("botId"),
+            source: sourceOf(),
+            split: splitRaw as "model" | "source" | "bot" | null,
+          }),
+        );
+        return;
+      }
+      if (url.pathname === "/api/insights/tools") {
+        const { from, to } = rangeOf();
+        const range = periodOf(from, to);
+        const world = loadInsightsWorld(store, kernelStateRoot, {
+          from: range.previousFrom,
+          to: range.to,
+          tokenCacheFile,
+          kernelConfigPath: options.kernelConfigPath,
+        });
+        json(
+          response,
+          200,
+          insightsTools(world, {
+            from,
+            to,
+            botId: cleanText("botId"),
+            source: sourceOf(),
+          }),
+        );
+        return;
+      }
+      if (url.pathname === "/api/insights/abilities") {
+        const { from, to } = rangeOf();
+        const range = periodOf(from, to);
+        const world = loadInsightsWorld(store, kernelStateRoot, {
+          from: range.previousFrom,
+          to: range.to,
+          tokenCacheFile,
+          kernelConfigPath: options.kernelConfigPath,
+        });
+        json(
+          response,
+          200,
+          insightsAbilities(world, { from, to, botId: cleanText("botId"), source: sourceOf() }),
+        );
+        return;
+      }
+      throw new HttpFailure(404, "Unknown insights endpoint");
     }
     if (method === "GET" && url.pathname === "/api/runs") {
       const requested = Number(url.searchParams.get("limit") ?? 200);
@@ -2814,7 +3659,10 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!options.modelSettings?.saveChain)
         throw new HttpFailure(503, "Model settings are unavailable");
       if (store.hasUnfinishedWork()) throw new HttpFailure(409, "请等待当前工作结束后切换模型");
-      json(response, 200, await options.modelSettings.saveChain(await body(request)));
+      const saved = await options.modelSettings.saveChain(await body(request));
+      // MiniSkydive follows the global primary model by default; keep it in step right away.
+      await skydiveModel.sync().catch(() => undefined);
+      json(response, 200, saved);
       return;
     }
     if (url.pathname === "/api/model-settings/list-models" && method === "POST") {
@@ -2827,13 +3675,14 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!options.modelSettings) throw new HttpFailure(503, "Model settings are unavailable");
       if (method === "POST" && store.hasUnfinishedWork())
         throw new HttpFailure(409, "请等待当前工作结束后切换模型");
-      json(
-        response,
-        200,
-        method === "GET"
-          ? await options.modelSettings.read()
-          : await options.modelSettings.save(await body(request)),
-      );
+      let settingsResult: unknown;
+      if (method === "GET") {
+        settingsResult = await options.modelSettings.read();
+      } else {
+        settingsResult = await options.modelSettings.save(await body(request));
+        await skydiveModel.sync().catch(() => undefined);
+      }
+      json(response, 200, settingsResult);
       return;
     }
     if (method === "GET" && url.pathname === "/api/events") {
@@ -2996,7 +3845,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       );
       return;
     }
-    const turnTitlesRoute = /^\/api\/conversations\/([^/]+)\/turn-titles$/.exec(url.pathname);    if (method === "POST" && turnTitlesRoute) {
+    const turnTitlesRoute = /^\/api\/conversations\/([^/]+)\/turn-titles$/.exec(url.pathname);
+    if (method === "POST" && turnTitlesRoute) {
       const id = decodeURIComponent(turnTitlesRoute[1]!);
       if (!store.get("conversations", id)) throw new HttpFailure(404, "Unknown conversation");
       const input = await body(request);
@@ -3079,7 +3929,19 @@ export function createWorkbenchApi(options: ApiOptions) {
         return;
       }
       if (conversation?.kind !== "group") throw new HttpFailure(404, "Group not found");
-      const input = method === "PATCH" ? await body(request) : {};
+      if (method === "DELETE") {
+        // 删除群聊不做保留：先停掉还在跑的任务，再把群聊连同历史记录一起销毁。
+        await Promise.all(
+          store
+            .find<Task>("tasks", "conversationId", id)
+            .filter((task) => ["queued", "running", "waiting", "stopping"].includes(task.status))
+            .map((task) => options.service.cancel(task.id)),
+        );
+        store.deleteConversation(conversation.id);
+        json(response, 200, { ok: true, id: conversation.id });
+        return;
+      }
+      const input = await body(request);
       if (
         input.title !== undefined &&
         (typeof input.title !== "string" || !input.title.trim() || input.title.length > 80)
@@ -3121,7 +3983,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         throw new HttpFailure(400, "Unknown section");
       }
       const members = input.botIds as string[] | undefined;
-      const archive = method === "DELETE" || input.archived === true;
+      const archive = input.archived === true;
       // Reuse the existing cancellation path before removing a member: native
       // abort still needs its current conversation membership/session identity.
       const removed = new Set(
@@ -3589,6 +4451,29 @@ export function createWorkbenchApi(options: ApiOptions) {
         throw new HttpFailure(400, "Invalid attachment identities");
       const submissionId = string(input.submissionId, "submissionId");
       const conversationId = string(input.conversationId, "conversationId");
+      const message =
+        typeof input.message === "string" ? input.message : string(input.message, "message");
+      let botIds = input.botIds;
+      // A shared group only wakes the Bots named with @, including when the owner types
+      // in the host's own window; a message that names none is chat only.
+      const sharedConversation = store.get<Conversation>("conversations", conversationId);
+      if (sharedConversation?.sharedGroupId && options.remoteGroups) {
+        const matched = options.remoteGroups.ownerRecipients(conversationId, message) ?? [];
+        // Record the owner's own message first so the Bot's turn sees the owner's name as
+        // the sender; submitGroup keeps this row intact.
+        const recorded = options.remoteGroups.recordOwnerMessage(
+          conversationId,
+          submissionId,
+          message,
+        );
+        if (!matched.length) {
+          if (recorded) {
+            json(response, 202, { outcomes: [], seq: recorded.seq });
+            return;
+          }
+        }
+        botIds = matched;
+      }
       const receipt = await options.service.submitGroup({
         submissionId,
         ...(input.replyToMessageId !== undefined
@@ -3598,10 +4483,9 @@ export function createWorkbenchApi(options: ApiOptions) {
           ? { replyQuote: string(input.replyQuote, "replyQuote") }
           : {}),
         conversationId,
-        botIds: input.botIds,
+        botIds,
         ...(input.queueMode ? { queueMode: input.queueMode as "followup" | "steer" } : {}),
-        message:
-          typeof input.message === "string" ? input.message : string(input.message, "message"),
+        message,
         ...(input.attachmentIds ? { attachmentIds: input.attachmentIds as string[] } : {}),
       });
       // The group's one visible input is what the sender renders; its seq saves the same

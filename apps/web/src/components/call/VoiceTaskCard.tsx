@@ -95,7 +95,17 @@ export function VoiceTaskCard({ block, botId }: { block: VoiceTaskBlock; botId?:
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...payload, sessionId: `livingbot-${botId ?? ""}` }),
       });
-      if (!response.ok) throw new Error(String(response.status));
+      if (!response.ok) {
+        // The route answers refusals with { message } (or { error }) explaining why.
+        const body = (await response.json().catch(() => null)) as
+          | { message?: unknown; error?: unknown }
+          | null;
+        const reason =
+          (typeof body?.message === "string" && body.message.trim()) ||
+          (typeof body?.error === "string" && body.error.trim()) ||
+          String(response.status);
+        throw new Error(reason);
+      }
       return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));

@@ -273,8 +273,10 @@ function SessionApp() {
                 <Route path="/onboarding/:step?" element={<OnboardingPage />} />
                 <Route path="/app" element={<ShellPage />} />
                 <Route path="/app/g/:groupId" element={<ShellPage />} />
+                <Route path="/app/r/:remoteGroupId" element={<ShellPage />} />
                 <Route path="/app/artifacts" element={<ShellPage />} />
                 <Route path="/app/artifacts/:artifactId" element={<ShellPage />} />
+                <Route path="/app/insights" element={<ShellPage />} />
                 {ticketBoardEnabled ? <Route path="/app/board" element={<BoardPage />} /> : null}
                 <Route path="/app/x/:linkId" element={<NavLinkPage />} />
                 <Route path="/app/:botId" element={<ShellPage />} />

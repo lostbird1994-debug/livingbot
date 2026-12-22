@@ -28,7 +28,7 @@ export function registerBotHealth(api, target, token) {
           name: "livingbot_health_check",
           label: "Bot 体检",
           description:
-            "Read your loaded context, workspace files, tasks and exclusive skills, and write a text file while keeping a verified backup. write_file needs the digest from read_file, or absent for a new file, and returns the full text before and after. Relative paths use your workspace.",
+            "Read your loaded context, workspace files, tasks and exclusive skills, write a text file while keeping a verified backup, and move one workspace file to the macOS Trash. write_file and trash_file need the digest from read_file or file_info, or absent for a new file; write_file returns the full text before and after, trash_file returns the Trash recovery path. Relative paths use your workspace.",
           parameters: {
             type: "object",
             additionalProperties: false,
@@ -45,6 +45,7 @@ export function registerBotHealth(api, target, token) {
                   "skills",
                   "read_skill",
                   "write_file",
+                  "trash_file",
                 ],
               },
               path: { type: "string" },

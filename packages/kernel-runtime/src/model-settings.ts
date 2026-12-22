@@ -138,6 +138,15 @@ function readModelEntry(
   };
 }
 
+/** The primary model connection including its credential, for local companions that reuse it. */
+export type PrimaryModelConnection = {
+  id: string;
+  baseUrl: string;
+  api: ModelConnection["api"];
+  model: string;
+  apiKey: string;
+};
+
 /** Credentials stay in the native configuration; read responses contain no key. */
 export class OpenClawModelSettings {
   private readonly gateway: GatewayRequests;
@@ -185,6 +194,28 @@ export class OpenClawModelSettings {
             : null,
       ...modelLimits(row?.contextWindow, row?.maxTokens ?? provider?.maxTokens),
       models,
+    };
+  }
+
+  /**
+   * The primary model connection with its stored credential. Only for server-side reuse by
+   * local companions; never return it to clients.
+   */
+  async primaryConnection(): Promise<PrimaryModelConnection | null> {
+    const { config } = await this.snapshot();
+    const parsed = modelRef(modelSelection(config).primary);
+    if (!parsed) return null;
+    const provider = config.models?.providers?.[parsed.id];
+    if (!provider) return null;
+    const row = provider.models?.find((item) => item.id === parsed.model);
+    const baseUrl = (row?.baseUrl ?? provider.baseUrl ?? "").trim();
+    if (!baseUrl) return null;
+    return {
+      id: parsed.id,
+      baseUrl,
+      api: row?.api ?? provider.api ?? "openai-completions",
+      model: parsed.model,
+      apiKey: typeof provider.apiKey === "string" ? provider.apiKey : "",
     };
   }
 

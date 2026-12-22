@@ -59,6 +59,14 @@ export function MessageHoverActions({
   const [submitting, setSubmitting] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [verdict, setVerdict] = useState<FeedbackSentiment | null>(message.feedback ?? null);
+  // What the reader already submitted, so reopening the panel shows it instead of a blank form.
+  const [savedFeedback, setSavedFeedback] = useState<{
+    reasons: FeedbackReason[];
+    note: string;
+  }>(() => ({
+    reasons: message.feedbackReasons ?? [],
+    note: message.feedbackNote ?? "",
+  }));
 
   // A live reply is incomplete; keep its action rail off the changing message, but keep the
   // rail's space so the row does not change height when the reply lands.
@@ -74,14 +82,19 @@ export function MessageHoverActions({
   ) {
     // Show the pressed state at once; a click must look answered before the round trip ends.
     const previous = verdict;
+    const previousFeedback = savedFeedback;
     setVerdict(sentiment);
     setSubmitting(true);
     try {
       if (await onFeedback(message, sentiment, reasons, note)) {
+        setSavedFeedback(
+          sentiment === "down" ? { reasons: [...reasons], note } : { reasons: [], note: "" },
+        );
         setFeedbackOpen(false);
       } else {
         // A failed submit leaves the panel open and the button as it was.
         setVerdict(previous);
+        setSavedFeedback(previousFeedback);
       }
     } finally {
       setSubmitting(false);
@@ -208,6 +221,8 @@ export function MessageHoverActions({
               >
                 <MessageFeedbackPanel
                   submitting={submitting}
+                  initialReasons={savedFeedback.reasons}
+                  initialNote={savedFeedback.note}
                   onSubmit={(reasons, note) => void rate("down", reasons, note)}
                 />
               </PopoverContent>

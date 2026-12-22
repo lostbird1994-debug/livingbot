@@ -231,34 +231,17 @@ test("the guidance is absent for ordinary runs", () => {
   f.store.close();
 });
 
-// A review that wrote procedures into memory/ and left skills/ empty looked fine in its
-// own conclusion, so the routing decision has to live in the prompt itself: one gate
-// order, a merge rule for the same task, and a mandatory answer about reusable steps.
-test("the review prompt routes a reusable procedure to a skill instead of to memory", () => {
-  assert.match(DAILY_REVIEW_PROMPT, /换个 Bot、换个账号，这条还成立吗/);
-  assert.match(DAILY_REVIEW_PROMPT, /写得出「做完了怎么算成功」吗/);
-  assert.match(DAILY_REVIEW_PROMPT, /两边都不要写/);
-  assert.match(DAILY_REVIEW_PROMPT, /一份技能 = 一个任务类型，不是一次失误/);
-  assert.match(DAILY_REVIEW_PROMPT, /主动整合同类/);
-  assert.match(DAILY_REVIEW_PROMPT, /不要另建一份平行的/);
-  assert.match(DAILY_REVIEW_PROMPT, /description: <什么时候该用我/);
-  assert.match(DAILY_REVIEW_PROMPT, /本批可复用步骤：有 \/ 无/);
-  // A skill is a method, not a snapshot of one machine: hard-coded absolute paths go stale
-  // the moment the workspace moves, and the skill then instructs the model to read nothing.
-  assert.match(DAILY_REVIEW_PROMPT, /提炼通用的规则与工作流程/);
-  assert.match(DAILY_REVIEW_PROMPT, /不要把绝对路径写死/);
-  assert.doesNotMatch(DAILY_REVIEW_PROMPT, /执行步骤（带具体控件、命令、路径）/);
-});
-
-// A review that copied the browser's own usage guide into the Bot's skills/ turned a shared
-// capability into a stale fork, and its index then pointed every later task at the copy. The
-// prompt has to send that case back to the capability's documentation instead of a new skill.
-test("the review prompt sends a capability's own method back to its documentation", () => {
-  assert.match(DAILY_REVIEW_PROMPT, /它们的用法归它们自己的说明书管，不归你/);
-  assert.match(DAILY_REVIEW_PROMPT, /skills\/ 里没有它，不等于它没有说明书/);
-  assert.match(DAILY_REVIEW_PROMPT, /不是你的技能，是那件工具的说明书该管的事/);
-  assert.match(DAILY_REVIEW_PROMPT, /已有说明书覆盖/);
-  assert.match(DAILY_REVIEW_PROMPT, /读别处的说明书是允许的，但只读，不写/);
-  // Repeat mistakes used to be routed straight to a new skill, which is how the copy happened.
-  assert.doesNotMatch(DAILY_REVIEW_PROMPT, /又犯了同一个错」，那就该是 Skill/);
+test("the review prompt uses the shared write policy and avoids daily-log growth", () => {
+  assert.match(DAILY_REVIEW_PROMPT, /可重复执行且能验证结果的步骤放一份技能/);
+  assert.match(DAILY_REVIEW_PROMPT, /候选相似时再读正文/);
+  assert.match(DAILY_REVIEW_PROMPT, /已有同一流程就更新原技能/);
+  assert.match(
+    DAILY_REVIEW_PROMPT,
+    /纠正已有事实时读取当前文档，用 remember 的 replaces 与 expected_revision 精确替换/,
+  );
+  assert.match(DAILY_REVIEW_PROMPT, /每日笔记及它们的整理由系统维护/);
+  assert.doesNotMatch(DAILY_REVIEW_PROMPT, /没有每日记忆日志|不要创建 memory\/YYYY-MM-DD/);
+  assert.match(DAILY_REVIEW_PROMPT, /没有长期价值时不写/);
+  assert.doesNotMatch(DAILY_REVIEW_PROMPT, /写清 Why|How to apply/);
+  assert.match(DAILY_REVIEW_PROMPT, /版本冲突时不得声称完成/);
 });

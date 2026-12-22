@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { FeedbackReason } from "@livingbot/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -37,9 +38,21 @@ function button(text: string) {
   return found;
 }
 
-function render(submitting = false) {
+function render(
+  submitting = false,
+  initial: { reasons?: readonly FeedbackReason[]; note?: string } = {},
+) {
   const onSubmit = vi.fn();
-  act(() => root.render(<MessageFeedbackPanel submitting={submitting} onSubmit={onSubmit} />));
+  act(() =>
+    root.render(
+      <MessageFeedbackPanel
+        submitting={submitting}
+        initialReasons={initial.reasons}
+        initialNote={initial.note}
+        onSubmit={onSubmit}
+      />,
+    ),
+  );
   return onSubmit;
 }
 
@@ -73,12 +86,26 @@ it("lets a written note stand in for a reason", () => {
 
 it("collects several reasons and drops one that is clicked again", () => {
   const onSubmit = render();
-  act(() => button("Wrong code").click());
-  act(() => button("Code formatting").click());
-  act(() => button("Wrong code").click());
-  typeNote("only the first snippet compiles");
+  act(() => button("Too slow").click());
+  act(() => button("Repeats mistakes").click());
+  act(() => button("Too slow").click());
+  typeNote("the same table broke again");
   act(() => button("Submit feedback").click());
-  expect(onSubmit).toHaveBeenCalledWith(["code_format"], "only the first snippet compiles");
+  expect(onSubmit).toHaveBeenCalledWith(["repeated_mistake"], "the same table broke again");
+});
+
+it("shows the reasons and note a saved verdict already carries", () => {
+  const onSubmit = render(false, {
+    reasons: ["forgot", "code_error"],
+    note: "刚才说过的规则又忘了",
+  });
+  expect(button("Forgets earlier context").getAttribute("aria-pressed")).toBe("true");
+  expect(button("Wrong code").getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector("textarea")?.value).toBe("刚才说过的规则又忘了");
+
+  act(() => button("Wrong code").click());
+  act(() => button("Submit feedback").click());
+  expect(onSubmit).toHaveBeenCalledWith(["forgot"], "刚才说过的规则又忘了");
 });
 
 it("stays unsent while a previous submission is in flight", () => {

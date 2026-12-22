@@ -15,6 +15,7 @@ import { localConnected, localConnection } from "../../lib/local-workbench";
 import { useSpaceQueries } from "../../lib/query";
 import { ActivityList } from "../ActivityList";
 import { ArtifactsPage } from "../Artifacts";
+import { InsightsPage } from "../Insights";
 import { readShellOverlay, searchString, withShellOverlay } from "../shell-overlay";
 import { LocalAbilityCenter } from "./local-ability-center";
 import type { SidebarSearch } from "./use-sidebar-search";
@@ -38,6 +39,7 @@ export function WorkspaceModules({
   openSkills: () => void;
 }) {
   if (view === "deliveries") return <ArtifactsPage embedded />;
+  if (view === "insights") return <InsightsPage bots={bots} />;
   if (view === "tasks") {
     return (
       <div className="flex min-h-0 flex-1 flex-col">

@@ -1,14 +1,15 @@
 import { Button } from "@livingbot/ui-web";
-import { ClipboardList, FileText, LayoutGrid, MessageCircle, Wrench } from "lucide-react";
+import { ChartColumn, ClipboardList, FileText, LayoutGrid, MessageCircle, Wrench } from "lucide-react";
 
-export type WorkspaceView = "bots" | "groups" | "tasks" | "deliveries" | "abilities";
+export type WorkspaceView = "bots" | "groups" | "tasks" | "deliveries" | "abilities" | "insights";
 
 export function workspaceView(value: string | null): WorkspaceView | null {
   return value === "bots" ||
     value === "groups" ||
     value === "tasks" ||
     value === "deliveries" ||
-    value === "abilities"
+    value === "abilities" ||
+    value === "insights"
     ? value
     : null;
 }
@@ -19,6 +20,7 @@ const destinations = [
   { id: "tasks", label: "任务", icon: ClipboardList },
   { id: "deliveries", label: "产出", icon: FileText },
   { id: "abilities", label: "共享能力", icon: Wrench },
+  { id: "insights", label: "运行看板", icon: ChartColumn },
 ] as const;
 
 export function WorkspaceNavigation({

@@ -746,12 +746,24 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "remember",
     description:
-      "Add a durable fact to this bot's explicit memory. The fact is appended; existing memory is kept.",
+      "Save a new durable fact to this bot's memory. Search first to avoid duplicates. To correct an existing fact, provide its exact text in replaces and the revision you read; the text must match exactly once. Otherwise the fact is appended.",
     inputSchema: {
       type: "object",
       properties: {
-        content: { type: "string" },
-        path: { type: "string" },
+        content: {
+          type: "string",
+          description: "New fact, or replacement text when replaces is provided.",
+        },
+        path: { type: "string", description: "Memory document; defaults to MEMORY.md." },
+        replaces: {
+          type: "string",
+          description: "Exact existing text to replace. Must match once in the revision supplied.",
+        },
+        expected_revision: {
+          type: "integer",
+          minimum: 0,
+          description: "Required with replaces; the revision you read.",
+        },
       },
       required: ["content"],
     },

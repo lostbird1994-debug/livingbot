@@ -7,7 +7,6 @@ import {
   NativeSelectOption,
   SectionHeading,
   Spinner,
-  Switch,
   Textarea,
 } from "@livingbot/ui-web";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,7 +29,6 @@ export function MemoryOrganizationSettings() {
   const catalog = useQuery(queries.models.list.queryOptions({}));
   const [selected, setSelected] = useState("");
   const [modelKey, setModelKey] = useState("");
-  const [active, setActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rows = organizers.data?.routines ?? [];
   const row =
@@ -44,8 +42,7 @@ export function MemoryOrganizationSettings() {
         ? modelOptionKey(routine.modelProvider, routine.modelId)
         : "",
     );
-    setActive(routine?.active ?? false);
-  }, [routine?.id, routine?.modelProvider, routine?.modelId, routine?.active]);
+  }, [routine?.id, routine?.modelProvider, routine?.modelId]);
   const options = connectedModelOptions(credentials.data ?? [], catalog.data ?? []);
   const refresh = () => cache.invalidateQueries({ queryKey: queries.memory.organizers.key() });
   const owner = useMutation({
@@ -58,14 +55,12 @@ export function MemoryOrganizationSettings() {
   });
   const save = useMutation({
     mutationFn: async () => {
-      if (!routine) return;
+      if (!routine || routine.builtinKind) return;
       const model = modelKey ? parseModelOptionKey(modelKey) : null;
       await rpc.routines.update({
         routineId: routine.id,
-        active,
-        ...(!routine.builtinKind
-          ? { modelProvider: model?.provider ?? null, modelId: model?.modelId ?? null }
-          : {}),
+        modelProvider: model?.provider ?? null,
+        modelId: model?.modelId ?? null,
       });
     },
     onSuccess: refresh,
@@ -123,6 +118,11 @@ export function MemoryOrganizationSettings() {
               ))}
             </NativeSelect>
           </label>
+          <p className="text-xs text-muted-foreground">
+            <Trans>
+              Whether each Bot runs organization is set in that Bot's Daily maintenance.
+            </Trans>
+          </p>
           <details className="rounded-lg border border-border p-4" open>
             <summary className="cursor-pointer font-medium">
               <Trans>Organizer settings</Trans>
@@ -182,17 +182,6 @@ export function MemoryOrganizationSettings() {
                   <Trans>Could not load available models</Trans>
                 </p>
               ) : null}
-              <div className="flex items-center justify-between gap-4">
-                <label htmlFor={`${id}-active`}>
-                  <Trans>Enable automatic organization</Trans>
-                </label>
-                <Switch
-                  id={`${id}-active`}
-                  checked={active}
-                  disabled={busy || !row?.canOrganize}
-                  onCheckedChange={setActive}
-                />
-              </div>
               <p className="text-xs text-muted-foreground">
                 {!routine?.builtinKind && (
                   <Trans>
@@ -206,18 +195,17 @@ export function MemoryOrganizationSettings() {
                       .join(", ")} · ${routine.timezone}`
                   : ""}
               </p>
-              <Button
-                disabled={
-                  busy ||
-                  ((routine?.builtinKind || modelKey === savedModel) && active === routine?.active)
-                }
-                onClick={() => {
-                  setError(null);
-                  save.mutate();
-                }}
-              >
-                {save.isPending ? <Spinner aria-label={t`Saving…`} /> : <Trans>Save</Trans>}
-              </Button>
+              {routine && !routine.builtinKind ? (
+                <Button
+                  disabled={busy || modelKey === savedModel}
+                  onClick={() => {
+                    setError(null);
+                    save.mutate();
+                  }}
+                >
+                  {save.isPending ? <Spinner aria-label={t`Saving…`} /> : <Trans>Save</Trans>}
+                </Button>
+              ) : null}
               <details>
                 <summary className="cursor-pointer text-muted-foreground">
                   <Trans>Organization instructions</Trans>

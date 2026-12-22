@@ -52,6 +52,7 @@ async function fixture() {
   const kernel = new Kernel();
   let native!: NativeRoutine;
   let entries: RoutineOutcome[] = [];
+  let runNowCalls = 0;
   const provider: RoutineProvider = {
     async list(agentId) {
       return native?.agentId === agentId ? [native] : [];
@@ -79,7 +80,8 @@ async function fixture() {
     },
     async remove() {},
     async runNow() {
-      return { runId: null };
+      runNowCalls++;
+      return { runId: "fresh-run" };
     },
   };
   const service = new WorkbenchService(store, kernel, undefined, undefined, undefined, provider);
@@ -128,6 +130,7 @@ async function fixture() {
       history = value;
     },
     history: () => history,
+    runNowCalls: () => runNowCalls,
     close() {
       service.detach();
       store.close();
@@ -322,6 +325,37 @@ test("a prompt sync refused during the restart is retried instead of staying sta
   } finally {
     service.detach();
     store.close();
+  }
+});
+
+test("retrying a routine's reply runs the routine again and keeps the earlier reply", async () => {
+  const f = await fixture();
+  try {
+    const reply: Message = {
+      id: "engine:routine-reply",
+      conversationId: f.task.conversationId,
+      botId: f.task.botId,
+      role: "assistant",
+      taskId: f.task.id,
+      runId: "model-run",
+      final: true,
+      blocks: [{ id: "text", kind: "text", text: "Synthetic scheduled reply" }],
+      routine: true,
+      createdAt: 100,
+      updatedAt: 100,
+    };
+    f.store.put("messages", reply);
+    const result = await f.service.retryTurn({
+      conversationId: f.task.conversationId,
+      botId: f.task.botId,
+      messageId: reply.id,
+    });
+    assert.equal(result.runId, "fresh-run");
+    assert.equal(result.messageId, reply.id);
+    assert.equal(f.runNowCalls(), 1);
+    assert.equal(f.store.get<Message>("messages", reply.id)?.removedAt, undefined);
+  } finally {
+    f.close();
   }
 });
 

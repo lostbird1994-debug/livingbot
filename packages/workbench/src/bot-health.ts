@@ -1,7 +1,8 @@
 // 体检是内置例行任务：读上下文、工作区和专属技能，改动文件时由宿主备份并留下前后全文。
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, mkdir, open, readdir } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, open, readdir, rename } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { NativeContextPreview } from "../../kernel-runtime/src/context-preview.ts";
 import { SkillDocuments } from "../../kernel-runtime/src/skill-documents.ts";
@@ -49,6 +50,7 @@ function clipped(content: string): string {
 type HealthOptions = {
   preview?: (agentId: string) => Promise<NativeContextPreview>;
   recoveryRoot?: string;
+  trashRoot?: string;
 };
 
 /**
@@ -115,7 +117,54 @@ export class BotHealth {
         input.path ? pathName(input.path) : "SKILL.md",
       );
     if (operation === "write_file") return this.writeFile(bot, task, input);
+    if (operation === "trash_file") return this.trashFile(bot, input);
     throw new Error("不支持这项体检操作");
+  }
+
+  /** Only the macOS Trash receives a removed file; a failed move leaves it in place. */
+  private async trashFile(bot: Bot, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const path = pathName(input.path);
+    const expected = digest(input.digest);
+    if (expected === "absent") throw new Error("请先读取文件取得当前版本");
+    if (process.platform !== "darwin") throw new Error("无法使用 macOS 废纸篓，文件保持原位");
+    if (/\.(?:sqlite|sqlite3|db)(?:-(?:wal|shm|journal))?$/i.test(path))
+      throw new Error("资料库不能移入废纸篓");
+    const absolute = await adminPath(join(this.workspaces.root, bot.agentId), path);
+    if (this.writing.has(absolute)) throw new Error("这个文件正在写入，请稍后重试");
+    this.writing.add(absolute);
+    try {
+      if ((await this.digestOf(absolute)) !== expected) throw new Error("文件已变化，请重新读取后再移走");
+      const trash = this.options.trashRoot ?? join(homedir(), ".Trash");
+      await mkdir(trash, { recursive: true, mode: 0o700 });
+      const container = await mkdtemp(join(trash, "LivingBot-workspace-"));
+      const recovery = join(container, ...path.split("/"));
+      await mkdir(dirname(recovery), { recursive: true, mode: 0o700 });
+      await rename(absolute, recovery);
+      this.service.store.recordEvent("bot-health.trashed", bot.id, { path, recovery });
+      return { path, recovery };
+    } finally {
+      this.writing.delete(absolute);
+    }
+  }
+
+  private async digestOf(path: string): Promise<string> {
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const info = await file.stat();
+      if (!info.isFile()) throw new Error("只允许普通文件");
+      const hash = createHash("sha256");
+      const buffer = Buffer.alloc(64 * 1024);
+      let offset = 0;
+      while (offset < info.size) {
+        const { bytesRead } = await file.read(buffer, 0, Math.min(buffer.length, info.size - offset), offset);
+        if (!bytesRead) throw new Error("文件已变化，请重新读取");
+        hash.update(buffer.subarray(0, bytesRead));
+        offset += bytesRead;
+      }
+      return hash.digest("hex");
+    } finally {
+      await file.close();
+    }
   }
 
   private async writeFile(

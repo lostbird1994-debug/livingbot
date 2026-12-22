@@ -436,9 +436,6 @@ test("a retry drops only its own turn and leaves a routine's reply alone", async
       routine: true, createdAt: reviewTask.createdAt, updatedAt: reviewTask.updatedAt,
     };
     store.put("messages", review);
-    await assert.rejects(service.retryTurn({
-      conversationId: input.conversationId, botId: input.botId, messageId: review.id,
-    }), /定时任务的回复不在这里重跑/);
     await service.retryTurn({
       conversationId: input.conversationId, botId: input.botId, messageId: reply.id,
     });
@@ -857,6 +854,22 @@ test("empty history never claims completion; cancellation waits for the terminal
     event: "chat", payload: { runId: input.submissionId, sessionKey: kernel.sent[0].sessionKey, state: "aborted" },
   } });
   assert.equal(service.task(task.id).status, "cancelled");
+  service.detach(); store.close();
+});
+
+test("a stop whose exact run is no longer registered still stops the task's own session", async () => {
+  const { store, kernel, service, input } = fixture();
+  const task = await service.submit(input);
+  const sessionKey = kernel.sent[0].sessionKey;
+  const calls: Array<{ sessionKey: string; runId?: string }> = [];
+  kernel.abort = async (key: string, runId?: string) => {
+    calls.push({ sessionKey: key, runId });
+    return runId === undefined
+      ? { ok: true, aborted: true, runIds: [input.submissionId] }
+      : { ok: true, aborted: false, runIds: [] };
+  };
+  await service.cancel(task.id);
+  assert.deepEqual(calls, [{ sessionKey, runId: input.submissionId }, { sessionKey, runId: undefined }]);
   service.detach(); store.close();
 });
 

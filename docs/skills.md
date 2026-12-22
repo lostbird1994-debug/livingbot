@@ -33,9 +33,11 @@ then **Preview** and **Add**.
 
 ## Bots save skills too
 
-After a multi-step task, ask the bot to "save that as a skill". It writes the skill so it, and your
-other bots, can repeat the task next time. A skill a bot saves stays in the [space](./spaces.md) it
-was made in.
+After a repeatable multi-step task, ask the bot to "save that as a skill". A skill should say when
+to use it, what it needs, the steps to follow, and how to check the result. A fact, preference, or
+one-time task is not a skill. Before creating one, the bot checks the visible skill list and reads
+similar candidates; it updates an existing skill when the same procedure is already covered. A skill
+a bot saves stays in the [space](./spaces.md) it was made in.
 
 ## Teach a task by showing it
 

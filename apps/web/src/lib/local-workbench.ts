@@ -1,5 +1,6 @@
 import type {
   AppBootstrap,
+  FeedbackReason,
   Group,
   MessageBlock,
   ProductEvent,
@@ -109,7 +110,7 @@ const productMessages = new WeakMap<
     botId: string;
     artifacts: string;
     parent?: LocalMessage;
-    feedback?: "up" | "down";
+    feedbackKey: string;
     value: ThreadMessage;
   }
 >();
@@ -340,6 +341,13 @@ async function request<T>(connection: Connection, path: string, init?: RequestIn
   return value as T;
 }
 
+/** Read-only insights data for the Run Board (运行看板). */
+export async function localInsights<T>(path: string): Promise<T> {
+  const connection = await localConnection();
+  if (!connection) throw new Error("本机服务未连接");
+  return request<T>(connection, path);
+}
+
 /** A file's bytes as base64, chunked so a large document never overflows the argument stack. */
 function base64FromBuffer(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -384,7 +392,12 @@ type LocalSnapshot = {
   interactions: Interaction[];
   artifacts?: Artifact[];
   /** Verdicts the reader already gave, so a reopened thread shows them rated. */
-  feedback?: { messageId: string; sentiment: "up" | "down" }[];
+  feedback?: {
+    messageId: string;
+    sentiment: "up" | "down";
+    reasons?: FeedbackReason[];
+    note?: string;
+  }[];
   settings?: { model?: unknown };
   readState?: { conversationId: string; lastReadSeq: number; unread: boolean }[];
   lastMessageSeq?: Record<string, number>;
@@ -893,13 +906,19 @@ function interactionMessage(prompt: Interaction, botId: string): LocalMessage {
   };
 }
 
+type ProductFeedback = {
+  sentiment: "up" | "down";
+  reasons: FeedbackReason[];
+  note: string;
+};
+
 function productMessage(
   message: LocalMessage,
   seq: number,
   botId: string,
   artifacts: Artifact[],
   parent?: LocalMessage,
-  feedback?: "up" | "down",
+  feedback?: ProductFeedback,
 ): ThreadMessage {
   const blocks = message.blocks.flatMap((block): MessageBlock[] => {
     if (block.kind !== "approval" && block.kind !== "question")
@@ -987,7 +1006,17 @@ function productMessage(
     ...(message.replyQuote ? { replyQuote: message.replyQuote } : {}),
     ...(parent ? { replyPreview: replyPreviewOf(parent, artifacts) } : {}),
     ...(message.turnTitle ? { turnTitle: message.turnTitle } : {}),
-    ...(feedback ? { feedback } : {}),
+    ...(message.routine ? { routine: true } : {}),
+    ...(message.author && message.author.kind !== "owner"
+      ? { senderName: message.author.name }
+      : {}),
+    ...(feedback
+      ? {
+          feedback: feedback.sentiment,
+          ...(feedback.reasons.length ? { feedbackReasons: feedback.reasons } : {}),
+          ...(feedback.note ? { feedbackNote: feedback.note } : {}),
+        }
+      : {}),
     createdAt: new Date(message.createdAt).toISOString(),
   };
 }
@@ -1139,8 +1168,11 @@ async function threadSnapshot(
   const artifacts = history.artifacts ?? snapshot.artifacts ?? [];
   const artifactRevision = JSON.stringify(artifacts);
   const localById = new Map(messages.map((message) => [message.id, message]));
-  const verdicts = new Map(
-    (snapshot.feedback ?? []).map((entry) => [entry.messageId, entry.sentiment]),
+  const verdicts = new Map<string, ProductFeedback>(
+    (snapshot.feedback ?? []).map((entry) => [
+      entry.messageId,
+      { sentiment: entry.sentiment, reasons: entry.reasons ?? [], note: entry.note ?? "" },
+    ]),
   );
   return {
     threadId: conversationId,
@@ -1153,6 +1185,9 @@ async function threadSnapshot(
     messages: messages.map((message, index) => {
       const parent = message.replyToMessageId ? localById.get(message.replyToMessageId) : undefined;
       const feedback = verdicts.get(message.id);
+      const feedbackKey = feedback
+        ? JSON.stringify([feedback.sentiment, feedback.reasons, feedback.note])
+        : "";
       const cached = productMessages.get(message);
       if (
         cached &&
@@ -1160,7 +1195,7 @@ async function threadSnapshot(
         cached.botId === botId &&
         cached.artifacts === artifactRevision &&
         cached.parent === parent &&
-        cached.feedback === feedback
+        cached.feedbackKey === feedbackKey
       )
         return cached.value;
       const value = productMessage(message, index, botId, artifacts, parent, feedback);
@@ -1169,7 +1204,7 @@ async function threadSnapshot(
         botId,
         artifacts: artifactRevision,
         parent,
-        feedback,
+        feedbackKey,
         value,
       });
       return value;
@@ -2435,11 +2470,19 @@ export async function localRpc(
       .filter((entry) => (entry.archivedAt !== undefined) === (path === "groups.listArchived"))
       .map((entry) => productGroup(entry, snapshot.bots));
   }
-  if (path === "groups.remove" || path === "groups.archive" || path === "groups.restore") {
+  if (path === "groups.remove") {
     const { groupId } = input as { groupId: string };
     await request<Conversation>(connection, `/api/conversations/${encodeURIComponent(groupId)}`, {
-      method: path === "groups.restore" ? "PATCH" : "DELETE",
-      ...(path === "groups.restore" ? { body: JSON.stringify({ archived: false }) } : {}),
+      method: "DELETE",
+    });
+    return { ok: true };
+  }
+  if (path === "groups.archive" || path === "groups.restore") {
+    // 归档只打标记、保留消息；恢复把它取消，两者都走 PATCH，删除才是真正的 DELETE。
+    const { groupId } = input as { groupId: string };
+    await request<Conversation>(connection, `/api/conversations/${encodeURIComponent(groupId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ archived: path === "groups.archive" }),
     });
     return { ok: true };
   }
@@ -2598,7 +2641,7 @@ export async function localRpc(
     // receives it, and each recipient gets its own task in this one conversation.
     if (groupId) {
       const snapshot = await request<{
-        conversations: { id: string; kind: string; botIds: string[] }[];
+        conversations: { id: string; kind: string; botIds: string[]; sharedGroupId?: string }[];
       }>(connection, "/api/snapshot");
       const group = (snapshot.conversations ?? []).find((entry) => entry.id === groupId);
       if (!group || group.kind !== "group") throw new Error("群聊不存在");
@@ -2622,14 +2665,16 @@ export async function localRpc(
       });
       const accepted = receipt.outcomes.filter((outcome) => outcome.accepted);
       const first = accepted[0];
-      if (!first) throw new Error("群内没有 Bot 接收这条消息");
+      if (!first && !group.sharedGroupId) throw new Error("群内没有 Bot 接收这条消息");
       // The receipt already names the run, the message and its place; nothing else is needed.
-      const groupSend = {
-        taskId: first.task.id,
-        runId: first.runId ?? first.task.id,
-        seq: receipt.seq,
-        messageId: `group-input:${submissionId}`,
-      };
+      const groupSend = first
+        ? {
+            taskId: first.task.id,
+            runId: first.runId ?? first.task.id,
+            seq: receipt.seq,
+            messageId: `group-input:${submissionId}`,
+          }
+        : { taskId: "", runId: "", seq: receipt.seq, messageId: `group-input:${submissionId}` };
       return path === "threads.sendWithRoutines"
         ? { routineRunIds: [], send: groupSend }
         : path === "threads.followUp"

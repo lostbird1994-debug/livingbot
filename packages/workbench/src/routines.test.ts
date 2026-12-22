@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import type { RoutineDefinition, NativeRoutine, RoutineOutcome, RoutineProvider } from "../../kernel-runtime/src/routines.ts";
 import { WorkbenchStore } from "./store.ts";
 import { Routines } from "./routines.ts";
 import { DAILY_REVIEW_PROMPT } from "./daily-review.ts";
+import {
+  MEMORY_ORGANIZATION_PROMPT,
+  memoryOrganizationRoutineId,
+  WORKSPACE_ORGANIZATION_PROMPT,
+  workspaceOrganizationRoutineId,
+} from "./daily-maintenance.ts";
 import type { NativeScheduledRun } from "./routines.ts";
 import type { Run, Task } from "./contracts.ts";
 import { nativeTask } from "./authority.ts";
@@ -638,6 +645,72 @@ test("the system daily review is created once and adopts an existing same-named 
   } finally { f.routines.detach(); f.store.close(); }
 });
 
+test("daily maintenance routines are created once per Bot at ten-minute offsets", async () => {
+  const store = new WorkbenchStore(":memory:");
+  const bot = store.createBot({ name: "Atlas", agentId: "atlas" });
+  const conversation = store.privateConversation(bot.id);
+  const jobs = new Map<string, NativeRoutine>();
+  let creates = 0;
+  const provider: RoutineProvider = {
+    async list(agentId) { return [...jobs.values()].filter((job) => job.agentId === agentId); },
+    async create(definition) {
+      const job: NativeRoutine = { ...definition, id: `declared-${++creates}`, revision: "one", enabled: true };
+      jobs.set(job.id, job);
+      return job;
+    },
+    async get(id) { return jobs.get(id)!; },
+    async setEnabled(id, _revision, enabled) {
+      const next = { ...jobs.get(id)!, enabled };
+      jobs.set(id, next);
+      return next;
+    },
+    async update(id, revision, changes) {
+      const next = { ...jobs.get(id)!, ...changes, revision: `${revision}-edited` };
+      jobs.set(id, next);
+      return next;
+    },
+    async remove() {},
+    async runNow() { return { runId: null }; },
+    async history() { return { entries: [], hasMore: false }; },
+  };
+  const routines = new Routines(store, provider);
+  try {
+    // A native job created before this feature keeps its schedule and gets the canonical brief.
+    const memoryId = memoryOrganizationRoutineId(bot.id);
+    const declarationKey = `livingbot:${createHash("sha256").update(memoryId).digest("hex")}`;
+    jobs.set("native-memory", {
+      id: "native-memory", agentId: "atlas",
+      sessionKey: store.engineSessionKey(conversation.id, bot.id),
+      name: "记忆整理", message: "旧提示词",
+      schedule: { kind: "cron", expr: "10 18 * * *", tz: "Asia/Shanghai" },
+      enabled: true, revision: "r1", declarationKey,
+    });
+    await routines.discover();
+    assert.equal(routines.get(memoryId).builtinKind, "memory-organization");
+    await routines.ensureMemoryOrganization(bot.id);
+    assert.equal(creates, 0, "An existing native job is adopted, not recreated");
+    const memory = routines.get(memoryId);
+    assert.equal(memory.message, MEMORY_ORGANIZATION_PROMPT);
+    assert.equal(memory.enabled, true);
+    assert.equal(memory.schedule.kind === "cron" ? memory.schedule.expr : "", "10 18 * * *");
+
+    await routines.ensureWorkspaceOrganization(bot.id);
+    assert.equal(creates, 1);
+    const workspace = routines.get(workspaceOrganizationRoutineId(bot.id));
+    assert.equal(workspace.builtinKind, "workspace-organization");
+    assert.equal(workspace.name, "工作区整理");
+    assert.equal(workspace.message, WORKSPACE_ORGANIZATION_PROMPT);
+    assert.equal(workspace.enabled, true);
+    assert.equal(workspace.schedule.kind === "cron" ? workspace.schedule.expr : "", "20 18 * * *");
+
+    await routines.ensureMemoryOrganization(bot.id);
+    await routines.ensureWorkspaceOrganization(bot.id);
+    assert.equal(creates, 1, "A second pass must not create another job");
+  } finally {
+    routines.detach();
+    store.close();
+  }
+});
 test("a schedule the kernel left unbound is rebound into the panel, never dropped", async () => {
   const store = new WorkbenchStore(":memory:");
   try {

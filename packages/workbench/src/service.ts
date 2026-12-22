@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { Acceptance, GatewayRequests, HistoryPage, RuntimeObservation, Submission } from "../../kernel-runtime/src/contracts.ts";
 import { fileLimits } from "./contracts.ts";
-import type { Artifact, Bot, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, Run, SubmissionRecord, Task } from "./contracts.ts";
+import type { Artifact, Bot, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, Run, SharedGroup, SubmissionRecord, Task } from "./contracts.ts";
 import { nativeTask } from "./authority.ts";
 import type { NativeAuthority } from "./authority.ts";
 import { EngineProjector } from "./projector.ts";
@@ -20,10 +20,11 @@ import { isSilentReply } from "./reply-content.ts";
 import { replyTargetText } from "./reply-target.ts";
 import { answerFileReferences, mediaPathOf, nativeMediaPaths } from "./reply-media.ts";
 import { Routines } from "./routines.ts";
-import type { NativeScheduledRun } from "./routines.ts";
+import type { NativeScheduledRun, Routine, RoutineReceipt } from "./routines.ts";
 import type { RoutineProvider } from "../../kernel-runtime/src/routines.ts";
 import { routineExecutionId } from "../../kernel-runtime/src/routines.ts";
 import { nativeWidgets } from "./widgets.ts";
+import { sharedGroupTurnMessage } from "./shared-group-prompt.ts";
 
 const backgroundStatuses = new Set<Task["status"]>(["queued", "running", "waiting", "stopping"]);
 
@@ -73,6 +74,7 @@ export class WorkbenchService {
   private readonly dispatching = new Map<string, Promise<Task>>();
   private readonly recovering = new Map<string, Promise<void>>();
   private readonly recoveringRoutines = new Map<string, Promise<void>>();
+  private readonly watchingRoutineRuns = new Set<string>();
   private readonly advancingFileBatches = new Map<string, Promise<void>>();
   private detached = false;
   private readonly observer: (observation: RuntimeObservation) => void;
@@ -218,7 +220,9 @@ export class WorkbenchService {
   /**
    * Runs the newest turn again: the replies it produced leave the transcript and the same
    * question is answered once more by the session the first attempt used. Refused while the
-   * turn is still working, and for any turn but the latest one.
+   * turn is still working, and for any turn but the latest one. A routine's reply answers its
+   * schedule instead of a question, so retrying it starts that routine once more, like a test
+   * run, and keeps the earlier reply in place.
    */
   async retryTurn(input: {
     conversationId: string;
@@ -226,6 +230,15 @@ export class WorkbenchService {
     messageId: string;
   }): Promise<{ runId: string; messageId: string; seq: number }> {
     if (this.kernel.maintenance) throw new Error("Kernel memory maintenance is in progress");
+    const conversation = this.store.get<Conversation>("conversations", input.conversationId);
+    if (conversation?.kind !== "private" || !conversation.botIds.includes(input.botId))
+      throw new Error("只有 Bot 自己的会话可以重试这一轮");
+    const source = this.store
+      .messages(input.conversationId)
+      .find((message) => message.id === input.messageId);
+    if (!source) throw new Error("找不到这条消息");
+    const sourceTask = source.taskId ? this.store.get<Task>("tasks", source.taskId) : undefined;
+    if (sourceTask?.routine) return this.retryRoutineTurn(source, sourceTask.routine.id);
     const started = this.store.beginTurnRetry({
       ...input,
       submissionId: `retry:${input.messageId}:${randomUUID()}`,
@@ -251,6 +264,132 @@ export class WorkbenchService {
           .findIndex((message) => message.id === started.messageId),
       ),
     };
+  }
+
+  /** Runs a routine's reply again the way its schedule would: one fresh native run. */
+  private async retryRoutineTurn(
+    source: Message,
+    routineId: string,
+  ): Promise<{ runId: string; messageId: string; seq: number }> {
+    if (!this.routines) throw new Error("找不到这个定时任务");
+    if (this.store.get<Routine>("routines", routineId)?.state === "removed")
+      throw new Error("这个定时任务已经删除");
+    await this.routines.refresh(routineId);
+    const routine = this.routines.get(routineId);
+    if (routine.state === "removed") throw new Error("这个定时任务已经删除");
+    if (!routine.revision) throw new Error("Refresh this schedule before running it");
+    const result = await this.routines.testRun(routineId, routine.revision);
+    if (result.runId) this.watchRoutineRun(routine, result.runId, source);
+    return {
+      runId: result.runId ?? routine.id,
+      messageId: source.id,
+      seq: Math.max(
+        0,
+        this.store
+          .visibleMessages(source.conversationId)
+          .findIndex((message) => message.id === source.id),
+      ),
+    };
+  }
+
+  /**
+   * A routine run triggered from the transcript may end before any reply reaches the chat
+   * (for example when the native agent never starts). Watch its native receipt and, if it
+   * failed without leaving a message behind, write the failure into the conversation so the
+   * reader sees what happened and can run it again.
+   */
+  private watchRoutineRun(routine: Routine, runId: string, source: Message): void {
+    if (this.watchingRoutineRuns.has(runId)) return;
+    this.watchingRoutineRuns.add(runId);
+    const startedAt = Date.now();
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        timer.unref?.();
+      });
+    void (async () => {
+      try {
+        for (;;) {
+          await wait(5000);
+          if (this.detached) return;
+          if (Date.now() - startedAt > 3 * 60_000) return;
+          try {
+            await this.routines?.refresh(routine.id);
+          } catch {
+            continue;
+          }
+          if (this.detached) return;
+          const receipt = this.routines
+            ?.receipts(routine.id)
+            .find((entry) => entry.runId === runId || entry.occurrenceKey === `run:${runId}`);
+          if (!receipt) continue;
+          const finished =
+            receipt.status === "ok" ||
+            receipt.status === "error" ||
+            receipt.completion === "succeeded" ||
+            receipt.completion === "failed";
+          if (!finished) continue;
+          if (receipt.status === "error" || receipt.completion === "failed") {
+            this.reportRoutineFailure(routine, source, receipt, runId);
+          }
+          return;
+        }
+      } finally {
+        this.watchingRoutineRuns.delete(runId);
+      }
+    })();
+  }
+
+  private reportRoutineFailure(
+    routine: Routine,
+    source: Message,
+    receipt: RoutineReceipt,
+    runId: string,
+  ): void {
+    const id = `routine-failure:${receipt.id}`;
+    if (this.store.get<Message>("messages", id)) return;
+    const triggerAt = receipt.startedAt ?? Date.now();
+    const delivered = this.store
+      .visibleMessages(routine.conversationId)
+      .some((message) =>
+        message.role === "assistant" && message.createdAt >= triggerAt && message.id !== source.id);
+    if (delivered) return;
+    const now = Date.now();
+    const taskId = `scheduled:${id}`;
+    const error = receipt.error?.trim() || "定时任务没有启动";
+    this.store.transaction(() => {
+      this.store.put<Task>("tasks", {
+        id: taskId,
+        botId: routine.botId,
+        conversationId: routine.conversationId,
+        reportConversationId: routine.conversationId,
+        title: routine.name,
+        status: "failed",
+        createdAt: now,
+        updatedAt: now,
+        error,
+        routine: {
+          id: routine.id,
+          jobId: routine.nativeId ?? receipt.jobId,
+          sessionId: receipt.sessionId ?? "",
+          occurrenceId: receipt.occurrenceId ?? "",
+          runId: receipt.runId ?? runId,
+        },
+      });
+      this.store.put<Message>("messages", {
+        id,
+        conversationId: routine.conversationId,
+        botId: routine.botId,
+        role: "assistant",
+        taskId,
+        runId: receipt.runId ?? runId,
+        blocks: [{ id: "status", kind: "text", text: `定时任务这次没有跑起来：${error}\n\n可以点击重跑再试一次。` }],
+        final: true,
+        createdAt: now,
+        updatedAt: now,
+        routine: true,
+      });
+    });
   }
 
   /**
@@ -380,6 +519,20 @@ export class WorkbenchService {
     if (input.attachmentIds?.length) {
       if (!this.files) throw new Error("File storage is unavailable");
       for (const botId of input.botIds) this.files.validateAttachments(input.attachmentIds, botId, input.conversationId);
+    }
+    // Shared-group Bots keep one persistent session per group: history accumulates in
+    // the native session and OpenClaw compacts it automatically when it grows long.
+    // Groups from before that model rotate once so the first persistent turn starts fresh.
+    const conversation = this.store.get<Conversation>("conversations", input.conversationId);
+    if (conversation?.sharedGroupId) {
+      const group = this.store.get<SharedGroup>("sharedGroups", conversation.sharedGroupId);
+      if (group && group.sessionMode !== "persistent") {
+        this.store.put(
+          "sharedGroups",
+          { ...group, contextEpoch: (group.contextEpoch ?? 0) + 1, sessionMode: "persistent" },
+          "sharedGroups.changed",
+        );
+      }
     }
     // Persist every recipient and the one visible input before any network work.
     return this.submitBatch(this.store.beginGroup({ ...input, queueMode: input.queueMode ?? "steer" }));
@@ -599,7 +752,10 @@ export class WorkbenchService {
       if (submission.continuationOf && (!original || original.taskId !== submission.taskId)) throw new Error("Missing original continuation source");
       let message = original
         ? `用户请求继续这项未完成的工作。先核对本会话中已完成的步骤、已交付的文件和仍在运行的程序，再完成剩余工作。不要重复已成功的操作；无法确认某个操作是否完成时，先查询实际结果。\n\n原始要求：\n${original.message || "请处理所附文件。"}`
-        : submission.message || "请处理所附文件。";
+        : this.store.get<Conversation>("conversations", this.task(submission.taskId).conversationId)?.sharedGroupId &&
+            !submission.originBotId && !submission.id.startsWith("call:")
+          ? sharedGroupTurnMessage(this.store, submission)
+          : submission.message || "请处理所附文件。";
       if (submission.id.startsWith("call:")) {
         // Donor: packages/adapters/src/run-instructions.ts, VOICE_CALL_INSTRUCTION.
         message = "You are on a live voice call. Reply in one to three short spoken sentences. No markdown, lists, links, or option cards; do not use ask_user unless you truly cannot proceed. Answer directly from what you already know when you can; use tools or subagents only when the answer requires them. If the user asks to end the call or hang up, or the conversation is finished, call end_call with a short title and a one-sentence farewell instead of saying goodbye in text, then do any remaining work as a normal chat reply.\n\n" + message;
@@ -630,7 +786,10 @@ export class WorkbenchService {
       })) : [];
       const send = () => this.kernel.send({
         sessionOwner: {
-          agentId: this.store.get<Bot>("bots", this.task(submission.taskId).botId)!.agentId,
+          agentId: this.store.engineAgentId(
+            this.task(submission.taskId).conversationId,
+            this.task(submission.taskId).botId,
+          ),
           kind: this.store.get<Conversation>("conversations", this.task(submission.taskId).conversationId)!.kind,
         },
         sessionKey: submission.sessionKey, message: submission.originBotId
@@ -728,8 +887,14 @@ export class WorkbenchService {
     try {
       const results = await Promise.allSettled([
         ...run && !finished ? [(async () => {
-          const receipt = await this.kernel.abort(run.sessionKey, run.id);
-          this.processes.confirmAbort(run.id, receipt);
+          const receipt: unknown = await this.kernel.abort(run.sessionKey, run.id);
+          const answered = typeof receipt === "object" && receipt !== null ? receipt as { aborted?: unknown } : undefined;
+          // A run that failed over or retried can outlive the controller identity its
+          // receipt was issued under, so an exact-run abort answers aborted:false and
+          // nothing stops. Stopping the task's own session is the fallback that lands
+          // the user's Stop; confirmAbort still requires the receipt to name this run.
+          const effective = answered?.aborted === true ? receipt : await this.kernel.abort(run.sessionKey);
+          this.processes.confirmAbort(run.id, effective);
         })()] : [],
         this.processes.stopTask(taskId),
       ]);

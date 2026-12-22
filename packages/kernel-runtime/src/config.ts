@@ -70,6 +70,10 @@ export type AgentConfig = {
   workspace?: string;
   instructions?: string;
   rememberAcrossConversations?: boolean;
+  /** Native tool policy override (for isolated guest agents). */
+  tools?: Record<string, unknown>;
+  /** Native skill allowlist; an empty list disables every skill for this agent. */
+  skills?: string[];
 };
 
 export function validateAgentId(id: string): void {
@@ -102,6 +106,8 @@ export function buildKernelConfig(
       memory: {
         search: { rememberAcrossConversations: agent.rememberAcrossConversations ?? true },
       },
+      ...(agent.tools ? { tools: agent.tools } : {}),
+      ...(agent.skills ? { skills: agent.skills } : {}),
     };
   }
   const config: Record<string, unknown> = {

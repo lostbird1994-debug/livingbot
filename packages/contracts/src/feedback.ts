@@ -14,13 +14,30 @@ export const FEEDBACK_REASONS = [
   "misunderstood_question",
   "wrong_context",
   "vague_answer",
-  "code_error",
   "unprofessional",
-  "code_format",
+  "too_slow",
+  "repeated_mistake",
+  "forgot",
   "other",
+  // Retired codes: the panel no longer offers them, but earlier verdicts still carry them.
+  "code_error",
+  "code_format",
 ] as const;
 export const FeedbackReasonSchema = z.enum(FEEDBACK_REASONS);
 export type FeedbackReason = z.infer<typeof FeedbackReasonSchema>;
+
+/** The reasons the down-vote panel offers today; retired codes stay out of this list. */
+export const FEEDBACK_REASON_OPTIONS = [
+  "misunderstood_question",
+  "wrong_context",
+  "vague_answer",
+  "unprofessional",
+  "too_slow",
+  "repeated_mistake",
+  "forgot",
+  "other",
+] as const;
+export type FeedbackReasonOption = (typeof FEEDBACK_REASON_OPTIONS)[number];
 
 export const FEEDBACK_NOTE_MAX_LENGTH = 2000;
 

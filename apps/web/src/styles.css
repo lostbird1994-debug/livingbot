@@ -923,3 +923,149 @@ html[data-rk-backdrop] .text-muted-foreground {
     transition: none;
   }
 }
+
+/* ---- Run board v2: scoped BI theme -------------------------------------------
+   The board owns its palette on one root node. Remapping the app's semantic tokens
+   inside that subtree keeps reused controls and legacy detail views legible without
+   touching any other page. The canvas itself is not painted here: the board sits on
+   the app background so it matches the rest of LivingBot in every light/dark theme. */
+[data-board-theme] {
+  --board-series-1: #5fb3b3;
+  --board-series-2: #e08a6a;
+  --board-series-3: #8a94a6;
+  --board-series-4: #9a8fd0;
+  --board-series-5: #d8b25a;
+  --board-track: rgba(255, 255, 255, 0.07);
+  --board-grid: rgba(255, 255, 255, 0.07);
+  --board-axis-text: #6b778a;
+  --board-tooltip-bg: rgba(10, 18, 34, 0.96);
+  --board-tooltip-fg: #f2f5f9;
+  --board-tooltip-border: rgba(255, 255, 255, 0.14);
+  --board-hover: rgba(255, 255, 255, 0.06);
+  --board-active-bg: rgba(95, 179, 179, 0.16);
+  --board-control-bg: rgba(255, 255, 255, 0.05);
+  --board-heat-0: rgba(255, 255, 255, 0.05);
+  --board-focus-ring: rgba(95, 179, 179, 0.65);
+  --board-success: #4ade80;
+  --board-danger: #f87171;
+  --board-warn: #fbbf24;
+  --board-info: #60a5fa;
+  --board-cancel: #94a3b8;
+}
+/* The dark BI canvas remaps the app's semantic tokens; the light canvas inherits
+   the app's own light palette so it reads exactly like pages such as 共享能力. */
+[data-board-theme="dark"] {
+  /* App tokens remapped for the dark BI canvas. */
+  --card: rgba(255, 255, 255, 0.045);
+  --card-foreground: #f2f5f9;
+  --foreground: #f2f5f9;
+  --popover: #0f1a2e;
+  --popover-foreground: #f2f5f9;
+  --muted: rgba(255, 255, 255, 0.06);
+  --muted-foreground: #9aa6b8;
+  --faint-foreground: #6b778a;
+  --secondary: rgba(255, 255, 255, 0.08);
+  --secondary-foreground: #f2f5f9;
+  --accent: rgba(255, 255, 255, 0.07);
+  --accent-foreground: #f2f5f9;
+  --primary: #5fb3b3;
+  --primary-foreground: #06202a;
+  --primary-hover: #74c4c4;
+  --primary-disabled: #3a6a6a;
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.14);
+  --ring: rgba(95, 179, 179, 0.65);
+  --destructive: #f87171;
+  --destructive-fill: #ef4444;
+  --destructive-foreground: #2a0b0b;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --like: #4ade80;
+  --link: #7dd3fc;
+  color-scheme: dark;
+  color: var(--foreground);
+}
+[data-board-theme="light"] {
+  --board-series-1: #2f8a8a;
+  --board-series-2: #c7683f;
+  --board-series-3: #64748b;
+  --board-series-4: #7c6fc0;
+  --board-series-5: #b8892a;
+  --board-track: rgba(28, 28, 28, 0.08);
+  --board-grid: rgba(28, 28, 28, 0.08);
+  --board-axis-text: rgba(28, 28, 28, 0.68);
+  --board-tooltip-bg: #ffffff;
+  --board-tooltip-fg: #1c1c1c;
+  --board-tooltip-border: rgba(28, 28, 28, 0.12);
+  --board-hover: rgba(28, 28, 28, 0.04);
+  --board-active-bg: rgba(47, 138, 138, 0.12);
+  --board-control-bg: #ffffff;
+  --board-heat-0: rgba(28, 28, 28, 0.06);
+  --board-focus-ring: rgba(47, 138, 138, 0.55);
+  --board-success: #00854a;
+  --board-danger: #cd2834;
+  --board-warn: #aa6300;
+  --board-info: #0b6dd3;
+  --board-cancel: rgba(28, 28, 28, 0.6);
+  color-scheme: light;
+}
+
+[data-board-theme] .board-select,
+[data-board-theme] .board-input {
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background-color: var(--board-control-bg);
+  color: var(--foreground);
+  padding: 0 8px;
+  font-size: 12px;
+  color-scheme: inherit;
+}
+[data-board-theme="dark"] .board-select option {
+  background-color: #0f1a2e;
+  color: #f2f5f9;
+}
+[data-board-theme] .board-select:focus-visible,
+[data-board-theme] .board-input:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--board-focus-ring);
+}
+[data-board-theme] .board-card {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  backdrop-filter: blur(6px);
+}
+[data-board-theme] .board-focusable:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--board-focus-ring);
+}
+[data-board-theme] .board-scroll {
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+@keyframes board-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
+}
+.board-progress-track {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  background: transparent;
+}
+.board-progress-bar {
+  height: 100%;
+  width: 25%;
+  border-radius: 9999px;
+  background: var(--board-series-1);
+  animation: board-progress 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-progress-bar {
+    animation: none;
+  }
+}

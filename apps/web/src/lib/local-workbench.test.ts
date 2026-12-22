@@ -190,6 +190,27 @@ it("refuses a group rewrite or empty words before addressing any conversation", 
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
+it("archives and restores a group with PATCH and only removes it with DELETE", async () => {
+  const requests: { path: string; method: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const path = new URL(input).pathname;
+    requests.push({
+      path,
+      method: init?.method ?? "GET",
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+    });
+    return Response.json({ id: "group-1", kind: "group" });
+  }));
+  await localRpc("groups.archive", { groupId: "group-1" });
+  await localRpc("groups.restore", { groupId: "group-1" });
+  await localRpc("groups.remove", { groupId: "group-1" });
+  expect(requests).toEqual([
+    { path: "/api/conversations/group-1", method: "PATCH", body: { archived: true } },
+    { path: "/api/conversations/group-1", method: "PATCH", body: { archived: false } },
+    { path: "/api/conversations/group-1", method: "DELETE", body: undefined },
+  ]);
+});
+
 it("connects a cold desktop renderer through the 2.0 preload without URL credentials", async () => {
   forgetConnection();
   const connect = vi.fn(async () => ({ origin: "http://127.0.0.1:1234", token: "synthetic" }));

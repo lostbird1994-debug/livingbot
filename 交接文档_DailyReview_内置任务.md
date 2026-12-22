@@ -41,7 +41,7 @@
   - 验收口径：`/api/abilities` 里 `kind` 只有 `service|method|tool`，**没有 `skill`**——技能以 `kind:"method"` 出现，`id` 形如 `native:global:skill:<名称>`、`source` 为 `openclaw-workspace`。查「技能有没有被收录」只能按这个查，按 `kind==="skill"` 数永远是 0。
 - **静默约定**：模型最终回复恰好 `NO_REPLY` → `isSilentReply` 标记 `message.silent`，不产生未读、不产生完成通知（`reply-content.ts` / `store.ts`）；`delivery-messages.ts` 还会把哨兵文本块和「只剩哨兵」的回复从读投影里滤掉，所以字面量不会冒成气泡。
   **空批次走静默（2026-12-09 改动）**：此前 2026-11-30 要求「空批次也留一行」，实际效果是每天 18:00 在会话里堆一条「本批没有新的对话记录」；用户判定为噪音，改为空批次回 `NO_REPLY`，不产生消息。有内容的复盘仍然必须在会话里给结论，不静默。运行痕迹看任务/运行历史（`messageId` 可以为空）。
-- **安装流程不是 `pnpm build` 就生效**：需要按 `local/releases/RELEASES.md` 的历史做法，就地替换 app bundle 内 runtime 文件与 web dist、ad-hoc 重签（identifier `app.livingbot.v2`）、重启 app。
+- **安装流程不是 `pnpm build` 就生效**：需要按 `local/releases/RELEASES.md` 的历史做法，就地替换 app bundle 内 runtime 文件与 web dist；改了后端 runtime 时用 `bash apps/workbench-desktop/scripts/sign-app.sh`（固定证书，**不要** ad-hoc `--sign -`，否则要重新授权权限）、重启 app；只改前端不重签。
 
 ---
 
@@ -184,7 +184,7 @@ cron list --agent <agentId>
 4. **就地安装到 `/Applications/LivingBot 2.app`**：
    - 参考 `local/releases/RELEASES.md` 的既有做法（历史安装脚本在 `local/releases/*.mjs`）
    - 需要替换的内容：`runtime/packages/{contracts,core,kernel-runtime,workbench}` 中被改动的源文件、`runtime/apps/workbench/src/http.ts`、`runtime/apps/workbench-desktop/src/backend.mjs`（若受引用影响）、`runtime/web`（= `apps/web/dist`）
-   - 覆盖后 ad-hoc 重签（identifier `app.livingbot.v2`），`codesign --verify --deep --strict`
+   - 覆盖后用 `bash apps/workbench-desktop/scripts/sign-app.sh` 重签（固定证书，**不要** ad-hoc `--sign -`），`codesign --verify --deep --strict`
    - **app 正在运行，需要先退出再重启**；与用户确认时机
 5. （可选）`pnpm --filter @livingbot/web intl:extract`，提交 lingui catalog。
 6. 按第七节验收。

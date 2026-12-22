@@ -17,6 +17,7 @@ import type {
   ResultNotification,
   Run,
   ScratchpadItem,
+  SharedGroup,
   Snapshot,
   StoredFeedback,
   SubmissionRecord,
@@ -26,6 +27,7 @@ import type {
 import { deliveredMessages } from "./delivery-messages.ts";
 import { interruptedReplyParts, replyPartOwner } from "./interrupted-replies.ts";
 import { hasReplyContent } from "./reply-content.ts";
+import { guestAgentId } from "./shared-group-keys.ts";
 
 const terminal = new Set<TaskStatus>(["completed", "failed", "cancelled"]);
 const DEFAULT_SPACE_ID = "local";
@@ -56,9 +58,21 @@ const allowedKinds = new Set([
   "readState",
   "feedback",
   "scratchpad",
+  "toolUsage",
   "voiceCredentials",
+  "skydiveModel",
   "voiceDictation",
   "voiceCallConfig",
+  "sharedGroups",
+  "groupMembers",
+  "groupInvites",
+  "groupTokens",
+  "groupAudit",
+  "groupRenewalRequests",
+  "sharedGroupFiles",
+  "remoteGroups",
+  "remoteOutbox",
+  "remoteMessages",
 ]);
 
 /** What a transcript filter reads besides its own messages, loaded once per pass. */
@@ -75,7 +89,8 @@ function editedBlocks(blocks: Message["blocks"], text: string): Message["blocks"
 }
 
 /** A message's own words for a sidebar row; a file or a question stands in when it has none. */
-function messagePreviewText(message: Message): string {  const text = message.blocks
+function messagePreviewText(message: Message): string {
+  const text = message.blocks
     .flatMap((block) => (block.kind === "text" ? [block.text] : []))
     .join(" ")
     .trim();
@@ -148,9 +163,16 @@ export class WorkbenchStore extends EventEmitter {
       );
       INSERT OR IGNORE INTO event_journal_state(id) VALUES(1);
     `);
-    if (!this.db.prepare("PRAGMA table_info(events)").all().some((column) => column.name === "record_kind"))
+    if (
+      !this.db
+        .prepare("PRAGMA table_info(events)")
+        .all()
+        .some((column) => column.name === "record_kind")
+    )
       this.db.exec("ALTER TABLE events ADD COLUMN record_kind TEXT");
-    this.db.exec("CREATE INDEX IF NOT EXISTS events_record ON events(record_kind,entity_id,cursor)");
+    this.db.exec(
+      "CREATE INDEX IF NOT EXISTS events_record ON events(record_kind,entity_id,cursor)",
+    );
     // Sessions deleted under the old "move to deleted" rule were never really gone. Deletion
     // is permanent now, so those strays go too instead of reappearing without a list.
     const strays = this.db
@@ -274,6 +296,17 @@ export class WorkbenchStore extends EventEmitter {
       .map((row) => JSON.parse(String(row.data)) as T);
   }
 
+  /** Rows of one kind whose id starts with a prefix, for example `model-request:` receipts. */
+  listWithIdPrefix<T>(kind: string, prefix: string): T[] {
+    const escaped = prefix.replace(/[\\%_]/g, "\\$&");
+    return this.db
+      .prepare(
+        "SELECT data FROM records WHERE kind=? AND id LIKE ? ESCAPE '\\' ORDER BY created_at,id",
+      )
+      .all(kind, `${escaped}%`)
+      .map((row) => JSON.parse(String(row.data)) as T);
+  }
+
   /**
    * A bounded page of the newest rows, still returned in their original order. A cap on a
    * list that keeps growing has to drop the oldest rows: `list` walks from the beginning,
@@ -382,9 +415,21 @@ export class WorkbenchStore extends EventEmitter {
 
   find<T>(
     kind: string,
-    field: "conversationId" | "taskId" | "sessionKey" | "parentTaskId" | "routineId",
+    field:
+      | "conversationId"
+      | "taskId"
+      | "sessionKey"
+      | "parentTaskId"
+      | "routineId"
+      | "groupId"
+      | "memberId"
+      | "inviteId"
+      | "clientMsgId"
+      | "codeHash"
+      | "tokenHash",
     value: string,
   ): T[] {
+    if (!/^[a-zA-Z]+$/.test(field)) throw new Error("Invalid lookup field");
     return this.db
       .prepare(
         `SELECT data FROM records WHERE kind=? AND json_extract(data,'$.${field}')=? ORDER BY created_at,id`,
@@ -489,11 +534,25 @@ export class WorkbenchStore extends EventEmitter {
         WHERE records.data<>excluded.data`)
         .run(kind, value.id, JSON.stringify(value), now, now);
       if (!result.changes) return value;
-      // Voice credentials share the local database's protection, never its public
-      // event journal. As with native model settings, clients receive metadata only.
-      const privateVoice = kind === "voiceCredentials" || kind === "voiceDictation" || kind === "voiceCallConfig";
-      this.recordEvent(eventType, value.id, privateVoice ? { id: value.id } : value,
-        privateVoice ? undefined : kind);
+      // Voice credentials and invite/token hashes share the local database's protection,
+      // never its public event journal. As with native model settings, clients receive
+      // metadata only.
+      const privateRecord =
+        kind === "voiceCredentials" ||
+        kind === "skydiveModel" ||
+        kind === "voiceDictation" ||
+        kind === "voiceCallConfig" ||
+        kind === "groupTokens" ||
+        kind === "groupInvites";
+      const groupId = (value as unknown as { groupId?: unknown }).groupId;
+      this.recordEvent(
+        eventType,
+        value.id,
+        privateRecord
+          ? { id: value.id, ...(typeof groupId === "string" ? { groupId } : {}) }
+          : value,
+        privateRecord ? undefined : kind,
+      );
       // A reply the reader has not acknowledged yet is unread from the moment it exists,
       // so the sidebar dot and the "New" divider come from the stored boundary.
       if (kind === "messages") this.noteArrival(value as unknown as Message);
@@ -538,7 +597,13 @@ export class WorkbenchStore extends EventEmitter {
       const now = Date.now();
       const result = this.db
         .prepare("INSERT INTO events(type,entity_id,data,created_at,record_kind) VALUES(?,?,?,?,?)")
-        .run(type, entityId, JSON.stringify(recordKind ? { id: entityId } : data), now, recordKind ?? null);
+        .run(
+          type,
+          entityId,
+          JSON.stringify(recordKind ? { id: entityId } : data),
+          now,
+          recordKind ?? null,
+        );
       const event: ProductEvent = {
         cursor: Number(result.lastInsertRowid),
         type,
@@ -619,30 +684,49 @@ export class WorkbenchStore extends EventEmitter {
 
   cursor(): number {
     return Number(
-      this.db.prepare("SELECT seq AS value FROM sqlite_sequence WHERE name='events'").get()?.value ?? 0,
+      this.db.prepare("SELECT seq AS value FROM sqlite_sequence WHERE name='events'").get()
+        ?.value ?? 0,
     );
   }
 
   eventFloor(): number {
-    return Number(this.db.prepare("SELECT pruned_through FROM event_journal_state WHERE id=1").get()!.pruned_through);
+    return Number(
+      this.db.prepare("SELECT pruned_through FROM event_journal_state WHERE id=1").get()!
+        .pruned_through,
+    );
   }
 
   /** Only the disposable SSE journal is trimmed; records own conversations and results. */
-  pruneEvents(options: Partial<typeof eventRetention> & { now?: number } = {}): { removed: number; floor: number } {
+  pruneEvents(options: Partial<typeof eventRetention> & { now?: number } = {}): {
+    removed: number;
+    floor: number;
+  } {
     const { maxAgeMs, maxEntries, maxBytes } = { ...eventRetention, ...options };
     const now = options.now ?? Date.now();
     return this.transaction(() => {
-      const age = Number(this.db.prepare("SELECT coalesce(max(cursor),0) AS value FROM events WHERE created_at<?")
-        .get(now - maxAgeMs)!.value);
-      const count = Number(this.db.prepare("SELECT cursor AS value FROM events ORDER BY cursor DESC LIMIT 1 OFFSET ?")
-        .get(maxEntries)?.value ?? 0);
+      const age = Number(
+        this.db
+          .prepare("SELECT coalesce(max(cursor),0) AS value FROM events WHERE created_at<?")
+          .get(now - maxAgeMs)!.value,
+      );
+      const count = Number(
+        this.db
+          .prepare("SELECT cursor AS value FROM events ORDER BY cursor DESC LIMIT 1 OFFSET ?")
+          .get(maxEntries)?.value ?? 0,
+      );
       const first = Math.max(age, count);
-      const bytes = Number(this.db.prepare(`SELECT coalesce(max(cursor),0) AS value FROM (
+      const bytes = Number(
+        this.db
+          .prepare(`SELECT coalesce(max(cursor),0) AS value FROM (
         SELECT cursor,sum(length(CAST(data AS BLOB))+length(type)+length(entity_id)+64)
           OVER (ORDER BY cursor DESC) AS size FROM events WHERE cursor>?
-      ) WHERE size>?`).get(first, maxBytes)!.value);
+      ) WHERE size>?`)
+          .get(first, maxBytes)!.value,
+      );
       const floor = Math.max(this.eventFloor(), first, bytes);
-      const removed = Number(this.db.prepare("DELETE FROM events WHERE cursor<=?").run(floor).changes);
+      const removed = Number(
+        this.db.prepare("DELETE FROM events WHERE cursor<=?").run(floor).changes,
+      );
       this.db.prepare("UPDATE event_journal_state SET pruned_through=? WHERE id=1").run(floor);
       return { removed, floor };
     });
@@ -650,7 +734,10 @@ export class WorkbenchStore extends EventEmitter {
 
   /** Explicit maintenance for older full snapshots, after a verified operator backup. */
   compactEventSnapshots(): number {
-    return this.transaction(() => Number(this.db.prepare(`UPDATE events SET
+    return this.transaction(() =>
+      Number(
+        this.db
+          .prepare(`UPDATE events SET
       record_kind=CASE WHEN type IN ('messages.delivered') THEN 'messages'
         WHEN type='migration.changed' THEN 'settings' ELSE substr(type,1,length(type)-8) END,
       data=json_object('id',entity_id)
@@ -658,7 +745,10 @@ export class WorkbenchStore extends EventEmitter {
         SELECT 1 FROM records r WHERE r.id=events.entity_id AND r.kind=
           CASE WHEN type IN ('messages.delivered') THEN 'messages'
             WHEN type='migration.changed' THEN 'settings' ELSE substr(type,1,length(type)-8) END
-      ) AND (type LIKE '%.changed' OR type='messages.delivered')`).run().changes));
+      ) AND (type LIKE '%.changed' OR type='messages.delivered')`)
+          .run().changes,
+      ),
+    );
   }
 
   createBot(input: Pick<Bot, "name"> & Partial<Omit<Bot, "createdAt">>): Bot {
@@ -981,7 +1071,9 @@ export class WorkbenchStore extends EventEmitter {
 
   privateConversation(botId: string): Conversation {
     const privateOnes = this.list<Conversation>("conversations", -1).filter(
-      (conversation) => conversation.kind === "private" && conversation.botIds[0] === botId &&
+      (conversation) =>
+        conversation.kind === "private" &&
+        conversation.botIds[0] === botId &&
         conversation.helperFor === undefined,
     );
     // The home thread is marked; older records without the mark adopt their oldest
@@ -1009,12 +1101,33 @@ export class WorkbenchStore extends EventEmitter {
       throw new Error("Bot is not a conversation member");
     if (bot.archivedAt !== undefined && !options.allowArchived)
       throw new Error("请先恢复已归档的 Bot");
+    if (conversation.kind === "group" && conversation.sharedGroupId) {
+      const group = this.get<SharedGroup>("sharedGroups", conversation.sharedGroupId);
+      if (!group) throw new Error("Unknown shared group");
+      const epoch = group.contextEpoch ?? 0;
+      return `agent:${guestAgentId(group.id, botId)}:livingbot:shared:${group.id}:${botId}:e${epoch}`;
+    }
     return conversation.kind === "group"
       ? `agent:${bot.agentId}:livingbot:group:${conversation.id}`
       : `agent:${bot.agentId}:explicit:livingbot-${conversation.id}`;
   }
 
-  messages(conversationId: string, context: TranscriptContext = this.transcriptContext()): Message[] {
+  /** The engine agent that owns this conversation-member's native session. */
+  engineAgentId(conversationId: string, botId: string): string {
+    const conversation = this.get<Conversation>("conversations", conversationId);
+    const bot = this.get<Bot>("bots", botId);
+    if (!conversation?.botIds.includes(botId) || !bot)
+      throw new Error("Bot is not a conversation member");
+    if (conversation.kind === "group" && conversation.sharedGroupId) {
+      return guestAgentId(conversation.sharedGroupId, botId);
+    }
+    return bot.agentId;
+  }
+
+  messages(
+    conversationId: string,
+    context: TranscriptContext = this.transcriptContext(),
+  ): Message[] {
     const records = this.find<Message>("messages", "conversationId", conversationId);
     const inputs = new Set(
       records.filter((message) => message.role === "user").map((message) => message.id),
@@ -1072,7 +1185,10 @@ export class WorkbenchStore extends EventEmitter {
   }
 
   /** Messages still in view: a cleared conversation starts empty without losing history. */
-  visibleMessages(conversationId: string, context: TranscriptContext = this.transcriptContext()): Message[] {
+  visibleMessages(
+    conversationId: string,
+    context: TranscriptContext = this.transcriptContext(),
+  ): Message[] {
     const clearedAt = this.get<Conversation>("conversations", conversationId)?.clearedAt;
     const history = this.messages(conversationId, context);
     return clearedAt === undefined
@@ -1198,7 +1314,10 @@ export class WorkbenchStore extends EventEmitter {
           throw new Error("Invalid voice playback receipt");
       }
       if (existing) {
-        if (existing.replyToMessageId !== input.replyToMessageId || existing.replyQuote !== input.replyQuote)
+        if (
+          existing.replyToMessageId !== input.replyToMessageId ||
+          existing.replyQuote !== input.replyQuote
+        )
           throw new Error("Submission identity conflicts with existing reply");
         if (JSON.stringify(existing.voicePlayback) !== JSON.stringify(input.voicePlayback))
           throw new Error("Submission voice playback conflicts");
@@ -1357,7 +1476,9 @@ export class WorkbenchStore extends EventEmitter {
               };
             }),
           ],
-          ...(input.originBotId ? {} : { clientNonce: input.groupSubmissionId ?? input.submissionId }),
+          ...(input.originBotId
+            ? {}
+            : { clientNonce: input.groupSubmissionId ?? input.submissionId }),
           ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
           ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
           final: true,
@@ -1468,24 +1589,22 @@ export class WorkbenchStore extends EventEmitter {
       // A reply carries the task that produced it, so its turn is found by that identity
       // rather than by scanning back through the transcript for the nearest question.
       const turnTask = source.taskId ? this.get<Task>("tasks", source.taskId) : undefined;
-      // A routine answers its schedule, not a question, so nothing here can run it again.
-      if (turnTask?.routine) throw new Error("定时任务的回复不在这里重跑");
+      // A routine's reply answers its schedule instead of a question, so it has no turn here.
+      if (turnTask?.routine) throw new Error("这一轮没有可以重试的提问");
       const question =
         source.role === "user"
           ? source
-          : (source.taskId
+          : ((source.taskId
               ? history.find(
                   (message) => message.role === "user" && message.taskId === source.taskId,
                 )
               : undefined) ??
             history.findLast(
               (message) => message.role === "user" && message.createdAt <= source.createdAt,
-            );
+            ));
       if (!question) throw new Error("这一轮没有可以重试的提问");
       if (
-        history.some(
-          (message) => message.role === "user" && message.createdAt > question.createdAt,
-        )
+        history.some((message) => message.role === "user" && message.createdAt > question.createdAt)
       )
         throw new Error("只能重试最新一轮对话");
       if (
@@ -1500,9 +1619,7 @@ export class WorkbenchStore extends EventEmitter {
       const prompt = previous.continuationOf
         ? (this.get<SubmissionRecord>("submissions", previous.continuationOf) ?? previous)
         : previous;
-      const previousTask = question.taskId
-        ? this.get<Task>("tasks", question.taskId)
-        : undefined;
+      const previousTask = question.taskId ? this.get<Task>("tasks", question.taskId) : undefined;
       const now = Math.max(Date.now(), question.createdAt + 1);
       // Only this turn's replies leave the transcript. Work another task finished in
       // between — a routine's review, for instance — belongs to no question here.
@@ -1566,12 +1683,15 @@ export class WorkbenchStore extends EventEmitter {
    * but answers under a new submission, so the newest one is the identity the kernel knows.
    */
   private currentSubmission(question: Message): SubmissionRecord | undefined {
-    const id = question.clientNonce ?? (question.id.startsWith("input:") ? question.id.slice(6) : undefined);
+    const id =
+      question.clientNonce ?? (question.id.startsWith("input:") ? question.id.slice(6) : undefined);
     return id ? this.get<SubmissionRecord>("submissions", id) : undefined;
   }
 
   private turnToEdit(input: { conversationId: string; botId: string; messageId: string }): {
-    previous: SubmissionRecord; question: Message; history: Message[];
+    previous: SubmissionRecord;
+    question: Message;
+    history: Message[];
   } {
     const conversation = this.get<Conversation>("conversations", input.conversationId);
     if (conversation?.kind !== "private" || !conversation.botIds.includes(input.botId))
@@ -1609,10 +1729,12 @@ export class WorkbenchStore extends EventEmitter {
       // edit replaces, so leaving them would put words after an answer that no longer exists.
       const after = history.slice(history.indexOf(question) + 1);
       const now = Math.max(Date.now(), question.createdAt + 1);
-      const retiredTaskIds = [...new Set([
-        ...(question.taskId ? [question.taskId] : []),
-        ...after.flatMap((message) => (message.taskId ? [message.taskId] : [])),
-      ])];
+      const retiredTaskIds = [
+        ...new Set([
+          ...(question.taskId ? [question.taskId] : []),
+          ...after.flatMap((message) => (message.taskId ? [message.taskId] : [])),
+        ]),
+      ];
       for (const message of after)
         this.put<Message>("messages", { ...message, removedAt: now, updatedAt: now });
       const previousTask = question.taskId ? this.get<Task>("tasks", question.taskId) : undefined;
@@ -1803,7 +1925,8 @@ export class WorkbenchStore extends EventEmitter {
       )
         return undefined;
       if (
-        task.routine && run.state === "completed" &&
+        task.routine &&
+        run.state === "completed" &&
         this.get<{ runId: string }>("settings", `automation-result:${task.routine.occurrenceId}`)
           ?.runId !== runId
       )
@@ -1942,9 +2065,7 @@ export class WorkbenchStore extends EventEmitter {
 
   /** What a conversation's preview depends on: its rows, their count, and their newest write. */
   private rowFingerprint(kind: string, conversationId?: string): string {
-    const scope = conversationId
-      ? "kind=? AND json_extract(data,'$.conversationId')=?"
-      : "kind=?";
+    const scope = conversationId ? "kind=? AND json_extract(data,'$.conversationId')=?" : "kind=?";
     const row = this.db
       .prepare(
         `SELECT count(*) AS rows, coalesce(max(updated_at),0) AS updated,

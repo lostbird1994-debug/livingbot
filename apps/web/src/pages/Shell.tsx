@@ -130,6 +130,7 @@ import { ConversationFindPanel } from "./shell/conversation-find-panel";
 import type { CreateBotDialogInput } from "./shell/create-bot-dialog";
 import type { ImportSetupTarget } from "./shell/import-setup-card";
 import { ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
+import { RemoteGroupPage, RemoteGroupSidebarSection } from "../components/remote/RemoteGroupWorkspace";
 import { AppOverlays, SettingsOverlays } from "./shell/shell-overlays";
 import { cycleBotId, useShellShortcuts } from "./shell/shell-shortcuts";
 import { focusSidebarSearch, ShellSidebar } from "./shell/shell-sidebar";
@@ -179,7 +180,7 @@ export function ShellPage() {
 
 function SpaceShell() {
   const { t } = useLingui();
-  const { botId, groupId } = useParams();
+  const { botId, groupId, remoteGroupId } = useParams();
   const { pathname } = useLocation();
   const [shellSpaceId] = useState(selectedSpaceId);
   const [rpc] = useState(() => createSpaceRpc(shellSpaceId));
@@ -211,13 +212,18 @@ function SpaceShell() {
   } = useShellNavigation(settingsBusy);
   const view = pathname.startsWith("/app/artifacts")
     ? "deliveries"
-    : (workspaceView(searchParams.get("view")) ?? (!botId && !groupId ? "bots" : null));
+    : pathname.startsWith("/app/insights")
+      ? "insights"
+      : remoteGroupId
+        ? null
+        : (workspaceView(searchParams.get("view")) ?? (!botId && !groupId ? "bots" : null));
   const settingsOpen = overlay?.kind === "settings";
   const workspaceOpen = view !== null;
   function openWorkspace(next: WorkspaceView) {
     if (settingsBusy) return;
     setOverlay(null);
-    navigate({ pathname: "/app", search: `?view=${next}` });
+    if (next === "insights") navigate({ pathname: "/app/insights", search: "" });
+    else navigate({ pathname: "/app", search: `?view=${next}` });
   }
   useEffect(() => {
     if (
@@ -380,7 +386,7 @@ function SpaceShell() {
   // Until the route names the chat reopened from cache, that chat stands in for it.
   const routeChat = botId || groupId ? undefined : startChat;
   const active =
-    view !== null || inGroup || routeChat?.groupId
+    view !== null || inGroup || remoteGroupId || routeChat?.groupId
       ? undefined
       : (bots.find((b) => b.id === (botId ?? routeChat?.botId)) ?? bots[0]);
   const selectBot = useCallback(
@@ -980,6 +986,8 @@ function SpaceShell() {
       try {
         await rpc.threads.retry({ ...transcriptArtifactTarget, messageId: message.id });
         await refreshActiveThread();
+        // A routine reply stays in place while its schedule runs again, so say that the run started.
+        if (message.routine) toast.success("已重新运行定时任务，完成后的回复会显示在这里");
       } catch (error) {
         toast.error(errorText(error));
       }
@@ -1268,6 +1276,16 @@ function SpaceShell() {
           : []),
       ];
 
+  if (remoteGroupId) {
+    return (
+      <RemoteGroupPage
+        key={remoteGroupId}
+        remoteGroupId={remoteGroupId}
+        onNavigate={(path) => navigate(path)}
+      />
+    );
+  }
+
   const shell = (
     <BotsSidebarLayout
       userId={userId}
@@ -1309,6 +1327,7 @@ function SpaceShell() {
         setNewSpaceOpen={dialogs.setNewSpaceOpen}
         setCreateBotOpen={dialogs.setCreateBotOpen}
         roster={
+          <>
           <SidebarRoster
             mini={miniSidebar}
             sidebarGroups={sidebarGroups}
@@ -1340,6 +1359,12 @@ function SpaceShell() {
             activeSnapshot={activeSnapshot}
             botMenuContent={botMenuContent}
           />
+          <RemoteGroupSidebarSection
+            mini={miniSidebar}
+            activeId={remoteGroupId}
+            onNavigate={(id) => navigate(id ? `/app/r/${id}` : "/app")}
+          />
+          </>
         }
         archived={
           <ArchivedChats

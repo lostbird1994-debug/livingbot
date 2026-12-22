@@ -33,6 +33,8 @@ vi.mock("@lingui/core/macro", () => ({
 
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
+  Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
+    (value === 1 ? one : other).replace("#", String(value)),
   useLingui: () => ({
     t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
   }),
@@ -176,6 +178,35 @@ it("hides the action rail until a bot reply finishes", () => {
 
   renderView("bot", [{ kind: "text", text: "The completed reply." }]);
   expect(container.querySelector('[data-testid="message-hover-actions"]')).not.toBeNull();
+});
+
+it("keeps the action rail on a reply that folds steps and delivers a file", () => {
+  renderView(
+    "bot",
+    [
+      { kind: "text", text: "开始处理" },
+      { kind: "steps", steps: [{ label: "Read", count: 2 }] },
+      { kind: "text", text: "详细结论写在正文里，末尾附上交付的文件。" },
+      { kind: "steps", steps: [{ label: "Deliver", count: 2 }] },
+      {
+        kind: "file",
+        artifactId: "report",
+        name: "report.docx",
+        mimeType: "application/octet-stream",
+        size: 10,
+      },
+    ],
+    { showToolActivity: true },
+  );
+  expect(container.querySelectorAll('[data-testid="message-hover-rail"]')).toHaveLength(1);
+  const actions = container.querySelector('[data-testid="message-hover-actions"]');
+  expect(actions).not.toBeNull();
+  const files = container.querySelector('[data-testid="message-delivery-files"]');
+  expect(files).not.toBeNull();
+  // The rail sits below the delivered file, not under the reply's first paragraph.
+  expect(
+    files!.compareDocumentPosition(actions!) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).not.toBe(0);
 });
 
 function renderMessage(
