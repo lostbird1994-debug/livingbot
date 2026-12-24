@@ -1,0 +1,284 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { EventEmitter } from "node:events";
+import type { Acceptance, HistoryPage, Submission } from "../../kernel-runtime/src/contracts.ts";
+import type { Run } from "./contracts.ts";
+import { WorkbenchStore } from "./store.ts";
+import { WorkbenchService } from "./service.ts";
+
+class QueueKernel extends EventEmitter {
+  generation = 1;
+  phase = "ready";
+  maintenance = false;
+  sent: Submission[] = [];
+  async request<T = unknown>(method: string): Promise<T> {
+    return (method === "question.list" ? { questions: [] } : []) as T;
+  }
+  async send(input: Submission): Promise<Acceptance> {
+    this.sent.push(input);
+    return { runId: input.idempotencyKey, status: "started" };
+  }
+  async recoverHistory(): Promise<HistoryPage> { return { messages: [] }; }
+  async abort(): Promise<unknown> { return {}; }
+}
+
+function fixture() {
+  const store = new WorkbenchStore(":memory:");
+  const atlas = store.createBot({ name: "Atlas" });
+  const moss = store.createBot({ name: "Moss" });
+  const privateId = store.privateConversation(atlas.id).id;
+  const group = store.createConversation("group", [atlas.id, moss.id], "Project");
+  const kernel = new QueueKernel();
+  const service = new WorkbenchService(store, kernel);
+  return { store, atlas, moss, privateId, group, kernel, service };
+}
+
+function startRun(f: { store: WorkbenchStore; kernel: QueueKernel }, runId: string) {
+  const run = f.store.get<Run>("runs", runId);
+  assert.ok(run, `missing run ${runId}`);
+  f.kernel.emit("observation", { type: "frame", generation: 1, frame: {
+    event: "agent",
+    payload: { runId, sessionKey: run.sessionKey, stream: "lifecycle", data: { phase: "start" } },
+  } });
+}
+
+function endRun(f: { store: WorkbenchStore; kernel: QueueKernel }, runId: string, state = "final") {
+  const run = f.store.get<Run>("runs", runId);
+  assert.ok(run, `missing run ${runId}`);
+  f.kernel.emit("observation", { type: "frame", generation: 1, frame: {
+    event: "chat",
+    payload: {
+      runId,
+      sessionKey: run.sessionKey,
+      state,
+      message: { role: "assistant", content: state === "final" ? "done" : "" },
+    },
+  } });
+}
+
+async function until(check: () => boolean, timeout = 1000) {
+  const deadline = Date.now() + timeout;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error("timed out waiting for condition");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+test("a busy chat queues new composer messages in order without sending them", async () => {
+  const f = fixture();
+  try {
+    const first = await f.service.submitFromUser({
+      submissionId: "u1", conversationId: f.privateId, botId: f.atlas.id, message: "first",
+    });
+    assert.equal(first.queued, false);
+    assert.equal(f.kernel.sent.length, 1);
+
+    const second = await f.service.submitFromUser({
+      submissionId: "u2", conversationId: f.privateId, botId: f.atlas.id, message: "second",
+      draftText: "second draft", draftBindings: [{ start: 0, end: 0 }],
+      mentions: [{ kind: "bot", id: f.moss.id, name: "Moss" }], imageHandling: "file",
+    });
+    assert.equal(second.queued, true);
+    if (!second.queued) return;
+    assert.equal(second.item.id, "u2");
+    assert.equal(second.item.position, 0);
+    assert.equal(second.item.draftText, "second draft");
+    assert.deepEqual(second.item.draftBindings, [{ start: 0, end: 0 }]);
+    assert.equal(second.item.imageHandling, "file");
+    assert.equal(f.kernel.sent.length, 1);
+    // Repeating the same client nonce returns the same waiting item instead of a duplicate.
+    const retry = await f.service.submitFromUser({
+      submissionId: "u2", conversationId: f.privateId, botId: f.atlas.id, message: "second",
+    });
+    assert.equal(retry.queued, true);
+    if (retry.queued) assert.equal(retry.item.id, "u2");
+
+    const third = await f.service.submitFromUser({
+      submissionId: "u3", conversationId: f.privateId, botId: f.atlas.id, message: "third",
+    });
+    assert.equal(third.queued, true);
+    const state = f.service.queueState(f.privateId);
+    assert.deepEqual(state.items.map((item) => item.id), ["u2", "u3"]);
+    assert.equal(state.paused, false);
+    // A caller asking for an explicit delivery mode is never queued.
+    const steer = await f.service.submitFromUser({
+      submissionId: "u4", conversationId: f.privateId, botId: f.atlas.id, message: "steer",
+      queueMode: "steer",
+    });
+    assert.equal(steer.queued, false);
+    assert.equal(f.kernel.sent.length, 2);
+  } finally { f.service.detach(); f.store.close(); }
+});
+
+test("finishing a turn drains waiting messages in order, one at a time", async () => {
+  const f = fixture();
+  try {
+    await f.service.submitFromUser({
+      submissionId: "u1", conversationId: f.privateId, botId: f.atlas.id, message: "first",
+    });
+    startRun(f, "u1");
+    await f.service.submitFromUser({
+      submissionId: "u2", conversationId: f.privateId, botId: f.atlas.id, message: "second",
+    });
+    await f.service.submitFromUser({
+      submissionId: "u3", conversationId: f.privateId, botId: f.atlas.id, message: "third",
+    });
+    assert.equal(f.kernel.sent.length, 1);
+    endRun(f, "u1");
+    await until(() => f.kernel.sent.length === 2);
+    assert.match(f.kernel.sent[1]!.message, /second/u);
+    assert.equal(f.kernel.sent[1]!.queueMode, "steer");
+    // The second turn is still running, so the third message keeps waiting.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(f.kernel.sent.length, 2);
+    assert.deepEqual(f.service.queueState(f.privateId).items.map((item) => item.id), ["u3"]);
+    startRun(f, "u2");
+    endRun(f, "u2");
+    await until(() => f.kernel.sent.length === 3);
+    assert.match(f.kernel.sent[2]!.message, /third/u);
+    await until(() => f.service.queueState(f.privateId).items.length === 0);
+  } finally { f.service.detach(); f.store.close(); }
+});
+
+test("Stop pauses waiting messages until the paper plane or a new composer message", async () => {
+  const f = fixture();
+  try {
+    await f.service.submitFromUser({
+      submissionId: "u1", conversationId: f.privateId, botId: f.atlas.id, message: "first",
+    });
+    startRun(f, "u1");
+    await f.service.submitFromUser({
+      submissionId: "u2", conversationId: f.privateId, botId: f.atlas.id, message: "second",
+    });
+    const task = f.store.find<{ id: string }>("tasks", "conversationId", f.privateId)[0]!;
+    await f.service.cancel(task.id);
+    assert.equal(f.service.queueState(f.privateId).paused, true);
+    endRun(f, "u1", "aborted");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(f.kernel.sent.length, 1, "a paused queue must not auto-send");
+    // Paper plane delivers the waiting message into the live turn and lifts the pause.
+    await f.service.sendQueuedNow(f.privateId, "u2");
+    assert.equal(f.kernel.sent.length, 2);
+    assert.match(f.kernel.sent[1]!.message, /second/u);
+    assert.equal(f.service.queueState(f.privateId).paused, false);
+    assert.equal(f.service.queueState(f.privateId).items.length, 0);
+
+    // A new composer message also lifts the pause: a waiting message follows once it finishes.
+    const paused = f.service;
+    await paused.submitFromUser({
+      submissionId: "u5", conversationId: f.privateId, botId: f.atlas.id, message: "busy",
+    });
+    await paused.submitFromUser({
+      submissionId: "u6", conversationId: f.privateId, botId: f.atlas.id, message: "waiting",
+    });
+    await paused.cancel(f.store.find<{ id: string }>("tasks", "conversationId", f.privateId)[0]!.id);
+    assert.equal(paused.queueState(f.privateId).paused, true);
+    const fresh = await paused.submitFromUser({
+      submissionId: "u7", conversationId: f.privateId, botId: f.atlas.id, message: "resume",
+    });
+    assert.equal(paused.queueState(f.privateId).paused, false);
+    assert.equal(fresh.queued, true, "the chat is still stopping, so the new message waits too");
+  } finally { f.service.detach(); f.store.close(); }
+});
+
+test("paper plane, pencil, delete and drag reorder operate on waiting messages", async () => {
+  const f = fixture();
+  try {
+    await f.service.submitFromUser({
+      submissionId: "u0", conversationId: f.privateId, botId: f.atlas.id, message: "running",
+    });
+    startRun(f, "u0");
+    for (const id of ["u1", "u2", "u3"]) {
+      await f.service.submitFromUser({
+        submissionId: id, conversationId: f.privateId, botId: f.atlas.id, message: `msg ${id}`,
+        draftText: `draft ${id}`,
+      });
+    }
+    const reordered = f.service.reorderQueue(f.privateId, ["u3", "u1", "u2"]);
+    assert.deepEqual(reordered.map((item) => item.id), ["u3", "u1", "u2"]);
+    assert.deepEqual(f.service.queueState(f.privateId).items.map((item) => item.id), ["u3", "u1", "u2"]);
+    assert.throws(() => f.service.reorderQueue(f.privateId, ["u3", "u1"]), /Invalid queue order/u);
+
+    const withdrawn = f.service.withdrawQueuedMessage(f.privateId, "u2");
+    assert.equal(withdrawn.draftText, "draft u2");
+    assert.deepEqual(f.service.queueState(f.privateId).items.map((item) => item.id), ["u3", "u1"]);
+
+    f.service.removeQueuedMessage(f.privateId, "u1");
+    assert.deepEqual(f.service.queueState(f.privateId).items.map((item) => item.id), ["u3"]);
+
+    await f.service.sendQueuedNow(f.privateId, "u3");
+    assert.equal(f.kernel.sent.length, 2);
+    assert.match(f.kernel.sent[1]!.message, /msg u3/u);
+    assert.equal(f.service.queueState(f.privateId).items.length, 0);
+  } finally { f.service.detach(); f.store.close(); }
+});
+
+test("a group message waits while any recipient is busy and is sent to its recipients after", async () => {
+  const f = fixture();
+  try {
+    const hold = await f.service.submitGroupFromUser({
+      submissionId: "hold", conversationId: f.group.id,
+      botIds: [f.atlas.id], message: "hold Atlas",
+    });
+    assert.equal(hold.queued, false);
+    const holdRun = f.kernel.sent[0]!.idempotencyKey;
+    startRun(f, holdRun);
+    const first = await f.service.submitGroupFromUser({
+      submissionId: "g1", conversationId: f.group.id,
+      botIds: [f.atlas.id, f.moss.id], message: "group question",
+    });
+    assert.equal(first.queued, true);
+    if (first.queued) {
+      assert.deepEqual(first.item.botIds, [f.atlas.id, f.moss.id]);
+      assert.equal(first.item.conversationId, f.group.id);
+    }
+    // Moss alone is idle, so a message that only addresses Moss goes straight through.
+    const direct = await f.service.submitGroupFromUser({
+      submissionId: "g2", conversationId: f.group.id,
+      botIds: [f.moss.id], message: "only Moss",
+    });
+    assert.equal(direct.queued, false);
+    const mossRun = f.kernel.sent.find((entry) => entry.message.includes("only Moss"))!.idempotencyKey;
+    startRun(f, mossRun);
+    endRun(f, holdRun);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Moss is still answering its own question, so the group message waits for both recipients.
+    assert.equal(f.kernel.sent.filter((entry) => entry.message.includes("group question")).length, 0);
+    endRun(f, mossRun);
+    await until(() => f.kernel.sent.filter((entry) => entry.message.includes("group question")).length === 2);
+    assert.deepEqual(
+      f.kernel.sent.filter((entry) => entry.message.includes("group question"))
+        .map((entry) => entry.sessionOwner?.agentId).sort(),
+      [f.atlas.agentId, f.moss.agentId].sort(),
+    );
+  } finally { f.service.detach(); f.store.close(); }
+});
+
+test("queued messages survive a restart and drain once the service reconciles", async () => {
+  const f = fixture();
+  try {
+    await f.service.submitFromUser({
+      submissionId: "u1", conversationId: f.privateId, botId: f.atlas.id, message: "first",
+    });
+    startRun(f, "u1");
+    await f.service.submitFromUser({
+      submissionId: "u2", conversationId: f.privateId, botId: f.atlas.id, message: "after restart",
+      draftText: "after restart",
+    });
+    f.service.detach();
+    // A new kernel process starts: the old turn is interrupted while the queue stays durable.
+    const kernel = new QueueKernel();
+    kernel.generation = 2;
+    const restarted = new WorkbenchService(f.store, kernel);
+    kernel.emit("observation", { type: "phase", phase: "starting", generation: 2 });
+    try {
+      await restarted.reconcile();
+      await until(() => kernel.sent.length === 1);
+      assert.match(kernel.sent[0]!.message, /after restart/u);
+      await until(() => restarted.queueState(f.privateId).items.length === 0);
+    } finally {
+      restarted.detach();
+      f.store.close();
+    }
+  } finally { try { f.service.detach(); } catch {} }
+});

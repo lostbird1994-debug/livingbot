@@ -296,18 +296,17 @@ describe("GroupSettings", () => {
   const rowNames = () =>
     [...container.querySelectorAll('[role="checkbox"]')].map((el) => el.parentElement?.textContent);
 
-  it("shows only group members until Show all expands the roster", async () => {
+  it("lists every bot so a new member can be picked, and Show selected narrows to members", async () => {
     await render();
-    expect(rowNames()).toEqual(["Researcher", "Writer"]);
-    await click("Show all");
     expect(rowNames()).toEqual(["Researcher", "Writer", "Runner"]);
     await click("Show selected");
     expect(rowNames()).toEqual(["Researcher", "Writer"]);
+    await click("Show all");
+    expect(rowNames()).toEqual(["Researcher", "Writer", "Runner"]);
   });
 
-  it("filters the expanded roster by name", async () => {
+  it("filters the roster by name", async () => {
     await render();
-    await click("Show all");
     const filter = container.querySelector('input[aria-label="Filter bots"]');
     expect(filter).not.toBeNull();
     await act(async () => {
@@ -345,7 +344,7 @@ describe("GroupSettings", () => {
         .click();
       await Promise.resolve();
     });
-    expect(rowNames()).toEqual(["Researcher", "Writer"]);
+    expect(rowNames()).toEqual(["Researcher", "Writer", "Runner"]);
     const unchecked = container.querySelector<HTMLElement>(
       '[role="checkbox"][aria-label="Add Researcher to the group"]',
     );

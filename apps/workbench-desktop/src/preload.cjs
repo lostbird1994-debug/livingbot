@@ -10,6 +10,7 @@ const bridge = Object.freeze({
   /** Windows draws its own frame, so the frontend leaves room instead of adding buttons. */
   nativeWindowFrame: process.platform === "win32",
   connect: () => ipcRenderer.invoke("livingbot:connect"),
+  approvalAlert: (active) => ipcRenderer.invoke("desktop.approval.alert", active === true),
   chooseMigrationBundle: () => ipcRenderer.invoke("livingbot:choose-migration-bundle"),
   onOpenResult: (open) => {
     const listener = (_event, id) => open(id);

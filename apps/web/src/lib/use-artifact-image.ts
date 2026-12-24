@@ -93,6 +93,29 @@ function acquireDownload(target: ArtifactTarget, artifactId: string) {
   };
 }
 
+/**
+ * Hands the cache the picture the page already holds — the file that was just uploaded — under
+ * the artifact id the transcript will name. The landed bubble then paints it on its first frame
+ * instead of a placeholder while the server's copy is fetched.
+ */
+export function primeArtifactImage(target: ArtifactTarget, artifactId: string, picture: Blob) {
+  const key = imageKey(
+    "botId" in target ? target.botId : undefined,
+    "groupId" in target ? target.groupId : undefined,
+    artifactId,
+  );
+  // A download already under way (or finished) owns this id; leave it be.
+  if (downloads.has(key)) return;
+  const objectUrl = URL.createObjectURL(picture);
+  downloads.set(key, {
+    promise: Promise.resolve(objectUrl),
+    consumers: 0,
+    objectUrl,
+    settled: true,
+  });
+  trimDownloads(key);
+}
+
 export function useArtifactImage(
   target: ArtifactTarget | undefined,
   artifactId: string,

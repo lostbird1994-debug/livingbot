@@ -27,6 +27,9 @@ export type PendingSendRequest = {
   replyToMessageId?: string;
   replyQuote?: string;
   routineIds?: string[];
+  /** The composer's own draft, kept with a queued message so its pencil can restore it. */
+  draftText?: string;
+  draftBindings?: unknown[];
 };
 
 /**
@@ -40,6 +43,11 @@ export type PendingSend = {
   text: string;
   attachments: PendingSendAttachment[];
   status: "sending" | "accepted" | "failed";
+  /**
+   * The chat's turn was still running when this was sent, so the server keeps it in the
+   * waiting queue: it is drawn in the strip above the composer, never as a sent bubble.
+   */
+  queueing?: boolean;
   /** Retained across retries, so newer messages do not move this bubble. */
   afterSeq?: number;
   createdAt: string;

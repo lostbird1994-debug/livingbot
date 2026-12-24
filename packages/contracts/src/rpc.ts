@@ -121,6 +121,7 @@ import {
   PluginSubmissionReviewSchema,
   PluginSubmissionSchema,
   PluginSubmissionStatusSchema,
+  QueuedMessageSchema,
   REPLY_QUOTE_MAX_LENGTH,
   ReorderBotsInput,
   ROUTINE_MENTION_BATCH_MAX,
@@ -227,6 +228,9 @@ const threadSendFields = threadTarget.safeExtend({
   replyToMessageId: Id.optional(),
   replyQuote: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH).optional(),
   clientNonce: z.string().min(1).max(200).optional(),
+  /** Composer state a queued message keeps so its pencil can rebuild the draft. */
+  draftText: z.string().max(500_000).optional(),
+  draftBindings: z.array(z.unknown()).max(200).optional(),
 });
 
 const threadSendInput = threadSendFields.superRefine((input, ctx) => {
@@ -255,6 +259,11 @@ const threadSendOutput = z.object({
   runIds: z.array(Id).optional(),
   /** The message this send created, so a client can align what it already shows with it. */
   messageId: Id.optional(),
+  /** True when the chat was busy and the message waits in the composer queue instead. */
+  queued: z.boolean().optional(),
+  queueId: Id.optional(),
+  /** The waiting item this send created, so the composer shows it without a reload. */
+  queueItem: QueuedMessageSchema.optional(),
 });
 
 /** Without text or attachments, only the routines run and no message is saved. */
@@ -686,6 +695,20 @@ export const appContract = {
         cancelledPendingMessageCount: z.number().int().nonnegative().optional(),
       }),
     ),
+    /** Paper plane on a waiting message: deliver it into the live turn right away. */
+    queueSend: oc
+      .input(threadTarget.safeExtend({ id: Id }))
+      .output(z.object({ ok: z.literal(true) })),
+    /** Pencil: take a waiting message back out of the queue so the composer can edit it. */
+    queueWithdraw: oc
+      .input(threadTarget.safeExtend({ id: Id }))
+      .output(z.object({ item: QueuedMessageSchema })),
+    queueRemove: oc
+      .input(threadTarget.safeExtend({ id: Id }))
+      .output(z.object({ ok: z.literal(true) })),
+    queueReorder: oc
+      .input(threadTarget.safeExtend({ ids: z.array(Id).max(1000) }))
+      .output(z.object({ items: z.array(QueuedMessageSchema) })),
     /**
      * Runs the newest turn again: its bot messages are removed and the same question runs once
      * more with the model the first attempt used. Refused while the turn is still working, and

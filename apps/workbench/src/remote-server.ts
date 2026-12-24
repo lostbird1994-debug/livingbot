@@ -245,11 +245,6 @@ export async function startRemoteServer(options: RemoteServerOptions): Promise<R
       connection: "keep-alive",
       "x-accel-buffering": "no",
     });
-    response.write(`event: hello\ndata: ${JSON.stringify({ group: remoteGroups.groupInfo(group) })}\n\n`);
-    const initial = remoteGroups.messagesTail(group, 100);
-    response.write(`event: snapshot\ndata: ${JSON.stringify(initial)}\n\n`);
-    connections.add(response);
-    const release = remoteGroups.addPresence(group.id, auth.member.id);
     const onEvent = (event: { type: string; data: unknown }) => {
       if (response.writableEnded) return;
       try {
@@ -273,7 +268,6 @@ export async function startRemoteServer(options: RemoteServerOptions): Promise<R
             response.write(`event: closed\ndata: ${JSON.stringify({ reason: "disbanded" })}\n\n`);
             return;
           }
-          if (event.type === "sharedGroups.changed") return;
           response.write(
             `event: group\ndata: ${JSON.stringify({ group: remoteGroups.groupInfo(remoteGroups.getGroup(group.id)) })}\n\n`,
           );
@@ -282,7 +276,22 @@ export async function startRemoteServer(options: RemoteServerOptions): Promise<R
         // A group removed while a stream is open simply ends the stream next tick.
       }
     };
+    // Subscribe before the opening frames so nothing that lands mid-query is missed.
     remoteGroups.store.on("event", onEvent);
+    response.write(`event: hello\ndata: ${JSON.stringify({ group: remoteGroups.groupInfo(group) })}\n\n`);
+    const sinceParam = url.searchParams.get("since");
+    const sinceValue = sinceParam === null || sinceParam.trim() === "" ? NaN : Number(sinceParam);
+    if (Number.isFinite(sinceValue)) {
+      // Incremental reconnect: replay everything newer than the member's cursor.
+      const delta = remoteGroups.messagesAfter(group, Math.max(0, Math.trunc(sinceValue)), 200);
+      response.write(`event: sync\ndata: ${JSON.stringify(delta)}\n\n`);
+    } else {
+      // First connection or an older member build: keep the snapshot contract.
+      const initial = remoteGroups.messagesTail(group, 100);
+      response.write(`event: snapshot\ndata: ${JSON.stringify(initial)}\n\n`);
+    }
+    connections.add(response);
+    const release = remoteGroups.addPresence(group.id, auth.member.id);
     const heartbeat = setInterval(() => {
       if (response.writableEnded) return;
       response.write(": ping\n\n");
@@ -377,7 +386,7 @@ export async function startRemoteServer(options: RemoteServerOptions): Promise<R
     if (segments.length === 3 && method === "GET") {
       sendJson(response, 200, {
         group: remoteGroups.groupInfo(group),
-        cursor: remoteGroups.visibleForGroup(group).length,
+        cursor: remoteGroups.messageCursor(group),
       });
       return;
     }
@@ -386,6 +395,20 @@ export async function startRemoteServer(options: RemoteServerOptions): Promise<R
       const tail = Number(url.searchParams.get("tail") ?? "");
       if (Number.isFinite(tail) && tail > 0) {
         sendJson(response, 200, remoteGroups.messagesTail(group, Math.trunc(tail)));
+        return;
+      }
+      if (url.searchParams.has("before")) {
+        const before = Number(url.searchParams.get("before") ?? "");
+        const limit = Number(url.searchParams.get("limit") ?? "50");
+        sendJson(
+          response,
+          200,
+          remoteGroups.messagesBefore(
+            group,
+            Number.isFinite(before) && before > 0 ? Math.trunc(before) : Number.MAX_SAFE_INTEGER,
+            Number.isFinite(limit) && limit > 0 ? Math.trunc(limit) : 50,
+          ),
+        );
         return;
       }
       const after = Number(url.searchParams.get("after") ?? "0");

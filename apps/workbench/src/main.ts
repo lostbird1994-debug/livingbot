@@ -22,7 +22,8 @@ import { OpenClawMemory } from "../../../packages/kernel-runtime/src/memory.ts";
 import { OpenClawMemoryForgetPreview } from "../../../packages/kernel-runtime/src/memory-forget.ts";
 import { OpenClawAgents } from "../../../packages/kernel-runtime/src/agents.ts";
 import { GitHubPackages, Marketplace } from "../../../packages/workbench/src/marketplace.ts";
-import type { Bot, SharedGroup } from "../../../packages/workbench/src/contracts.ts";
+import type { Bot } from "../../../packages/workbench/src/contracts.ts";
+import { isLegacyGuestAgentId } from "../../../packages/workbench/src/shared-group-keys.ts";
 import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { WorkbenchService } from "../../../packages/workbench/src/service.ts";
 import { ServiceAuthorizations } from "../../../packages/workbench/src/service-authorizations.ts";
@@ -39,12 +40,9 @@ import { SUPER_ADMIN_AGENT_ID } from "../../../packages/workbench/src/system-pol
 import { SystemSettings } from "./system-settings.ts";
 import {
   DEFAULT_REMOTE_PORT,
-  guestAgentEntry,
   loadDeviceIdentity,
   RemoteGroups,
-  sharedGroupGuestSpecs,
 } from "./remote-groups.ts";
-import type { GuestAgentSpec } from "./remote-groups.ts";
 import { probeTailscale, readRemoteConfig, startRemoteServer } from "./remote-server.ts";
 import type { RemoteServerHandle, RemoteStatus } from "./remote-server.ts";
 import { RemoteClient } from "./remote-client.ts";
@@ -161,29 +159,13 @@ export async function launchWorkbench(options: {
       workspace: await workspaces.initialize(SUPER_ADMIN_AGENT_ID),
       rememberAcrossConversations: true,
     };
-    // Shared-group guest agents are born on first config too, so a newly shared
-    // group never needs a restart to get its isolated agent.
-    const guests = store
-      .list<SharedGroup>("sharedGroups", -1)
-      .filter((group) => !group.disbandedAt)
-      .flatMap((group) => sharedGroupGuestSpecs(paths.root, group))
-      .map((spec) => {
-        const entry = guestAgentEntry(spec);
-        return {
-          id: spec.agentId,
-          workspace: spec.workspace,
-          rememberAcrossConversations: false,
-          tools: entry.tools as Record<string, unknown>,
-          skills: [],
-        };
-      });
+    // Shared groups run each Bot's own agent, so there are no guest agent entries to add.
     // The native config chooses its first entry as ambient owner on first launch.
     agents.splice(
       0,
       agents.length,
       administrator,
       ...agents.filter(agent => agent.id !== administrator.id),
-      ...guests,
     );
   }
   const gateway = existingConfig?.gateway as { port?: number; auth?: { token?: string } } | undefined;
@@ -228,22 +210,10 @@ export async function launchWorkbench(options: {
   const nativeToolToken = randomBytes(32).toString("base64url");
   const agentRegistration = new OpenClawAgents(kernel);
   const log = (line: string) => console.error(line);
-  // Remote collaboration: shared groups keep their guest agents, read-only files
-  // and outbox under this data root; the owner's own Bot workspaces stay untouched.
+  // Remote collaboration: shared groups keep their read-only folders, outbox and
+  // scratch under this data root; their Bots answer as themselves in their own workspaces.
   const remoteGroups = new RemoteGroups({
     store, service, root: paths.root, identity,
-    ensureGuestAgents: async (specs: GuestAgentSpec[]) => {
-      for (const spec of specs) {
-        const entry = guestAgentEntry(spec);
-        await agentRegistration.ensure({
-          agentId: spec.agentId,
-          workspace: spec.workspace,
-          tools: entry.tools as Record<string, unknown>,
-          skills: [],
-          rememberAcrossConversations: false,
-        });
-      }
-    },
     resetSessions: async (sessionKeys: string[]) => {
       for (const key of sessionKeys) {
         await kernel
@@ -252,6 +222,23 @@ export async function launchWorkbench(options: {
       }
     },
     log,
+  });
+  // Shared-group approvals are part of the group's audit trail: who asked, what
+  // was decided and how long the group owner took.
+  service.interactions.setApprovalAudit((event) => {
+    if (event.action === "requested") {
+      remoteGroups.recordApprovalAudit(
+        event.sessionKey,
+        "group.approval.requested",
+        `请求群主审批 ${event.toolName}：${event.title}（${event.description}）`,
+      );
+    } else {
+      remoteGroups.recordApprovalAudit(
+        event.sessionKey,
+        "group.approval.resolved",
+        `群主审批结果 ${event.decision}（${event.toolName}，耗时 ${Math.round(event.elapsedMs / 1000)}s）`,
+      );
+    }
   });
   const authorizations = new ServiceAuthorizations(store, new OpenClawMcpAuthorizations({
     commands: new OpenClawAuthorizationCommands({
@@ -576,12 +563,20 @@ export async function launchWorkbench(options: {
       // Only the named executors may be delegated to; each keeps its own login.
       config.acp = { enabled: true, dispatch: { enabled: true }, backend: "acpx", allowedAgents: acp.allowed };
     }
+    // Shared groups run each Bot's own agent; drop legacy `sg…` guest agent entries
+    // left behind by older versions so they never linger in the kernel config.
+    const configAgents = config.agents as { entries?: Record<string, unknown> } | undefined;
+    if (configAgents?.entries) {
+      for (const id of Object.keys(configAgents.entries)) {
+        if (isLegacyGuestAgentId(id)) delete configAgents.entries[id];
+      }
+    }
     await writeFile(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600, flag: existingConfig ? "w" : "wx" });
     await service.memories!.reconcileForgetOutcomes();
     await forgetting.assertNoUnfinishedOperations();
     await kernel.start();
     await new SystemSettings(service, workspaces, agentRegistration).ensureSystemAgent();
-    await remoteGroups.ensureAllGuestAgents().catch((error: unknown) => log(`guest agents: ${String(error)}`));
+    await remoteGroups.prepareAllGroups().catch((error: unknown) => log(`shared groups: ${String(error)}`));
     if (options.remote !== false) {
       remoteClient.start();
       remoteStarted = true;

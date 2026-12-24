@@ -6,6 +6,7 @@ import type {
   FeedbackSentiment,
   LoginFieldInput,
   Me,
+  QueuedMessage,
   ThreadMessage,
   ThreadSnapshot,
 } from "@livingbot/contracts";
@@ -14,8 +15,10 @@ import type { ComposerMention } from "@livingbot/core";
 import {
   attachmentsForThread,
   inferAttachmentMimeType,
+  isActive,
   isImageInputConfirmation,
   resolveComposerSendPlan,
+  validateComposerMentionBindings,
 } from "@livingbot/core";
 import { messageReplyPreview } from "@livingbot/core/message-quote";
 import { toast } from "@livingbot/ui-web";
@@ -45,15 +48,33 @@ import { canPrepareImage, prepareImage } from "../../lib/prepare-image";
 import type { createSpaceRpc } from "../../lib/rpc";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../lib/run-error-storage";
 import {
+  activeThreadRuns,
   applyThreadSendReceipt,
   clearActiveThreadRuns,
   threadRunError,
 } from "../../lib/thread-events";
 import { errorText } from "../../lib/user-error";
+import { primeArtifactImage } from "../../lib/use-artifact-image";
 import type { PendingAttachment } from "./chat-shared";
+import type { QueueStripItem } from "./pending-queue";
 import type { useShellNavigation } from "./use-shell-navigation";
 
 type ThreadRefresh = RefObject<(id: string) => Promise<ThreadSnapshot>>;
+
+/** Whether the chat this send lands in is still answering, so the message will wait in line. */
+function chatTurnInFlight(
+  snapshot: ThreadSnapshot | null,
+  target: { botId: string } | { groupId: string },
+): boolean {
+  if (!snapshot) return false;
+  const sameChat =
+    "groupId" in target
+      ? snapshot.groupId === target.groupId
+      : snapshot.botId === target.botId && snapshot.groupId === undefined;
+  return sameChat && activeThreadRuns(snapshot).some((run) => isActive(run.status));
+}
+
+const EMPTY_QUEUED_MESSAGES: QueuedMessage[] = [];
 
 /**
  * What the composer sends and the chat actions beside it: attachments, replies, send, stop,
@@ -109,6 +130,13 @@ export function useComposerActions({
   usePendingAttachmentPreviewCleanup(pendingAttachments);
   const [replyTarget, setReplyTarget] = useState<ThreadMessage | null>(null);
   const [replyQuote, setReplyQuote] = useState<string | null>(null);
+  // A queued message the reader took back with the pencil: its draft goes into the composer.
+  const [restoredDraft, setRestoredDraft] = useState<{
+    id: number;
+    text: string;
+    bindings: unknown[];
+  } | null>(null);
+  const restoredDraftSequence = useRef(0);
   const [sending, setSending] = useState(false);
   const [sentCount, setSentCount] = useState(0);
   useEffect(() => {
@@ -174,6 +202,48 @@ export function useComposerActions({
     () => pendingSendsIn(pendingSends, sendThreadKey, activeSnapshot?.messages ?? []),
     [activeSnapshot?.messages, pendingSends, sendThreadKey],
   );
+  // A send to a chat that is still answering waits in the queue, so it belongs on the
+  // waiting strip from the first frame instead of showing as a sent bubble that then leaves.
+  const transcriptPendingSends = useMemo(
+    () => visiblePendingSends.filter((send) => !send.queueing),
+    [visiblePendingSends],
+  );
+  const queuedMessages = useMemo<readonly QueueStripItem[]>(() => {
+    const confirmed = activeSnapshot?.queue?.items ?? EMPTY_QUEUED_MESSAGES;
+    // The queue item the server makes carries the send's own nonce as its id, so the row
+    // keeps its identity when the receipt lands and nothing in it remounts.
+    const waiting = visiblePendingSends.filter(
+      (send) => send.queueing && !confirmed.some((item) => item.id === send.nonce),
+    );
+    if (!waiting.length) return confirmed;
+    return [
+      ...confirmed,
+      ...waiting.map(
+        (send): QueueStripItem => ({
+          id: send.nonce,
+          conversationId: send.threadKey,
+          botId: "botId" in send.request.target ? send.request.target.botId : "",
+          botIds: "botId" in send.request.target ? [send.request.target.botId] : [],
+          text: send.text,
+          ...(send.request.replyToMessageId
+            ? { replyToMessageId: send.request.replyToMessageId }
+            : {}),
+          attachments: send.attachments.map((attachment) => ({
+            id: attachment.id,
+            name: attachment.name,
+            mimeType: attachment.mimeType,
+            size: attachment.size,
+            ...(attachment.width && attachment.height
+              ? { width: attachment.width, height: attachment.height }
+              : {}),
+          })),
+          position: Number.MAX_SAFE_INTEGER,
+          createdAt: Date.parse(send.createdAt),
+          pending: true,
+        }),
+      ),
+    ];
+  }, [activeSnapshot?.queue?.items, visiblePendingSends]);
   // The transcript showing a send is also when the draft lets go of its files: both leave in
   // one update. A live message can arrive before the submission returns, and if the bubble
   // dropped its files alone, the picture would be back in the composer for those frames.
@@ -276,6 +346,7 @@ export function useComposerActions({
       return current.filter((attachment) => keep.has(attachment.threadKey));
     });
     clearReply();
+    setRestoredDraft(null);
     setAttachmentNotice(null);
     setSendError(null);
   }, [activeId, clearReply, groupId, inGroup]);
@@ -508,13 +579,17 @@ export function useComposerActions({
               uploadAttachment(rpc, send.request.target, file, attachment.mimeType),
             );
             uploaded.set(attachment.file, artifact.id);
-            // The transcript's copy of this picture is a new artifact, so carry the size over:
-            // the bubble that replaces this one then keeps exactly the box it already had.
+            // The transcript's copy of this picture is a new artifact, so carry the size and the
+            // picture itself over: the bubble that replaces this one then keeps exactly the box
+            // it already had and shows the image at once, with no placeholder beat.
             if (attachment.width && attachment.height) {
               rememberImageSize(artifact.id, {
                 width: attachment.width,
                 height: attachment.height,
               });
+            }
+            if (attachment.mimeType.startsWith("image/")) {
+              primeArtifactImage(send.request.target, artifact.id, attachment.file);
             }
             return artifact.id;
           }),
@@ -532,6 +607,8 @@ export function useComposerActions({
           artifactIds: artifactIds.length ? artifactIds : undefined,
           replyToMessageId: send.request.replyToMessageId,
           replyQuote: send.request.replyQuote,
+          draftText: send.request.draftText,
+          draftBindings: send.request.draftBindings,
         };
         // The routines run in the same server operation as the message: both or neither.
         const sent = await measureSendStage("receipt", async () =>
@@ -549,12 +626,39 @@ export function useComposerActions({
       }),
     [rpc],
   );
+  /**
+   * A receipt that waited in the queue already names the item: put it into the open
+   * snapshot so the waiting strip appears at once, instead of reloading the thread and
+   * the roster around a message that never entered the transcript.
+   */
+  const applyQueuedReceipt = useCallback(
+    (target: { botId: string } | { groupId: string }, item: QueuedMessage | undefined) => {
+      if (!item) return;
+      updateSnapshot((current) => {
+        if (!current) return current;
+        const sameChat =
+          "groupId" in target
+            ? current.groupId === target.groupId
+            : current.botId === target.botId && current.groupId === undefined;
+        if (!sameChat) return current;
+        const queue = current.queue ?? { paused: false, items: [] as QueuedMessage[] };
+        const known = queue.items.some((entry) => entry.id === item.id);
+        const items = known
+          ? queue.items.map((entry) => (entry.id === item.id ? item : entry))
+          : [...queue.items, item];
+        // The server clears a pause as soon as a new message is waiting.
+        return { ...current, queue: { paused: false, items } };
+      });
+    },
+    [updateSnapshot],
+  );
   const sendMessage = useCallback(
     async (
       text: string,
       mentions: ComposerMention[],
       clientNonce: string,
       imageHandling?: "file",
+      draft?: { text: string; bindings: unknown[] },
     ) => {
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
@@ -582,13 +686,23 @@ export function useComposerActions({
       }
       const trimmed = plan.trimmed;
       const snapshotAtSend = activeSnapshotRef.current;
+      // A turn is already running in this chat: the message joins the waiting queue instead of
+      // the transcript, so asking the chat to follow now would scroll the reader to an end that
+      // is about to stay exactly where it was. Only a message that really lands follows.
+      const turnInFlight = activeThreadRuns(snapshotAtSend).some((run) => isActive(run.status));
+      let followed = false;
       sendingRef.current = true;
       setSending(true);
       setSendError(null);
       clearReadBoundary();
-      setSentCount((count) => count + 1);
+      if (!turnInFlight) {
+        setSentCount((count) => count + 1);
+        followed = true;
+      }
       // The record belongs to the chat the message actually goes to, which a group mention
       // can change; its own nonce and files let it be retried where it stands.
+      const requestTarget = groupTarget ? { groupId: groupTarget } : { botId: botTarget! };
+      const willQueue = plan.shouldSend && chatTurnInFlight(snapshotAtSend, requestTarget);
       const record: PendingSend | undefined = plan.shouldSend
         ? {
             nonce: clientNonce,
@@ -606,6 +720,7 @@ export function useComposerActions({
               height: pending.height,
             })),
             status: "sending",
+            ...(willQueue ? { queueing: true } : {}),
             createdAt: new Date().toISOString(),
             startedAt: performance.now(),
             ...(!reroutedToGroup && activeReplyTarget
@@ -627,7 +742,7 @@ export function useComposerActions({
                   )
                 : undefined,
             request: {
-              target: groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
+              target: requestTarget,
               imageHandling: imageHandling ?? "confirm",
               ...(plan.mentionPayload.length ? { mentions: plan.mentionPayload } : {}),
               ...(!reroutedToGroup && activeReplyTarget?.id
@@ -635,6 +750,7 @@ export function useComposerActions({
                 : {}),
               ...(!reroutedToGroup && activeReplyQuote ? { replyQuote: activeReplyQuote } : {}),
               ...(plan.shouldRunRoutines ? { routineIds: plan.routineIds } : {}),
+              ...(draft ? { draftText: draft.text, draftBindings: draft.bindings } : {}),
             },
           }
         : undefined;
@@ -665,6 +781,7 @@ export function useComposerActions({
       let accepted = false;
       try {
         if (!record) {
+          if (!followed) setSentCount((count) => count + 1);
           if (plan.shouldRunRoutines) {
             await rpc.threads.sendWithRoutines({
               ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
@@ -693,13 +810,22 @@ export function useComposerActions({
         }
         const sent = await deliverSend(record);
         accepted = true;
+        // A busy chat keeps the message in its composer queue instead of the transcript:
+        // the waiting strip takes over, so the temporary bubble steps aside for good.
+        const queuedReceipt = sent?.queued === true;
+        // Only a message that actually enters the transcript asks the chat to follow.
+        if (!queuedReceipt && !followed) setSentCount((count) => count + 1);
         // The bubble steps aside for the message the receipt names. Without one there is
         // nothing to align it with, so it must not stay behind.
         patchPendingSend(
           clientNonce,
-          sent?.messageId ? { status: "accepted", messageId: sent.messageId } : null,
+          queuedReceipt
+            ? null
+            : sent?.messageId
+              ? { status: "accepted", messageId: sent.messageId }
+              : null,
         );
-        if (sent && botTarget && activeBotId.current === botTarget) {
+        if (sent && !queuedReceipt && botTarget && activeBotId.current === botTarget) {
           updateSnapshot((current) =>
             applyThreadSendReceipt(
               current,
@@ -719,6 +845,15 @@ export function useComposerActions({
         setPendingAttachments((current) =>
           current.filter((attachment) => !attachments.includes(attachment)),
         );
+        if (queuedReceipt) {
+          // Waiting in the queue left the transcript untouched, so there is nothing to
+          // reload: the receipt names the waiting item, and that is all that changed.
+          if (groupTarget) applyQueuedReceipt({ groupId: groupTarget }, sent?.queueItem);
+          else if (botTarget) applyQueuedReceipt({ botId: botTarget }, sent?.queueItem);
+          if (groupTarget && activeGroupId.current === groupTarget) setAttachmentNotice(null);
+          if (botTarget && activeBotId.current === botTarget) setAttachmentNotice(null);
+          return true;
+        }
         // Refresh sidebar status even when a bot→group reroute navigates away below.
         void refreshBots().catch(() => undefined);
         if (reroutedToGroup && groupTarget) {
@@ -737,7 +872,11 @@ export function useComposerActions({
         // cannot take it back, so a draft that does come back never flashes a failure.
         const isConfirmation = isImageInputConfirmation(error);
         if (record && !accepted) {
-          patchPendingSend(clientNonce, { error: message, imageConfirmation: isConfirmation });
+          patchPendingSend(clientNonce, {
+            error: message,
+            imageConfirmation: isConfirmation,
+            queueing: false,
+          });
         }
         // Offer the file resend only for the unchanged draft this send carried.
         const confirmation = isConfirmation && draftEdits.current === editsAtSend;
@@ -763,6 +902,7 @@ export function useComposerActions({
     [
       activeReplyTarget?.id,
       activeReplyQuote,
+      applyQueuedReceipt,
       clearReply,
       deliverSend,
       flushPendingBrowserNotifications,
@@ -793,7 +933,7 @@ export function useComposerActions({
         patchPendingSend(nonce, null);
         return;
       }
-      patchPendingSend(nonce, { status: "failed" });
+      patchPendingSend(nonce, { status: "failed", queueing: false });
       // The transcript owns the message now, so its files leave the composer with it.
       const files = record.attachments.map((attachment) => attachment.file);
       const owned = pendingAttachmentsRef.current.filter((attachment) =>
@@ -824,16 +964,27 @@ export function useComposerActions({
         error: undefined,
         imageConfirmation: false,
         request: attempt.request,
+        queueing: chatTurnInFlight(activeSnapshotRef.current, attempt.request.target),
       });
       try {
         const sent = await deliverSend(attempt);
+        const queuedReceipt = sent?.queued === true;
         patchPendingSend(
           nonce,
-          sent?.messageId ? { status: "accepted", messageId: sent.messageId } : null,
+          queuedReceipt
+            ? null
+            : sent?.messageId
+              ? { status: "accepted", messageId: sent.messageId }
+              : null,
         );
         const target = record.request.target;
+        if (queuedReceipt) {
+          // The retry landed in the waiting queue: show it there, without reloading the chat.
+          applyQueuedReceipt(target, sent?.queueItem);
+          return;
+        }
         if ("botId" in target) {
-          if (sent && activeBotId.current === target.botId) {
+          if (sent && !queuedReceipt && activeBotId.current === target.botId) {
             updateSnapshot((current) =>
               applyThreadSendReceipt(
                 current,
@@ -854,13 +1005,160 @@ export function useComposerActions({
           status: "failed",
           error: errorText(error, t`Failed to send message`),
           imageConfirmation: isImageInputConfirmation(error),
+          queueing: false,
         });
       } finally {
         sendingRef.current = false;
         setSending(false);
       }
     },
-    [deliverSend, patchPendingSend, t],
+    [applyQueuedReceipt, deliverSend, patchPendingSend, t],
+  );
+  /** Where the composer's queue calls go: the group or bot the reader is looking at. */
+  const queueTarget = useCallback((): { botId: string } | { groupId: string } | null => {
+    const group = activeGroupId.current;
+    if (group) return { groupId: group };
+    const bot = activeBotId.current;
+    return bot ? { botId: bot } : null;
+  }, []);
+  const refreshQueueThread = useCallback(async () => {
+    const group = activeGroupId.current;
+    const bot = activeBotId.current;
+    try {
+      if (group) await refreshGroupThreadRef.current(group);
+      else if (bot) await refreshThreadRef.current(bot);
+    } catch {}
+  }, []);
+  /** Paper plane: deliver one waiting message into the live turn, or send it if idle. */
+  const sendQueuedMessage = useCallback(
+    async (item: QueuedMessage) => {
+      const target = queueTarget();
+      if (!target) return;
+      setSendError(null);
+      try {
+        await rpc.threads.queueSend({ ...target, id: item.id });
+      } catch (error) {
+        setSendError(errorText(error, t`Failed to send message`));
+      }
+      await refreshQueueThread();
+    },
+    [queueTarget, refreshQueueThread, setSendError, t],
+  );
+  const removeQueuedMessage = useCallback(
+    async (item: QueuedMessage) => {
+      const target = queueTarget();
+      if (!target) return;
+      try {
+        await rpc.threads.queueRemove({ ...target, id: item.id });
+      } catch (error) {
+        toast.error(errorText(error, t`Could not remove the waiting message`));
+      }
+      await refreshQueueThread();
+    },
+    [queueTarget, refreshQueueThread, t],
+  );
+  const reorderQueuedMessages = useCallback(
+    async (ids: string[]) => {
+      const target = queueTarget();
+      if (!target) return;
+      // Show the new order at once; the refresh below confirms it.
+      updateSnapshot((current) => {
+        if (!current?.queue) return current;
+        const byId = new Map(current.queue.items.map((entry) => [entry.id, entry]));
+        const items = ids.flatMap((id) => {
+          const entry = byId.get(id);
+          return entry ? [entry] : [];
+        });
+        if (items.length !== current.queue.items.length) return current;
+        return { ...current, queue: { ...current.queue, items } };
+      });
+      try {
+        await rpc.threads.queueReorder({ ...target, ids });
+      } catch (error) {
+        toast.error(errorText(error, t`Could not reorder the waiting messages`));
+      }
+      await refreshQueueThread();
+    },
+    [queueTarget, refreshQueueThread, t, updateSnapshot],
+  );
+  /** Pencil: take a waiting message back out of the queue and put its draft in the composer. */
+  const withdrawQueuedMessage = useCallback(
+    async (item: QueuedMessage) => {
+      const target = queueTarget();
+      if (!target) return;
+      let withdrawn: QueuedMessage;
+      try {
+        withdrawn = (await rpc.threads.queueWithdraw({ ...target, id: item.id })).item;
+      } catch (error) {
+        toast.error(errorText(error, t`Could not edit the waiting message`));
+        return;
+      }
+      const threadKey = activeGroupId.current ?? activeBotId.current;
+      if (threadKey) {
+        const restored: PendingAttachment[] = [];
+        for (const attachment of withdrawn.attachments ?? []) {
+          try {
+            const content = await rpc.artifacts.getById({ artifactId: attachment.id });
+            const binary = atob(content.contentBase64);
+            const bytes = new Uint8Array(binary.length);
+            for (let index = 0; index < binary.length; index += 1) {
+              bytes[index] = binary.charCodeAt(index);
+            }
+            const mimeType = attachment.mimeType || "application/octet-stream";
+            const file = new File([bytes], attachment.name, { type: mimeType });
+            const pending: PendingAttachment = {
+              id: attachment.id,
+              threadKey,
+              file,
+              ...(mimeType.startsWith("image/") ? { previewUrl: URL.createObjectURL(file) } : {}),
+              ...(attachment.width && attachment.height
+                ? { width: attachment.width, height: attachment.height }
+                : {}),
+            };
+            if (pending.previewUrl && !(pending.width && pending.height)) {
+              const size = await measureImageFile(file).catch(() => null);
+              if (size) {
+                pending.width = size.width;
+                pending.height = size.height;
+              }
+            }
+            restored.push(pending);
+          } catch {
+            // The stored file is gone; the words still come back.
+          }
+        }
+        if (restored.length) {
+          const restoredKeys = new Set(
+            restored.map((attachment) => `${attachment.threadKey}\n${attachment.id}`),
+          );
+          setPendingAttachments((current) => [
+            ...current.filter(
+              (attachment) => !restoredKeys.has(`${attachment.threadKey}\n${attachment.id}`),
+            ),
+            ...restored,
+          ]);
+        }
+      }
+      if (withdrawn.replyToMessageId) {
+        const parent = activeSnapshotRef.current?.messages.find(
+          (message) => message.id === withdrawn.replyToMessageId,
+        );
+        if (parent) {
+          setReplyTarget(parent);
+          setReplyQuote(withdrawn.replyQuote ?? null);
+        }
+      }
+      const text = withdrawn.draftText ?? withdrawn.text;
+      restoredDraftSequence.current += 1;
+      setRestoredDraft({
+        id: restoredDraftSequence.current,
+        text,
+        bindings: validateComposerMentionBindings(text, withdrawn.draftBindings ?? []),
+      });
+      setSendError(null);
+      await refreshQueueThread();
+    },
+    [queueTarget, refreshQueueThread, setSendError, t],
   );
   const stopRun = useCallback(async () => {
     if (sending) return;
@@ -939,7 +1237,7 @@ export function useComposerActions({
   return {
     activePendingAttachments,
     composerAttachments,
-    pendingSends: visiblePendingSends,
+    pendingSends: transcriptPendingSends,
     settleSendOutcome,
     retryPendingSend,
     attachmentNotice,
@@ -954,6 +1252,13 @@ export function useComposerActions({
     sending,
     sentCount,
     sendMessage,
+    queuedMessages,
+    queuePaused: activeSnapshot?.queue?.paused ?? false,
+    restoredDraft,
+    sendQueuedMessage,
+    withdrawQueuedMessage,
+    removeQueuedMessage,
+    reorderQueuedMessages,
     stopRun,
     answerMessage,
     submitFeedback,

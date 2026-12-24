@@ -232,7 +232,8 @@ test("the guidance is absent for ordinary runs", () => {
 });
 
 test("the review prompt uses the shared write policy and avoids daily-log growth", () => {
-  assert.match(DAILY_REVIEW_PROMPT, /可重复执行且能验证结果的步骤放一份技能/);
+  assert.match(DAILY_REVIEW_PROMPT, /可重复执行、有完成检查的操作步骤只写进技能/);
+  assert.match(DAILY_REVIEW_PROMPT, /不写进 memory\/ 专题或 MEMORY\.md/);
   assert.match(DAILY_REVIEW_PROMPT, /候选相似时再读正文/);
   assert.match(DAILY_REVIEW_PROMPT, /已有同一流程就更新原技能/);
   assert.match(

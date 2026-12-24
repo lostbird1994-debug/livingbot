@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { Acceptance, GatewayRequests, HistoryPage, RuntimeObservation, Submission } from "../../kernel-runtime/src/contracts.ts";
 import { fileLimits } from "./contracts.ts";
-import type { Artifact, Bot, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, Run, SharedGroup, SubmissionRecord, Task } from "./contracts.ts";
+import type { Artifact, Bot, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, QueuedAttachment, QueuedMessage, QueueState, Run, SharedGroup, SubmissionRecord, Task } from "./contracts.ts";
 import { nativeTask } from "./authority.ts";
 import type { NativeAuthority } from "./authority.ts";
 import { EngineProjector } from "./projector.ts";
@@ -57,6 +57,24 @@ type SubmissionInput = {
   queueMode?: "followup" | "steer";
 };
 
+/** Additions a queued message keeps so withdrawing it can rebuild the composer. */
+type QueueDraft = {
+  mentions?: unknown[];
+  draftText?: string;
+  draftBindings?: unknown[];
+  imageHandling?: "confirm" | "file";
+};
+
+type UserSubmissionInput = SubmissionInput & QueueDraft;
+type UserGroupInput = GroupInput & QueueDraft;
+
+export type UserSubmissionOutcome =
+  | { queued: true; item: QueuedMessage }
+  | { queued: false; task: Task };
+export type UserGroupOutcome =
+  | { queued: true; item: QueuedMessage }
+  | { queued: false; receipt: GroupReceipt };
+
 type HistoryCheckpoint = { id: string; cursor?: string; sessionId?: string };
 
 /** Product orchestration; OpenClaw alone dispatches model turns and tools. */
@@ -76,6 +94,7 @@ export class WorkbenchService {
   private readonly recoveringRoutines = new Map<string, Promise<void>>();
   private readonly watchingRoutineRuns = new Set<string>();
   private readonly advancingFileBatches = new Map<string, Promise<void>>();
+  private readonly drainingQueues = new Map<string, Promise<void>>();
   private detached = false;
   private readonly observer: (observation: RuntimeObservation) => void;
 
@@ -102,6 +121,9 @@ export class WorkbenchService {
         const task = run && this.store.get<Task>("tasks", run.taskId);
         if (task?.fileBatchId) void this.advanceFileBatch(task.fileBatchId)
           .catch((error: unknown) => this.diagnostic("file-batch-advance", error, task.fileBatchId));
+        // A finished turn hands the floor to the next message waiting in this chat's queue.
+        if (task) void this.drainQueue(task.conversationId)
+          .catch((error: unknown) => this.diagnostic("queue-drain", error, task.conversationId));
         if (run) {
           this.scheduleReplyMedia(`engine:${run.id}`);
           this.scheduleNativeMedia(`engine:${run.id}`, nativeMediaPaths(asObject(observation.frame.payload?.message).content));
@@ -172,6 +194,275 @@ export class WorkbenchService {
       queueMode: input.queueMode ?? (input.hiddenInput || input.originBotId ? "followup" : "steer"),
     });
     return this.sendSubmission(started.submission);
+  }
+
+  /** The conversation's waiting messages and whether a Stop paused their delivery. */
+  queueState(conversationId: string): QueueState {
+    return { items: this.store.queueFor(conversationId), paused: this.store.queuePaused(conversationId) };
+  }
+
+  private isBusy(conversationId: string, botIds: readonly string[]): boolean {
+    return this.store.find<Task>("tasks", "conversationId", conversationId)
+      .some((task) => backgroundStatuses.has(task.status) && botIds.includes(task.botId));
+  }
+
+  private setQueuePaused(conversationId: string, paused: boolean): void {
+    const id = `queue-pause:${conversationId}`;
+    const current = this.store.get<{ paused?: boolean }>("settings", id);
+    if ((current?.paused === true) === paused) return;
+    if (paused && !this.store.queueFor(conversationId).length) return;
+    this.store.put("settings", { id, conversationId, paused, updatedAt: Date.now() }, "queuedMessages.changed");
+  }
+
+  private validateQueuedMessage(input: {
+    conversationId: string;
+    botIds: string[];
+    message: string;
+    replyToMessageId?: string;
+    replyQuote?: string;
+    attachmentIds?: string[];
+  }): Conversation {
+    const conversation = this.store.get<Conversation>("conversations", input.conversationId);
+    if (!conversation) throw new Error("Unknown conversation");
+    if (!input.botIds.length || input.botIds.length > 32 ||
+      new Set(input.botIds).size !== input.botIds.length ||
+      input.botIds.some((id) => !conversation.botIds.includes(id))) throw new Error("Invalid recipients");
+    if ((!input.message.trim() && !input.attachmentIds?.length) || input.message.length > 500_000)
+      throw new Error("Invalid message length");
+    const parent = input.replyToMessageId ? this.store.get<Message>("messages", input.replyToMessageId) : undefined;
+    if (parent && parent.conversationId !== input.conversationId)
+      throw new Error("Reply belongs to another conversation");
+    if (input.replyQuote && (!input.replyToMessageId || input.replyQuote.length > 2000))
+      throw new Error("Invalid reply quote");
+    if (input.attachmentIds?.length) {
+      if (!this.files) throw new Error("File storage is unavailable");
+      for (const botId of input.botIds) this.files.validateAttachments(input.attachmentIds, botId, input.conversationId);
+    }
+    return conversation;
+  }
+
+  private enqueueMessage(id: string, input: {
+    conversationId: string;
+    botIds: string[];
+    message: string;
+    replyToMessageId?: string;
+    replyQuote?: string;
+    attachmentIds?: string[];
+    draft?: QueueDraft;
+  }): QueuedMessage {
+    this.validateQueuedMessage(input);
+    const items = this.store.queueFor(input.conversationId);
+    const position = items.length ? Math.max(...items.map((item) => item.position)) + 1 : 0;
+    const now = Date.now();
+    const draft = input.draft;
+    const attachments: QueuedAttachment[] | undefined = input.attachmentIds?.length
+      ? input.attachmentIds.map((artifactId) => {
+        const file = this.store.attachment(artifactId, input.botIds[0]!, input.conversationId);
+        return { id: file.id, name: file.name, mimeType: file.mediaType, size: file.bytes };
+      })
+      : undefined;
+    const item: QueuedMessage = {
+      id,
+      conversationId: input.conversationId,
+      botId: input.botIds[0]!,
+      botIds: [...input.botIds],
+      text: input.message,
+      ...(draft?.mentions?.length ? { mentions: draft.mentions } : {}),
+      ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+      ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
+      ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds, attachments } : {}),
+      ...(draft?.imageHandling ? { imageHandling: draft.imageHandling } : {}),
+      ...(draft?.draftText !== undefined ? { draftText: draft.draftText } : {}),
+      ...(draft?.draftBindings ? { draftBindings: draft.draftBindings } : {}),
+      position,
+      createdAt: now,
+      updatedAt: now,
+    };
+    return this.store.put("queuedMessages", item);
+  }
+
+  /**
+   * A message typed by the reader. While the chat is busy it waits in the composer queue instead
+   * of entering the transcript; otherwise it goes through the ordinary submission path. An
+   * explicit queueMode is a caller asking for a specific delivery (steer into a live call),
+   * so it is never queued.
+   */
+  async submitFromUser(input: UserSubmissionInput): Promise<UserSubmissionOutcome> {
+    if (input.queueMode) return { queued: false, task: await this.submit(input) };
+    if (this.kernel.maintenance) throw new Error("Kernel memory maintenance is in progress");
+    const existing = this.store.get<QueuedMessage>("queuedMessages", input.submissionId);
+    if (existing) {
+      if (existing.conversationId !== input.conversationId || existing.text !== input.message ||
+        existing.botIds.length !== 1 || existing.botIds[0] !== input.botId)
+        throw new Error("Submission identity conflicts with existing queued message");
+      return { queued: true, item: existing };
+    }
+    if (this.store.get<SubmissionRecord>("submissions", input.submissionId))
+      return { queued: false, task: await this.submit(input) };
+    this.setQueuePaused(input.conversationId, false);
+    if (this.isBusy(input.conversationId, [input.botId])) {
+      const item = this.enqueueMessage(input.submissionId, {
+        conversationId: input.conversationId,
+        botIds: [input.botId],
+        message: input.message,
+        ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+        ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
+        ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
+        draft: {
+          ...(input.mentions?.length ? { mentions: input.mentions } : {}),
+          ...(input.draftText !== undefined ? { draftText: input.draftText } : {}),
+          ...(input.draftBindings ? { draftBindings: input.draftBindings } : {}),
+          ...(input.imageHandling ? { imageHandling: input.imageHandling } : {}),
+        },
+      });
+      return { queued: true, item };
+    }
+    return { queued: false, task: await this.submit(input) };
+  }
+
+  /** Group counterpart of submitFromUser; shared groups keep their own delivery model. */
+  async submitGroupFromUser(input: UserGroupInput): Promise<UserGroupOutcome> {
+    if (input.queueMode) return { queued: false, receipt: await this.submitGroup(input) };
+    if (this.kernel.maintenance) throw new Error("Kernel memory maintenance is in progress");
+    const conversation = this.store.get<Conversation>("conversations", input.conversationId);
+    if (conversation?.sharedGroupId) return { queued: false, receipt: await this.submitGroup(input) };
+    const existing = this.store.get<QueuedMessage>("queuedMessages", input.submissionId);
+    if (existing) {
+      if (existing.conversationId !== input.conversationId || existing.text !== input.message)
+        throw new Error("Submission identity conflicts with existing queued message");
+      return { queued: true, item: existing };
+    }
+    this.setQueuePaused(input.conversationId, false);
+    if (this.isBusy(input.conversationId, input.botIds)) {
+      const item = this.enqueueMessage(input.submissionId, {
+        conversationId: input.conversationId,
+        botIds: input.botIds,
+        message: input.message,
+        ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+        ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
+        ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
+        draft: {
+          ...(input.mentions?.length ? { mentions: input.mentions } : {}),
+          ...(input.draftText !== undefined ? { draftText: input.draftText } : {}),
+          ...(input.draftBindings ? { draftBindings: input.draftBindings } : {}),
+          ...(input.imageHandling ? { imageHandling: input.imageHandling } : {}),
+        },
+      });
+      return { queued: true, item };
+    }
+    return { queued: false, receipt: await this.submitGroup(input) };
+  }
+
+  private async dispatchQueuedItem(item: QueuedMessage, queueMode: "steer" | "followup"): Promise<void> {
+    const conversation = this.store.get<Conversation>("conversations", item.conversationId);
+    if (conversation?.kind === "group") {
+      await this.submitGroup({
+        submissionId: item.id,
+        conversationId: item.conversationId,
+        botIds: item.botIds.length ? item.botIds : conversation.botIds,
+        message: item.text,
+        ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
+        ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
+        ...(item.attachmentIds?.length ? { attachmentIds: item.attachmentIds } : {}),
+        queueMode,
+      });
+      return;
+    }
+    await this.submit({
+      submissionId: item.id,
+      conversationId: item.conversationId,
+      botId: item.botId,
+      message: item.text,
+      ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
+      ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
+      ...(item.attachmentIds?.length ? { attachmentIds: item.attachmentIds } : {}),
+      queueMode,
+    });
+  }
+
+  /** Paper plane: take one waiting message out of the queue and steer it into the live turn. */
+  async sendQueuedNow(conversationId: string, id: string): Promise<void> {
+    const item = this.store.get<QueuedMessage>("queuedMessages", id);
+    if (!item || item.conversationId !== conversationId) throw new Error("Unknown queued message");
+    this.store.remove("queuedMessages", id, { conversationId });
+    this.setQueuePaused(conversationId, false);
+    try {
+      await this.dispatchQueuedItem(item, "steer");
+    } catch (error) {
+      if (!this.store.get<SubmissionRecord>("submissions", item.id) &&
+        !this.store.get("settings", `group-input:${item.id}`)) {
+        this.store.put("queuedMessages", item);
+      }
+      throw error;
+    }
+  }
+
+  removeQueuedMessage(conversationId: string, id: string): void {
+    const item = this.store.get<QueuedMessage>("queuedMessages", id);
+    if (!item) return;
+    if (item.conversationId !== conversationId) throw new Error("Unknown queued message");
+    this.store.remove("queuedMessages", id, { conversationId });
+    if (!this.store.queueFor(conversationId).length) this.setQueuePaused(conversationId, false);
+  }
+
+  /** Pencil: take the message back out of the queue so the composer can edit it again. */
+  withdrawQueuedMessage(conversationId: string, id: string): QueuedMessage {
+    const item = this.store.get<QueuedMessage>("queuedMessages", id);
+    if (!item || item.conversationId !== conversationId) throw new Error("Unknown queued message");
+    this.store.remove("queuedMessages", id, { conversationId });
+    if (!this.store.queueFor(conversationId).length) this.setQueuePaused(conversationId, false);
+    return item;
+  }
+
+  reorderQueue(conversationId: string, ids: string[]): QueuedMessage[] {
+    const current = this.store.queueFor(conversationId);
+    if (ids.length !== current.length || new Set(ids).size !== ids.length ||
+      ids.some((id) => !current.some((item) => item.id === id))) throw new Error("Invalid queue order");
+    this.store.transaction(() => {
+      ids.forEach((id, position) => {
+        const item = current.find((entry) => entry.id === id)!;
+        if (item.position !== position)
+          this.store.put<QueuedMessage>("queuedMessages", { ...item, position, updatedAt: Date.now() }, "queuedMessages.changed");
+      });
+    });
+    return this.store.queueFor(conversationId);
+  }
+
+  private drainQueue(conversationId: string): Promise<void> {
+    const running = this.drainingQueues.get(conversationId);
+    if (running) return running;
+    const work = this.drainQueueLoop(conversationId)
+      .finally(() => this.drainingQueues.delete(conversationId));
+    this.drainingQueues.set(conversationId, work);
+    return work;
+  }
+
+  /** Hands the floor to the head of the queue while the chat is idle and not paused by Stop. */
+  private async drainQueueLoop(conversationId: string): Promise<void> {
+    while (!this.detached) {
+      if (this.kernel.maintenance || this.store.queuePaused(conversationId)) return;
+      const head = this.store.queueFor(conversationId)[0];
+      if (!head) return;
+      if (!this.store.get<Conversation>("conversations", conversationId)) return;
+      if (this.isBusy(conversationId, head.botIds.length ? head.botIds : [head.botId])) return;
+      try {
+        await this.dispatchQueuedItem(head, "steer");
+      } catch (error) {
+        this.diagnostic("queue-dispatch", error, head.id);
+        return;
+      }
+      // Drop the row only after the submission is durable: a crash before this keeps it.
+      if (this.store.get<QueuedMessage>("queuedMessages", head.id)) this.store.remove("queuedMessages", head.id, { conversationId });
+    }
+  }
+
+  private drainAllQueues(): void {
+    const conversations = new Set(this.store.list<QueuedMessage>("queuedMessages", -1)
+      .map((item) => item.conversationId));
+    for (const conversationId of conversations) {
+      void this.drainQueue(conversationId)
+        .catch((error: unknown) => this.diagnostic("queue-drain", error, conversationId));
+    }
   }
 
   async adoptScheduledRun(input: NativeScheduledRun): Promise<Task | undefined> {
@@ -858,6 +1149,9 @@ export class WorkbenchService {
   async cancel(taskId: string): Promise<Task> {
     const pending = [this.task(taskId)];
     const root = pending[0];
+    // Stop halts the queue where it stands; only an explicit send, paper plane, or new
+    // message starts it again.
+    if (this.store.queueFor(root.conversationId).length) this.setQueuePaused(root.conversationId, true);
     if (root.stopRequestedAt === undefined) {
       // A late native child receipt must retain the user's stop intent even
       // when the coordinator has already finished its own turn.
@@ -963,6 +1257,8 @@ export class WorkbenchService {
     await Promise.all(this.store.list<Task>("tasks")
       .filter((task) => task.stopRequestedAt !== undefined && !["completed", "failed", "cancelled"].includes(task.status))
       .map((task) => this.cancelOne(task.id)));
+    // Messages waiting before a restart continue once recovery has settled the sessions.
+    this.drainAllQueues();
   }
 
   /** A schedule whose conversation no longer holds its Bot has no session left to reach. */

@@ -5,6 +5,12 @@ const URL_PATTERN = /https?:\/\/[^\s<>"'\]][^\s<>"']*/gi;
 
 const URL_START = /https?:\/\/[^\s<>"'\]]/gi;
 
+/** Chinese prose and full-width punctuation directly after an address are not part of it. */
+const PROSE_START = /[\u2E80-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/u;
+
+/** Markdown emphasis or code ticks wrapped around an address close it, they do not belong to it. */
+const WRAPPER_TAIL = /[*`~]+$/;
+
 function linkEnd(text: string, start: number, limit: number): number {
   let parentheses = 0;
   let brackets = 0;
@@ -24,8 +30,13 @@ function findLinks(text: string): string[] {
     let start = match.index;
     while (start < limit) {
       const end = linkEnd(text, start, limit);
-      links.push(text.slice(start, end).replace(/[.,;:!?]+$/, ""));
-      URL_START.lastIndex = end;
+      const raw = text.slice(start, end);
+      const prose = raw.search(PROSE_START);
+      const clipped = prose < 0 ? raw : raw.slice(0, prose);
+      const link = clipped.replace(/[.,;:!?]+$/, "").replace(WRAPPER_TAIL, "");
+      if (link) links.push(link);
+      // Resume right after the prose trimmed, so an address pasted behind Chinese text is still found.
+      URL_START.lastIndex = prose < 0 ? end : start + prose;
       start = URL_START.exec(text)?.index ?? limit;
     }
   }

@@ -5,6 +5,7 @@ import {
   escapeJsonSearchWildcards,
   escapeSearchWildcards,
   extractLinksFromText,
+  linksInText,
   matchesSearchQuery,
   searchHitListKey,
   searchHitThreadTarget,
@@ -40,6 +41,28 @@ describe("search helpers", () => {
     expect(
       extractLinksFromText("[https://example.com/guide],[https://[2001:db8::1]/guide]"),
     ).toEqual(["https://example.com/guide", "https://[2001:db8::1]/guide"]);
+  });
+
+  it("leaves markdown emphasis and following Chinese prose out of a pasted link", () => {
+    expect(
+      extractLinksFromText("**https://hon-flex.feishuapp.com/app/app_17kyfgqgunm**"),
+    ).toEqual(["https://hon-flex.feishuapp.com/app/app_17kyfgqgunm"]);
+    expect(
+      extractLinksFromText(
+        "你去访问那个https://hon-flex.feishuapp.com/app/app_17kyfgqgunm，然后截个图发给我",
+      ),
+    ).toEqual(["https://hon-flex.feishuapp.com/app/app_17kyfgqgunm"]);
+    expect(
+      linksInText("看板地址：**https://hon-flex.feishuapp.com/app/app_17kyfgqgunm**，打开即可").map(
+        (link) => link.url,
+      ),
+    ).toEqual(["https://hon-flex.feishuapp.com/app/app_17kyfgqgunm"]);
+  });
+
+  it("still finds an address written behind Chinese prose in the same message", () => {
+    expect(
+      extractLinksFromText("先看https://example.com/a，再看https://example.com/b。"),
+    ).toEqual(["https://example.com/a", "https://example.com/b"]);
   });
 
   it("keeps balanced parentheses and square brackets in the same URL", () => {

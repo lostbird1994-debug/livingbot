@@ -26,13 +26,17 @@ export function applyResolvedAppearance(
   root: HTMLElement | null = typeof document !== "undefined" ? document.documentElement : null,
 ): void {
   if (!root) return;
-  root.dataset.theme = appearance;
+  const scheme = appearanceColorScheme(appearance);
+  // Preferences are re-applied whenever the roster refreshes: only touch the DOM when a
+  // value actually changed, so an unchanged refresh never restyles the whole page.
+  if (root.dataset.theme !== appearance) root.dataset.theme = appearance;
   // `color-scheme` only accepts light or dark; themes say which one they read as.
-  root.style.colorScheme = appearanceColorScheme(appearance);
+  if (root.style.colorScheme !== scheme) root.style.colorScheme = scheme;
   if (typeof document === "undefined") return;
   const meta = document.querySelector(THEME_COLOR_META);
   if (meta) {
-    meta.setAttribute("content", webTokensForAppearance(appearance).background);
+    const background = webTokensForAppearance(appearance).background;
+    if (meta.getAttribute("content") !== background) meta.setAttribute("content", background);
   }
 }
 

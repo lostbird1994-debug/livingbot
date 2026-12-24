@@ -5,6 +5,11 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DesktopPermissionsBanner } from "./DesktopPermissionsBanner";
 
+const { localFetch } = vi.hoisted(() => ({ localFetch: vi.fn() }));
+vi.mock("../lib/local-workbench", () => ({
+  localVoiceFetch: localFetch,
+}));
+
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
     t: (strings: TemplateStringsArray, ...values: unknown[]) =>
@@ -39,6 +44,14 @@ beforeEach(() => {
   openScreenRecordingSettings.mockClear();
   hasAccessibility.mockClear();
   hasScreenRecording.mockClear();
+  localFetch.mockReset();
+  localFetch.mockImplementation(
+    async () =>
+      new Response(JSON.stringify({ available: false }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+  );
   window.rakazoDesktop = {
     platform: "darwin",
     permissions: {
@@ -64,9 +77,11 @@ afterEach(() => {
 });
 
 const flush = async () => {
-  await act(async () => {
-    await Promise.resolve();
-  });
+  for (let index = 0; index < 6; index += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
 };
 
 const settingsButton = (text: string) =>
@@ -76,30 +91,48 @@ const settingsButton = (text: string) =>
       button.closest('[role="status"]')?.textContent?.includes(text),
   );
 
+const dismissButton = (text: string) =>
+  [...host.querySelectorAll("button")].find(
+    (button) =>
+      button.getAttribute("aria-label") === "Dismiss" &&
+      button.closest('[role="status"]')?.textContent?.includes(text),
+  );
+
 it("reminds for each missing grant and opens the matching pane", async () => {
   await act(async () => root.render(<DesktopPermissionsBanner />));
   await flush();
   expect(host.textContent).toContain("Allow Accessibility for LivingBot");
-  expect(host.textContent).toContain("Allow Screen Recording for LivingBot");
+  expect(host.textContent).not.toContain("Allow Screen Recording");
 
   const openAccessibility = settingsButton("Allow Accessibility");
   await act(async () => {
     openAccessibility?.click();
   });
+  await flush();
+  expect(window.rakazoDesktop?.permissions?.requestAccessibility).toHaveBeenCalledTimes(1);
   expect(openAccessibilitySettings).toHaveBeenCalledTimes(1);
+
+  const dismissAccessibility = dismissButton("Allow Accessibility");
+  await act(async () => {
+    dismissAccessibility?.click();
+  });
+  expect(host.textContent).not.toContain("Allow Accessibility for LivingBot");
+  expect(host.textContent).toContain("Allow Screen Recording for LivingBot");
 
   const openScreen = settingsButton("Allow Screen Recording");
   await act(async () => {
     openScreen?.click();
   });
+  await flush();
+  expect(window.rakazoDesktop?.permissions?.requestScreenRecording).toHaveBeenCalledTimes(1);
   expect(openScreenRecordingSettings).toHaveBeenCalledTimes(1);
 });
 
-it("leaves each row on its own once that grant lands", async () => {
+it("shows one reminder at a time in order, moving on once each is granted", async () => {
   await act(async () => root.render(<DesktopPermissionsBanner />));
   await flush();
   expect(host.textContent).toContain("Allow Accessibility");
-  expect(host.textContent).toContain("Allow Screen Recording");
+  expect(host.textContent).not.toContain("Allow Screen Recording");
 
   trusted = true;
   await act(async () => {
@@ -114,6 +147,46 @@ it("leaves each row on its own once that grant lands", async () => {
   });
   await flush();
   expect(host.textContent).toBe("");
+});
+
+it("checks MiniSkydive's own grants and asks its interpreter before opening the pane", async () => {
+  trusted = true;
+  screenGranted = true;
+  localFetch.mockImplementation(async (path: string) => {
+    if (path === "/api/skydive/permissions") {
+      return new Response(
+        JSON.stringify({
+          available: true,
+          source: "process",
+          accessibility: false,
+          screenRecording: true,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  });
+  await act(async () => root.render(<DesktopPermissionsBanner />));
+  await flush();
+  expect(host.textContent).toContain("Allow Accessibility for MiniSkydive");
+
+  const openMini = settingsButton("MiniSkydive");
+  await act(async () => {
+    openMini?.click();
+  });
+  await flush();
+  expect(localFetch).toHaveBeenCalledWith(
+    "/api/skydive/permissions/request",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ kind: "accessibility" }),
+    }),
+  );
+  expect(window.rakazoDesktop?.permissions?.requestAccessibility).not.toHaveBeenCalled();
+  expect(openAccessibilitySettings).toHaveBeenCalledTimes(1);
 });
 
 it("stays quiet outside the macOS desktop app", async () => {

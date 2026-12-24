@@ -745,6 +745,10 @@ msgstr "允许"
 msgid "Allow Accessibility for LivingBot to click and type on this Mac."
 msgstr "允许辅助功能，让 LivingBot 可以替你点击和输入。"
 
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Allow Accessibility for MiniSkydive to move the mouse, click and type."
+msgstr "允许辅助功能，让 MiniSkydive 可以移动鼠标、点击和输入。"
+
 #: src/pages/shell/bot-panel.tsx
 msgid "Allow cross-space bot communication"
 msgstr "允许跨空间机器人通信"
@@ -764,6 +768,10 @@ msgstr "允许一次"
 #: src/components/DesktopPermissionsBanner.tsx
 msgid "Allow Screen Recording for LivingBot to take screenshots."
 msgstr "允许录屏，让 LivingBot 可以替你截取屏幕。"
+
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Allow Screen Recording for MiniSkydive to take screenshots."
+msgstr "允许录屏，让 MiniSkydive 可以截取屏幕。"
 
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 msgid "Allow writing"
@@ -2208,6 +2216,10 @@ msgstr "无法下载 {0}。请重试。"
 msgid "Could not download {name}. Try again."
 msgstr "无法下载 {name}。请重试。"
 
+#: src/pages/shell/use-composer-actions.ts
+msgid "Could not edit the waiting message"
+msgstr "无法编辑待发消息"
+
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Could not enable tools"
 msgstr "无法启用工具"
@@ -2400,6 +2412,10 @@ msgstr "无法移除技能"
 msgid "Could not remove the credential"
 msgstr "无法移除凭据"
 
+#: src/pages/shell/use-composer-actions.ts
+msgid "Could not remove the waiting message"
+msgstr "无法删除待发消息"
+
 #: src/pages/model-settings/providers-section.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not rename connection"
@@ -2416,6 +2432,10 @@ msgstr "无法重命名工作区"
 #: src/pages/shell/message-cards.tsx
 msgid "Could not render chart"
 msgstr "无法渲染图表"
+
+#: src/pages/shell/use-composer-actions.ts
+msgid "Could not reorder the waiting messages"
+msgstr "无法调整待发消息顺序"
 
 #: src/pages/Auth.tsx
 msgid "Could not reset password"
@@ -2834,6 +2854,7 @@ msgstr "默认范围"
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/archived-chats.tsx
 #: src/pages/shell/dialogs.tsx
+#: src/pages/shell/pending-queue.tsx
 #: src/pages/SpaceSettingSection.tsx
 msgid "Delete"
 msgstr "删除"
@@ -3126,6 +3147,7 @@ msgstr "每个名称只能使用一次。"
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/shell/message-hover-actions.tsx
+#: src/pages/shell/pending-queue.tsx
 msgid "Edit"
 msgstr "编辑"
 
@@ -3412,6 +3434,7 @@ msgstr "要比较的字段，例如 id, modifiedTime（可选）"
 
 #: src/pages/Artifacts.tsx
 #: src/pages/McpServersOverlay.tsx
+#: src/pages/shell/pending-queue.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "File"
 msgstr "文件"
@@ -3479,6 +3502,10 @@ msgstr "正在完成 MCP 连接…"
 #: src/pages/SpaceSettingsPanel.tsx
 msgid "Following the global default"
 msgstr "正在跟随全局默认"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Forgets earlier context"
+msgstr "忘记之前说过的话"
 
 #: src/pages/Auth.tsx
 msgid "Forgot password?"
@@ -3577,6 +3604,7 @@ msgid "Granting…"
 msgstr "正在授予…"
 
 #: src/lib/identity-display.ts
+#: src/pages/GroupPanel.tsx
 #: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/shell/chat-header.tsx
 #: src/pages/SpaceSearch.tsx
@@ -3749,6 +3777,7 @@ msgid "Ignore"
 msgstr "忽略"
 
 #: src/pages/Artifacts.tsx
+#: src/pages/shell/pending-queue.tsx
 msgid "Image"
 msgstr "图片"
 
@@ -4417,6 +4446,10 @@ msgstr "消息"
 #: src/lib/wake-listener.ts
 msgid "Microphone failed"
 msgstr "麦克风失败"
+
+#: src/pages/settings-nav.ts
+msgid "Mini Skydive"
+msgstr "Mini Skydive"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
@@ -5421,6 +5454,7 @@ msgid "Pull request"
 msgstr "拉取请求"
 
 #: src/pages/ActivityList.tsx
+#: src/pages/shell/pending-queue.tsx
 msgid "Queued"
 msgstr "排队中"
 
@@ -5725,6 +5759,10 @@ msgstr "将于 {day} 续订"
 msgid "Reopen"
 msgstr "重新打开"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Repeats mistakes"
+msgstr "重复犯错"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Replace"
 msgstr "更换"
@@ -5743,6 +5781,7 @@ msgid "Replace value"
 msgstr "替换值"
 
 #: src/pages/shell/message-hover-actions.tsx
+#: src/pages/shell/pending-queue.tsx
 #: src/pages/shell/quote-selection-button.tsx
 msgid "Reply"
 msgstr "回复"
@@ -6221,6 +6260,7 @@ msgstr "自托管"
 #: src/components/call/VoiceTaskCard.tsx
 #: src/pages/shell/composer.tsx
 #: src/pages/shell/message-view.tsx
+#: src/pages/shell/pending-queue.tsx
 msgid "Send"
 msgstr "发送"
 
@@ -7122,6 +7162,10 @@ msgstr "今天"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Tokens"
 msgstr "Token"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Too slow"
+msgstr "速度太慢"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Tool arguments (JSON)"
@@ -8050,19 +8094,3 @@ msgstr "重试"
 #: src/pages/shell/bili-whale-panel.tsx
 msgid "首次配置请同时填写 SESSDATA 和 bili_jct"
 msgstr "首次配置请同时填写 SESSDATA 和 bili_jct"
-
-#: src/pages/shell/message-feedback-panel.tsx
-msgid "Too slow"
-msgstr "速度太慢"
-
-#: src/pages/shell/message-feedback-panel.tsx
-msgid "Repeats mistakes"
-msgstr "重复犯错"
-
-#: src/pages/shell/message-feedback-panel.tsx
-msgid "Forgets earlier context"
-msgstr "忘记之前说过的话"
-
-#: src/pages/settings-nav.ts
-msgid "Mini Skydive"
-msgstr "Mini Skydive"

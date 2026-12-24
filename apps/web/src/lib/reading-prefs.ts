@@ -74,7 +74,11 @@ export function applyChatWidth(width: ChatWidth): void {
 }
 
 export function setAppTextSize(size: AppTextSize): AppTextSize {
-  textSize = normalizeAppTextSize(size);
+  const next = normalizeAppTextSize(size);
+  // Hydration re-applies every saved preference on each roster refresh. Writing the same
+  // zoom again would relayout the whole document, so an unchanged value is a no-op.
+  if (textSize === next) return textSize;
+  textSize = next;
   persistLocalUiPreference("rakazo.appTextSize", textSize);
   persistLocally(APP_TEXT_SIZE_STORAGE_KEY, textSize);
   applyAppTextSize(textSize);
@@ -83,7 +87,9 @@ export function setAppTextSize(size: AppTextSize): AppTextSize {
 }
 
 export function setChatWidth(width: ChatWidth): ChatWidth {
-  chatWidth = normalizeChatWidth(width);
+  const next = normalizeChatWidth(width);
+  if (chatWidth === next) return chatWidth;
+  chatWidth = next;
   persistLocalUiPreference("rakazo.chatWidth", chatWidth);
   persistLocally(CHAT_WIDTH_STORAGE_KEY, chatWidth);
   applyChatWidth(chatWidth);

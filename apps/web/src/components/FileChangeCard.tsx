@@ -1,15 +1,17 @@
+export type FileChange = {
+  path: string;
+  backup?: string;
+  before: string;
+  after: string;
+};
+
 /** A file the bot changed: the old text stays in the backup, the card shows both sides. */
 export function FileChangeCard({
   path,
   backup,
   before,
   after,
-}: {
-  path: string;
-  backup?: string;
-  before: string;
-  after: string;
-}) {
+}: FileChange) {
   const added = after.length - before.length;
   return (
     <section
@@ -43,6 +45,31 @@ export function FileChangeCard({
         </div>
       </details>
       {backup && <p className="mt-1.5 break-all text-[12px] text-muted-foreground">备份：{backup}</p>}
+    </section>
+  );
+}
+
+/** One file reads like its own change; a burst of edits folds under a single summary. */
+export function FileChangesCard({ changes }: { changes: readonly FileChange[] }) {
+  if (changes.length === 0) return null;
+  if (changes.length === 1) return <FileChangeCard {...changes[0]!} />;
+  const files = new Set(changes.map((change) => change.path)).size;
+  return (
+    <section
+      className="rounded-[12px] border border-border/60 bg-muted/20 px-3.5 py-2.5 text-[13px]"
+      data-testid="file-change-group"
+    >
+      <details>
+        <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span className="font-medium">已改好</span>
+          <span className="text-muted-foreground">{files} 个文件</span>
+        </summary>
+        <div className="mt-2 space-y-2">
+          {changes.map((change, i) => (
+            <FileChangeCard key={`${change.path}:${i}`} {...change} />
+          ))}
+        </div>
+      </details>
     </section>
   );
 }

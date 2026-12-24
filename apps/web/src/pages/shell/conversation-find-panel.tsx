@@ -134,6 +134,7 @@ export function ConversationFindPanel({
   onJump,
   title,
   people = [],
+  onOpenLink,
 }: {
   rpc: Rpc;
   target: ArtifactTarget;
@@ -143,6 +144,8 @@ export function ConversationFindPanel({
   /** The conversation's name, as the window's own title says it. */
   title: string;
   people?: FindPerson[];
+  /** A found address opens the same way a link in the conversation does. */
+  onOpenLink?(url: string): void;
 }) {
   const queries = useSpaceQueries();
   const [tab, setTab] = useState<Tab>("all");
@@ -234,6 +237,13 @@ export function ConversationFindPanel({
   }
   const filterFaces = (sender: "user" | "bot") =>
     update({ sender: filters.sender === sender ? "all" : sender });
+  // A found address leaves the window the way a link in the conversation does, so it carries
+  // the same signed-in browser session instead of opening a cold window that knows nobody.
+  function openLink(url: string) {
+    if (onOpenLink) onOpenLink(url);
+    else window.open(url, "_blank", "noopener,noreferrer");
+    onClose();
+  }
 
   const chips: { key: string; label: string; clear(): void }[] = [];
   if (tab !== "all")
@@ -385,7 +395,14 @@ export function ConversationFindPanel({
             ) : tab === "links" ? (
               <ul className="divide-y divide-border/50">
                 {items.map((item) =>
-                  item.kind === "link" ? <LinkRow key={item.id} item={item} query={query} /> : null,
+                  item.kind === "link" ? (
+                    <LinkRow
+                      key={item.id}
+                      item={item}
+                      query={query}
+                      onOpen={() => openLink(item.url)}
+                    />
+                  ) : null,
                 )}
               </ul>
             ) : (
@@ -800,13 +817,26 @@ function Thumb({
   );
 }
 
-function LinkRow({ item, query }: { item: FoundLink; query: string }) {
+function LinkRow({
+  item,
+  query,
+  onOpen,
+}: {
+  item: FoundLink;
+  query: string;
+  onOpen(): void;
+}) {
   return (
     <li>
       <a
         href={item.url}
         target="_blank"
         rel="noreferrer noopener"
+        onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          onOpen();
+        }}
         className="flex gap-2.5 rounded-lg px-2 py-2.5 transition-colors hover:bg-accent/60"
       >
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground">

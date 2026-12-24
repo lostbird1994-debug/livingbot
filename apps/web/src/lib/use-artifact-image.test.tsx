@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ArtifactTarget } from "./artifact-open";
 import { rpc } from "./rpc";
-import { useArtifactImage } from "./use-artifact-image";
+import { primeArtifactImage, useArtifactImage } from "./use-artifact-image";
 
 vi.mock("./rpc", () => ({ rpc: { artifacts: { get: vi.fn() } } }));
 
@@ -129,4 +129,14 @@ it("retries a failed download while its original consumer stays mounted", async 
   expect(rpc.artifacts.get).toHaveBeenCalledTimes(2);
   expect(container.querySelectorAll("img")).toHaveLength(1);
   expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:photo");
+});
+
+it("paints a primed picture at once without fetching the server copy", async () => {
+  primeArtifactImage({ botId: "primed" }, "just-sent", new Blob(["x"], { type: "image/png" }));
+  await act(async () => root.render(<Image target={{ botId: "primed" }} id="just-sent" />));
+  expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:photo");
+  expect(rpc.artifacts.get).not.toHaveBeenCalled();
+  // Another chat's copy of the same id still downloads its own bytes.
+  await act(async () => root.render(<Image target={{ botId: "other" }} id="just-sent" />));
+  expect(rpc.artifacts.get).toHaveBeenCalledOnce();
 });

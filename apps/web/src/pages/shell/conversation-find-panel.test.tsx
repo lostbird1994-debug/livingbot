@@ -65,7 +65,7 @@ afterEach(async () => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
-async function setup() {
+async function setup(onOpenLink?: (url: string) => void) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const host = document.createElement("div");
@@ -88,6 +88,7 @@ async function setup() {
             open={open}
             onClose={close}
             onJump={jump}
+            onOpenLink={onOpenLink}
           />
         </QueryClientProvider>,
       ),
@@ -162,6 +163,33 @@ it("asks for each tab's own kind of record", async () => {
   await f.click("链接");
   expect(api.find.mock.calls.at(-1)?.[0]).toMatchObject({ mode: "links" });
   expect(f.host.textContent).toContain("这段对话里还没有出现过链接");
+});
+it("opens a found link the way the conversation opens its own links", async () => {
+  api.find.mockResolvedValue({
+    items: [
+      {
+        kind: "link",
+        id: "m1:0",
+        messageId: "m1",
+        seq: 1,
+        role: "bot",
+        senderName: "研究助手",
+        createdAt: "2026-11-10T10:00:00Z",
+        url: "https://hon-flex.feishuapp.com/app/app_17kyfgqgunm",
+        title: "https://hon-flex.feishuapp.com/app/app_17kyfgqgunm",
+        host: "hon-flex.feishuapp.com",
+      },
+    ],
+    nextBefore: null,
+  });
+  const openLink = vi.fn();
+  const f = await setup(openLink);
+  await f.click("链接");
+  const row = f.host.querySelector("a");
+  expect(row?.getAttribute("href")).toBe("https://hon-flex.feishuapp.com/app/app_17kyfgqgunm");
+  await act(async () => row!.click());
+  expect(openLink).toHaveBeenCalledWith("https://hon-flex.feishuapp.com/app/app_17kyfgqgunm");
+  expect(f.close).toHaveBeenCalled();
 });
 it("filters by a day picked in the calendar and shows that day as a chip", async () => {
   api.find.mockResolvedValue({ items: [], nextBefore: null });

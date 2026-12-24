@@ -1328,6 +1328,43 @@ export const ThreadMessagePageSchema = z.object({
 });
 export type ThreadMessagePage = z.infer<typeof ThreadMessagePageSchema>;
 
+/** An attachment carried by a message waiting in the composer queue. */
+export const QueuedAttachmentSchema = z.object({
+  id: Id,
+  name: z.string(),
+  mimeType: z.string(),
+  size: z.number().nonnegative(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+});
+
+/** A message sent while the chat was busy, waiting its turn above the composer. */
+export const QueuedMessageSchema = z.object({
+  id: Id,
+  conversationId: Id,
+  botId: Id,
+  botIds: z.array(Id),
+  text: z.string(),
+  mentions: z.array(z.unknown()).optional(),
+  replyToMessageId: Id.optional(),
+  replyQuote: z.string().optional(),
+  attachmentIds: z.array(Id).optional(),
+  attachments: z.array(QueuedAttachmentSchema).optional(),
+  imageHandling: z.enum(["confirm", "file"]).optional(),
+  draftText: z.string().optional(),
+  draftBindings: z.array(z.unknown()).optional(),
+  position: z.number().int(),
+  createdAt: z.number(),
+  updatedAt: z.number().optional(),
+});
+export type QueuedMessage = z.infer<typeof QueuedMessageSchema>;
+
+export const QueueStateSchema = z.object({
+  items: z.array(QueuedMessageSchema),
+  paused: z.boolean(),
+});
+export type QueueState = z.infer<typeof QueueStateSchema>;
+
 export const ThreadSnapshotSchema = z.object({
   threadId: Id,
   cursor: z.number().int().min(-1),
@@ -1340,6 +1377,7 @@ export const ThreadSnapshotSchema = z.object({
   run: RunSchema.nullable(),
   activeRuns: z.array(RunSchema).optional(),
   computer: ComputerStatusSchema.optional(),
+  queue: QueueStateSchema.optional(),
 });
 export type ThreadSnapshot = z.infer<typeof ThreadSnapshotSchema>;
 

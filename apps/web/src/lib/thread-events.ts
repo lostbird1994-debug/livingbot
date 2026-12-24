@@ -176,7 +176,9 @@ export function mergeThreadSnapshot(
 ): ThreadSnapshot {
   // A threads.get started before SSE caught up must not wipe newer live state
   // (e.g. ask cards applied after send's post-refresh request was already in flight).
-  if (prev && prev.threadId === next.threadId && prev.cursor > next.cursor) return prev;
+  if (prev && prev.threadId === next.threadId && prev.cursor > next.cursor) {
+    return prev.queue || !next.queue ? prev : { ...prev, queue: next.queue };
+  }
   return mergeThreadHistory(prev, next, preserveLoadedHistory);
 }
 
@@ -218,6 +220,7 @@ export function reconcileRefreshedThread(
           run: refreshedRun,
           activeRuns: snap.activeRuns,
           computer: snap.computer,
+          queue: prev.queue ?? snap.queue,
         },
         computer: snap.computer ?? null,
       };
@@ -230,7 +233,7 @@ export function reconcileRefreshedThread(
       !prev.run ||
       !isActive(prev.run.status as RunStatus);
     return {
-      snapshot: prev,
+      snapshot: prev.queue || !snap.queue ? prev : { ...prev, queue: snap.queue },
       computer: preserveLocalComputer ? prevComputer : (snap.computer ?? null),
     };
   }

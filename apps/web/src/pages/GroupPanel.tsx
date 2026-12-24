@@ -382,7 +382,13 @@ export function GroupSettings({
           className="mt-2"
         />
       </label>
-      <MemberPicker bots={bots} selected={selected} onChange={setSelected} onOpenBot={onOpenBot} />
+      <MemberPicker
+        bots={bots}
+        selected={selected}
+        onChange={setSelected}
+        onOpenBot={onOpenBot}
+        initiallyExpanded
+      />
       <Button
         className="mt-5 w-full"
         disabled={saving || !validSelection(name, selected)}

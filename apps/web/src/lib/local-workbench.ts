@@ -4,6 +4,8 @@ import type {
   Group,
   MessageBlock,
   ProductEvent,
+  QueuedMessage,
+  QueueState,
   ReplyPreview,
   Run,
   ThreadMessage,
@@ -182,6 +184,26 @@ export function localInteraction(id: string): Interaction | undefined {
   return interactions.get(id);
 }
 
+/**
+ * Group-owner approvals waiting right now: a shared-group Bot stepped outside its
+ * own workspace (or wants an app/network) and the kernel is holding its tool call
+ * until the owner decides. Read from the snapshot so a refreshed page recovers them.
+ */
+export async function localPendingGroupApprovals(): Promise<Interaction[]> {
+  const connection = await localConnection();
+  if (!connection) return [];
+  const snapshot = await request<{ interactions?: Interaction[] }>(connection, "/api/snapshot");
+  const prompts = snapshot.interactions ?? [];
+  for (const prompt of prompts) interactions.set(prompt.id, prompt);
+  const now = Date.now();
+  return prompts.filter(
+    (prompt) =>
+      prompt.kind === "plugin-approval" &&
+      (prompt.status === "pending" || prompt.status === "answering") &&
+      (!prompt.expiresAt || prompt.expiresAt > now),
+  );
+}
+
 export const localInteractionClient = {
   async resolveInteraction(
     taskId: string,
@@ -196,6 +218,9 @@ export const localInteractionClient = {
       // to older local backends while an updated renderer runs before restart.
       `/api/tasks/${encodeURIComponent(taskId).replace(/%3A/gi, ":")}/interactions/${encodeURIComponent(id)}/resolve`,
       { method: "POST", body: JSON.stringify(answer) },
+      // A decision should reach the gateway in milliseconds; a bounded wait keeps
+      // the dialog from sitting on "正在提交…" when the local service is stuck.
+      20_000,
     );
     interactions.set(prompt.id, prompt);
     return prompt;
@@ -245,6 +270,7 @@ export function adoptConnection(connection: Connection): void {
 }
 
 export function forgetConnection(): void {
+  disposeLocalEventHub();
   resolved = null;
   pending = undefined;
   interactions.clear();
@@ -325,15 +351,32 @@ export function localConnection(): Promise<Connection | null> {
   return pending;
 }
 
-async function request<T>(connection: Connection, path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${connection.origin}${path}`, {
-    ...init,
-    headers: {
-      authorization: `Bearer ${connection.token}`,
-      ...(init?.body ? { "content-type": "application/json" } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
+async function request<T>(
+  connection: Connection,
+  path: string,
+  init?: RequestInit,
+  timeoutMs?: number,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const controller = timeoutMs === undefined ? undefined : new AbortController();
+  if (controller) timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  try {
+    response = await fetch(`${connection.origin}${path}`, {
+      ...init,
+      ...(controller ? { signal: controller.signal } : {}),
+      headers: {
+        authorization: `Bearer ${connection.token}`,
+        ...(init?.body ? { "content-type": "application/json" } : {}),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch (error) {
+    if (controller?.signal.aborted) throw new Error("请求超时，请重试");
+    throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   const text = await response.text();
   const value = text ? JSON.parse(text) : undefined;
   if (!response.ok)
@@ -402,6 +445,8 @@ type LocalSnapshot = {
   readState?: { conversationId: string; lastReadSeq: number; unread: boolean }[];
   lastMessageSeq?: Record<string, number>;
   lastMessages?: Record<string, { role: string; text: string; createdAt: number }>;
+  /** Waiting composer messages for one conversation, when the snapshot was asked for it. */
+  queue?: QueueState;
 };
 
 /** A conversation's newest message as a sidebar row shows it: one bounded line and when it arrived. */
@@ -921,11 +966,12 @@ function productMessage(
   feedback?: ProductFeedback,
 ): ThreadMessage {
   const blocks = message.blocks.flatMap((block): MessageBlock[] => {
-    if (block.kind !== "approval" && block.kind !== "question")
+    if (block.kind !== "approval" && block.kind !== "question" && block.kind !== "plugin-approval")
       return toProductBlocks([block], artifacts);
     const prompt = block.payload.prompt as Interaction | undefined;
     if (!prompt) return toProductBlocks([block], artifacts);
     const answered = !["pending", "answering"].includes(prompt.status);
+    const pluginApproval = prompt.kind === "plugin-approval";
     if (prompt.signIn)
       return [
         {
@@ -941,9 +987,12 @@ function productMessage(
     return [
       {
         kind: "ask",
-        text: prompt.questions.map((field) => field.question).join("\n\n") || prompt.title,
+        text: pluginApproval
+          ? (prompt.pluginApproval?.title ?? prompt.title)
+          : prompt.questions.map((field) => field.question).join("\n\n") || prompt.title,
         approvalRequestId: prompt.id,
-        externalRequestKind: prompt.kind === "approval" ? "permission" : "question",
+        externalRequestKind:
+          prompt.kind === "approval" || pluginApproval ? "permission" : "question",
         ...(prompt.secureInput
           ? {
               input: "secret" as const,
@@ -971,9 +1020,11 @@ function productMessage(
                   .join(", "),
             }
           : {}),
-        ...(prompt.kind === "approval" ? { approvalEffectId: prompt.id } : {}),
+        ...(prompt.kind === "approval" || pluginApproval
+          ? { approvalEffectId: prompt.id }
+          : {}),
         actions:
-          prompt.kind === "approval"
+          prompt.kind === "approval" || pluginApproval
             ? prompt.decisions.map((decision) => ({
                 id:
                   decision === "allow-once"
@@ -985,7 +1036,9 @@ function productMessage(
                   decision === "deny"
                     ? "拒绝"
                     : decision === "allow-always"
-                      ? "始终允许"
+                      ? pluginApproval
+                        ? "本会话允许"
+                        : "始终允许"
                       : "允许一次",
               }))
             : questionsActions(question),
@@ -1214,6 +1267,7 @@ async function threadSnapshot(
       runs[0] ??
       null,
     activeRuns: runs,
+    ...(snapshot.queue ? { queue: snapshot.queue } : {}),
   };
 }
 
@@ -2634,6 +2688,32 @@ export async function localRpc(
       voicePlayback?: { messageId: string; heardText: string };
       replyToMessageId?: string;
       replyQuote?: string;
+      mentions?: unknown[];
+      imageHandling?: "confirm" | "file";
+      draftText?: string;
+      draftBindings?: unknown[];
+    };
+    // A send that waited in the composer queue answers with its waiting item instead of a task.
+    const queuedResult = (item: QueuedMessage) => {
+      const queuedSend = {
+        taskId: item.id,
+        runId: item.id,
+        seq: -1,
+        queued: true,
+        queueId: item.id,
+        queueItem: item,
+      };
+      return path === "threads.sendWithRoutines"
+        ? { routineRunIds: [], send: queuedSend }
+        : path === "threads.followUp"
+          ? { ok: true }
+          : queuedSend;
+    };
+    const draftFields = {
+      ...(body.draftText !== undefined ? { draftText: body.draftText } : {}),
+      ...(body.draftBindings ? { draftBindings: body.draftBindings } : {}),
+      ...(body.mentions?.length ? { mentions: body.mentions } : {}),
+      ...(body.imageHandling ? { imageHandling: body.imageHandling } : {}),
     };
     const groupId = body.groupId ? String(body.groupId) : undefined;
     const botId = String(body.botId ?? "");
@@ -2648,8 +2728,10 @@ export async function localRpc(
       const submissionId =
         body.clientNonce ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const receipt = await request<{
-        outcomes: { botId: string; task: { id: string }; accepted: boolean; runId?: string }[];
-        seq: number;
+        queued?: boolean;
+        queueItem?: QueuedMessage;
+        outcomes?: { botId: string; task: { id: string }; accepted: boolean; runId?: string }[];
+        seq?: number;
       }>(connection, "/api/group-submissions", {
         method: "POST",
         body: JSON.stringify({
@@ -2659,22 +2741,25 @@ export async function localRpc(
           message: body.text ?? "",
           attachmentIds: body.artifactIds,
           queueMode: path === "threads.followUp" ? "steer" : body.queueMode,
+          ...draftFields,
           ...(body.replyToMessageId ? { replyToMessageId: body.replyToMessageId } : {}),
           ...(body.replyQuote ? { replyQuote: body.replyQuote } : {}),
         }),
       });
-      const accepted = receipt.outcomes.filter((outcome) => outcome.accepted);
+      if (receipt.queued && receipt.queueItem) return queuedResult(receipt.queueItem);
+      const accepted = (receipt.outcomes ?? []).filter((outcome) => outcome.accepted);
       const first = accepted[0];
       if (!first && !group.sharedGroupId) throw new Error("群内没有 Bot 接收这条消息");
       // The receipt already names the run, the message and its place; nothing else is needed.
+      const seq = receipt.seq ?? -1;
       const groupSend = first
         ? {
             taskId: first.task.id,
             runId: first.runId ?? first.task.id,
-            seq: receipt.seq,
+            seq,
             messageId: `group-input:${submissionId}`,
           }
-        : { taskId: "", runId: "", seq: receipt.seq, messageId: `group-input:${submissionId}` };
+        : { taskId: "", runId: "", seq, messageId: `group-input:${submissionId}` };
       return path === "threads.sendWithRoutines"
         ? { routineRunIds: [], send: groupSend }
         : path === "threads.followUp"
@@ -2689,29 +2774,34 @@ export async function localRpc(
     const submissionId = body.clientNonce ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     // The acceptance receipt already carries the run it started and the message's place, so
     // a send needs no follow-up read of the task and the whole transcript.
-    const task = await request<{ id: string; runId?: string; seq: number; conversationId: string }>(
-      connection,
-      "/api/submissions",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          submissionId,
-          conversationId: target.conversationId,
-          botId: target.botId,
-          message: body.text ?? "",
-          voicePlayback: body.voicePlayback,
-          attachmentIds: body.artifactIds,
-          queueMode: path === "threads.followUp" ? "steer" : body.queueMode,
-          ...(body.replyToMessageId ? { replyToMessageId: body.replyToMessageId } : {}),
-          ...(body.replyQuote ? { replyQuote: body.replyQuote } : {}),
-        }),
-      },
-    );
+    const task = await request<{
+      id?: string;
+      runId?: string;
+      seq?: number;
+      conversationId?: string;
+      queued?: boolean;
+      queueItem?: QueuedMessage;
+    }>(connection, "/api/submissions", {
+      method: "POST",
+      body: JSON.stringify({
+        submissionId,
+        conversationId: target.conversationId,
+        botId: target.botId,
+        message: body.text ?? "",
+        voicePlayback: body.voicePlayback,
+        attachmentIds: body.artifactIds,
+        queueMode: path === "threads.followUp" ? "steer" : body.queueMode,
+        ...draftFields,
+        ...(body.replyToMessageId ? { replyToMessageId: body.replyToMessageId } : {}),
+        ...(body.replyQuote ? { replyQuote: body.replyQuote } : {}),
+      }),
+    });
+    if (task.queued && task.queueItem) return queuedResult(task.queueItem);
     // A submission already rejected keeps its task without a run, as before.
     const send = {
-      taskId: task.id,
-      runId: task.runId ?? task.id,
-      seq: task.seq,
+      taskId: task.id ?? submissionId,
+      runId: task.runId ?? task.id ?? submissionId,
+      seq: task.seq ?? -1,
       messageId: `input:${submissionId}`,
     };
     return path === "threads.sendWithRoutines"
@@ -2719,6 +2809,31 @@ export async function localRpc(
       : path === "threads.followUp"
         ? { ok: true }
         : send;
+  }
+  if (
+    path === "threads.queueSend" ||
+    path === "threads.queueWithdraw" ||
+    path === "threads.queueRemove" ||
+    path === "threads.queueReorder"
+  ) {
+    const body = (input ?? {}) as ThreadTargetInput & { id?: string; ids?: string[] };
+    const target = await resolveTarget(connection, body);
+    const base = `/api/queues/${encodeURIComponent(target.conversationId)}`;
+    if (path === "threads.queueReorder")
+      return request(connection, `${base}/reorder`, {
+        method: "POST",
+        body: JSON.stringify({ ids: body.ids ?? [] }),
+      });
+    if (!body.id) throw new Error("缺少队列消息标识");
+    const message = `${base}/messages/${encodeURIComponent(body.id)}`;
+    if (path === "threads.queueSend") {
+      await request(connection, `${message}/send`, { method: "POST", body: "{}" });
+      return { ok: true };
+    }
+    if (path === "threads.queueWithdraw")
+      return request(connection, `${message}/withdraw`, { method: "POST", body: "{}" });
+    await request(connection, message, { method: "DELETE" });
+    return { ok: true };
   }
   if (path === "threads.get" || path === "threads.head" || path === "threads.messages") {
     const body = (input ?? {}) as ThreadTargetInput & {
@@ -2840,7 +2955,7 @@ export async function localRpc(
       throw new Error("请在问题卡片中完成选择");
     }
     const answer =
-      interaction.kind === "approval"
+      interaction.kind === "approval" || interaction.kind === "plugin-approval"
         ? {
             resolutionId,
             decision:
@@ -3168,6 +3283,8 @@ const localThreadEventTypes = new Set([
   "bots.changed",
   "bots.removed",
   "thread.call.ended",
+  "queuedMessages.changed",
+  "queuedMessages.removed",
   "history.reconciled",
   "kernel.phase",
   "kernel.ready",
@@ -3406,29 +3523,107 @@ export function useLocalSession<T>(remote: () => T): T {
   } as unknown as T;
 }
 
+type LocalThreadEvent = { cursor: number; type: string; data: Record<string, unknown> };
+
+type LocalEventSubscriber = {
+  hub: LocalEventHub;
+  after: number;
+  buffer: LocalThreadEvent[];
+  wake: (() => void) | null;
+  error: Error | null;
+  closed: boolean;
+};
+
+type LocalEventHub = {
+  origin: string;
+  token: string;
+  controller: AbortController;
+  reader?: ReadableStreamDefaultReader<Uint8Array>;
+  subscribers: Set<LocalEventSubscriber>;
+  cursor: number;
+  closed: boolean;
+};
+
 /**
- * Event feed from the local service. The shell refreshes the open thread when
- * anything changes, so no delta protocol has to be invented here.
+ * Browsers allow only a handful of HTTP/1.1 connections per origin. Each screen in
+ * the app wants its own view of the same local journal, so every subscription shares
+ * one SSE connection here; otherwise long-lived streams exhaust the pool and ordinary
+ * requests (including approval decisions) queue behind them.
  */
-export async function* openLocalThreadEvents(
-  signal: AbortSignal,
-  after = 0,
-): AsyncGenerator<{ cursor: number; type: string; data: Record<string, unknown> }> {
-  const connection = await localConnection();
-  if (!connection) return;
-  const cursor = Math.max(0, after);
-  if (signal.aborted) return;
-  const response = await fetch(`${connection.origin}/api/events?after=${cursor}`, {
-    headers: { authorization: `Bearer ${connection.token}`, accept: "text/event-stream" },
-    signal,
-  });
-  if (!response.ok || !response.body) throw new Error("事件连接失败");
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let pending = "";
+let localEventHub: LocalEventHub | null = null;
+
+function wakeLocalEventSubscriber(subscriber: LocalEventSubscriber): void {
+  const wake = subscriber.wake;
+  subscriber.wake = null;
+  wake?.();
+}
+
+function stopLocalEventHub(hub: LocalEventHub): void {
+  if (hub.closed) return;
+  hub.closed = true;
+  if (localEventHub === hub) localEventHub = null;
+  hub.controller.abort();
+  void hub.reader?.cancel().catch(() => undefined);
+  for (const subscriber of hub.subscribers) {
+    subscriber.closed = true;
+    wakeLocalEventSubscriber(subscriber);
+  }
+}
+
+/** Drop the shared event connection (used when the local connection is forgotten). */
+function disposeLocalEventHub(): void {
+  if (localEventHub) stopLocalEventHub(localEventHub);
+}
+
+function failLocalEventHub(hub: LocalEventHub, error: Error): void {
+  hub.closed = true;
+  if (localEventHub === hub) localEventHub = null;
+  for (const subscriber of hub.subscribers) {
+    if (!subscriber.error) subscriber.error = error;
+    wakeLocalEventSubscriber(subscriber);
+  }
+}
+
+function deliverLocalEvent(hub: LocalEventHub, frame: LocalThreadEvent): void {
+  if (frame.type !== "heartbeat" && frame.cursor > hub.cursor) hub.cursor = frame.cursor;
+  for (const subscriber of hub.subscribers) {
+    if (subscriber.closed) continue;
+    if (frame.type !== "heartbeat" && !(frame.cursor > subscriber.after)) continue;
+    if (frame.type !== "heartbeat") subscriber.after = frame.cursor;
+    subscriber.buffer.push(frame);
+    wakeLocalEventSubscriber(subscriber);
+  }
+}
+
+function startLocalEventHub(connection: Connection, after: number): LocalEventHub {
+  const hub: LocalEventHub = {
+    origin: connection.origin,
+    token: connection.token,
+    controller: new AbortController(),
+    subscribers: new Set(),
+    cursor: Math.max(0, after),
+    closed: false,
+  };
+  localEventHub = hub;
+  void pumpLocalEvents(hub);
+  return hub;
+}
+
+async function pumpLocalEvents(hub: LocalEventHub): Promise<void> {
   try {
+    const response = await fetch(`${hub.origin}/api/events?after=${hub.cursor}`, {
+      headers: { authorization: `Bearer ${hub.token}`, accept: "text/event-stream" },
+      signal: hub.controller.signal,
+    });
+    if (hub.closed || hub.controller.signal.aborted) return;
+    if (!response.ok || !response.body) throw new Error("事件连接失败");
+    const reader = response.body.getReader();
+    hub.reader = reader;
+    const decoder = new TextDecoder();
+    let pending = "";
     for (;;) {
       const { done, value } = await reader.read();
+      if (hub.closed || hub.controller.signal.aborted) return;
       if (done) break;
       pending += decoder.decode(value, { stream: true }).replaceAll("\r\n", "\n");
       let end: number;
@@ -3441,26 +3636,94 @@ export async function* openLocalThreadEvents(
           .map((line) => line.slice(5).trimStart())
           .join("\n");
         if (!data) {
-          if (frame.startsWith(":")) yield { cursor: 0, type: "heartbeat", data: {} };
+          if (frame.startsWith(":")) deliverLocalEvent(hub, { cursor: 0, type: "heartbeat", data: {} });
           continue;
         }
-        const stored = JSON.parse(data) as {
-          cursor?: number;
-          type?: string;
-          data?: { role?: string; status?: string; blocks?: unknown };
-        };
-        yield stored as { cursor: number; type: string; data: Record<string, unknown> };
+        const stored = JSON.parse(data) as LocalThreadEvent;
+        deliverLocalEvent(hub, stored);
       }
     }
+    if (!hub.controller.signal.aborted) failLocalEventHub(hub, new Error("事件连接已断开"));
   } catch (error) {
-    if (signal.aborted) return;
-    throw error;
+    if (!hub.controller.signal.aborted) {
+      failLocalEventHub(hub, error instanceof Error ? error : new Error("事件连接失败"));
+    }
   } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
+    const reader = hub.reader;
+    hub.reader = undefined;
+    if (reader) {
+      try {
+        reader.releaseLock();
+      } catch {
+        // The stream was already released by cancellation.
+      }
+    }
+    if (localEventHub === hub) localEventHub = null;
+    hub.closed = true;
+    for (const subscriber of hub.subscribers) {
+      subscriber.closed = true;
+      wakeLocalEventSubscriber(subscriber);
+    }
   }
+}
+
+function subscribeLocalEvents(connection: Connection, after: number): LocalEventSubscriber {
+  let hub = localEventHub;
+  if (!hub || hub.closed || hub.origin !== connection.origin || hub.token !== connection.token) {
+    if (hub && !hub.closed) stopLocalEventHub(hub);
+    hub = startLocalEventHub(connection, after);
+  }
+  const subscriber: LocalEventSubscriber = {
+    hub,
+    after,
+    buffer: [],
+    wake: null,
+    error: null,
+    closed: false,
+  };
+  hub.subscribers.add(subscriber);
+  return subscriber;
+}
+
+function unsubscribeLocalEvents(subscriber: LocalEventSubscriber): void {
+  subscriber.closed = true;
+  wakeLocalEventSubscriber(subscriber);
+  const hub = subscriber.hub;
+  hub.subscribers.delete(subscriber);
+  if (hub.subscribers.size === 0 && !hub.closed) stopLocalEventHub(hub);
+}
+
+/**
+ * Event feed from the local service. The shell refreshes the open thread when
+ * anything changes, so no delta protocol has to be invented here. All callers
+ * share one underlying stream (see localEventHub above).
+ */
+export async function* openLocalThreadEvents(
+  signal: AbortSignal,
+  after = 0,
+): AsyncGenerator<LocalThreadEvent> {
+  const connection = await localConnection();
+  if (!connection) return;
   if (signal.aborted) return;
-  throw new Error("事件连接已断开");
+  const subscriber = subscribeLocalEvents(connection, Math.max(0, after));
+  const onAbort = () => unsubscribeLocalEvents(subscriber);
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    for (;;) {
+      if (subscriber.buffer.length) {
+        yield subscriber.buffer.shift()!;
+        continue;
+      }
+      if (subscriber.error) throw subscriber.error;
+      if (subscriber.closed || signal.aborted) return;
+      await new Promise<void>((resolve) => {
+        subscriber.wake = resolve;
+      });
+    }
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    unsubscribeLocalEvents(subscriber);
+  }
 }
 
 /** Reuse the native preview transport without exposing connection credentials to components. */

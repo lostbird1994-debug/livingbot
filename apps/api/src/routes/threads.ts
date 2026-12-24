@@ -443,6 +443,26 @@ export function threadsRoutes(ctx: RouterContext) {
         const stopped = await stopThreadRuns(deps, context.actor, target);
         return { ok: true as const, ...stopped };
       }),
+      queueSend: authed.threads.queueSend.handler(async () => {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "The composer queue is only available in the desktop app.",
+        });
+      }),
+      queueWithdraw: authed.threads.queueWithdraw.handler(async () => {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "The composer queue is only available in the desktop app.",
+        });
+      }),
+      queueRemove: authed.threads.queueRemove.handler(async () => {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "The composer queue is only available in the desktop app.",
+        });
+      }),
+      queueReorder: authed.threads.queueReorder.handler(async () => {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "The composer queue is only available in the desktop app.",
+        });
+      }),
       retry: authed.threads.retry.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         if (target.kind !== "bot")

@@ -14,7 +14,7 @@ import { ArtifactFileCard } from "../../components/ArtifactFileCard";
 import { AskCard } from "../../components/AskCard";
 import { CollaborationMarker } from "../../components/ai/CollaborationMarker";
 import { CloudAgentCard } from "../../components/CloudAgentCard";
-import { FileChangeCard } from "../../components/FileChangeCard";
+import { FileChangeCard, FileChangesCard } from "../../components/FileChangeCard";
 import { LocalDocumentPreview } from "../../components/LocalDocumentPreview";
 import { LocalMessageFileLink } from "../../components/LocalMessageFileLink";
 import { MessageDeliveryFiles } from "../../components/MessageDeliveryFiles";
@@ -186,7 +186,8 @@ export const MessageView = memo(function MessageView({
         block.kind === "text" ||
         block.kind === "progress" ||
         block.kind === "steps" ||
-        block.kind === "reasoning",
+        block.kind === "reasoning" ||
+        block.kind === "file_change",
     );
   const isLive = active || message.id.startsWith("progress:");
   const deliveredFiles =
@@ -207,6 +208,9 @@ export const MessageView = memo(function MessageView({
     [message.blocks, mentions],
   );
   const visibleNarrationBlocks = renderableMessageBlocks(blocks, showToolActivity);
+  const fileChanges = visibleNarrationBlocks.flatMap((block) =>
+    block.kind === "file_change" ? [block] : [],
+  );
   const renderMention = useCallback(
     (id: string) => {
       const block = mentions?.find((bot) => bot.botId === id);
@@ -349,7 +353,10 @@ export const MessageView = memo(function MessageView({
                   </span>
                 </div>
               )}
-              {groupActivityBlocks(visibleNarrationBlocks).map((segment, i) => {
+              {fileChanges.length > 0 && fileChanges.length === visibleNarrationBlocks.length ? (
+                <FileChangesCard changes={fileChanges} />
+              ) : (
+                groupActivityBlocks(visibleNarrationBlocks).map((segment, i) => {
                 if (segment.kind === "activity" && needsTimeline(segment))
                   return (
                     <ActivityTimeline
@@ -445,7 +452,8 @@ export const MessageView = memo(function MessageView({
                   );
                 }
                 return null;
-              })}
+                })
+              )}
             </div>
           </div>
           {deliveredFiles}
@@ -747,6 +755,13 @@ export const MessageView = memo(function MessageView({
                   mimeType={block.mimeType}
                   size={block.size}
                 />
+              </div>
+            );
+          }
+          if (block.kind === "file_change") {
+            return (
+              <div key={i} className="flex justify-start">
+                <FileChangesCard changes={[block]} />
               </div>
             );
           }

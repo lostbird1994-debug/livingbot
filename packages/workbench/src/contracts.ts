@@ -158,7 +158,7 @@ export type Block = (
     }
   | {
       id: string;
-      kind: "approval" | "question";
+      kind: "approval" | "question" | "plugin-approval";
       requestId: string;
       title: string;
       payload: Record<string, unknown>;
@@ -256,6 +256,8 @@ export type Message = {
   author?: MessageAuthor;
   /** Idempotency key from a remote group member's client. */
   clientMsgId?: string;
+  /** Stable per-conversation sequence for shared-group messages; never reassigned. */
+  seq?: number;
 };
 
 export type MessageAuthor = {
@@ -384,6 +386,51 @@ export type GroupReceipt = {
   outcomes: { botId: string; task: Task; accepted: boolean; runId?: string; error?: string }[];
 };
 
+/** Attachment carried by a message waiting in the composer's queue. */
+export type QueuedAttachment = {
+  /** Uploaded artifact id; the bytes stay in the workspace store until the message is sent. */
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  width?: number;
+  height?: number;
+};
+
+/**
+ * A message the reader sent while the conversation was busy. It waits outside the transcript
+ * and the native queue until the current turn settles, then enters the ordinary send flow.
+ */
+export type QueuedMessage = {
+  /** Client nonce: also the submission identity used once it is dispatched. */
+  id: string;
+  conversationId: string;
+  /** Single chat recipient; for a group, the first recipient (see botIds). */
+  botId: string;
+  /** Every recipient the message wakes. Single chat has exactly one. */
+  botIds: string[];
+  text: string;
+  /** Structured mention chips carried by the original composer send. */
+  mentions?: unknown[];
+  replyToMessageId?: string;
+  replyQuote?: string;
+  attachmentIds?: string[];
+  attachments?: QueuedAttachment[];
+  imageHandling?: "confirm" | "file";
+  /** Raw composer draft and bindings, restored when the reader takes the message back. */
+  draftText?: string;
+  draftBindings?: unknown[];
+  /** Delivery order within the conversation; lower goes first. */
+  position: number;
+  createdAt: number;
+  updatedAt?: number;
+};
+
+export type QueueState = {
+  items: QueuedMessage[];
+  paused: boolean;
+};
+
 export type FileBatchInput = {
   id: string;
   botId: string;
@@ -510,7 +557,7 @@ export type QuestionField = {
 export type Interaction = {
   id: string;
   engineId: string;
-  kind: "question" | "approval";
+  kind: "question" | "approval" | "plugin-approval";
   taskId: string;
   conversationId: string;
   sessionKey: string;
@@ -546,6 +593,16 @@ export type Interaction = {
       riskKinds: string[];
       warningLines: string[];
     };
+  };
+  /** Display-only fields from a shared-group (plugin) approval request. */
+  pluginApproval?: {
+    title: string;
+    description: string;
+    severity?: "info" | "warning" | "critical";
+    scope?: string;
+    toolName?: string;
+    groupTitle?: string;
+    botName?: string;
   };
   questions: QuestionField[];
   decisions: ("allow-once" | "allow-always" | "deny")[];
@@ -1112,6 +1169,8 @@ export type SharedGroup = {
   contextLimit?: number;
   /** Set once a group runs on the persistent Bot session model. */
   sessionMode?: "persistent";
+  /** Last issued stable message sequence; deletion never resets or reuses it. */
+  messageSeq?: number;
   maxFileBytes?: number;
   createdAt: number;
   sharedAt?: number;
@@ -1204,7 +1263,12 @@ export type RemoteGroupRecord = {
   /** Bearer token issued by the host for this device; kept only in this local store. */
   memberToken: string;
   joinedAt: number;
+  /** Highest stable message sequence this device has received; undefined until the first sync. */
   cursor?: number;
+  /** Whether the host still holds messages older than the oldest one cached here. */
+  hasOlder?: boolean;
+  /** Highest stable message sequence this device has marked as read. */
+  lastReadSeq?: number;
   lastSyncedAt?: number;
   state?: "active" | "removed" | "left" | "disbanded";
   online?: boolean;
@@ -1263,6 +1327,10 @@ export type RemoteCachedMessage = {
   final?: boolean;
   clientMsgId?: string;
   pending?: boolean;
+  /** Local-only send state for messages still sitting in this device's outbox. */
+  outboxStatus?: "pending" | "failed";
+  /** Local outbox row id, so a failed message can be retried or dropped. */
+  outboxId?: string;
   /** Local-only hint from the host about this message (e.g. an unmatched @ target). */
   notice?: string;
 };

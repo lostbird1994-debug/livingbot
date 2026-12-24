@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { GatewayRequests, KernelFrame, RuntimeObservation } from "../../kernel-runtime/src/contracts.ts";
-import type { Interaction, InteractionAnswer, QuestionField, Run, Task } from "./contracts.ts";
+import type { Bot, Conversation, Interaction, InteractionAnswer, QuestionField, Run, Task } from "./contracts.ts";
 import type { WorkbenchStore } from "./store.ts";
 
 export interface InteractionGateway extends GatewayRequests {
@@ -8,6 +8,11 @@ export interface InteractionGateway extends GatewayRequests {
 }
 
 export type { InteractionAnswer } from "./contracts.ts";
+
+/** Audit hook for shared-group (plugin) approvals; wired by the workbench host. */
+export type PluginApprovalAudit =
+  | { action: "requested"; sessionKey: string; toolName: string; title: string; description: string }
+  | { action: "resolved"; sessionKey: string; toolName: string; decision: string; elapsedMs: number };
 
 type ResolutionReceipt = {
   id: string; interactionId: string; digest: string; state: "pending" | "confirmed";
@@ -31,10 +36,23 @@ export class Interactions {
   private readonly store: WorkbenchStore;
   private readonly gateway: InteractionGateway;
   private readonly resolving = new Map<string, Promise<Interaction>>();
+  private approvalAudit?: (event: PluginApprovalAudit) => void;
 
   constructor(store: WorkbenchStore, gateway: InteractionGateway) {
     this.store = store;
     this.gateway = gateway;
+  }
+
+  setApprovalAudit(listener: (event: PluginApprovalAudit) => void): void {
+    this.approvalAudit = listener;
+  }
+
+  private audit(event: PluginApprovalAudit): void {
+    try {
+      this.approvalAudit?.(event);
+    } catch {
+      // Audit never blocks the approval flow.
+    }
   }
 
   observe(observation: RuntimeObservation): void {
@@ -50,34 +68,72 @@ export class Interactions {
 
   frame(frame: KernelFrame, generation: number): void {
     const kind = frame.event.startsWith("question.") ? "question" :
-      frame.event.startsWith("exec.approval.") ? "approval" : undefined;
+      frame.event.startsWith("exec.approval.") ? "approval" :
+      frame.event.startsWith("plugin.approval.") ? "plugin-approval" : undefined;
     if (!kind) return;
     const payload = frame.payload ?? {};
     const engineId = text(payload.id);
     if (!engineId) return;
     const id = `${kind}:${engineId}`;
+    if (frame.event.endsWith(".removed")) {
+      const existing = this.store.get<Interaction>("interactions", id);
+      if (!existing || existing.generation !== generation || !open.has(existing.status)) return;
+      this.store.transaction(() => {
+        this.store.put("interactions", { ...existing, status: "expired" });
+        this.resumeIfClear(existing.taskId);
+      });
+      if (existing.kind === "plugin-approval") {
+        this.audit({
+          action: "resolved", sessionKey: existing.sessionKey,
+          toolName: existing.pluginApproval?.toolName ?? "unknown",
+          decision: "timeout", elapsedMs: Date.now() - existing.createdAt,
+        });
+      }
+      return;
+    }
     if (frame.event.endsWith(".resolved")) {
       const existing = this.store.get<Interaction>("interactions", id);
       if (!existing || existing.generation !== generation || !open.has(existing.status)) return;
       const state = text(payload.status);
       const status: Interaction["status"] = state === "cancelled" ? "cancelled" :
-        state === "expired" || (kind === "approval" && payload.decision == null) ? "expired" : "answered";
+        state === "expired" || ((kind === "approval" || kind === "plugin-approval") && payload.decision == null) ? "expired" : "answered";
       const confirmedStatus = existing.secureInput && status === "answered" &&
         !storedAnswer(payload, existing.questions[0]!.id) ? "unavailable" : status;
+      const answer = this.answerSummary(existing, payload);
       this.store.transaction(() => {
-        this.store.put("interactions", { ...existing, status: confirmedStatus, answer: this.answerSummary(existing, payload) });
+        this.store.put("interactions", { ...existing, status: confirmedStatus, answer });
         this.resumeIfClear(existing.taskId);
       });
+      if (existing.kind === "plugin-approval") {
+        this.audit({
+          action: "resolved", sessionKey: existing.sessionKey,
+          toolName: existing.pluginApproval?.toolName ?? "unknown",
+          decision: text(answer?.decision) || (status === "expired" ? "timeout" : status),
+          elapsedMs: Date.now() - existing.createdAt,
+        });
+      }
       return;
     }
     if (!frame.event.endsWith(".requested")) return;
-    const request = kind === "approval" ? object(payload.request) : payload;
+    const request = kind === "approval" || kind === "plugin-approval" ? object(payload.request) : payload;
     const sessionKey = text(request.sessionKey);
     const runId = text(request.runId);
-    if (!sessionKey || !runId) return; // Never guess among active/queued tasks.
-    const run = this.store.get<Run>("runs", runId) ?? this.store.ensureRun(runId, sessionKey, generation);
+    if (!sessionKey) return; // Never guess among active/queued tasks.
+    let run: Run | undefined;
+    if (runId) {
+      run = this.store.get<Run>("runs", runId) ?? this.store.ensureRun(runId, sessionKey, generation);
+    } else if (kind === "plugin-approval") {
+      // Plugin approval requests carry the session key but no run id; bind to the
+      // live run of that session so the approval shows on the right task.
+      run = this.store
+        .list<Run>("runs")
+        .filter((candidate) => candidate.sessionKey === sessionKey && !terminalTask.has(candidate.state))
+        .sort((a, b) => b.createdAt - a.createdAt)[0];
+    }
     if (!run) {
-      this.store.retainUnassociatedFrame(this.store.engineIdentity(generation, frame.event, payload), runId, generation, frame);
+      if (runId) {
+        this.store.retainUnassociatedFrame(this.store.engineIdentity(generation, frame.event, payload), runId, generation, frame);
+      }
       return;
     }
     if (run.sessionKey !== sessionKey || terminalTask.has(run.state)) return;
@@ -137,16 +193,35 @@ export class Interactions {
         },
       } : {}),
     } : undefined;
+    const severity = ["info", "warning", "critical"].includes(text(request.severity))
+      ? (text(request.severity) as "info" | "warning" | "critical") : "warning";
+    const approvalTitle = text(request.title, "需要群主确认");
+    const approvalDescription = text(request.description);
+    const approvalToolName = text(request.toolName);
+    const pluginApproval: Interaction["pluginApproval"] = kind === "plugin-approval" ? {
+      title: approvalTitle,
+      description: approvalDescription,
+      severity,
+      ...(text(request.scope) ? { scope: text(request.scope) } : {}),
+      ...(approvalToolName ? { toolName: approvalToolName } : {}),
+    } : undefined;
+    let created = false;
     this.store.transaction(() => {
       const task = this.store.get<Task>("tasks", run.taskId);
       if (!task || terminalTask.has(task.status)) return;
+      if (kind === "plugin-approval" && pluginApproval) {
+        pluginApproval.groupTitle = this.store.get<Conversation>("conversations", task.conversationId)?.title;
+        pluginApproval.botName = this.store.get<Bot>("bots", task.botId)?.name;
+      }
       this.store.put<Interaction>("interactions", {
-        id, engineId, kind, runId, sessionKey, taskId: task.id, conversationId: task.conversationId,
-        generation, title: kind === "question" ? questions[0]!.question : text(request.commandPreview,
-          text(request.command, "执行操作")),
+        id, engineId, kind, runId: run.id, sessionKey, taskId: task.id, conversationId: task.conversationId,
+        generation, title: kind === "question" ? questions[0]!.question :
+          kind === "plugin-approval" ? approvalTitle : text(request.commandPreview,
+            text(request.command, "执行操作")),
         ...(secureInput ? { secureInput } : {}),
         ...(approval ? { approval: { ...approval, taskTitle: task.title } } : {}),
-        questions, decisions: kind === "approval" ? decisions : [],
+        ...(pluginApproval ? { pluginApproval } : {}),
+        questions, decisions: kind === "question" ? [] : decisions,
         status: existing?.status ?? "pending",
         ...(existing?.resolutionId ? { resolutionId: existing.resolutionId } : {}),
         createdAt: Number(payload.createdAtMs) || Date.now(),
@@ -154,13 +229,22 @@ export class Interactions {
       });
       this.store.updateTask(task.id, "waiting");
       this.store.put("runs", { ...run, state: "waiting" });
+      created = !existing;
     });
+    if (created && kind === "plugin-approval") {
+      this.audit({
+        action: "requested", sessionKey,
+        toolName: approvalToolName || "unknown",
+        title: approvalTitle, description: approvalDescription,
+      });
+    }
   }
 
   replayPending(runId: string): void {
     for (const pending of this.store.pendingFrames<KernelFrame>(runId)) {
       this.frame(pending.frame, pending.generation);
-      if (pending.frame.event.startsWith("question.") || pending.frame.event.startsWith("exec.approval.")) {
+      if (pending.frame.event.startsWith("question.") || pending.frame.event.startsWith("exec.approval.") ||
+        pending.frame.event.startsWith("plugin.approval.")) {
         this.store.associatePendingFrame(pending.identity);
       }
     }
@@ -170,15 +254,21 @@ export class Interactions {
     // Each read is triggered by handshake/gap recovery, never a periodic loop.
     const generation = this.gateway.generation;
     const observed = this.store.list<Interaction>("interactions").filter((prompt) => open.has(prompt.status));
-    const [questions, approvals] = await Promise.all([
+    const [questions, approvals, pluginApprovalList] = await Promise.all([
       this.gateway.request<{ questions: Record<string, unknown>[] }>("question.list", {}),
       this.gateway.request<Record<string, unknown>[]>("exec.approval.list", {}),
+      this.gateway.request<Record<string, unknown>[]>("plugin.approval.list", {}).catch(() => []),
     ]);
+    const pluginApprovals = Array.isArray(pluginApprovalList) ? pluginApprovalList : [];
     if (this.gateway.generation !== generation) return;
     for (const question of questions.questions) this.frame({ event: "question.requested", payload: question }, generation);
     for (const approval of approvals) this.frame({ event: "exec.approval.requested", payload: approval }, generation);
+    for (const pluginApproval of pluginApprovals) {
+      this.frame({ event: "plugin.approval.requested", payload: pluginApproval }, generation);
+    }
     const pending = new Set([...questions.questions.map((record) => `question:${text(record.id)}`),
-      ...approvals.map((record) => `approval:${text(record.id)}`)]);
+      ...approvals.map((record) => `approval:${text(record.id)}`),
+      ...pluginApprovals.map((record) => `plugin-approval:${text(record.id)}`)]);
     for (const previous of observed) {
       const prompt = this.store.get<Interaction>("interactions", previous.id)!;
       if (prompt.secureInput?.connection && prompt.generation === generation) continue;
@@ -211,10 +301,6 @@ export class Interactions {
     const receiptId = `interaction-answer:${answer.resolutionId}`;
     const receipt = this.store.get<ResolutionReceipt>("settings", receiptId);
     if (receipt && (receipt.digest !== digest || receipt.interactionId !== id)) return Promise.reject(new Error("Answer identity conflicts"));
-    if (this.store.list<ResolutionReceipt>("settings").some((candidate) =>
-      candidate.interactionId === id && candidate.state === "pending" && candidate.id !== receiptId)) {
-      return Promise.reject(new Error("An earlier answer is awaiting confirmation"));
-    }
     if (receipt?.state === "confirmed") return Promise.resolve(prompt);
     if (!open.has(prompt.status) || prompt.generation !== this.gateway.generation) return Promise.reject(new Error("Interaction is no longer available"));
     if (prompt.expiresAt <= Date.now()) return Promise.reject(new Error("Interaction has expired"));
@@ -224,6 +310,14 @@ export class Interactions {
     if (inProgress) {
       if (!receipt || receipt.digest !== digest) return Promise.reject(new Error("Another answer is being submitted"));
       return inProgress;
+    }
+    // A pending receipt left behind by a submit that already failed (it is no longer
+    // in flight in this process) must not lock the prompt forever: a fresh attempt is
+    // allowed and the gateway still decides which answer wins. Secret prompts keep
+    // the stricter single-identity rule.
+    if (prompt.secureInput && this.store.list<ResolutionReceipt>("settings").some((candidate) =>
+      candidate.interactionId === id && candidate.state === "pending" && candidate.id !== receiptId)) {
+      return Promise.reject(new Error("An earlier answer is awaiting confirmation"));
     }
     if (!answer.resolutionId || answer.resolutionId.length > 128) return Promise.reject(new Error("Invalid answer identity"));
     const params = this.parameters(prompt, answer);
@@ -273,7 +367,7 @@ export class Interactions {
   }
 
   private parameters(prompt: Interaction, answer: InteractionAnswer): Record<string, unknown> {
-    if (prompt.kind === "approval") {
+    if (prompt.kind === "approval" || prompt.kind === "plugin-approval") {
       if (!("decision" in answer) || !prompt.decisions.includes(answer.decision)) throw new Error("Decision is not available");
       return { id: prompt.engineId, decision: answer.decision };
     }
@@ -296,7 +390,12 @@ export class Interactions {
     try {
       let result: Record<string, unknown>;
       try {
-        result = object(await this.gateway.request(prompt.kind === "question" ? "question.resolve" : "exec.approval.resolve", params));
+        result = object(await this.gateway.request(
+          prompt.kind === "question" ? "question.resolve" :
+            prompt.kind === "plugin-approval" ? "plugin.approval.resolve" : "exec.approval.resolve",
+          params,
+          { timeoutMs: 45_000 },
+        ));
       } catch (error) {
         if (prompt.kind !== "question") throw error;
         const receipt = await this.gateway.request<Record<string, unknown>>("question.waitAnswer", {
@@ -309,22 +408,53 @@ export class Interactions {
         !storedAnswer(result, prompt.questions[0]!.id)) {
         throw new Error("Credential storage has not been confirmed");
       }
-      return this.store.transaction(() => {
+      let auditDecision: string | undefined;
+      const updated = this.store.transaction(() => {
         this.store.put<ResolutionReceipt>("settings", { id: receiptId, interactionId: prompt.id, digest, state: "confirmed" }, "interaction.answer-confirmed");
         const current = this.store.get<Interaction>("interactions", prompt.id)!;
+        const wasOpen = open.has(current.status);
+        const summary = this.answerSummary(prompt, prompt.secureInput ? result : { ...params, ...result });
         this.store.put("interactions", {
           ...current,
           status: open.has(current.status) ? params.cancel === true ? "cancelled" : "answered" : current.status,
-          answer: this.answerSummary(prompt, prompt.secureInput ? result : { ...params, ...result }) ?? current.answer,
+          answer: summary ?? current.answer,
         });
         this.resumeIfClear(prompt.taskId);
+        if (prompt.kind === "plugin-approval" && wasOpen) {
+          auditDecision = typeof params.decision === "string" ? params.decision : "deny";
+        }
         return this.store.get<Interaction>("interactions", prompt.id)!;
       });
+      if (auditDecision) {
+        this.audit({
+          action: "resolved", sessionKey: prompt.sessionKey,
+          toolName: prompt.pluginApproval?.toolName ?? "unknown",
+          decision: auditDecision, elapsedMs: Date.now() - prompt.createdAt,
+        });
+      }
+      return updated;
     } catch (error) {
-      // Keep the pending identity. A lost acknowledgment is not a denial and
-      // does not authorize a different answer on an uncertain operation.
+      // A failed submission returns the prompt to the owner so the next attempt can be
+      // made; the gateway still arbitrates the outcome if it saw the first request.
+      if (!prompt.secureInput) this.releaseFailedAnswer(prompt);
+      // Secret prompts keep the pending identity. A lost acknowledgment is not a denial
+      // and does not authorize a different answer on an uncertain operation.
       throw prompt.secureInput ? new Error("凭证提交未确认，请重试或检查原生服务状态") : error;
     }
+  }
+
+  /** Reopen a prompt whose submission failed before confirmation; never overrides a settled answer. */
+  private releaseFailedAnswer(prompt: Interaction): void {
+    this.store.transaction(() => {
+      const current = this.store.get<Interaction>("interactions", prompt.id);
+      if (!current || current.status !== "answering" || current.generation !== this.gateway.generation) return;
+      if (current.expiresAt <= Date.now()) {
+        this.store.put("interactions", { ...current, status: "expired" });
+        this.resumeIfClear(current.taskId);
+        return;
+      }
+      this.store.put("interactions", { ...current, status: "pending" });
+    });
   }
 
   private answerSummary(prompt: Interaction, result: Record<string, unknown>): Interaction["answer"] {
@@ -333,7 +463,7 @@ export class Interactions {
       return field && storedAnswer(result, field)
         ? { answers: { [field]: ["stored"] } } : undefined;
     }
-    if (prompt.kind === "approval") {
+    if (prompt.kind === "approval" || prompt.kind === "plugin-approval") {
       const decision = result.decision;
       return decision === "allow-once" || decision === "allow-always" || decision === "deny" ? { decision } : undefined;
     }

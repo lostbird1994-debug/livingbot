@@ -839,6 +839,46 @@ it("treats SSE comments as liveness without inventing a durable cursor", async (
   await events.return(undefined);
 });
 
+it("feeds every journal subscription from one shared event stream", async () => {
+  let opened = 0;
+  let push: ((text: string) => void) | undefined;
+  let close: (() => void) | undefined;
+  const encoder = new TextEncoder();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      opened++;
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            push = (text) => controller.enqueue(encoder.encode(text));
+            close = () => controller.close();
+          },
+        }),
+      );
+    }),
+  );
+  const a = openLocalThreadEvents(new AbortController().signal, 10);
+  const b = openLocalThreadEvents(new AbortController().signal, 11);
+  const aFirst = a.next();
+  const bFirst = b.next();
+  for (let i = 0; i < 100 && !push; i++) await Promise.resolve();
+  expect(opened).toBe(1);
+  push!('data: {"cursor":11,"type":"tasks.changed","data":{}}\n\n');
+  expect((await aFirst).value).toMatchObject({ cursor: 11, type: "tasks.changed" });
+  const aSecond = a.next();
+  push!('data: {"cursor":12,"type":"messages.changed","data":{}}\n\n');
+  expect((await aSecond).value).toMatchObject({ cursor: 12, type: "messages.changed" });
+  // The second subscriber asked to start after cursor 11, so it only sees 12.
+  expect((await bFirst).value).toMatchObject({ cursor: 12, type: "messages.changed" });
+  const aEnd = a.next();
+  const bEnd = b.next();
+  close!();
+  await expect(aEnd).rejects.toThrow("事件连接已断开");
+  await expect(bEnd).rejects.toThrow("事件连接已断开");
+  expect(opened).toBe(1);
+});
+
 it("keeps original group contracts, member edits, native send identity and each running Bot's identity", async () => {
   const bots = ["bot-1", "bot-2", "bot-3"].map((id) => ({ id, name: id, agentId: id, createdAt: 1 }));
   let group = { id: "group-1", kind: "group", title: "项目群", botIds: ["bot-1", "bot-2"], createdAt: 1 };
@@ -895,4 +935,190 @@ it("keeps original group contracts, member edits, native send identity and each 
   expect(seen.some((call) => call.path.endsWith("/private-conversation"))).toBe(false);
   const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", { groupId: group.id }));
   expect(snapshot.activeRuns?.map((run) => run.botId)).toEqual(["bot-1", "bot-2"]);
+});
+
+function queuedFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "queued-1",
+    conversationId: "conversation-1",
+    botId: "bot-1",
+    botIds: ["bot-1"],
+    text: "follow up",
+    position: 0,
+    createdAt: 10,
+    updatedAt: 10,
+    ...overrides,
+  };
+}
+
+it("carries the waiting messages and paused flag into the local thread snapshot", async () => {
+  const item = queuedFixture({
+    draftText: "follow @Bob up",
+    draftBindings: [{ start: 7, end: 11 }],
+  });
+  const fetchMock = vi.fn(async (input: string) => {
+    const url = new URL(input);
+    const path = url.pathname;
+    if (path === "/api/bots/bot-1/private-conversation") return Response.json({ id: "conversation-1" });
+    if (path === "/api/snapshot") {
+      return Response.json(url.searchParams.get("conversationId") === "conversation-1"
+        ? { bots: [], conversations: [], tasks: [], queue: { items: [item], paused: true } }
+        : { bots: [], conversations: [], tasks: [] });
+    }
+    if (path === "/api/conversations/conversation-1/messages")
+      return Response.json({ cursor: 5, messages: [] });
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", { botId: "bot-1" }));
+  expect(snapshot.queue).toEqual({ items: [item], paused: true });
+  expect(fetchMock.mock.calls.some(([input]) =>
+    new URL(String(input)).searchParams.get("conversationId") === "conversation-1")).toBe(true);
+});
+
+it("maps a queued private send receipt and forwards the composer draft fields", async () => {
+  const item = queuedFixture({
+    draftText: "hello @Bob",
+    draftBindings: [{ start: 6, end: 10 }],
+  });
+  const bodies: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const path = new URL(input).pathname;
+    if (path === "/api/snapshot") return Response.json({ bots: [], conversations: [], tasks: [] });
+    if (path === "/api/bots/bot-1/private-conversation") return Response.json({ id: "conversation-1" });
+    if (path === "/api/submissions" && init?.method === "POST") {
+      bodies.push(JSON.parse(String(init.body)));
+      return Response.json({ queued: true, queueItem: item });
+    }
+    return Response.json({});
+  }));
+  const sent = await localRpc("threads.send", {
+    botId: "bot-1",
+    text: "hello @Bob",
+    clientNonce: "nonce-1",
+    draftText: "hello @Bob",
+    draftBindings: [{ start: 6, end: 10 }],
+    mentions: ["bot-2"],
+    imageHandling: "file",
+  });
+  expect(sent).toEqual({
+    taskId: "queued-1",
+    runId: "queued-1",
+    seq: -1,
+    queued: true,
+    queueId: "queued-1",
+    queueItem: item,
+  });
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).toMatchObject({
+    submissionId: "nonce-1",
+    conversationId: "conversation-1",
+    botId: "bot-1",
+    message: "hello @Bob",
+    draftText: "hello @Bob",
+    draftBindings: [{ start: 6, end: 10 }],
+    mentions: ["bot-2"],
+    imageHandling: "file",
+  });
+});
+
+it("wraps a queued receipt for routine sends and keeps follow-up answers unchanged", async () => {
+  const item = queuedFixture();
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+    const path = new URL(input).pathname;
+    if (path === "/api/snapshot") return Response.json({ bots: [], conversations: [], tasks: [] });
+    if (path === "/api/bots/bot-1/private-conversation") return Response.json({ id: "conversation-1" });
+    if (path === "/api/submissions") return Response.json({ queued: true, queueItem: item });
+    return Response.json({});
+  }));
+  await expect(
+    localRpc("threads.sendWithRoutines", { botId: "bot-1", text: "later", clientNonce: "n-2" }),
+  ).resolves.toEqual({
+    routineRunIds: [],
+    send: {
+      taskId: "queued-1",
+      runId: "queued-1",
+      seq: -1,
+      queued: true,
+      queueId: "queued-1",
+      queueItem: item,
+    },
+  });
+  await expect(
+    localRpc("threads.followUp", { botId: "bot-1", text: "now", clientNonce: "n-3" }),
+  ).resolves.toEqual({ ok: true });
+});
+
+it("maps a queued group send receipt and forwards the composer draft fields", async () => {
+  const item = queuedFixture({
+    id: "queued-group",
+    conversationId: "group-1",
+    botIds: ["bot-1", "bot-2"],
+    draftText: "群消息 @Moss",
+    draftBindings: [{ start: 4, end: 9 }],
+  });
+  const bodies: Record<string, unknown>[] = [];
+  const group = { id: "group-1", kind: "group", title: "项目群", botIds: ["bot-1", "bot-2"], createdAt: 1 };
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const path = new URL(input).pathname;
+    if (path === "/api/snapshot") return Response.json({ bots: [], conversations: [group], tasks: [] });
+    if (path === "/api/group-submissions") {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({ queued: true, queueItem: item });
+    }
+    return Response.json({});
+  }));
+  const sent = await localRpc("threads.send", {
+    groupId: "group-1",
+    text: "群消息 @Moss",
+    clientNonce: "group-nonce",
+    draftText: "群消息 @Moss",
+    draftBindings: [{ start: 4, end: 9 }],
+  });
+  expect(sent).toEqual({
+    taskId: "queued-group",
+    runId: "queued-group",
+    seq: -1,
+    queued: true,
+    queueId: "queued-group",
+    queueItem: item,
+  });
+  expect(bodies[0]).toMatchObject({
+    submissionId: "group-nonce",
+    conversationId: "group-1",
+    botIds: ["bot-1", "bot-2"],
+    message: "群消息 @Moss",
+    draftText: "群消息 @Moss",
+    draftBindings: [{ start: 4, end: 9 }],
+  });
+});
+
+it("routes waiting-message actions to the conversation queue endpoints", async () => {
+  const item = queuedFixture();
+  const seen: { path: string; method?: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const path = new URL(input).pathname;
+    if (path === "/api/snapshot") return Response.json({ bots: [], conversations: [], tasks: [] });
+    if (path === "/api/bots/bot-1/private-conversation") return Response.json({ id: "conversation-1" });
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
+    if (path.startsWith("/api/queues/")) seen.push({ path, method: init?.method, body });
+    if (path.endsWith("/withdraw")) return Response.json({ item });
+    if (path.endsWith("/reorder")) return Response.json({ items: [item] });
+    return Response.json({ ok: true });
+  }));
+  await expect(localRpc("threads.queueSend", { botId: "bot-1", id: "queued-1" }))
+    .resolves.toEqual({ ok: true });
+  await expect(localRpc("threads.queueWithdraw", { botId: "bot-1", id: "queued-1" }))
+    .resolves.toEqual({ item });
+  await expect(localRpc("threads.queueRemove", { botId: "bot-1", id: "queued-1" }))
+    .resolves.toEqual({ ok: true });
+  await expect(
+    localRpc("threads.queueReorder", { botId: "bot-1", ids: ["queued-2", "queued-1"] }),
+  ).resolves.toEqual({ items: [item] });
+  expect(seen).toEqual([
+    { path: "/api/queues/conversation-1/messages/queued-1/send", method: "POST", body: {} },
+    { path: "/api/queues/conversation-1/messages/queued-1/withdraw", method: "POST", body: {} },
+    { path: "/api/queues/conversation-1/messages/queued-1", method: "DELETE", body: undefined },
+    { path: "/api/queues/conversation-1/reorder", method: "POST", body: { ids: ["queued-2", "queued-1"] } },
+  ]);
 });

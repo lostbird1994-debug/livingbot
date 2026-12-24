@@ -62,3 +62,23 @@ export function messagesAboveFloor<T extends { seq: number }>(
   if (hiddenThrough === null) return messages;
   return messages.filter((message) => message.seq > hiddenThrough);
 }
+
+const HIDDEN_CHANGED_EVENT = "rakazo:thread-hidden-changed";
+
+/** Tell the open chat that some other panel changed its hidden floor. */
+export function notifyThreadHiddenChanged(threadId: string): void {
+  try {
+    window.dispatchEvent(new CustomEvent(HIDDEN_CHANGED_EVENT, { detail: { threadId } }));
+  } catch {
+    // no window (tests)
+  }
+}
+
+export function subscribeThreadHiddenChanged(listener: (threadId: string) => void): () => void {
+  const handler = (event: Event) => {
+    const threadId = (event as CustomEvent<{ threadId?: string }>).detail?.threadId ?? "";
+    listener(threadId);
+  };
+  window.addEventListener(HIDDEN_CHANGED_EVENT, handler);
+  return () => window.removeEventListener(HIDDEN_CHANGED_EVENT, handler);
+}

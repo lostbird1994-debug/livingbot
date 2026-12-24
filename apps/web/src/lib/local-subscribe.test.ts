@@ -241,6 +241,10 @@ it.each([
   ["history.reconciled", { conversationId: "session-a" }, true],
   ["kernel.disconnected", {}, true],
   ["journal.reset", {}, true],
+  ["queuedMessages.changed", { conversationId: "session-a" }, true],
+  ["queuedMessages.changed", { conversationId: "other" }, false],
+  ["queuedMessages.removed", { conversationId: "session-a" }, true],
+  ["queuedMessages.removed", { conversationId: "other" }, false],
 ] as const)("scopes %s before reading history (%j)", (type, data, expected) => {
   expect(localThreadEventMatches({ type, data }, "session-a", "bot-1")).toBe(expected);
 });

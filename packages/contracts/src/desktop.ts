@@ -72,6 +72,12 @@ export function isDesktopMenuCommand(value: unknown): value is DesktopMenuComman
 }
 
 export interface LivingBotDesktop {
+  /**
+   * Draws attention to a waiting shared-group approval while the window is in the
+   * background (Dock bounce on macOS, taskbar flash elsewhere); `false` stops it.
+   * Absent on older desktop releases.
+   */
+  approvalAlert?: (active: boolean) => Promise<void>;
   voice?: {
     connect: () => Promise<{ registered: boolean; shortcut: string }>;
     onCommand: (listener: (command: "toggle" | "exit" | "mute") => void) => () => void;

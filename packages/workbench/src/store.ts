@@ -13,6 +13,7 @@ import type {
   Message,
   ProductEvent,
   ProductSpace,
+  QueuedMessage,
   ReadState,
   ResultNotification,
   Run,
@@ -27,7 +28,7 @@ import type {
 import { deliveredMessages } from "./delivery-messages.ts";
 import { interruptedReplyParts, replyPartOwner } from "./interrupted-replies.ts";
 import { hasReplyContent } from "./reply-content.ts";
-import { guestAgentId } from "./shared-group-keys.ts";
+import { sharedSessionKey } from "./shared-group-keys.ts";
 
 const terminal = new Set<TaskStatus>(["completed", "failed", "cancelled"]);
 const DEFAULT_SPACE_ID = "local";
@@ -48,6 +49,7 @@ const allowedKinds = new Set([
   "figures",
   "runs",
   "submissions",
+  "queuedMessages",
   "settings",
   "contextShares",
   "interactions",
@@ -138,6 +140,10 @@ export class WorkbenchStore extends EventEmitter {
         ON records(kind,json_extract(data,'$.parentTaskId'));
       CREATE INDEX IF NOT EXISTS records_routine
         ON records(kind,json_extract(data,'$.routineId'));
+      CREATE INDEX IF NOT EXISTS records_conversation_seq
+        ON records(kind,json_extract(data,'$.conversationId'),json_extract(data,'$.seq'));
+      CREATE INDEX IF NOT EXISTS records_group_seq
+        ON records(kind,json_extract(data,'$.groupId'),json_extract(data,'$.seq'));
       CREATE TABLE IF NOT EXISTS events (
         cursor INTEGER PRIMARY KEY AUTOINCREMENT,
         type TEXT NOT NULL,
@@ -561,12 +567,12 @@ export class WorkbenchStore extends EventEmitter {
   }
 
   /** Drop one row outright, as when a reader takes a verdict back. */
-  remove(kind: string, id: string): boolean {
+  remove(kind: string, id: string, details?: Record<string, unknown>): boolean {
     if (!allowedKinds.has(kind)) throw new Error("Invalid product record kind");
     return this.transaction(() => {
       const result = this.db.prepare("DELETE FROM records WHERE kind=? AND id=?").run(kind, id);
       if (!result.changes) return false;
-      this.recordEvent(`${kind}.removed`, id, { id }, kind);
+      this.recordEvent(`${kind}.removed`, id, { id, ...details }, kind);
       return true;
     });
   }
@@ -1105,7 +1111,7 @@ export class WorkbenchStore extends EventEmitter {
       const group = this.get<SharedGroup>("sharedGroups", conversation.sharedGroupId);
       if (!group) throw new Error("Unknown shared group");
       const epoch = group.contextEpoch ?? 0;
-      return `agent:${guestAgentId(group.id, botId)}:livingbot:shared:${group.id}:${botId}:e${epoch}`;
+      return sharedSessionKey(bot.agentId, group.id, botId, epoch);
     }
     return conversation.kind === "group"
       ? `agent:${bot.agentId}:livingbot:group:${conversation.id}`
@@ -1118,9 +1124,7 @@ export class WorkbenchStore extends EventEmitter {
     const bot = this.get<Bot>("bots", botId);
     if (!conversation?.botIds.includes(botId) || !bot)
       throw new Error("Bot is not a conversation member");
-    if (conversation.kind === "group" && conversation.sharedGroupId) {
-      return guestAgentId(conversation.sharedGroupId, botId);
-    }
+    // Shared groups run the Bot's own agent, so every conversation kind maps to bot.agentId.
     return bot.agentId;
   }
 
@@ -1132,7 +1136,126 @@ export class WorkbenchStore extends EventEmitter {
     const inputs = new Set(
       records.filter((message) => message.role === "user").map((message) => message.id),
     );
-    return (
+    return this.shapeMessages(records, inputs, context);
+  }
+
+  /**
+   * A `seq`-ordered slice of one conversation's visible messages. Shared-group messages carry
+   * a stable `seq`; the SQL range narrows the rows through the expression index before the
+   * usual transcript filters run.
+   */
+  messagesBySeq(
+    conversationId: string,
+    range: { afterSeq?: number; beforeSeq?: number; limit?: number; newestFirst?: boolean },
+    context: TranscriptContext = this.transcriptContext(),
+  ): Message[] {
+    const clauses = ["kind='messages'", "json_extract(data,'$.conversationId')=?"];
+    const params: (string | number)[] = [conversationId];
+    const clearedAt = this.get<Conversation>("conversations", conversationId)?.clearedAt;
+    if (clearedAt !== undefined) {
+      clauses.push("CAST(json_extract(data,'$.createdAt') AS INTEGER) > ?");
+      params.push(clearedAt);
+    }
+    if (range.afterSeq !== undefined) {
+      clauses.push("CAST(json_extract(data,'$.seq') AS INTEGER) > ?");
+      params.push(range.afterSeq);
+    }
+    if (range.beforeSeq !== undefined) {
+      clauses.push("CAST(json_extract(data,'$.seq') AS INTEGER) < ?");
+      params.push(range.beforeSeq);
+    }
+    const order = range.newestFirst ? "DESC" : "ASC";
+    const limit = range.limit === undefined ? -1 : Math.max(1, Math.trunc(range.limit));
+    const rows = this.db
+      .prepare(
+        `SELECT data FROM records WHERE ${clauses.join(" AND ")}
+         ORDER BY CAST(json_extract(data,'$.seq') AS INTEGER) ${order}, id ${order} LIMIT ?`,
+      )
+      .all(...params, limit);
+    const records = rows.map((row) => JSON.parse(String(row.data)) as Message);
+    const inputRows = this.db
+      .prepare(
+        `SELECT json_extract(data,'$.id') AS id FROM records
+         WHERE kind='messages' AND json_extract(data,'$.conversationId')=?
+           AND json_extract(data,'$.role')='user'`,
+      )
+      .all(conversationId);
+    const inputs = new Set(inputRows.map((row) => String(row.id)));
+    // Rows already arrive in `seq` order; the transcript filters must not re-sort them.
+    return this.shapeMessages(records, inputs, context, true);
+  }
+
+  /** Raw message rows of one conversation that still have no stable `seq`. */
+  messagesMissingSeq(conversationId: string): Message[] {
+    return this.db
+      .prepare(
+        `SELECT data FROM records WHERE kind='messages'
+           AND json_extract(data,'$.conversationId')=?
+           AND json_extract(data,'$.seq') IS NULL
+         ORDER BY created_at, id`,
+      )
+      .all(conversationId)
+      .map((row) => JSON.parse(String(row.data)) as Message);
+  }
+
+  /** Highest stable `seq` stored on any message of the conversation, if any. */
+  maxMessageSeq(conversationId: string): number | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT MAX(CAST(json_extract(data,'$.seq') AS INTEGER)) AS seq FROM records
+         WHERE kind='messages' AND json_extract(data,'$.conversationId')=?
+           AND json_extract(data,'$.seq') IS NOT NULL`,
+      )
+      .get(conversationId) as { seq?: number | null } | undefined;
+    if (!row || row.seq === null || row.seq === undefined) return undefined;
+    const seq = Number(row.seq);
+    return Number.isFinite(seq) ? seq : undefined;
+  }
+
+  /**
+   * Advance a shared group's sequence watermark without emitting an event. Called for every
+   * group message, so it must not show up in the live event stream as a group update.
+   */
+  setGroupMessageSeq(groupId: string, seq: number): void {
+    const now = Date.now();
+    this.db
+      .prepare(
+        `UPDATE records SET data=json_set(data,'$.messageSeq',?), updated_at=?
+         WHERE kind='sharedGroups' AND id=?
+           AND (json_extract(data,'$.messageSeq') IS NULL
+             OR CAST(json_extract(data,'$.messageSeq') AS INTEGER) < ?)`,
+      )
+      .run(seq, now, groupId, seq);
+  }
+
+  /**
+   * Stamp stable sequence numbers onto shared-group messages. Written directly so backfilling
+   * old transcripts does not replay arrival events. Returns the number of rows stamped.
+   */
+  assignMessageSeq(conversationId: string, assignments: { id: string; seq: number }[]): number {
+    if (!assignments.length) return 0;
+    return this.transaction(() => {
+      const statement = this.db.prepare(
+        `UPDATE records SET data=json_set(data,'$.seq',?), updated_at=?
+         WHERE kind='messages' AND id=? AND json_extract(data,'$.conversationId')=?
+           AND json_extract(data,'$.seq') IS NULL`,
+      );
+      let changed = 0;
+      const now = Date.now();
+      for (const assignment of assignments) {
+        changed += Number(statement.run(assignment.seq, now, assignment.id, conversationId).changes);
+      }
+      return changed;
+    });
+  }
+
+  private shapeMessages(
+    records: Message[],
+    inputs: Set<string>,
+    context: TranscriptContext,
+    ordered = false,
+  ): Message[] {
+    const shaped = (
       deliveredMessages(records, context.artifacts)
         // A reply keeps saying what produced it, so a routine's answer is never read as a
         // turn's reply — including messages stored before the marker was written.
@@ -1164,8 +1287,8 @@ export class WorkbenchStore extends EventEmitter {
             hasReplyContent(message.blocks) ||
             !context.task(message.taskId ?? "")?.routine,
         )
-        .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
     );
+    return ordered ? shaped : shaped.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   }
 
   /**
@@ -1991,6 +2114,20 @@ export class WorkbenchStore extends EventEmitter {
       removedAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     });
+  }
+
+  /** Messages waiting in a conversation's composer queue, in delivery order. */
+  queueFor(conversationId: string): QueuedMessage[] {
+    return this.find<QueuedMessage>("queuedMessages", "conversationId", conversationId).sort(
+      (left, right) =>
+        left.position - right.position ||
+        left.createdAt - right.createdAt ||
+        left.id.localeCompare(right.id),
+    );
+  }
+
+  queuePaused(conversationId: string): boolean {
+    return this.get<{ paused?: boolean }>("settings", `queue-pause:${conversationId}`)?.paused === true;
   }
 
   snapshot(): Snapshot {

@@ -10,9 +10,18 @@ import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import type { DeviceIdentity } from "./remote-groups.ts";
 import { signedRequestMessage } from "./remote-groups.ts";
 
-export const REMOTE_POLL_INTERVAL_MS = 2000;
 export const REMOTE_BACKOFF_MIN_MS = 1000;
 export const REMOTE_BACKOFF_MAX_MS = 30_000;
+/** Reconnect delays for a dropped event stream (1s → 2s → 5s → 10s → 30s). */
+export const REMOTE_STREAM_BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000] as const;
+/** A stream with no frame (not even a keep-alive ping) for this long is treated as dead. */
+export const REMOTE_STREAM_IDLE_MS = 45_000;
+/** Messages fetched on first join and refreshed after each reconnect. */
+export const REMOTE_TAIL_SIZE = 50;
+/** Page size while catching up missed messages after a reconnect. */
+export const REMOTE_SYNC_PAGE_SIZE = 200;
+/** Page size when the reader scrolls back through older history. */
+export const REMOTE_OLDER_PAGE_SIZE = 50;
 
 export type RemoteGroupInfo = {
   id: string;
@@ -47,8 +56,9 @@ export type RemoteClientOptions = {
   store: WorkbenchStore;
   root: string;
   identity: DeviceIdentity;
+  /** Accepted for older callers; the background poll timer no longer exists. */
   pollMs?: number;
-  /** Disable the background timer (tests drive syncAll() directly). */
+  /** Disable the background timers (tests drive syncAll() directly). */
   autoStart?: boolean;
   log?: (line: string) => void;
   fetchImpl?: typeof fetch;
@@ -59,6 +69,37 @@ type StoredRemoteMessage = RemoteCachedMessage & { id: string };
 
 function messageRecordId(groupRecordId: string, hostMessageId: string): string {
   return `${groupRecordId}:${hostMessageId}`;
+}
+
+/** Full-name @-mention check shared with the member UI's unread badges. */
+function textMentionsName(text: string, displayName: string): boolean {
+  if (!text.includes("@")) return false;
+  const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const name = displayName.trim();
+  if (!name) return text.includes("@所有人");
+  return (
+    new RegExp(`@${escaped("所有人")}(?![\\p{L}\\p{N}_])`, "u").test(text) ||
+    new RegExp(`@${escaped(name)}(?![\\p{L}\\p{N}_])`, "u").test(text)
+  );
+}
+
+/** Order-independent JSON so two copies of the same message compare equal. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+function sameMessageBody(a: RemoteCachedMessage, b: RemoteCachedMessage): boolean {
+  const { id: _a, ...bodyA } = a;
+  const { id: _b, ...bodyB } = b;
+  return stableJson(bodyA) === stableJson(bodyB);
 }
 
 function safeFileName(name: string): string {
@@ -110,14 +151,14 @@ export class RemoteClient {
   readonly store: WorkbenchStore;
   readonly root: string;
   readonly identity: DeviceIdentity;
-  private readonly pollMs: number;
   private readonly log: (line: string) => void;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
-  private timer: NodeJS.Timeout | undefined;
+  private started = false;
   private readonly inFlight = new Set<string>();
   private readonly streams = new Map<string, AbortController>();
   private readonly streamTimers = new Map<string, NodeJS.Timeout>();
+  private readonly streamBackoff = new Map<string, number>();
   private readonly nextAttemptAt = new Map<string, number>();
   private readonly backoffMs = new Map<string, number>();
   private stopped = false;
@@ -126,33 +167,29 @@ export class RemoteClient {
     this.store = options.store;
     this.root = options.root;
     this.identity = options.identity;
-    this.pollMs = options.pollMs ?? REMOTE_POLL_INTERVAL_MS;
     this.log = options.log ?? (() => undefined);
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.now = options.now ?? (() => Date.now());
   }
 
   start(): void {
-    if (this.timer) return;
+    if (this.started) return;
+    this.started = true;
     this.stopped = false;
-    this.timer = setInterval(() => {
-      void this.syncAll().catch((error: unknown) => this.log(`remote sync failed: ${String(error)}`));
-    }, this.pollMs);
-    this.timer.unref?.();
     for (const group of this.store.list<RemoteGroupRecord>("remoteGroups", -1)) {
-      if ((group.state ?? "active") === "active") this.openStream(group.id);
+      if ((group.state ?? "active") !== "active") continue;
+      this.openStream(group.id);
+      void this.syncGroup(group.id).catch(() => undefined);
     }
-    void this.syncAll().catch(() => undefined);
   }
 
   stop(): void {
     this.stopped = true;
-    if (this.timer) clearInterval(this.timer);
-    this.timer = undefined;
+    this.started = false;
     for (const id of [...this.streams.keys(), ...this.streamTimers.keys()]) this.closeStream(id);
   }
 
-  /** Live message stream so a host reply shows up without waiting for the next poll. */
+  /** Live message stream: the only thing running while a group is idle. */
   private closeStream(id: string): void {
     const controller = this.streams.get(id);
     this.streams.delete(id);
@@ -163,7 +200,7 @@ export class RemoteClient {
   }
 
   private openStream(id: string): void {
-    if (this.stopped || !this.timer || this.streams.has(id)) return;
+    if (this.stopped || !this.started || this.streams.has(id)) return;
     const record = this.store.get<RemoteGroupRecord>("remoteGroups", id);
     if (!record || (record.state && record.state !== "active")) return;
     const controller = new AbortController();
@@ -171,16 +208,25 @@ export class RemoteClient {
     void this.runStream(id, record, controller).finally(() => {
       if (this.streams.get(id) !== controller) return;
       this.streams.delete(id);
-      if (this.stopped || controller.signal.aborted) return;
-      const fresh = this.store.get<RemoteGroupRecord>("remoteGroups", id);
-      if (!fresh || (fresh.state && fresh.state !== "active")) return;
-      const timer = setTimeout(() => {
-        this.streamTimers.delete(id);
-        this.openStream(id);
-      }, 1000);
-      timer.unref?.();
-      this.streamTimers.set(id, timer);
+      this.scheduleStreamRetry(id);
     });
+  }
+
+  private scheduleStreamRetry(id: string): void {
+    if (this.stopped || !this.started) return;
+    const fresh = this.store.get<RemoteGroupRecord>("remoteGroups", id);
+    if (!fresh || (fresh.state && fresh.state !== "active")) return;
+    if (this.streams.has(id) || this.streamTimers.has(id)) return;
+    const attempt = this.streamBackoff.get(id) ?? 0;
+    const delay =
+      REMOTE_STREAM_BACKOFF_MS[Math.min(attempt, REMOTE_STREAM_BACKOFF_MS.length - 1)]!;
+    this.streamBackoff.set(id, attempt + 1);
+    const timer = setTimeout(() => {
+      this.streamTimers.delete(id);
+      this.openStream(id);
+    }, delay);
+    timer.unref?.();
+    this.streamTimers.set(id, timer);
   }
 
   private async runStream(
@@ -188,7 +234,28 @@ export class RemoteClient {
     record: RemoteGroupRecord,
     controller: AbortController,
   ): Promise<void> {
-    const pathWithQuery = `/remote/groups/${encodeURIComponent(record.groupId)}/events`;
+    const groupPath = `/remote/groups/${encodeURIComponent(record.groupId)}`;
+    // A device that has never synced this group starts from the newest page.
+    if (record.cursor === undefined) {
+      try {
+        const boot = await this.request<{
+          messages: RemoteCachedMessage[];
+          cursor: number;
+          hasOlder?: boolean;
+        }>(record, "GET", `${groupPath}/messages?tail=${REMOTE_TAIL_SIZE}`);
+        this.mergeMessages(record, boot.messages ?? [], {
+          ...(typeof boot.cursor === "number" ? { cursor: boot.cursor } : {}),
+          ...(typeof boot.hasOlder === "boolean" ? { hasOlder: boot.hasOlder } : {}),
+        });
+      } catch (error) {
+        if (error instanceof RemoteClientError && error.status >= 400 && error.status < 500)
+          this.handleSyncError(record, error);
+        return;
+      }
+    }
+    const latest = this.store.get<RemoteGroupRecord>("remoteGroups", id) ?? record;
+    const since = latest.cursor ?? 0;
+    const pathWithQuery = `${groupPath}/events?since=${since}`;
     const timestamp = String(this.now());
     const signature = this.identity.sign(signedRequestMessage("GET", pathWithQuery, timestamp, ""));
     let response: Response;
@@ -212,21 +279,30 @@ export class RemoteClient {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
+    let lastFrameAt = this.now();
+    const watchdog = setInterval(() => {
+      if (this.now() - lastFrameAt > REMOTE_STREAM_IDLE_MS) controller.abort();
+    }, 5_000);
+    watchdog.unref?.();
     try {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) return;
+        lastFrameAt = this.now();
         buffer += decoder.decode(value, { stream: true });
         let boundary = buffer.indexOf("\n\n");
         while (boundary >= 0) {
           const block = buffer.slice(0, boundary);
           buffer = buffer.slice(boundary + 2);
+          lastFrameAt = this.now();
           this.handleStreamBlock(id, block);
           boundary = buffer.indexOf("\n\n");
         }
       }
     } catch {
-      // Network drop or abort: openStream's finally reconnects while the group is active.
+      // Network drop, idle abort or explicit close: openStream reconnects with backoff.
+    } finally {
+      clearInterval(watchdog);
     }
   }
 
@@ -247,12 +323,34 @@ export class RemoteClient {
     const record = this.store.get<RemoteGroupRecord>("remoteGroups", id);
     if (!record) return;
     if (event === "message") {
-      this.upsertMessage(record, payload as RemoteCachedMessage);
+      this.mergeMessages(record, [payload as RemoteCachedMessage], {});
       return;
     }
     if (event === "snapshot") {
-      const messages = (payload as { messages?: RemoteCachedMessage[] }).messages;
-      if (Array.isArray(messages)) void this.applySnapshot(record, messages);
+      const snapshot = payload as {
+        messages?: RemoteCachedMessage[];
+        cursor?: number;
+        hasOlder?: boolean;
+      };
+      if (Array.isArray(snapshot.messages))
+        this.mergeMessages(record, snapshot.messages, {
+          ...(typeof snapshot.cursor === "number" ? { cursor: snapshot.cursor } : {}),
+          ...(typeof snapshot.hasOlder === "boolean" ? { hasOlder: snapshot.hasOlder } : {}),
+        });
+      return;
+    }
+    if (event === "sync") {
+      const sync = payload as {
+        messages?: RemoteCachedMessage[];
+        cursor?: number;
+        hasMore?: boolean;
+      };
+      this.mergeMessages(record, sync.messages ?? [], {
+        ...(typeof sync.cursor === "number" ? { cursor: sync.cursor } : {}),
+      });
+      void this.finishStreamSync(id, sync).catch((error: unknown) => {
+        if (error instanceof RemoteClientError) this.handleSyncError(record, error);
+      });
       return;
     }
     if (event === "hello" || event === "group") {
@@ -266,6 +364,11 @@ export class RemoteClient {
         lastSyncedAt: this.now(),
         updatedAt: this.now(),
       });
+      if (event === "hello") {
+        this.streamBackoff.delete(id);
+        // Reconnecting flushes anything queued while the stream was down.
+        if (this.outbox(id).length) void this.flushOutboxOnly(id);
+      }
       return;
     }
     if (event === "closed") {
@@ -281,27 +384,84 @@ export class RemoteClient {
     }
   }
 
-  private upsertMessage(record: RemoteGroupRecord, message: RemoteCachedMessage): void {
-    const id = messageRecordId(record.id, message.hostMessageId);
-    const prior = this.store.get<StoredRemoteMessage>("remoteMessages", id);
-    this.store.put("remoteMessages", {
-      ...message,
-      id,
-      groupId: record.id,
-      ...(prior?.notice ? { notice: prior.notice } : {}),
-    });
+  /** Continue a reconnect catch-up after a `sync` frame: page through the rest, refresh tail. */
+  private async finishStreamSync(
+    id: string,
+    payload: { messages?: RemoteCachedMessage[]; cursor?: number; hasMore?: boolean },
+  ): Promise<void> {
+    const record = this.store.get<RemoteGroupRecord>("remoteGroups", id);
+    if (!record) return;
+    const groupPath = `/remote/groups/${encodeURIComponent(record.groupId)}`;
+    let cursor = record.cursor ?? payload.cursor ?? 0;
+    let hasMore = payload.hasMore === true;
+    while (hasMore) {
+      const page = await this.request<{
+        messages: RemoteCachedMessage[];
+        cursor: number;
+        hasMore: boolean;
+      }>(
+        record,
+        "GET",
+        `${groupPath}/messages?after=${cursor}&limit=${REMOTE_SYNC_PAGE_SIZE}`,
+      );
+      this.mergeMessages(record, page.messages ?? [], {
+        ...(typeof page.cursor === "number" ? { cursor: page.cursor } : {}),
+      });
+      const nextCursor = Math.max(cursor, page.cursor ?? cursor);
+      const progressed = nextCursor > cursor || (page.messages?.length ?? 0) > 0;
+      cursor = nextCursor;
+      hasMore = page.hasMore === true && progressed;
+    }
+    // Refresh the newest page so a reply that streamed while offline becomes complete.
+    const tail = await this.request<{
+      messages: RemoteCachedMessage[];
+      cursor: number;
+      hasOlder?: boolean;
+    }>(record, "GET", `${groupPath}/messages?tail=${REMOTE_TAIL_SIZE}`);
+    this.mergeMessages(record, tail.messages ?? [], {});
   }
 
-  list(): (RemoteGroupRecord & { pendingCount: number; lastMessage?: RemoteCachedMessage })[] {
+  private async flushOutboxOnly(id: string): Promise<void> {
+    if (this.inFlight.has(id)) return;
+    const record = this.store.get<RemoteGroupRecord>("remoteGroups", id);
+    if (!record || (record.state && record.state !== "active")) return;
+    this.inFlight.add(id);
+    try {
+      await this.flushOutbox(record);
+    } catch (error) {
+      this.handleSyncError(record, error);
+    } finally {
+      this.inFlight.delete(id);
+    }
+  }
+
+  list(): (RemoteGroupRecord & {
+    pendingCount: number;
+    lastMessage?: RemoteCachedMessage;
+    unreadCount: number;
+    mentioned: boolean;
+  })[] {
     const groups = this.store
       .list<RemoteGroupRecord>("remoteGroups", -1)
       .sort((a, b) => b.joinedAt - a.joinedAt);
     return groups.map((group) => {
       const pendingCount = this.outbox(group.id).length;
       const cached = this.cachedMessages(group.id);
+      const floor = group.lastReadSeq ?? 0;
+      let unreadCount = 0;
+      let mentioned = false;
+      for (const message of cached) {
+        if ((message.seq ?? 0) <= floor) continue;
+        if (message.role === "system" || message.author?.kind === "system") continue;
+        if (message.author?.kind !== "bot" && message.author?.memberId === group.memberId) continue;
+        unreadCount += 1;
+        if (!mentioned && textMentionsName(message.text ?? "", group.displayName)) mentioned = true;
+      }
       return {
         ...group,
         pendingCount,
+        unreadCount,
+        mentioned,
         ...(cached.length ? { lastMessage: cached[cached.length - 1] } : {}),
       };
     });
@@ -320,6 +480,14 @@ export class RemoteClient {
       .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   }
 
+  /** Outbox rows that still need to show up in the thread (pending + failed). */
+  private queuedOutbox(groupId: string): RemoteOutboxRecord[] {
+    return this.store
+      .find<RemoteOutboxRecord>("remoteOutbox", "groupId", groupId)
+      .filter((item) => item.status === "pending" || item.status === "failed")
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }
+
   private cachedMessages(groupId: string): RemoteCachedMessage[] {
     return this.store
       .find<StoredRemoteMessage>("remoteMessages", "groupId", groupId)
@@ -333,7 +501,7 @@ export class RemoteClient {
     const delivered = new Set(
       cached.map((message) => message.clientMsgId).filter((value): value is string => Boolean(value)),
     );
-    const pending = this.outbox(groupId)
+    const pending = this.queuedOutbox(groupId)
       .filter((item) => !delivered.has(item.clientMsgId))
       .map<RemoteCachedMessage>((item) => ({
         id: `outbox:${item.id}`,
@@ -353,7 +521,9 @@ export class RemoteClient {
         createdAt: item.createdAt,
         final: true,
         clientMsgId: item.clientMsgId,
-        pending: true,
+        pending: item.status === "pending",
+        outboxStatus: item.status === "failed" ? "failed" : "pending",
+        outboxId: item.id,
       }));
     return [...cached, ...pending];
   }
@@ -486,7 +656,8 @@ export class RemoteClient {
     this.store.put("remoteGroups", record);
     this.backoffMs.delete(record.id);
     this.nextAttemptAt.delete(record.id);
-    if (this.timer) this.openStream(record.id);
+    this.streamBackoff.delete(record.id);
+    if (this.started) this.openStream(record.id);
     return record;
   }
 
@@ -503,6 +674,7 @@ export class RemoteClient {
       state: "left",
       updatedAt: this.now(),
     } satisfies RemoteGroupRecord);
+    this.streamBackoff.delete(id);
     this.closeStream(id);
   }
 
@@ -598,6 +770,7 @@ export class RemoteClient {
     });
     this.nextAttemptAt.delete(id);
     this.backoffMs.delete(id);
+    this.streamBackoff.delete(id);
     this.closeStream(id);
   }
 
@@ -660,21 +833,48 @@ export class RemoteClient {
     this.inFlight.add(id);
     try {
       const groupPath = `/remote/groups/${encodeURIComponent(record.groupId)}`;
-      const source = await this.request<{ messages: RemoteCachedMessage[]; cursor: number }>(
-        record,
-        "GET",
-        `${groupPath}/messages?tail=200`,
-      );
       const info = await this.request<{ group: RemoteGroupInfo; cursor: number }>(
         record,
         "GET",
         groupPath,
       );
-      await this.applySnapshot(record, source.messages ?? []);
-      let latest = this.applyGroupInfo(
-        this.store.get<RemoteGroupRecord>("remoteGroups", id) ?? record,
-        info.group,
-      );
+      this.store.put("remoteGroups", this.applyGroupInfo(record, info.group));
+      // First sync on this device starts from the newest page.
+      if (record.cursor === undefined) {
+        const boot = await this.request<{
+          messages: RemoteCachedMessage[];
+          cursor: number;
+          hasOlder?: boolean;
+        }>(record, "GET", `${groupPath}/messages?tail=${REMOTE_TAIL_SIZE}`);
+        this.mergeMessages(record, boot.messages ?? [], {
+          ...(typeof boot.cursor === "number" ? { cursor: boot.cursor } : {}),
+          ...(typeof boot.hasOlder === "boolean" ? { hasOlder: boot.hasOlder } : {}),
+        });
+      }
+      // Catch up everything missed since the last cursor, page by page.
+      for (;;) {
+        const fresh = this.store.get<RemoteGroupRecord>("remoteGroups", id) ?? record;
+        const cursor = fresh.cursor ?? 0;
+        const page = await this.request<{
+          messages: RemoteCachedMessage[];
+          cursor: number;
+          hasMore: boolean;
+        }>(record, "GET", `${groupPath}/messages?after=${cursor}&limit=${REMOTE_SYNC_PAGE_SIZE}`);
+        this.mergeMessages(record, page.messages ?? [], {
+          ...(typeof page.cursor === "number" ? { cursor: page.cursor } : {}),
+        });
+        const next = Math.max(cursor, page.cursor ?? cursor);
+        const progressed = next > cursor || (page.messages?.length ?? 0) > 0;
+        if (page.hasMore !== true || !progressed) break;
+      }
+      // Refresh the newest page so a reply that streamed while offline becomes complete.
+      const tail = await this.request<{
+        messages: RemoteCachedMessage[];
+        cursor: number;
+        hasOlder?: boolean;
+      }>(record, "GET", `${groupPath}/messages?tail=${REMOTE_TAIL_SIZE}`);
+      this.mergeMessages(record, tail.messages ?? [], {});
+      let latest = this.store.get<RemoteGroupRecord>("remoteGroups", id) ?? record;
       latest = await this.flushOutbox(latest);
       this.store.put("remoteGroups", {
         ...latest,
@@ -682,11 +882,11 @@ export class RemoteClient {
         online: true,
         lastError: undefined,
         lastSyncedAt: this.now(),
-        cursor: source.cursor,
         updatedAt: this.now(),
       });
       this.backoffMs.delete(id);
       this.nextAttemptAt.delete(id);
+      this.streamBackoff.delete(id);
     } catch (error) {
       this.handleSyncError(record, error);
     } finally {
@@ -703,32 +903,123 @@ export class RemoteClient {
     };
   }
 
-  private async applySnapshot(
+  /**
+   * Merge server messages into the local cache. Messages are only ever added or updated
+   * in place; nothing is deleted, so history stays readable on this device even if the
+   * host clears its side later.
+   */
+  private mergeMessages(
     record: RemoteGroupRecord,
     incoming: RemoteCachedMessage[],
-  ): Promise<void> {
-    const existing = this.store.find<StoredRemoteMessage>("remoteMessages", "groupId", record.id);
-    const existingById = new Map(existing.map((message) => [message.hostMessageId, message]));
-    const incomingIds = new Set<string>();
-    this.store.transaction(() => {
-      for (const message of incoming) {
-        incomingIds.add(message.hostMessageId);
-        const id = messageRecordId(record.id, message.hostMessageId);
-        const prior = existingById.get(message.hostMessageId);
-        const next: StoredRemoteMessage = {
-          ...message,
-          id,
-          groupId: record.id,
-          ...(prior?.notice ? { notice: prior.notice } : {}),
-        };
-        if (!prior || JSON.stringify({ ...prior, id: undefined }) !== JSON.stringify({ ...next, id: undefined })) {
+    updates: { cursor?: number; hasOlder?: boolean },
+  ): void {
+    if (incoming.length) {
+      const existing = new Map(
+        this.store
+          .find<StoredRemoteMessage>("remoteMessages", "groupId", record.id)
+          .map((message) => [message.hostMessageId, message]),
+      );
+      this.store.transaction(() => {
+        for (const message of incoming) {
+          if (!message || !message.hostMessageId) continue;
+          const id = messageRecordId(record.id, message.hostMessageId);
+          const prior = existing.get(message.hostMessageId);
+          const clean: RemoteCachedMessage = { ...message };
+          delete clean.pending;
+          delete clean.outboxStatus;
+          delete clean.outboxId;
+          delete clean.notice;
+          const seq = Math.max(message.seq ?? 0, prior?.seq ?? 0);
+          const next: StoredRemoteMessage = {
+            ...clean,
+            id,
+            groupId: record.id,
+            seq,
+            ...(prior?.notice ? { notice: prior.notice } : {}),
+          };
+          if (prior && sameMessageBody(prior, next)) continue;
           this.store.put("remoteMessages", next);
+          existing.set(message.hostMessageId, next);
         }
-      }
-      for (const prior of existing) {
-        if (!incomingIds.has(prior.hostMessageId)) this.store.remove("remoteMessages", prior.id);
-      }
+      });
+    }
+    const current = this.store.get<RemoteGroupRecord>("remoteGroups", record.id) ?? record;
+    let localMax = 0;
+    for (const message of this.store.find<StoredRemoteMessage>("remoteMessages", "groupId", record.id)) {
+      if (typeof message.seq === "number" && message.seq > localMax) localMax = message.seq;
+    }
+    const cursor = Math.max(current.cursor ?? 0, updates.cursor ?? 0, localMax);
+    const nextRecord: RemoteGroupRecord = {
+      ...current,
+      cursor,
+      online: true,
+      lastError: undefined,
+      lastSyncedAt: this.now(),
+      updatedAt: this.now(),
+    };
+    if (updates.hasOlder !== undefined) nextRecord.hasOlder = updates.hasOlder;
+    this.store.put("remoteGroups", nextRecord);
+  }
+
+  /** Fetch the page right before the oldest cached message. */
+  async loadOlder(id: string): Promise<{ messages: RemoteCachedMessage[]; hasOlder: boolean }> {
+    const record = this.get(id);
+    const cached = this.cachedMessages(id);
+    if (record.hasOlder === false) return { messages: [], hasOlder: false };
+    if (!cached.length) return { messages: [], hasOlder: record.hasOlder === true };
+    const oldest = cached[0]!.seq;
+    const groupPath = `/remote/groups/${encodeURIComponent(record.groupId)}`;
+    const page = await this.request<{ messages: RemoteCachedMessage[]; hasMore: boolean }>(
+      record,
+      "GET",
+      `${groupPath}/messages?before=${oldest}&limit=${REMOTE_OLDER_PAGE_SIZE}`,
+    );
+    const hasOlder = page.hasMore === true;
+    this.mergeMessages(record, page.messages ?? [], { hasOlder });
+    return { messages: page.messages ?? [], hasOlder };
+  }
+
+  /** Mark everything up to `seq` as read on this device (never reported to the host). */
+  markRead(id: string, seq: number): RemoteGroupRecord {
+    const record = this.get(id);
+    const nextSeq = Math.max(0, Math.trunc(seq));
+    if ((record.lastReadSeq ?? 0) >= nextSeq) return record;
+    return this.store.put("remoteGroups", {
+      ...record,
+      lastReadSeq: nextSeq,
+      updatedAt: this.now(),
     });
+  }
+
+  /** Retry a failed outbox message (moves it back to pending and tries right away). */
+  async retryOutbox(id: string, itemId: string): Promise<void> {
+    const record = this.get(id);
+    if (record.state && record.state !== "active")
+      throw new RemoteClientError(400, "group-inactive", "这个群已不可用");
+    const item = this.store.get<RemoteOutboxRecord>("remoteOutbox", itemId);
+    if (!item || item.groupId !== id)
+      throw new RemoteClientError(404, "outbox-missing", "消息不存在");
+    if (item.status !== "failed")
+      throw new RemoteClientError(400, "outbox-pending", "消息正在发送");
+    this.store.put(
+      "remoteOutbox",
+      { ...item, status: "pending" } satisfies RemoteOutboxRecord,
+      "remoteOutbox.changed",
+    );
+    this.backoffMs.delete(id);
+    this.nextAttemptAt.delete(id);
+    await this.flushOutboxOnly(id);
+  }
+
+  /** Drop a failed outbox message from this device. */
+  deleteOutbox(id: string, itemId: string): void {
+    this.get(id);
+    const item = this.store.get<RemoteOutboxRecord>("remoteOutbox", itemId);
+    if (!item || item.groupId !== id)
+      throw new RemoteClientError(404, "outbox-missing", "消息不存在");
+    if (item.status === "pending")
+      throw new RemoteClientError(400, "outbox-pending", "消息正在发送，暂时不能删除");
+    this.store.remove("remoteOutbox", item.id);
   }
 
   private async flushOutbox(record: RemoteGroupRecord): Promise<RemoteGroupRecord> {

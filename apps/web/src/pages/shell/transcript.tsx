@@ -28,6 +28,7 @@ import {
 } from "react";
 import { VoiceChatCard } from "../../components/call/VoiceChatCard";
 import type { ArtifactTarget } from "../../lib/artifact-open";
+import { mergeFileChangeRuns } from "../../lib/file-change-merge";
 import { mergeLiveProgress } from "../../lib/live-progress-merge";
 import type { MessageFeedbackHandler } from "../../lib/message-feedback";
 import type { PendingSend } from "../../lib/pending-send";
@@ -78,6 +79,7 @@ export const Transcript = memo(function Transcript({
   scrollRequest,
   onScrollRequestHandled,
   followRequest,
+  waitingCount = 0,
   artifactTarget,
   transcript,
   pendingSends = NO_PENDING_SENDS,
@@ -124,6 +126,8 @@ export const Transcript = memo(function Transcript({
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
   followRequest: number;
+  /** Messages waiting in the composer queue: a reader on the tail stays there as they appear. */
+  waitingCount?: number;
   artifactTarget: ArtifactTarget;
   transcript: FoldedTranscript<ThreadMessage>;
   /** Your messages still on their way to the server, shown without waiting for it. */
@@ -213,7 +217,10 @@ export const Transcript = memo(function Transcript({
     );
   }, [scrollRequest, transcript]);
   const messages = useMemo(
-    () => mergeLiveProgress(expandPeerReplies(transcript, expandedPeerMarkers)),
+    () =>
+      mergeFileChangeRuns(
+        mergeLiveProgress(expandPeerReplies(transcript, expandedPeerMarkers)),
+      ),
     [transcript, expandedPeerMarkers],
   );
   const messageById = useMemo(
@@ -750,6 +757,15 @@ export const Transcript = memo(function Transcript({
     followedRequest.current = followRequest;
     snapToEnd();
   }, [followRequest, snapToEnd]);
+
+  const followedWaiting = useRef(waitingCount);
+  useLayoutEffect(() => {
+    if (followedWaiting.current === waitingCount) return;
+    followedWaiting.current = waitingCount;
+    // The waiting strip grows and shrinks the composer without adding a message. A reader
+    // already following the tail keeps the newest reply in view; one who scrolled away stays.
+    if (following.current && restoring.current === null) snapToEnd();
+  }, [waitingCount, snapToEnd]);
 
   useLayoutEffect(() => {
     const element = scrollRef.current;

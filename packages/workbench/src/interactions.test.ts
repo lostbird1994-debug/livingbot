@@ -64,7 +64,7 @@ test("two questions keep a task waiting until both close; late requested events 
   f.store.close();
 });
 
-test("approval uses allowed decisions, keeps uncertain answer identity and excludes secret prompts", async () => {
+test("approval uses allowed decisions, releases a failed submit for a fresh retry and excludes secret prompts", async () => {
   const f = fixture();
   f.interactions.frame({ event: "exec.approval.requested", payload: {
     id: "approval-one", createdAtMs: Date.now(), expiresAtMs: Date.now() + 60_000,
@@ -73,13 +73,53 @@ test("approval uses allowed decisions, keeps uncertain answer identity and exclu
   assert.throws(() => f.interactions.resolve("approval:approval-one", f.task.id, { resolutionId: "r1", decision: "allow-always" }), /not available/);
   f.gateway.request = async () => { throw new Error("Reply lost"); };
   await assert.rejects(f.interactions.resolve("approval:approval-one", f.task.id, { resolutionId: "r1", decision: "deny" }), /Reply lost/);
-  assert.equal(f.store.get<Interaction>("interactions", "approval:approval-one")?.status, "answering");
+  // A submit that failed before confirmation reopens the prompt instead of sticking on "answering".
+  assert.equal(f.store.get<Interaction>("interactions", "approval:approval-one")?.status, "pending");
+  f.gateway.request = async <T>(method: string) => {
+    assert.equal(method, "exec.approval.resolve");
+    return { status: "answered" } as T;
+  };
+  const retried = await f.interactions.resolve("approval:approval-one", f.task.id, { resolutionId: "r2", decision: "deny" });
+  assert.equal(retried.status, "answered");
+  // The uncertain first identity still cannot be replayed with a different decision.
+  await assert.rejects(f.interactions.resolve("approval:approval-one", f.task.id, { resolutionId: "r1", decision: "allow-once" }), /conflicts|no longer available/);
+  f.interactions.frame({ event: "exec.approval.requested", payload: {
+    id: "approval-two", createdAtMs: Date.now(), expiresAtMs: Date.now() + 60_000,
+    request: { sessionKey: f.submission.sessionKey, runId: "interactive-run", commandPreview: "Run another command", allowedDecisions: ["allow-once", "deny"] },
+  } }, 1);
   f.interactions.observe({ type: "exit", generation: 1, code: 0, signal: null });
-  assert.equal(f.store.get<Interaction>("interactions", "approval:approval-one")?.status, "unavailable");
+  assert.equal(f.store.get<Interaction>("interactions", "approval:approval-two")?.status, "unavailable");
   f.interactions.frame({ event: "question.requested", payload: {
     ...f.payload, questions: [{ ...f.payload.questions[0], isSecret: true, secretStore: { name: "SECRET" } }],
   } }, 1);
   assert.equal(f.store.get("interactions", "question:question-one"), undefined);
+  f.store.close();
+});
+
+test("plugin approval submission uses a bounded wait and reopens the prompt when the gateway rejects", async () => {
+  const f = fixture();
+  f.interactions.frame({ event: "plugin.approval.requested", payload: {
+    id: "plugin-timeout", createdAtMs: Date.now(), expiresAtMs: Date.now() + 60_000,
+    request: {
+      sessionKey: f.submission.sessionKey, title: "小助手 想执行命令", description: "命令：ls",
+      severity: "warning", toolName: "exec", allowedDecisions: ["allow-once", "allow-always", "deny"],
+    },
+  } }, 1);
+  const timeouts: (number | undefined)[] = [];
+  f.gateway.request = async <T>(method: string, _params: unknown, options?: number | { timeoutMs?: number }) => {
+    assert.equal(method, "plugin.approval.resolve");
+    timeouts.push(typeof options === "number" ? options : options?.timeoutMs);
+    throw new Error("gateway request timed out");
+  };
+  await assert.rejects(
+    f.interactions.resolve("plugin-approval:plugin-timeout", f.task.id, { resolutionId: "p1", decision: "allow-once" }),
+    /timed out/,
+  );
+  assert.equal(timeouts[0], 45_000);
+  assert.equal(f.store.get<Interaction>("interactions", "plugin-approval:plugin-timeout")?.status, "pending");
+  f.gateway.request = async <T>() => ({ id: "plugin-timeout", status: "answered" }) as T;
+  const answered = await f.interactions.resolve("plugin-approval:plugin-timeout", f.task.id, { resolutionId: "p2", decision: "deny" });
+  assert.equal(answered.status, "answered");
   f.store.close();
 });
 
@@ -255,5 +295,95 @@ test("reconnect recovers a terminal question and cannot retire a prompt arriving
   assert.equal(f.store.get<Interaction>("interactions", "question:question-one")?.status, "answered");
   assert.equal(f.store.get<Interaction>("interactions", "question:arrived-during-list")?.status, "pending");
   assert.equal(f.store.get<Task>("tasks", f.task.id)?.status, "waiting");
+  f.store.close();
+});
+
+test("plugin approval binds to the live run by session key, resolves via plugin.approval.resolve, and audits", async () => {
+  const f = fixture();
+  const audits: { action: string; decision?: string; toolName?: string }[] = [];
+  f.interactions.setApprovalAudit((event) => audits.push(event));
+  const payload = {
+    id: "plugin-one",
+    createdAtMs: Date.now(),
+    expiresAtMs: Date.now() + 60_000,
+    request: {
+      sessionKey: f.submission.sessionKey,
+      title: "小助手 想使用浏览器",
+      description: "共享群「测试群」的小助手：想操作浏览器。",
+      severity: "warning",
+      toolName: "browser",
+      allowedDecisions: ["allow-once", "allow-always", "deny"],
+    },
+  };
+  f.interactions.frame({ event: "plugin.approval.requested", payload }, 1);
+  const prompt = f.store.get<Interaction>("interactions", "plugin-approval:plugin-one");
+  assert.ok(prompt);
+  assert.equal(prompt.kind, "plugin-approval");
+  assert.equal(prompt.taskId, f.task.id);
+  assert.equal(prompt.status, "pending");
+  assert.equal(prompt.pluginApproval?.title, "小助手 想使用浏览器");
+  assert.equal(prompt.pluginApproval?.toolName, "browser");
+  assert.equal(prompt.pluginApproval?.severity, "warning");
+  assert.ok(prompt.pluginApproval?.groupTitle);
+  assert.equal(prompt.pluginApproval?.botName, "Interactive Bot");
+  assert.deepEqual(prompt.decisions, ["allow-once", "allow-always", "deny"]);
+  assert.equal(f.store.get<Task>("tasks", f.task.id)?.status, "waiting");
+  assert.deepEqual(audits.map((event) => event.action), ["requested"]);
+  assert.equal(audits[0]!.toolName, "browser");
+
+  f.gateway.request = async <T>(method: string, params: unknown) => {
+    assert.equal(method, "plugin.approval.resolve");
+    assert.deepEqual(params, { id: "plugin-one", decision: "allow-always" });
+    return { id: "plugin-one", decision: "allow-always" } as T;
+  };
+  const resolved = await f.interactions.resolve("plugin-approval:plugin-one", f.task.id, {
+    resolutionId: "resolve-one",
+    decision: "allow-always",
+  });
+  assert.equal(resolved.status, "answered");
+  assert.deepEqual(resolved.answer, { decision: "allow-always" });
+  assert.equal(f.store.get<Task>("tasks", f.task.id)?.status, "running");
+  assert.deepEqual(audits.map((event) => event.action), ["requested", "resolved"]);
+  assert.equal(audits[1]!.decision, "allow-always");
+
+  // Gateway announces the decision; an expired/resolved-without-decision request closes as expired.
+  f.interactions.frame({ event: "plugin.approval.resolved", payload: { id: "plugin-one", decision: "allow-always" } }, 1);
+  assert.equal(f.store.get<Interaction>("interactions", "plugin-approval:plugin-one")?.status, "answered");
+
+  f.interactions.frame({ event: "plugin.approval.requested", payload: { ...payload, id: "plugin-two" } }, 1);
+  f.interactions.frame({ event: "plugin.approval.resolved", payload: { id: "plugin-two", decision: null } }, 1);
+  assert.equal(f.store.get<Interaction>("interactions", "plugin-approval:plugin-two")?.status, "expired");
+  assert.equal(audits[audits.length - 1]!.decision, "timeout");
+  f.store.close();
+});
+
+test("recovery imports pending plugin approvals listed by the gateway", async () => {
+  const f = fixture();
+  f.gateway.request = async <T>(method: string) => {
+    if (method === "plugin.approval.list") {
+      return [{
+        id: "plugin-recovered",
+        createdAtMs: Date.now(),
+        expiresAtMs: Date.now() + 60_000,
+        request: {
+          sessionKey: f.submission.sessionKey,
+          title: "小助手 想执行命令",
+          description: "命令：open -a Safari",
+          severity: "critical",
+          toolName: "exec",
+          allowedDecisions: ["allow-once", "deny"],
+        },
+      }] as T;
+    }
+    if (method === "question.list") return { questions: [] } as T;
+    return [] as T;
+  };
+  await f.interactions.recover();
+  const prompt = f.store.get<Interaction>("interactions", "plugin-approval:plugin-recovered");
+  assert.ok(prompt);
+  assert.equal(prompt.status, "pending");
+  assert.equal(prompt.pluginApproval?.toolName, "exec");
+  assert.equal(prompt.pluginApproval?.severity, "critical");
+  assert.deepEqual(prompt.decisions, ["allow-once", "deny"]);
   f.store.close();
 });

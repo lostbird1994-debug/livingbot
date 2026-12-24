@@ -96,6 +96,7 @@ import {
   messagesAboveFloor,
   newestMessageSeq,
   readThreadHiddenThrough,
+  subscribeThreadHiddenChanged,
   writeThreadHiddenThrough,
 } from "../lib/thread-view-hide";
 import { getToolActivityEnabled, subscribeToolActivity } from "../lib/tool-activity-preference";
@@ -132,6 +133,7 @@ import type { ImportSetupTarget } from "./shell/import-setup-card";
 import { ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
 import { RemoteGroupPage, RemoteGroupSidebarSection } from "../components/remote/RemoteGroupWorkspace";
 import { AppOverlays, SettingsOverlays } from "./shell/shell-overlays";
+import { GroupApprovalPrompt } from "../components/remote/GroupApprovalPrompt";
 import { cycleBotId, useShellShortcuts } from "./shell/shell-shortcuts";
 import { focusSidebarSearch, ShellSidebar } from "./shell/shell-sidebar";
 import { ShellSidePanel } from "./shell/side-panel";
@@ -724,6 +726,16 @@ function SpaceShell() {
     const throughSeq = readThreadHiddenThrough(userId, openThreadId);
     setHidden(throughSeq === null ? null : { threadId: openThreadId, throughSeq });
   }, [userId, openThreadId]);
+  // A side panel (shared group settings) can fold this chat away or restore it.
+  useEffect(
+    () =>
+      subscribeThreadHiddenChanged((threadId) => {
+        if (!openThreadId || threadId !== openThreadId) return;
+        const throughSeq = readThreadHiddenThrough(userId, openThreadId);
+        setHidden(throughSeq === null ? null : { threadId: openThreadId, throughSeq });
+      }),
+    [userId, openThreadId],
+  );
   const hiddenThrough = hidden && hidden.threadId === openThreadId ? hidden.throughSeq : null;
   const currentRuns = activeThreadRuns(activeSnapshot);
   const answerableAskIds = useMemo(() => answerableAskMessageIds(activeSnapshot), [activeSnapshot]);
@@ -1538,6 +1550,14 @@ function SpaceShell() {
             onOpenNavigation={() => setMobileSidebarOpen(true)}
             onTogglePanel={toggleChatPanel}
           />
+          {hiddenThrough !== null ? (
+            <div className="flex items-center justify-center gap-2 border-b border-border bg-card/60 px-4 py-2 text-xs text-muted-foreground">
+              <span>已在这台电脑上隐藏更早的聊天记录</span>
+              <button type="button" className="text-primary hover:underline" onClick={showAllMessages}>
+                显示已隐藏的消息
+              </button>
+            </div>
+          ) : null}
           <TaskTabs state={taskTabs} />
           <div className="flex min-h-0 flex-1 flex-col">
             {active && taskTabs.opened.length > 0 ? (
@@ -1579,6 +1599,7 @@ function SpaceShell() {
                   scrollRequest={scrollRequest}
                   onScrollRequestHandled={clearScrollRequest}
                   followRequest={composer.sentCount}
+                  waitingCount={composer.queuedMessages.length}
                   artifactTarget={transcriptArtifactTarget}
                   transcript={shownTranscript}
                   pendingSends={composer.pendingSends}
@@ -1673,6 +1694,12 @@ function SpaceShell() {
                 onRemoveAttachment={composer.removeAttachment}
                 onSend={composer.sendMessage}
                 onSendOutcome={composer.settleSendOutcome}
+                queuedMessages={composer.queuedMessages}
+                restoredDraft={composer.restoredDraft}
+                onQueueSend={composer.sendQueuedMessage}
+                onQueueWithdraw={composer.withdrawQueuedMessage}
+                onQueueRemove={composer.removeQueuedMessage}
+                onQueueReorder={composer.reorderQueuedMessages}
                 onStop={stopRun}
                 dictationTranscribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
                 artifactTarget={transcriptArtifactTarget}
@@ -1750,6 +1777,7 @@ function SpaceShell() {
           open={findOpen}
           onClose={() => setFindOpen(false)}
           onJump={jumpToHistoryMessage}
+          onOpenLink={openReplyLink}
         />
       ) : null}
 
@@ -1876,6 +1904,7 @@ function SpaceShell() {
           stdioEnabled={bootstrapMe?.mcpStdioEnabled === true}
           onConnectedAppsChange={setFooterLogos}
         />
+        <GroupApprovalPrompt />
       </Suspense>
 
       <Suspense fallback={null}>

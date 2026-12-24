@@ -1069,3 +1069,23 @@ html[data-rk-backdrop] .text-muted-foreground {
     animation: none;
   }
 }
+
+/* The waiting strip above the composer slides open and shut by its own height, so a message
+   joining the queue glides in instead of pushing the whole conversation up in one jump. */
+.queue-strip {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 140ms ease-out;
+}
+.queue-strip[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .queue-strip {
+    transition: none;
+  }
+}

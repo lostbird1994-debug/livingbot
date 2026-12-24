@@ -172,6 +172,25 @@ it("gives an image-only user message one bubble and one action rail", () => {
   expect(container.querySelectorAll('[data-testid="message-hover-rail"]')).toHaveLength(1);
 });
 
+it("draws a file change as its card, and a burst of them as one summary", () => {
+  renderView("bot", [
+    { kind: "file_change", path: "MEMORY.md", before: "旧", after: "新的内容" },
+  ]);
+  expect(container.querySelectorAll('[data-testid="file-change-card"]')).toHaveLength(1);
+  expect(container.textContent).toContain("MEMORY.md");
+
+  renderView("bot", [
+    { kind: "file_change", path: "MEMORY.md", before: "旧", after: "新" },
+    { kind: "file_change", path: "memory/a.md", before: "旧", after: "新" },
+    { kind: "file_change", path: "MEMORY.md", before: "新", after: "更新" },
+  ]);
+  const group = container.querySelector('[data-testid="file-change-group"]');
+  expect(group).not.toBeNull();
+  expect(group?.textContent).toContain("2 个文件");
+  expect(group?.textContent).toContain("MEMORY.md");
+  expect(group?.textContent).toContain("memory/a.md");
+});
+
 it("hides the action rail until a bot reply finishes", () => {
   renderView("bot", [{ kind: "text", text: "Still being written…" }], { active: true });
   expect(container.querySelector('[data-testid="message-hover-actions"]')).toBeNull();

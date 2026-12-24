@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { AgentSkillCatalogEntry, ThreadMessage } from "@livingbot/contracts";
+import type { AgentSkillCatalogEntry, QueuedMessage, ThreadMessage } from "@livingbot/contracts";
 import { INLINE_VISUAL_REFERENCE_EVENT } from "@livingbot/contracts";
 import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@livingbot/core";
 import {
@@ -17,6 +17,7 @@ import {
   serializeComposerPrompt,
   truncateSlashDescription,
   updateComposerMentionBindings,
+  validateComposerMentionBindings,
 } from "@livingbot/core";
 import { Button } from "@livingbot/ui-web";
 import { ArrowUp, Box, Loader2, Paperclip, Plus, Settings, Square, X } from "lucide-react";
@@ -59,10 +60,13 @@ import {
   MentionOptionIcon,
   slashActionLabel,
 } from "./composer-mentions";
+import { PendingQueue } from "./pending-queue";
+import type { QueueStripItem } from "./pending-queue";
 import { useComposerLayout } from "./use-composer-layout";
 
 const ATTACHMENT_ACCEPT = attachmentPickerAccept(navigator.userAgent);
 const COMPOSER_TEXT = "rk-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body1";
+const NO_QUEUED_MESSAGES: readonly QueueStripItem[] = [];
 export const Composer = memo(function Composer({
   artifactTarget,
   activeName,
@@ -99,6 +103,12 @@ export const Composer = memo(function Composer({
   onSlashAction,
   draftKey,
   enterToSend,
+  queuedMessages,
+  restoredDraft,
+  onQueueSend,
+  onQueueWithdraw,
+  onQueueRemove,
+  onQueueReorder,
 }: {
   activeName?: string;
   targetLabel?: string;
@@ -125,6 +135,7 @@ export const Composer = memo(function Composer({
     mentions: ComposerMention[],
     clientNonce: string,
     imageHandling?: "file",
+    draft?: { text: string; bindings: unknown[] },
   ) => Promise<boolean>;
   /**
    * Tells the shell whether this composer took a failed message back into its draft. Without
@@ -145,6 +156,14 @@ export const Composer = memo(function Composer({
   onSlashAction?: (action: SlashActionId) => void;
   draftKey: string;
   enterToSend: boolean;
+  /** Messages waiting for the current turn to end, shown above the input. */
+  queuedMessages?: readonly QueueStripItem[];
+  /** A waiting message the pencil took back, to be placed in the composer. */
+  restoredDraft?: { id: number; text: string; bindings: unknown[] } | null;
+  onQueueSend?: (item: QueuedMessage) => void | Promise<void>;
+  onQueueWithdraw?: (item: QueuedMessage) => void | Promise<void>;
+  onQueueRemove?: (item: QueuedMessage) => void | Promise<void>;
+  onQueueReorder?: (ids: string[]) => void | Promise<void>;
 }) {
   const { t } = useLingui();
   const [composition, setComposition] = useState(() => ({
@@ -266,6 +285,28 @@ export const Composer = memo(function Composer({
   } = useComposerLayout(draft, selectedSkill !== null);
   const pendingCaret = useRef<ComposerMentionRange | null>(null);
   const completedSelection = useRef<number | null>(null);
+  // A waiting message taken back with the pencil lands in the composer as an editable draft.
+  const appliedRestoredDraft = useRef<string | null>(null);
+  useEffect(() => {
+    if (!restoredDraft) return;
+    const key = `${draftKey}:${restoredDraft.id}`;
+    if (appliedRestoredDraft.current === key) return;
+    appliedRestoredDraft.current = key;
+    const bindings = validateComposerMentionBindings(restoredDraft.text, restoredDraft.bindings);
+    history.current?.reset();
+    markEdited();
+    commitComposition({ text: restoredDraft.text, bindings }, true);
+    setSelectedSkill(null);
+    setMentionQuery(null);
+    setMentionHighlightKey(null);
+    setSlashQuery(null);
+    const end = restoredDraft.text.length;
+    pendingCaret.current = { start: end, end };
+    window.requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+      textareaRef.current?.setSelectionRange(end, end);
+    });
+  }, [draftKey, restoredDraft, textareaRef]);
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
       // A hidden textarea cannot receive the key, so dictate's only exit while
@@ -609,9 +650,10 @@ export const Composer = memo(function Composer({
     setSelectedSkill(null);
     try {
       const accepted =
-        (await (imageHandling
-          ? onSend(text, mentions, clientNonce, imageHandling)
-          : onSend(text, mentions, clientNonce))) !== false;
+        (await onSend(text, mentions, clientNonce, imageHandling, {
+          text: submitted.text,
+          bindings: submitted.bindings,
+        })) !== false;
       settleComposerDraftSubmission(draftKey, submission, accepted);
       if (accepted) return;
     } catch {
@@ -787,6 +829,13 @@ export const Composer = memo(function Composer({
         onStopUnresolved={"botId" in artifactTarget && !running ? onStop : undefined}
         textareaRef={textareaRef}
       />
+      <PendingQueue
+        items={queuedMessages ?? NO_QUEUED_MESSAGES}
+        onSend={(item) => void onQueueSend?.(item)}
+        onWithdraw={(item) => void onQueueWithdraw?.(item)}
+        onRemove={(item) => void onQueueRemove?.(item)}
+        onReorder={(ids) => void onQueueReorder?.(ids)}
+      />
       {replyTarget ? (
         <ComposerReplyPreview
           author={replyName}
@@ -825,7 +874,7 @@ export const Composer = memo(function Composer({
                   <img
                     src={attachment.previewUrl}
                     alt={attachment.file.name}
-                    className="h-8 w-8 rounded object-cover"
+                    className="h-8 w-8 rounded bg-white object-cover"
                   />
                 </button>
               ) : (

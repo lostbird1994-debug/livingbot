@@ -669,7 +669,7 @@ export function MessageImage({
             onSize?.(next);
             if (!size) setMeasured(next);
           }}
-          className="absolute inset-0 size-full object-contain"
+          className="absolute inset-0 size-full bg-white object-contain"
         />
       ) : (
         <span className="absolute inset-0 bg-muted" role="img" aria-label={name} />
@@ -708,7 +708,7 @@ export function MessageImage({
                 onClick={openFull}
                 className="overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-ring"
               >
-                <img src={src} alt={name} className="max-h-[65vh] w-full object-contain" />
+                <img src={src} alt={name} className="max-h-[65vh] w-full bg-white object-contain" />
               </button>
             ) : (
               <div className="p-4 text-muted-foreground">{name}</div>
@@ -725,7 +725,7 @@ export function MessageImage({
           className="block aspect-square w-full cursor-zoom-in overflow-hidden rounded-[10px] bg-muted focus-visible:outline-2 focus-visible:outline-ring"
         >
           {src ? (
-            <img src={src} alt={name} className="size-full object-cover" />
+            <img src={src} alt={name} className="size-full bg-white object-cover" />
           ) : (
             <span className="block size-full" />
           )}
@@ -736,7 +736,7 @@ export function MessageImage({
           onClick={openFull}
           className="max-w-[240px] overflow-hidden rounded-[20px]"
         >
-          <img src={src} alt={name} className="max-h-48 w-full object-cover" />
+          <img src={src} alt={name} className="max-h-48 w-full bg-white object-cover" />
         </button>
       ) : (
         <span className="block rounded-[20px] bg-muted px-4 py-3 text-[14px] text-muted-foreground">

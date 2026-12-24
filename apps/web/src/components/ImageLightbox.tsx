@@ -41,7 +41,7 @@ export function ImageLightbox({
         <img
           src={src}
           alt={name}
-          className="max-h-[85vh] max-w-[90vw] rounded-xl object-contain"
+          className="max-h-[85vh] max-w-[90vw] rounded-xl bg-white object-contain"
         />
       </DialogContent>
     </Dialog>

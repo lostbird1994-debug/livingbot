@@ -272,6 +272,39 @@ describe("thread event reduction", () => {
     expect(mergeThreadSnapshot(live, stale, true)).toBe(live);
   });
 
+  it("keeps the live waiting queue when a stale refresh returns first and adopts one when none was loaded", () => {
+    const waiting = {
+      id: "q-1", conversationId: "thread-1", botId: "bot-1", botIds: ["bot-1"],
+      text: "waiting", position: 0, createdAt: 1, updatedAt: 1,
+    };
+    const newerQueue = { items: [waiting], paused: true };
+    const live: ThreadSnapshot = {
+      ...snapshot([message("ask-1", [{ kind: "ask", text: "Which city?", status: "pending" }], 11)]),
+      cursor: 12,
+      queue: newerQueue,
+    };
+    const stale: ThreadSnapshot = {
+      ...snapshot([message("m-1", [{ kind: "text", text: "older" }], 1)]),
+      cursor: 8,
+      queue: { items: [], paused: false },
+    };
+
+    expect(mergeThreadSnapshot(live, stale)).toBe(live);
+    expect(reconcileRefreshedThread(live, stale, null).snapshot.queue).toEqual(newerQueue);
+
+    const withoutQueue: ThreadSnapshot = { ...live, queue: undefined };
+    expect(mergeThreadSnapshot(withoutQueue, stale).queue).toEqual(stale.queue);
+    expect(reconcileRefreshedThread(withoutQueue, stale, null).snapshot.queue).toEqual(stale.queue);
+
+    const refreshed: ThreadSnapshot = {
+      ...stale,
+      cursor: 13,
+      queue: { items: [{ ...waiting, id: "q-2", text: "newer" }], paused: false },
+    };
+    expect(mergeThreadSnapshot(live, refreshed).queue).toEqual(refreshed.queue);
+    expect(reconcileRefreshedThread(live, refreshed, null).snapshot.queue).toEqual(refreshed.queue);
+  });
+
   it("accumulates progress deltas and keeps only the active progress message", () => {
     const stale = message("progress:older", [{ kind: "progress", text: "old run" }]);
     const initial = snapshot([stale]);

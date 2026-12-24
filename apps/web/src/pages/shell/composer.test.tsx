@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
-import type { AgentSkillCatalogEntry, ThreadMessage } from "@livingbot/contracts";
+import type { AgentSkillCatalogEntry, QueuedMessage, ThreadMessage } from "@livingbot/contracts";
 import type { ComposerMention } from "@livingbot/core";
 import { MODEL_REQUIRED_SEND_ERROR, resolveComposerSendPlan } from "@livingbot/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -551,6 +551,8 @@ describe("Composer", () => {
         "i need u to message @Bob and do this",
         [bob],
         expect.any(String),
+        undefined,
+        expect.any(Object),
       );
     },
   );
@@ -568,7 +570,7 @@ describe("Composer", () => {
     expect(textarea.selectionStart).toBe(textarea.value.length);
     pressEnter(textarea);
     await act(async () => {});
-    expect(onSend).toHaveBeenCalledWith("ask @Bob and then @Bob", [bob], expect.any(String));
+    expect(onSend).toHaveBeenCalledWith("ask @Bob and then @Bob", [bob], expect.any(String), undefined, expect.any(Object));
   });
 
   it("removes stale routing when a selected token is renamed or deleted", async () => {
@@ -580,7 +582,7 @@ describe("Composer", () => {
     expect(container?.querySelectorAll('[data-testid="mention-chip"]')).toHaveLength(0);
     pressEnter(textarea);
     await act(async () => {});
-    expect(onSend).toHaveBeenCalledWith("ask @Bobby later", [], expect.any(String));
+    expect(onSend).toHaveBeenCalledWith("ask @Bobby later", [], expect.any(String), undefined, expect.any(Object));
   });
 
   it("draws each completed mention inline in the field instead of beside it", () => {
@@ -670,7 +672,7 @@ describe("Composer", () => {
     expect(textarea.value).toBe("ask @Bobby ");
     pressEnter(textarea);
     await act(async () => {});
-    expect(onSend).toHaveBeenCalledWith("ask @Bobby", [bobby], expect.any(String));
+    expect(onSend).toHaveBeenCalledWith("ask @Bobby", [bobby], expect.any(String), undefined, expect.any(Object));
   });
 
   it.each(["bot", "group"] as const)(
@@ -695,7 +697,7 @@ describe("Composer", () => {
       expect(container?.querySelectorAll('[data-testid="mention-chip"]')).toHaveLength(1);
       pressEnter(textarea);
       await act(async () => {});
-      expect(onSend).toHaveBeenCalledWith("ask @Bob Smith", [long], expect.any(String));
+      expect(onSend).toHaveBeenCalledWith("ask @Bob Smith", [long], expect.any(String), undefined, expect.any(Object));
     },
   );
 
@@ -726,7 +728,7 @@ describe("Composer", () => {
     expect(textarea.value).toBe(" ask @Bob Jones ");
     pressEnter(textarea);
     await act(async () => {});
-    expect(onSend).toHaveBeenCalledWith("ask @Bob Jones", [jones], expect.any(String));
+    expect(onSend).toHaveBeenCalledWith("ask @Bob Jones", [jones], expect.any(String), undefined, expect.any(Object));
   });
 
   it("keeps Escape dismissal through a delayed native selection event", async () => {
@@ -742,7 +744,7 @@ describe("Composer", () => {
     expect(container?.querySelector('[data-testid="mention-picker"]')).toBeNull();
     pressEnter(textarea);
     await act(async () => {});
-    expect(onSend).toHaveBeenCalledWith("@Bo", [], expect.any(String));
+    expect(onSend).toHaveBeenCalledWith("@Bo", [], expect.any(String), undefined, expect.any(Object));
   });
 
   it("retires the replaced group identity when a bot has the same name", async () => {
@@ -759,7 +761,7 @@ describe("Composer", () => {
     expect(textarea.value).toBe("ask @Bob ");
     pressEnter(textarea);
     await act(async () => {});
-    expect(onSend).toHaveBeenCalledWith("ask @Bob", [bob], expect.any(String));
+    expect(onSend).toHaveBeenCalledWith("ask @Bob", [bob], expect.any(String), undefined, expect.any(Object));
   });
 
   it.each(["bot", "group"])(
@@ -780,6 +782,8 @@ describe("Composer", () => {
         deleted === "group" ? "ask @Bob then please" : "ask then @Bob please",
         [expect.objectContaining(deleted === "group" ? bob : group)],
         expect.any(String),
+        undefined,
+        expect.any(Object),
       );
       const [text, mentions] = onSend.mock.calls[0]!;
       expect(
@@ -807,6 +811,8 @@ describe("Composer", () => {
         removed === "group" ? "ask @Bob then" : "ask  then @Bob",
         [expect.objectContaining(removed === "group" ? bob : group)],
         expect.any(String),
+        undefined,
+        expect.any(Object),
       );
     },
   );
@@ -830,6 +836,8 @@ describe("Composer", () => {
       "@Bob",
       [expect.objectContaining(group)],
       expect.any(String),
+      undefined,
+      expect.any(Object),
     );
     const [text, mentions] = onSend.mock.calls[0]!;
     expect(resolveComposerSendPlan({ text, mentions, hasAttachments: false }).shouldOpenGroup).toBe(
@@ -859,7 +867,7 @@ describe("Composer", () => {
     type(textarea, "ask @Bob then please");
     pressEnter(textarea);
     await act(async () => {});
-    expect(onSend).toHaveBeenCalledWith("ask @Bob then please", [bob], expect.any(String));
+    expect(onSend).toHaveBeenCalledWith("ask @Bob then please", [bob], expect.any(String), undefined, expect.any(Object));
   });
 
   it("restores text and occurrence identity together after a refused send", async () => {
@@ -889,7 +897,7 @@ describe("Composer", () => {
     expect(container?.querySelectorAll('[data-testid="mention-chip"]')).toHaveLength(0);
     pressEnter(textarea);
     await act(async () => {});
-    expect(onSend).toHaveBeenCalledWith("@Bob", [], expect.any(String));
+    expect(onSend).toHaveBeenCalledWith("@Bob", [], expect.any(String), undefined, expect.any(Object));
   });
 
   it("sends only the bound group occurrence through cleanup after a skill prefix and whitespace trim", async () => {
@@ -989,7 +997,7 @@ describe("Composer", () => {
     type(textarea, "hello");
     pressEnter(textarea);
     await act(async () => {});
-    expect(onSend).toHaveBeenCalledWith("hello", [], expect.any(String));
+    expect(onSend).toHaveBeenCalledWith("hello", [], expect.any(String), undefined, expect.any(Object));
     expect(textarea.value).toBe("");
   });
 
@@ -1029,7 +1037,7 @@ describe("Composer", () => {
     pressEnter(textarea);
     type(textarea, "@Bob hello");
     pressEnter(textarea);
-    expect(onSend).toHaveBeenCalledWith("@Bob hello", [bob], expect.any(String));
+    expect(onSend).toHaveBeenCalledWith("@Bob hello", [bob], expect.any(String), undefined, expect.any(Object));
     expect(textarea.value).toBe("");
     expect(mentionChips()).toEqual([]);
     await act(async () => finishSend(false));
@@ -1053,7 +1061,7 @@ describe("Composer", () => {
     );
     type(textarea, "the notes");
     pressEnter(textarea);
-    expect(onSend).toHaveBeenCalledWith("/summarize\nthe notes", [], expect.any(String));
+    expect(onSend).toHaveBeenCalledWith("/summarize\nthe notes", [], expect.any(String), undefined, expect.any(Object));
     expect(skillChip()).toBeUndefined();
     await act(async () => finishSend(false));
     expect(textarea.value).toBe("the notes");
@@ -1808,4 +1816,85 @@ it("offers a guarded stop action for an unresolved native task without resending
   expect(container!.textContent).not.toContain("停止旧任务");
   rerenderComposer({ running: false, artifactTarget: { groupId: "group" } });
   expect(container!.textContent).not.toContain("停止旧任务");
+});
+
+
+function queuedMessage(overrides: Partial<QueuedMessage> = {}): QueuedMessage {
+  return {
+    id: "q1",
+    conversationId: "conv-1",
+    botId: "bot-1",
+    botIds: ["bot-1"],
+    text: "hello",
+    position: 0,
+    createdAt: 1,
+    ...overrides,
+  };
+}
+
+it("shows waiting messages above the input and sends their actions", () => {
+  const onQueueSend = vi.fn();
+  const onQueueWithdraw = vi.fn();
+  const onQueueRemove = vi.fn();
+  const onQueueReorder = vi.fn();
+  const items = [
+    queuedMessage({ id: "q1", text: "follow up", replyToMessageId: "parent-1" }),
+    queuedMessage({
+      id: "q2",
+      text: "",
+      position: 1,
+      attachments: [{ id: "a1", name: "photo.png", mimeType: "image/png", size: 10 }],
+    }),
+  ];
+  renderComposer(async () => true, {
+    running: true,
+    queuedMessages: items,
+    onQueueSend,
+    onQueueWithdraw,
+    onQueueRemove,
+    onQueueReorder,
+  });
+  const bar = container?.querySelector('[data-testid="pending-queue"]');
+  expect(bar?.textContent).toContain("[Reply] follow up");
+  expect(bar?.textContent).toContain("[Image]");
+  act(() => {
+    bar
+      ?.querySelector<HTMLButtonElement>('button[aria-label="Send follow up"]')
+      ?.click();
+  });
+  expect(onQueueSend).toHaveBeenCalledWith(items[0]);
+  act(() => {
+    bar
+      ?.querySelector<HTMLButtonElement>('button[aria-label="Edit follow up"]')
+      ?.click();
+  });
+  expect(onQueueWithdraw).toHaveBeenCalledWith(items[0]);
+  act(() => {
+    bar
+      ?.querySelector<HTMLButtonElement>('button[aria-label="Delete follow up"]')
+      ?.click();
+  });
+  expect(onQueueRemove).toHaveBeenCalledWith(items[0]);
+});
+
+it("fills the composer from a waiting message taken back by the pencil", async () => {
+  const onSend = vi.fn().mockResolvedValue(true);
+  const textarea = renderComposer(onSend);
+  const bindings = [{ start: 0, end: 4, mention: bob }];
+  rerenderComposer({
+    restoredDraft: { id: 1, text: "@Bob check", bindings },
+  });
+  expect(textarea.value).toBe("@Bob check");
+  pressEnter(textarea);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(onSend).toHaveBeenCalledWith(
+    "@Bob check",
+    [bob],
+    expect.any(String),
+    undefined,
+    { text: "@Bob check", bindings },
+  );
+  expect(textarea.value).toBe("");
 });

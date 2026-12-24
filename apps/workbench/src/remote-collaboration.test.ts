@@ -9,16 +9,13 @@ import type { HistoryPage, Submission } from "../../../packages/kernel-runtime/s
 import { WorkbenchService } from "../../../packages/workbench/src/service.ts";
 import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
-import type { Bot, Conversation, SharedGroup, SharedGroupInvite } from "../../../packages/workbench/src/contracts.ts";
-import { guestAgentId, sharedSessionKey } from "../../../packages/workbench/src/shared-group-keys.ts";
+import type { Bot, Conversation, Message, RemoteOutboxRecord, SharedGroup, SharedGroupInvite, Task } from "../../../packages/workbench/src/contracts.ts";
+import { isLegacyGuestAgentId, sharedSessionKey } from "../../../packages/workbench/src/shared-group-keys.ts";
 import { createWorkbenchApi } from "./http.ts";
 import { RemoteClient, RemoteClientError } from "./remote-client.ts";
 import {
-  GUEST_TOOL_NAME,
-  guestAgentEntry,
   loadDeviceIdentity,
   RemoteGroups,
-  type GuestAgentSpec,
 } from "./remote-groups.ts";
 import { startRemoteServer } from "./remote-server.ts";
 import type { RemoteServerHandle, RemoteStatus } from "./remote-server.ts";
@@ -48,6 +45,15 @@ async function waitFor<T>(check: () => T | undefined | false | Promise<T | undef
   }
 }
 
+/** The fake kernel never finishes its runs; mark them done so history can be cleared. */
+function finishTasksFor(store: WorkbenchStore, conversationId: string): void {
+  for (const task of store.find<Task>("tasks", "conversationId", conversationId)) {
+    if (["queued", "running", "waiting", "stopping"].includes(task.status)) {
+      store.put("tasks", { ...task, status: "completed", updatedAt: Date.now() });
+    }
+  }
+}
+
 async function hostFixture(options: { token?: string; existing?: { root: string; identityReturn?: unknown } } = {}) {
   const base = await mkdtemp(join(tmpdir(), "livingbot-remote-host-"));
   const root = options.existing?.root ?? join(base, "data");
@@ -60,10 +66,8 @@ async function hostFixture(options: { token?: string; existing?: { root: string;
   const token = options.token ?? randomBytes(24).toString("hex");
   const nativeToolToken = randomBytes(24).toString("hex");
   const identity = loadDeviceIdentity(root);
-  const registered: GuestAgentSpec[] = [];
   const remoteGroups = new RemoteGroups({
     store, service, root, identity,
-    ensureGuestAgents: async (specs) => { registered.push(...specs); },
   });
   const remoteClient = new RemoteClient({ store, root, identity });
   const status: RemoteStatus = {
@@ -104,7 +108,7 @@ async function hostFixture(options: { token?: string; existing?: { root: string;
     return server;
   };
   return {
-    base, root, store, bot, kernel, service, identity, remoteGroups, registered, api, origin, token,
+    base, root, store, bot, kernel, service, identity, remoteGroups, api, origin, token,
     nativeToolToken, headers, call, status, startRemote,
     server: () => server,
     async close() {
@@ -140,7 +144,6 @@ test("host creates a shared group, invites a member, and only @ mentions dispatc
     assert.equal(created.status, 201, JSON.stringify(created.value));
     const group = created.value.group as SharedGroup;
     assert.ok(group.conversationId);
-    assert.equal(host.registered.length, 1);
     const conversation = host.store.get<Conversation>("conversations", group.conversationId)!;
     assert.equal(conversation.sharedGroupId, group.id);
 
@@ -202,16 +205,17 @@ test("host creates a shared group, invites a member, and only @ mentions dispatc
     await waitFor(() => host.store.get("messages", "group-input:client-plain-0001"));
     assert.equal(host.kernel.sent.length, sentCount);
 
-    // An @ mention dispatches the guest Bot with the shared session key.
+    // An @ mention wakes the real Bot: same agent, same workspace, shared session key.
     await member.client.send(record.id, { text: "@小助手 请总结一下项目进度", clientMsgId: "client-mention-0001" });
     await waitFor(() => host.kernel.sent.length > sentCount);
     const dispatched = host.kernel.sent[host.kernel.sent.length - 1]!;
     const groupNow = host.store.get<SharedGroup>("sharedGroups", group.id)!;
     assert.equal(
       dispatched.sessionKey,
-      sharedSessionKey(group.id, host.bot.id, groupNow.contextEpoch ?? 0),
+      sharedSessionKey(host.bot.agentId, group.id, host.bot.id, groupNow.contextEpoch ?? 0),
     );
-    assert.equal(dispatched.sessionOwner?.agentId, guestAgentId(group.id, host.bot.id));
+    assert.equal(dispatched.sessionOwner?.agentId, host.bot.agentId);
+    assert.equal(isLegacyGuestAgentId(dispatched.sessionOwner?.agentId ?? ""), false);
     // The Bot sees only the sender and this turn's text, with the persistent session key.
     assert.equal(dispatched.message, "发送者：小明\n@小助手 请总结一下项目进度");
     assert.equal(groupNow.sessionMode, "persistent");
@@ -281,7 +285,7 @@ function memberHeaders(member: Awaited<ReturnType<typeof memberFixture>>, record
 
 function sha256(value: string) { return createHash("sha256").update(value).digest("hex"); }
 
-test("guest agents stay sandboxed to the read-only folders and outbox, and files come back as group cards", async () => {
+test("shared group Bots keep their identity, get the group folders as their only writable roots, and files come back as group cards", async () => {
   const host = await hostFixture();
   const member = await memberFixture();
   try {
@@ -309,19 +313,46 @@ test("guest agents stay sandboxed to the read-only folders and outbox, and files
     const record = await member.client.join({ address: invite.value.address, code: invite.value.code, displayName: "小明" });
     await member.client.syncGroup(record.id);
 
-    // The guest agent config is locked down: no skills, no cross-chat memory, one tool.
-    const entry = guestAgentEntry({
-      agentId: guestAgentId(group.id, host.bot.id),
-      workspace: join(host.root, "shared-groups", group.id, "agents", host.bot.id),
-      groupId: group.id,
-      botId: host.bot.id,
-    });
-    assert.deepEqual(entry.skills, []);
-    assert.deepEqual(entry.tools, { profile: "full", allow: [GUEST_TOOL_NAME] });
-    assert.deepEqual(entry.memory, { search: { rememberAcrossConversations: false } });
+    // The Bot keeps its own agent id and workspace; no per-group guest agent is created.
+    const agentId = host.bot.agentId;
+    const sessionKey = sharedSessionKey(agentId, group.id, host.bot.id, 0);
+    assert.equal(isLegacyGuestAgentId(agentId), false);
+    const legacyDir = join(host.root, "shared-groups", group.id, "agents");
+    await mkdir(legacyDir, { recursive: true });
+    await host.remoteGroups.prepareAllGroups();
+    await assert.rejects(() => stat(legacyDir));
 
-    const agentId = guestAgentId(group.id, host.bot.id);
-    const sessionKey = sharedSessionKey(group.id, host.bot.id, 0);
+    // Policy endpoint: own workspace + read folders + outbox + per-Bot scratch.
+    const policyResponse = await fetch(`${host.origin}/api/kernel/shared-group-policy`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${host.nativeToolToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ agentId, sessionKey, runId: "run-1" }),
+    });
+    assert.equal(policyResponse.status, 200);
+    const policy = await policyResponse.json() as {
+      groupId: string; groupTitle: string; botId: string; botName: string;
+      workspace: string; readFolders: string[]; outbox: string; scratch: string;
+    };
+    assert.equal(policy.groupId, group.id);
+    assert.equal(policy.groupTitle, "资料群");
+    assert.equal(policy.botId, host.bot.id);
+    assert.equal(policy.workspace, await realpath(join(host.root, "workspaces", agentId)));
+    assert.deepEqual(policy.readFolders, [await realpath(docs)]);
+    assert.equal(policy.outbox, await realpath(join(host.root, "shared-groups", group.id, "outbox")));
+    assert.equal(policy.scratch, await realpath(join(host.root, "shared-groups", group.id, "scratch", host.bot.id)));
+    assert.equal((await stat(policy.scratch)).isDirectory(), true);
+    // A legacy guest agent id cannot pull a policy.
+    const stalePolicy = await fetch(`${host.origin}/api/kernel/shared-group-policy`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${host.nativeToolToken}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        agentId: "sg0123456789abcdef",
+        sessionKey: sharedSessionKey("sg0123456789abcdef", group.id, host.bot.id, 0),
+        runId: "run-1",
+      }),
+    });
+    assert.equal(stalePolicy.status, 403);
+
     const tool = async (operation: string, path?: string, content?: string) => {
       const response = await fetch(`${host.origin}/api/kernel/shared-group-files`, {
         method: "POST",
@@ -369,8 +400,14 @@ test("guest agents stay sandboxed to the read-only folders and outbox, and files
     assert.equal(hostDownload.status, 200);
     assert.equal(await hostDownload.text(), "这是 Bot 生成的结论");
 
-    // Guidance: guest session gets only shared-group rules, never personal preferences.
-    host.store.put("settings", { id: "preferences", rules: "OWNER-PRIVATE-RULE" });
+    // Guidance: the Bot stays exactly who it is — its own persona lives in its
+    // workspace, and owner shared rules still apply — plus a shared-group scene note.
+    host.store.put("settings", { id: "preferences", "livingbot.sharedRules": "OWNER-PRIVATE-RULE" });
+    host.store.put("bots", {
+      ...host.store.get<Bot>("bots", host.bot.id)!,
+      description: "私人生活助理：找餐厅、比价",
+      identity: "你是小助手，说话活泼，先给结论。",
+    });
     const guidance = await fetch(`${host.origin}/api/kernel/product-guidance`, {
       method: "POST",
       headers: { authorization: `Bearer ${host.nativeToolToken}`, "content-type": "application/json" },
@@ -378,10 +415,15 @@ test("guest agents stay sandboxed to the read-only folders and outbox, and files
     });
     const guidanceBody = await guidance.json() as { context: string; placement?: string };
     assert.equal(guidance.status, 200);
+    assert.match(guidanceBody.context, /OWNER-PRIVATE-RULE/);
+    assert.match(guidanceBody.context, /【共享群场景】/);
+    assert.match(guidanceBody.context, /资料群/);
     assert.match(guidanceBody.context, /livingbot_group_files/);
     assert.match(guidanceBody.context, /不是你的长期记忆/);
-    assert.equal(guidanceBody.context.includes("OWNER-PRIVATE-RULE"), false);
-    assert.equal(guidanceBody.placement, "append");
+    assert.equal(guidanceBody.placement, undefined);
+    // A private conversation cannot pass as a shared-group session.
+    assert.equal(host.remoteGroups.sharedSceneGuidance("agent:shared-helper:explicit:livingbot-x"), undefined);
+    assert.match(host.remoteGroups.sharedSceneGuidance(sessionKey) ?? "", /【共享群场景】/);
 
     // Denied tool attempts are written to the audit log.
     const denied = await fetch(`${host.origin}/api/kernel/shared-group-denied`, {
@@ -613,8 +655,12 @@ test("sharing an existing local group keeps its conversation and clearing contex
       member.client.send(record.id, { text: "@小助手 第二问", clientMsgId: "epoch-msg-0002" });
       await waitFor(() => host.kernel.sent.length === 2);
       assert.equal(host.kernel.sent[0]!.sessionKey, host.kernel.sent[1]!.sessionKey);
-      const cleared = await host.call(`/api/shared-groups/${group.id}/clear-context`, { method: "POST" });
+      // Clearing chat history deletes the group's visible messages and rotates the Bot session.
+      finishTasksFor(host.store, group.conversationId);
+      const cleared = await host.call(`/api/shared-groups/${group.id}/messages/clear`, { method: "POST" });
       assert.equal(cleared.status, 200);
+      assert.ok(cleared.value.removed >= 1);
+      assert.equal(host.store.visibleMessages(group.conversationId).length, 0);
       const clearedEpoch = host.store.get<SharedGroup>("sharedGroups", group.id)!.contextEpoch ?? 0;
       assert.equal(clearedEpoch, epochAfterMessage + 1);
       member.client.send(record.id, { text: "@小助手 清空后", clientMsgId: "epoch-msg-0003" });
@@ -622,7 +668,7 @@ test("sharing an existing local group keeps its conversation and clearing contex
       assert.notEqual(host.kernel.sent[2]!.sessionKey, host.kernel.sent[0]!.sessionKey);
       assert.ok(host.store.get<SharedGroup>("sharedGroups", group.id)!.contextClearedAt);
       const audit = await host.call(`/api/shared-groups/${group.id}/audit`);
-      assert.ok(audit.value.audit.some((item: { action: string }) => item.action === "context.cleared"));
+      assert.ok(audit.value.audit.some((item: { action: string }) => item.action === "messages.cleared"));
     } finally {
       member.client.stop();
       member.store.close();
@@ -646,6 +692,59 @@ test("sharing an existing local group keeps its conversation and clearing contex
       await reopened.close();
     }
   } finally {
+    await host.close();
+  }
+});
+
+test("editing a shared group's Bot roster through group settings updates the shared group and live members", async () => {
+  const host = await hostFixture();
+  const member = await memberFixture();
+  let live: RemoteClient | undefined;
+  try {
+    await host.startRemote();
+    const group = await createSharedGroupFixture(host, "群组设置群");
+    const secondBot = host.store.createBot({ name: "二号助手", agentId: "second-helper" });
+    const joined = await joinGroup(host, group.id, member, "甲");
+    live = new RemoteClient({
+      store: member.store,
+      root: member.root,
+      identity: member.identity,
+      pollMs: 60_000,
+    });
+    live.start();
+    await waitFor(() => live!.get(joined.record.id).online === true);
+
+    const patched = await host.call(`/api/conversations/${group.conversationId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title: "群组改名", botIds: [host.bot.id, secondBot.id] }),
+    });
+    assert.equal(patched.status, 200, JSON.stringify(patched.value));
+    const stored = host.store.get<SharedGroup>("sharedGroups", group.id)!;
+    assert.equal(stored.title, "群组改名");
+    assert.deepEqual(stored.botIds, [host.bot.id, secondBot.id]);
+    const notices = host.store
+      .visibleMessages(group.conversationId)
+      .filter((message) => message.role === "system")
+      .map((message) => messageText(message));
+    assert.deepEqual(notices, [
+      "甲 通过邀请加入群聊",
+      "群名已改为『群组改名』",
+      "群主添加了 Bot 二号助手",
+    ]);
+
+    // The open stream pushes the new roster without waiting for a poll.
+    await waitFor(() => {
+      const synced = live?.get(joined.record.id);
+      return synced?.groupTitle === "群组改名" && synced.bots?.some((bot) => bot.name === "二号助手");
+    }, 1500);
+    assert.deepEqual(
+      live!.get(joined.record.id)!.bots.map((bot) => bot.name),
+      ["小助手", "二号助手"],
+    );
+  } finally {
+    live?.stop();
+    member.client.stop();
+    member.store.close();
     await host.close();
   }
 });
@@ -819,7 +918,6 @@ test("owner and member chat only wake mentioned Bots; multiple mentions, rename 
       body: JSON.stringify({ title: "聊天群", botIds: [host.bot.id, secondBot.id] }),
     });
     const group = created.value.group as SharedGroup;
-    assert.equal(host.registered.length, 2);
     const { record: recordA } = await joinGroup(host, group.id, first, "原名");
     const { record: recordB } = await joinGroup(host, group.id, second, "同事二");
     const postOwner = (submissionId: string, message: string) =>
@@ -858,17 +956,17 @@ test("owner and member chat only wake mentioned Bots; multiple mentions, rename 
     const groupNow = host.store.get<SharedGroup>("sharedGroups", group.id)!;
     assert.equal(
       host.kernel.sent[host.kernel.sent.length - 1]!.sessionOwner?.agentId,
-      guestAgentId(group.id, secondBot.id),
+      secondBot.agentId,
     );
 
-    // Mentioning two Bots in one message dispatches both, each in its own guest session.
+    // Mentioning two Bots in one message dispatches both, each in its own shared session.
     const beforeBoth = host.kernel.sent.length;
     first.client.send(recordA.id, { text: "@小助手 @二号 一起回答", clientMsgId: "mention-both-0001" });
     await waitFor(() => host.kernel.sent.length === beforeBoth + 2);
     const both = host.kernel.sent.slice(beforeBoth);
     assert.deepEqual(
       both.map((entry) => entry.sessionOwner?.agentId).sort(),
-      [guestAgentId(group.id, host.bot.id), guestAgentId(group.id, secondBot.id)].sort(),
+      [host.bot.agentId, secondBot.agentId].sort(),
     );
     assert.equal(new Set(both.map((entry) => entry.sessionKey)).size, 2);
     // Both turns reuse one stable session per Bot (no per-turn epoch bump).
@@ -990,7 +1088,7 @@ test("shared group Bots keep one persistent session, get short turns, and cleari
     assert.equal(host.kernel.sent[0]!.message, "发送者：甲\n@小助手 第一问");
     assert.equal(host.kernel.sent[0]!.message.includes("旧消息一"), false);
     assert.equal(host.kernel.sent[0]!.message.includes("OWNER-PRIVATE-RULE"), false);
-    assert.equal(host.kernel.sent[0]!.sessionKey, sharedSessionKey(group.id, host.bot.id, 0));
+    assert.equal(host.kernel.sent[0]!.sessionKey, sharedSessionKey(host.bot.agentId, group.id, host.bot.id, 0));
 
     // The next mention reuses the same session instead of starting over.
     member.client.send(record.id, { text: "@小助手 第二问", clientMsgId: "context-second-0001" });
@@ -999,13 +1097,17 @@ test("shared group Bots keep one persistent session, get short turns, and cleari
     assert.equal(host.kernel.sent[1]!.message, "发送者：甲\n@小助手 第二问");
     assert.equal(host.store.get<SharedGroup>("sharedGroups", group.id)!.contextEpoch ?? 0, 0);
 
-    // Clearing context rotates the epoch once; later turns stay in the new session.
-    const cleared = await host.call(`/api/shared-groups/${group.id}/clear-context`, { method: "POST" });
+    // Clearing chat history deletes the group's messages and rotates the epoch once;
+    // later turns stay in the new session.
+    finishTasksFor(host.store, group.conversationId);
+    const cleared = await host.call(`/api/shared-groups/${group.id}/messages/clear`, { method: "POST" });
     assert.equal(cleared.status, 200);
+    assert.ok(cleared.value.removed >= 1);
+    assert.equal(host.store.visibleMessages(group.conversationId).length, 0);
     assert.equal(host.store.get<SharedGroup>("sharedGroups", group.id)!.contextEpoch, 1);
     member.client.send(record.id, { text: "@小助手 清空后问题", clientMsgId: "context-after-0001" });
     await waitFor(() => host.kernel.sent.length === 3);
-    assert.equal(host.kernel.sent[2]!.sessionKey, sharedSessionKey(group.id, host.bot.id, 1));
+    assert.equal(host.kernel.sent[2]!.sessionKey, sharedSessionKey(host.bot.agentId, group.id, host.bot.id, 1));
     assert.equal(host.kernel.sent[2]!.message, "发送者：甲\n@小助手 清空后问题");
     assert.equal(host.kernel.sent[2]!.message.includes("OWNER-PRIVATE-RULE"), false);
 
@@ -1204,11 +1306,11 @@ test("removing a Bot or disbanding a group clears its Bot sessions", async () =>
     });
     assert.equal(patched.status, 200);
     await waitFor(() => reset.length === 1);
-    assert.deepEqual(reset[0], [sharedSessionKey(group.id, secondBot.id, 0)]);
+    assert.deepEqual(reset[0], [sharedSessionKey(secondBot.agentId, group.id, secondBot.id, 0)]);
     const disband = await host.call(`/api/shared-groups/${group.id}`, { method: "DELETE" });
     assert.equal(disband.status, 200);
     await waitFor(() => reset.length === 2);
-    assert.deepEqual(reset[1], [sharedSessionKey(group.id, host.bot.id, 0)]);
+    assert.deepEqual(reset[1], [sharedSessionKey(host.bot.agentId, group.id, host.bot.id, 0)]);
     await member.client.syncGroup(record.id).catch(() => undefined);
     assert.equal(member.client.get(record.id).state, "disbanded");
   } finally {
@@ -1362,5 +1464,931 @@ test("live event stream delivers a host message to an open member without waitin
     await host.close();
     member.client.stop();
     member.store.close();
+  }
+});
+
+async function createSharedGroupFixture(
+  host: Awaited<ReturnType<typeof hostFixture>>,
+  title: string,
+  botIds: string[] = [host.bot.id],
+): Promise<SharedGroup> {
+  const created = await host.call("/api/shared-groups", {
+    method: "POST",
+    body: JSON.stringify({ title, botIds }),
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.value));
+  return created.value.group as SharedGroup;
+}
+
+function messageText(message: { blocks: { kind: string; text?: string }[] }): string {
+  return message.blocks
+    .filter((block) => block.kind === "text")
+    .map((block) => block.text ?? "")
+    .join("");
+}
+
+async function memberApiFixture(member: Awaited<ReturnType<typeof memberFixture>>) {
+  const kernel = new TestKernel();
+  const service = new WorkbenchService(member.store, kernel);
+  const token = randomBytes(24).toString("hex");
+  const api = createWorkbenchApi({
+    service,
+    token,
+    kernelConfigPath: join(member.root, "kernel.json"),
+    remoteClient: member.client,
+  });
+  const origin = await api.listen();
+  const call = async (path: string, init: RequestInit = {}) => {
+    const response = await fetch(`${origin}${path}`, {
+      ...init,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        ...(init.headers as Record<string, string> | undefined),
+      },
+    });
+    const text = await response.text();
+    let value: unknown;
+    try { value = text ? JSON.parse(text) : undefined; } catch { value = text; }
+    return { status: response.status, value: value as any, headers: response.headers };
+  };
+  return {
+    call,
+    async close() {
+      await api.close().catch(() => undefined);
+      service.detach();
+    },
+  };
+}
+
+/** Open a signed SSE stream and collect frames until `done` says we have what we need. */
+async function readSseFrames(
+  identity: { publicKey: string; sign(message: string): string },
+  token: string,
+  origin: string,
+  pathWithQuery: string,
+  done: (frames: { event: string; data: string }[]) => boolean,
+): Promise<{ event: string; data: string }[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  timer.unref?.();
+  const frames: { event: string; data: string }[] = [];
+  try {
+    const timestamp = String(Date.now());
+    const signature = identity.sign(`GET\n${pathWithQuery}\n${timestamp}\n${sha256("")}`);
+    const response = await fetch(`${origin}${pathWithQuery}`, {
+      headers: {
+        authorization: `Bearer ${token}`,
+        "x-device-key": identity.publicKey,
+        "x-timestamp": timestamp,
+        "x-signature": signature,
+        accept: "text/event-stream",
+      },
+      signal: controller.signal,
+    });
+    assert.equal(response.status, 200, `SSE ${pathWithQuery} failed`);
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      while (!done(frames)) {
+        const { value, done: finished } = await reader.read();
+        if (finished) break;
+        buffer += decoder.decode(value, { stream: true });
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary >= 0) {
+          const block = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          boundary = buffer.indexOf("\n\n");
+          let event = "message";
+          const data: string[] = [];
+          for (const line of block.split("\n")) {
+            if (line.startsWith("event:")) event = line.slice(6).trim();
+            else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+          }
+          if (data.length) frames.push({ event, data: data.join("\n") });
+        }
+      }
+    } finally {
+      controller.abort();
+      await reader.cancel().catch(() => undefined);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  return frames;
+}
+
+test("shared groups stamp stable sequence numbers across bot updates and legacy backfill", async () => {
+  const host = await hostFixture();
+  try {
+    const group = await createSharedGroupFixture(host, "序号群");
+    const conversationId = group.conversationId;
+    const first = host.remoteGroups.recordOwnerMessage(conversationId, "seq-owner-0001", "第一条")!;
+    const second = host.remoteGroups.recordOwnerMessage(conversationId, "seq-owner-0002", "第二条")!;
+    const third = host.remoteGroups.recordOwnerMessage(conversationId, "seq-owner-0003", "第三条")!;
+    assert.deepEqual([first.seq, second.seq, third.seq], [1, 2, 3]);
+
+    // A streaming Bot reply written by the kernel (no seq yet) gets numbered on first read.
+    host.store.put("messages", {
+      id: "bot-stream-0001",
+      conversationId,
+      role: "assistant",
+      blocks: [{ id: "b1", kind: "text", text: "半截" }],
+      final: false,
+      createdAt: Date.now() + 60_000,
+      updatedAt: Date.now() + 60_000,
+    });
+    const firstRead = host.remoteGroups.messagesTail(host.remoteGroups.getGroup(group.id), 20);
+    const streamed = firstRead.messages.find((message) => message.hostMessageId === "bot-stream-0001");
+    assert.ok(streamed);
+    assert.equal(streamed.seq, 4);
+    assert.equal(streamed.final, false);
+    assert.equal(host.remoteGroups.getGroup(group.id).messageSeq, 4);
+
+    // Updating the same reply to its final content keeps the number and the watermark.
+    const stampedRecord = host.store.get<Message>("messages", "bot-stream-0001")!;
+    assert.equal(stampedRecord.seq, 4);
+    host.store.put("messages", {
+      ...stampedRecord,
+      blocks: [{ id: "b1", kind: "text", text: "完整的回复" }],
+      final: true,
+      updatedAt: stampedRecord.createdAt + 10,
+    });
+    const secondRead = host.remoteGroups.messagesTail(host.remoteGroups.getGroup(group.id), 20);
+    const updated = secondRead.messages.find((message) => message.hostMessageId === "bot-stream-0001");
+    assert.equal(updated?.seq, 4);
+    assert.equal(updated?.text, "完整的回复");
+    assert.equal(updated?.final, true);
+    assert.equal(host.remoteGroups.getGroup(group.id).messageSeq, 4);
+
+    // Legacy conversations (messages written before stable numbers) are numbered once in order.
+    const legacy = host.store.createConversation("group", [host.bot.id], "旧群");
+    const baseTime = Date.now() - 10_000;
+    for (const [index, text] of ["旧一", "旧二", "旧三"].entries()) {
+      host.store.put("messages", {
+        id: `legacy-msg-${index + 1}`,
+        conversationId: legacy.id,
+        role: "user",
+        blocks: [{ id: `t${index}`, kind: "text", text }],
+        final: true,
+        createdAt: baseTime + index * 100,
+        updatedAt: baseTime + index * 100,
+      });
+    }
+    assert.equal(host.store.messagesMissingSeq(legacy.id).length, 3);
+    const sharedLegacy = await host.call("/api/shared-groups", {
+      method: "POST",
+      body: JSON.stringify({ title: "旧群", botIds: [host.bot.id], conversationId: legacy.id }),
+    });
+    assert.equal(sharedLegacy.status, 201, JSON.stringify(sharedLegacy.value));
+    const legacyGroupId = sharedLegacy.value.group.id as string;
+    const legacyTail = host.remoteGroups.messagesTail(host.remoteGroups.getGroup(legacyGroupId), 50);
+    assert.deepEqual(legacyTail.messages.map((message) => message.seq), [1, 2, 3]);
+    assert.deepEqual(legacyTail.messages.map((message) => message.text), ["旧一", "旧二", "旧三"]);
+    assert.equal(host.remoteGroups.getGroup(legacyGroupId).messageSeq, 3);
+    assert.equal(host.store.messagesMissingSeq(legacy.id).length, 0);
+    // Reading again is idempotent: numbers and watermark stay put.
+    const legacyAgain = host.remoteGroups.visibleForGroup(host.remoteGroups.getGroup(legacyGroupId));
+    assert.deepEqual(legacyAgain.map((entry) => entry.seq), [1, 2, 3]);
+    assert.equal(host.remoteGroups.getGroup(legacyGroupId).messageSeq, 3);
+  } finally {
+    await host.close();
+  }
+});
+
+test("incremental sync replays only newer messages, pages when needed, and keeps the legacy snapshot stream", async () => {
+  const host = await hostFixture();
+  const member = await memberFixture();
+  try {
+    const server = await host.startRemote();
+    const group = await createSharedGroupFixture(host, "增量群");
+    const { record } = await joinGroup(host, group.id, member, "小明");
+    // The join notice is message 1, and the member's cursor sits on it.
+    const startCursor = member.client.get(record.id).cursor ?? 0;
+    assert.equal(startCursor, 1);
+    const posted = [1, 2, 3].map(
+      (index) =>
+        host.remoteGroups.recordOwnerMessage(
+          group.conversationId,
+          `inc-owner-000${index}`,
+          `新消息 ${index}`,
+        )!,
+    );
+    assert.deepEqual(posted.map((entry) => entry.seq), [2, 3, 4]);
+
+    // after + limit walks the gap two at a time.
+    const firstPage = await signedRemote(
+      member.identity,
+      record.memberToken,
+      server.origin,
+      "GET",
+      `/remote/groups/${group.id}/messages?after=${startCursor}&limit=2`,
+    );
+    assert.equal(firstPage.status, 200);
+    const firstBody = (await firstPage.json()) as {
+      messages: { seq: number }[];
+      cursor: number;
+      hasMore: boolean;
+    };
+    assert.deepEqual(firstBody.messages.map((message) => message.seq), [2, 3]);
+    assert.equal(firstBody.hasMore, true);
+    assert.equal(firstBody.cursor, 3);
+    const secondPage = await signedRemote(
+      member.identity,
+      record.memberToken,
+      server.origin,
+      "GET",
+      `/remote/groups/${group.id}/messages?after=${firstBody.cursor}&limit=2`,
+    );
+    assert.equal(secondPage.status, 200);
+    const secondBody = (await secondPage.json()) as {
+      messages: { seq: number }[];
+      cursor: number;
+      hasMore: boolean;
+    };
+    assert.deepEqual(secondBody.messages.map((message) => message.seq), [4]);
+    assert.equal(secondBody.hasMore, false);
+    assert.equal(secondBody.cursor, 4);
+
+    // Reconnecting with since=<cursor> yields hello + sync (only newer messages), not snapshot.
+    const syncFrames = await readSseFrames(
+      member.identity,
+      record.memberToken,
+      server.origin,
+      `/remote/groups/${group.id}/events?since=${startCursor}`,
+      (frames) => frames.some((frame) => frame.event === "hello") && frames.some((frame) => frame.event === "sync"),
+    );
+    assert.equal(syncFrames[0]?.event, "hello");
+    assert.equal(syncFrames.some((frame) => frame.event === "snapshot"), false);
+    const syncFrame = syncFrames.find((frame) => frame.event === "sync")!;
+    const syncPayload = JSON.parse(syncFrame.data) as {
+      messages: { seq: number }[];
+      cursor: number;
+      hasMore: boolean;
+    };
+    assert.deepEqual(syncPayload.messages.map((message) => message.seq), [2, 3, 4]);
+    assert.equal(syncPayload.cursor, 4);
+    assert.equal(syncPayload.hasMore, false);
+
+    // The old stream (no since) and the old tail page keep working unchanged.
+    const legacyFrames = await readSseFrames(
+      member.identity,
+      record.memberToken,
+      server.origin,
+      `/remote/groups/${group.id}/events`,
+      (frames) => frames.some((frame) => frame.event === "hello") && frames.some((frame) => frame.event === "snapshot"),
+    );
+    const snapshotFrame = legacyFrames.find((frame) => frame.event === "snapshot")!;
+    const snapshot = JSON.parse(snapshotFrame.data) as {
+      messages: { seq: number }[];
+      cursor: number;
+      hasOlder: boolean;
+    };
+    assert.deepEqual(snapshot.messages.map((message) => message.seq), [1, 2, 3, 4]);
+    assert.equal(snapshot.cursor, 4);
+    assert.equal(snapshot.hasOlder, false);
+    const legacyTail = await signedRemote(
+      member.identity,
+      record.memberToken,
+      server.origin,
+      "GET",
+      `/remote/groups/${group.id}/messages?tail=200`,
+    );
+    assert.equal(legacyTail.status, 200);
+    const legacyTailBody = (await legacyTail.json()) as {
+      messages: { seq: number }[];
+      cursor: number;
+      hasOlder: boolean;
+    };
+    assert.equal(legacyTailBody.messages.length, 4);
+    assert.equal(legacyTailBody.cursor, 4);
+    assert.equal(legacyTailBody.hasOlder, false);
+
+    // The client catches up from its cursor, then refreshes the newest page on reconnect.
+    await member.client.syncGroup(record.id);
+    assert.deepEqual(
+      member.client.messages(record.id).map((message) => message.seq),
+      [1, 2, 3, 4],
+    );
+    assert.equal(member.client.get(record.id).cursor, 4);
+
+    // A Bot reply streams out and is completed while the member is offline.
+    const replyTime = Date.now() + 120_000;
+    host.store.put("messages", {
+      id: "bot-inc-0001",
+      conversationId: group.conversationId,
+      role: "assistant",
+      blocks: [{ id: "r1", kind: "text", text: "半截回复" }],
+      final: false,
+      createdAt: replyTime,
+      updatedAt: replyTime,
+    });
+    await member.client.syncGroup(record.id);
+    const partial = member.client.messages(record.id).find((message) => message.hostMessageId === "bot-inc-0001");
+    assert.equal(partial?.seq, 5);
+    assert.equal(partial?.text, "半截回复");
+    assert.equal(member.client.get(record.id).cursor, 5);
+
+    // The streamed row keeps its stable number when the final content replaces the partial text.
+    const partialStored = host.store.get<Message>("messages", "bot-inc-0001")!;
+    assert.equal(partialStored.seq, 5);
+    host.store.put("messages", {
+      ...partialStored,
+      blocks: [{ id: "r1", kind: "text", text: "完整的最终回复" }],
+      final: true,
+      updatedAt: partialStored.createdAt + 500,
+    });
+    for (let index = 1; index <= 3; index += 1) {
+      host.remoteGroups.recordOwnerMessage(
+        group.conversationId,
+        `inc-late-000${index}`,
+        `离线期间 ${index}`,
+      );
+    }
+    await member.client.syncGroup(record.id);
+    const caughtUp = member.client.messages(record.id);
+    assert.equal(caughtUp.filter((message) => message.hostMessageId === "bot-inc-0001").length, 1);
+    assert.equal(
+      caughtUp.find((message) => message.hostMessageId === "bot-inc-0001")?.text,
+      "完整的最终回复",
+    );
+    assert.deepEqual(caughtUp.map((message) => message.seq), [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert.equal(member.client.get(record.id).cursor, 8);
+    // Syncing again changes nothing and never duplicates rows.
+    await member.client.syncGroup(record.id);
+    assert.equal(member.client.messages(record.id).length, 8);
+    assert.deepEqual(member.client.messages(record.id).map((message) => message.seq), [1, 2, 3, 4, 5, 6, 7, 8]);
+  } finally {
+    await host.close();
+    member.client.stop();
+    member.store.close();
+  }
+});
+
+test("history pages backwards 50 at a time and range queries agree with the full transcript", async () => {
+  const host = await hostFixture();
+  const member = await memberFixture();
+  const api = await memberApiFixture(member);
+  try {
+    await host.startRemote();
+    const group = await createSharedGroupFixture(host, "历史群");
+    for (let index = 1; index <= 119; index += 1) {
+      host.remoteGroups.recordOwnerMessage(
+        group.conversationId,
+        `hist-msg-${String(index).padStart(4, "0")}`,
+        `消息 ${index}`,
+      );
+    }
+    // A new member joins, adding the 120th visible message (the join notice).
+    const { record } = await joinGroup(host, group.id, member, "小明");
+    assert.equal(member.client.get(record.id).cursor, 120);
+    assert.equal(member.client.get(record.id).hasOlder, true);
+    const initial = member.client.messages(record.id);
+    assert.equal(initial.length, 50);
+    assert.deepEqual(
+      initial.map((message) => message.seq),
+      Array.from({ length: 50 }, (_, index) => 71 + index),
+    );
+
+    // First older page comes straight from the client (before=71, limit=50).
+    const page = await member.client.loadOlder(record.id);
+    assert.equal(page.messages.length, 50);
+    assert.equal(page.hasOlder, true);
+    assert.equal(member.client.messages(record.id).length, 100);
+    // The second page through the local HTTP route reaches the very first message.
+    const older = await api.call(`/api/remote-groups/${record.id}/older`, { method: "POST", body: "{}" });
+    assert.equal(older.status, 200, JSON.stringify(older.value));
+    assert.equal(older.value.hasOlder, false);
+    assert.equal(older.value.messages.length, 120);
+    assert.deepEqual(
+      older.value.messages.map((message: { seq: number }) => message.seq),
+      Array.from({ length: 120 }, (_, index) => index + 1),
+    );
+    assert.equal(older.value.messages[0].text, "消息 1");
+    assert.equal(older.value.messages[118].text, "消息 119");
+    assert.equal(older.value.messages[119].text, "小明 通过邀请加入群聊");
+    // Nothing older left: the next call is a local no-op.
+    const exhausted = await member.client.loadOlder(record.id);
+    assert.deepEqual(exhausted, { messages: [], hasOlder: false });
+
+    // Range helpers agree with filtering the full transcript.
+    const handle = () => host.remoteGroups.getGroup(group.id);
+    const full = host.remoteGroups.visibleForGroup(handle());
+    assert.equal(full.length, 120);
+    const after70 = host.remoteGroups.messagesAfter(handle(), 70, 100);
+    assert.deepEqual(after70.messages.map((message) => message.seq), Array.from({ length: 50 }, (_, index) => 71 + index));
+    assert.equal(after70.hasMore, false);
+    assert.equal(after70.cursor, 120);
+    const after0Limited = host.remoteGroups.messagesAfter(handle(), 0, 40);
+    assert.deepEqual(after0Limited.messages.map((message) => message.seq), full.slice(0, 40).map((entry) => entry.seq));
+    assert.equal(after0Limited.hasMore, true);
+    assert.equal(after0Limited.cursor, 40);
+    const before21 = host.remoteGroups.messagesBefore(handle(), 21, 50);
+    assert.deepEqual(before21.messages.map((message) => message.seq), Array.from({ length: 20 }, (_, index) => index + 1));
+    assert.equal(before21.hasMore, false);
+
+    // Empty group boundary.
+    const emptyGroup = await createSharedGroupFixture(host, "空群");
+    const emptyHandle = () => host.remoteGroups.getGroup(emptyGroup.id);
+    assert.deepEqual(host.store.messagesBySeq(emptyGroup.conversationId, {}), []);
+    assert.deepEqual(host.remoteGroups.visibleForGroup(emptyHandle()), []);
+    assert.deepEqual(host.remoteGroups.messagesTail(emptyHandle(), 50), { messages: [], cursor: 0, hasOlder: false });
+    assert.deepEqual(host.remoteGroups.messagesAfter(emptyHandle(), 0, 50), { messages: [], cursor: 0, hasMore: false });
+    assert.deepEqual(host.remoteGroups.messagesBefore(emptyHandle(), 10, 50), { messages: [], hasMore: false });
+
+    // Deleted rows leave gaps in the sequence; every range query skips them cleanly.
+    const gapGroup = await createSharedGroupFixture(host, "缺号群");
+    for (let index = 1; index <= 5; index += 1) {
+      host.remoteGroups.recordOwnerMessage(gapGroup.conversationId, `gap-msg-000${index}`, `缺号 ${index}`);
+    }
+    host.store.remove("messages", "group-input:gap-msg-0002");
+    host.store.remove("messages", "group-input:gap-msg-0004");
+    assert.deepEqual(
+      host.store.messagesBySeq(gapGroup.conversationId, {}).map((message) => message.seq),
+      [1, 3, 5],
+    );
+    assert.deepEqual(
+      host.store.messagesBySeq(gapGroup.conversationId, { afterSeq: 1 }).map((message) => message.seq),
+      [3, 5],
+    );
+    assert.deepEqual(
+      host.store.messagesBySeq(gapGroup.conversationId, { beforeSeq: 5 }).map((message) => message.seq),
+      [1, 3],
+    );
+    assert.deepEqual(
+      host.store.messagesBySeq(gapGroup.conversationId, { afterSeq: 1, beforeSeq: 5 }).map((message) => message.seq),
+      [3],
+    );
+    assert.deepEqual(
+      host.store.messagesBySeq(gapGroup.conversationId, { limit: 2, newestFirst: true }).map((message) => message.seq),
+      [5, 3],
+    );
+    assert.equal(host.store.messagesMissingSeq(gapGroup.conversationId).length, 0);
+    const gapHandle = () => host.remoteGroups.getGroup(gapGroup.id);
+    assert.deepEqual(host.remoteGroups.messagesAfter(gapHandle(), 1).messages.map((message) => message.seq), [3, 5]);
+    assert.deepEqual(host.remoteGroups.messagesBefore(gapHandle(), 5).messages.map((message) => message.seq), [1, 3]);
+    const gapTail = host.remoteGroups.messagesTail(gapHandle(), 2);
+    assert.deepEqual(gapTail.messages.map((message) => message.seq), [3, 5]);
+    assert.equal(gapTail.hasOlder, true);
+  } finally {
+    await api.close();
+    await host.close();
+    member.client.stop();
+    member.store.close();
+  }
+});
+
+test("permanent delete clears host messages and file cards, resets bot sessions, and leaves member copies intact", async () => {
+  const host = await hostFixture();
+  const member = await memberFixture();
+  const newcomer = await memberFixture();
+  try {
+    await host.startRemote();
+    const group = await createSharedGroupFixture(host, "清空群");
+    const { record } = await joinGroup(host, group.id, member, "小明");
+    for (let index = 1; index <= 5; index += 1) {
+      host.remoteGroups.recordOwnerMessage(group.conversationId, `clear-msg-000${index}`, `清空前 ${index}`);
+    }
+    const outboxFile = join(host.base, "报告.txt");
+    await writeFile(outboxFile, "hello", "utf8");
+    const sharedFile = host.remoteGroups.registerOutputFile({
+      group: host.remoteGroups.getGroup(group.id),
+      botId: host.bot.id,
+      filePath: outboxFile,
+      name: "报告.txt",
+      size: 5,
+      sha256: sha256("hello"),
+      mediaType: "text/plain",
+    });
+    const beforeClear = host.remoteGroups.visibleForGroup(host.remoteGroups.getGroup(group.id));
+    assert.equal(beforeClear.length, 7);
+    assert.equal(host.remoteGroups.getGroup(group.id).messageSeq, 7);
+    await member.client.syncGroup(record.id);
+    assert.equal(member.client.messages(record.id).length, 7);
+
+    // An active Bot task blocks the permanent delete and leaves everything untouched.
+    host.store.put("tasks", {
+      id: "clear-busy-task",
+      botId: host.bot.id,
+      conversationId: group.conversationId,
+      reportConversationId: group.conversationId,
+      title: "回复中",
+      status: "running",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    } satisfies Task);
+    const busy = await host.call(`/api/shared-groups/${group.id}/messages/clear`, {
+      method: "POST",
+      body: "{}",
+    });
+    assert.equal(busy.status, 409);
+    assert.equal(busy.value.code, "tasks-active");
+    assert.equal(busy.value.error, "群里有 Bot 正在回复，等它说完再清空");
+    assert.equal(host.remoteGroups.visibleForGroup(host.remoteGroups.getGroup(group.id)).length, 7);
+
+    finishTasksFor(host.store, group.conversationId);
+    const epochBefore = host.store.get<SharedGroup>("sharedGroups", group.id)!.contextEpoch ?? 0;
+    const cleared = await host.call(`/api/shared-groups/${group.id}/messages/clear`, {
+      method: "POST",
+      body: "{}",
+    });
+    assert.equal(cleared.status, 200, JSON.stringify(cleared.value));
+    assert.equal(cleared.value.removed, 7);
+    assert.equal(host.remoteGroups.visibleForGroup(host.remoteGroups.getGroup(group.id)).length, 0);
+    for (const entry of beforeClear) {
+      assert.equal(host.store.get("messages", entry.message.id), undefined);
+    }
+    // The file card's record is gone while the file on disk stays.
+    assert.equal(host.store.get("sharedGroupFiles", sharedFile.id), undefined);
+    assert.equal((await stat(outboxFile)).size, 5);
+    // Bot sessions rotate and the watermark never moves back.
+    const afterClear = host.store.get<SharedGroup>("sharedGroups", group.id)!;
+    assert.equal(afterClear.contextEpoch, epochBefore + 1);
+    assert.ok(afterClear.contextClearedAt);
+    assert.equal(host.remoteGroups.getGroup(group.id).messageSeq, 7);
+    const audit = await host.call(`/api/shared-groups/${group.id}/audit`);
+    const clearedAudit = audit.value.audit.find((item: { action: string }) => item.action === "messages.cleared");
+    assert.ok(clearedAudit);
+    assert.match(clearedAudit.detail, /永久删除群聊天记录（7 条）/);
+    // The old clear-context endpoint is gone.
+    const oldRoute = await host.call(`/api/shared-groups/${group.id}/clear-context`, { method: "POST", body: "{}" });
+    assert.equal(oldRoute.status, 404);
+
+    // Members keep their copies; syncing after the delete never removes local rows.
+    await member.client.syncGroup(record.id);
+    assert.equal(member.client.messages(record.id).length, 7);
+    assert.deepEqual(
+      member.client.messages(record.id).map((message) => message.seq),
+      [1, 2, 3, 4, 5, 6, 7],
+    );
+
+    // New messages continue after the old watermark.
+    const next = host.remoteGroups.recordOwnerMessage(group.conversationId, "clear-after-0001", "清空后第一条")!;
+    assert.equal(next.seq, 8);
+    await member.client.syncGroup(record.id);
+    const afterNew = member.client.messages(record.id);
+    assert.equal(afterNew.length, 8);
+    assert.equal(afterNew[7]?.seq, 8);
+    assert.equal(afterNew[7]?.text, "清空后第一条");
+    const settled = await signedRemote(
+      member.identity,
+      record.memberToken,
+      host.server()!.origin,
+      "GET",
+      `/remote/groups/${group.id}/messages?after=7`,
+    );
+    assert.equal(settled.status, 200);
+    const settledBody = (await settled.json()) as { messages: { seq: number }[]; cursor: number; hasMore: boolean };
+    assert.deepEqual(settledBody.messages.map((message) => message.seq), [8]);
+    assert.equal(settledBody.hasMore, false);
+
+    // A newcomer only sees what survives the delete.
+    const joinedNewcomer = await joinGroup(host, group.id, newcomer, "小刚");
+    const newcomerMessages = newcomer.client.messages(joinedNewcomer.record.id);
+    assert.deepEqual(newcomerMessages.map((message) => message.seq), [8, 9]);
+    assert.deepEqual(newcomerMessages.map((message) => message.text), ["清空后第一条", "小刚 通过邀请加入群聊"]);
+    assert.equal(host.remoteGroups.messagesBefore(host.remoteGroups.getGroup(group.id), 8, 50).messages.length, 0);
+  } finally {
+    await host.close();
+    member.client.stop();
+    member.store.close();
+    newcomer.client.stop();
+    newcomer.store.close();
+  }
+});
+
+test("failed outbox items can be retried or deleted, and resends stay idempotent", async () => {
+  const host = await hostFixture();
+  const member = await memberFixture();
+  const api = await memberApiFixture(member);
+  try {
+    const server = await host.startRemote();
+    const group = await createSharedGroupFixture(host, "发送群");
+    const { record } = await joinGroup(host, group.id, member, "小明");
+
+    // A message the host refuses (too long) is kept as failed, not retried silently.
+    const tooLong: RemoteOutboxRecord = {
+      id: "outbox-too-long",
+      groupId: record.id,
+      clientMsgId: "client-too-long-0001",
+      text: "长".repeat(20_001),
+      createdAt: Date.now() + 1000,
+      status: "pending",
+    };
+    member.store.put("remoteOutbox", tooLong);
+    await member.client.syncGroup(record.id);
+    assert.equal(member.store.get<RemoteOutboxRecord>("remoteOutbox", "outbox-too-long")?.status, "failed");
+    let failedView = member.client.messages(record.id).find((message) => message.outboxId === "outbox-too-long");
+    assert.ok(failedView);
+    assert.equal(failedView.outboxStatus, "failed");
+    assert.equal(failedView.pending, false);
+    assert.equal(failedView.text?.length, 20_001);
+    // The host never stored it.
+    assert.equal(
+      host.remoteGroups.visibleForGroup(host.remoteGroups.getGroup(group.id)).some(
+        (entry) => entry.message.clientMsgId === "client-too-long-0001",
+      ),
+      false,
+    );
+
+    // Retrying while the host still refuses leaves it failed again (the route still answers 200).
+    const stillBad = await api.call(`/api/remote-groups/${record.id}/outbox/outbox-too-long/retry`, {
+      method: "POST",
+      body: "{}",
+    });
+    assert.equal(stillBad.status, 200, JSON.stringify(stillBad.value));
+    assert.equal(member.store.get<RemoteOutboxRecord>("remoteOutbox", "outbox-too-long")?.status, "failed");
+    failedView = member.client.messages(record.id).find((message) => message.outboxId === "outbox-too-long");
+    assert.equal(failedView?.outboxStatus, "failed");
+
+    // Once the message is fixed, retry sends it and clears the outbox row.
+    member.store.put("remoteOutbox", { ...tooLong, status: "failed", text: "改短之后发出去" });
+    const retried = await api.call(`/api/remote-groups/${record.id}/outbox/outbox-too-long/retry`, {
+      method: "POST",
+      body: "{}",
+    });
+    assert.equal(retried.status, 200, JSON.stringify(retried.value));
+    assert.equal(member.store.get("remoteOutbox", "outbox-too-long"), undefined);
+    const delivered = host.store.get<{ clientMsgId?: string; blocks: { text?: string }[] }>(
+      "messages",
+      "group-input:client-too-long-0001",
+    );
+    assert.ok(delivered);
+    assert.equal(delivered.clientMsgId, "client-too-long-0001");
+    assert.equal(delivered.blocks[0]?.text, "改短之后发出去");
+    const deliveredView = retried.value.messages.find(
+      (message: { clientMsgId?: string }) => message.clientMsgId === "client-too-long-0001",
+    );
+    assert.ok(deliveredView);
+    assert.equal(deliveredView.text, "改短之后发出去");
+    assert.equal(deliveredView.outboxId, undefined);
+    assert.equal(retried.value.messages.some((message: { outboxId?: string }) => message.outboxId === "outbox-too-long"), false);
+
+    // Re-posting the same clientMsgId returns the original message, never a duplicate.
+    const body = { clientMsgId: "client-too-long-0001", text: "改短之后发出去" };
+    const firstPost = await signedRemote(
+      member.identity,
+      record.memberToken,
+      server.origin,
+      "POST",
+      `/remote/groups/${group.id}/messages`,
+      body,
+    );
+    assert.equal(firstPost.status, 201);
+    const firstPostBody = (await firstPost.json()) as { message: { hostMessageId: string; seq: number } };
+    const secondPost = await signedRemote(
+      member.identity,
+      record.memberToken,
+      server.origin,
+      "POST",
+      `/remote/groups/${group.id}/messages`,
+      body,
+    );
+    assert.equal(secondPost.status, 201);
+    const secondPostBody = (await secondPost.json()) as { message: { hostMessageId: string; seq: number } };
+    assert.equal(secondPostBody.message.hostMessageId, firstPostBody.message.hostMessageId);
+    assert.equal(secondPostBody.message.seq, firstPostBody.message.seq);
+    const hostMatches = host.remoteGroups
+      .visibleForGroup(host.remoteGroups.getGroup(group.id))
+      .filter((entry) => entry.message.clientMsgId === "client-too-long-0001");
+    assert.equal(hostMatches.length, 1);
+
+    // A failed row can be dropped from the device through the route.
+    member.store.put("remoteOutbox", {
+      id: "outbox-failed-1",
+      groupId: record.id,
+      clientMsgId: "client-failed-0001",
+      text: "发不出去的这条",
+      createdAt: Date.now() + 2000,
+      status: "failed",
+    } satisfies RemoteOutboxRecord);
+    assert.ok(member.client.messages(record.id).some((message) => message.outboxId === "outbox-failed-1"));
+    const removed = await api.call(`/api/remote-groups/${record.id}/outbox/outbox-failed-1`, {
+      method: "DELETE",
+    });
+    assert.equal(removed.status, 200, JSON.stringify(removed.value));
+    assert.equal(member.store.get("remoteOutbox", "outbox-failed-1"), undefined);
+    assert.equal(removed.value.messages.some((message: { outboxId?: string }) => message.outboxId === "outbox-failed-1"), false);
+
+    // Pending rows are locked, unknown ids are 404.
+    member.store.put("remoteOutbox", {
+      id: "outbox-pending-1",
+      groupId: record.id,
+      clientMsgId: "client-pending-0001",
+      text: "还在发送中",
+      createdAt: Date.now() + 3000,
+      status: "pending",
+    } satisfies RemoteOutboxRecord);
+    const pendingView = member.client.messages(record.id).find((message) => message.outboxId === "outbox-pending-1");
+    assert.equal(pendingView?.pending, true);
+    assert.equal(pendingView?.outboxStatus, "pending");
+    assert.equal(member.client.list().find((entry) => entry.id === record.id)?.pendingCount, 1);
+    const deletePending = await api.call(`/api/remote-groups/${record.id}/outbox/outbox-pending-1`, {
+      method: "DELETE",
+    });
+    assert.equal(deletePending.status, 400);
+    assert.equal(deletePending.value.code, "outbox-pending");
+    assert.equal(deletePending.value.error, "消息正在发送，暂时不能删除");
+    const retryPending = await api.call(`/api/remote-groups/${record.id}/outbox/outbox-pending-1/retry`, {
+      method: "POST",
+      body: "{}",
+    });
+    assert.equal(retryPending.status, 400);
+    assert.equal(retryPending.value.code, "outbox-pending");
+    const missing = await api.call(`/api/remote-groups/${record.id}/outbox/no-such-item`, {
+      method: "DELETE",
+    });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.value.code, "outbox-missing");
+    assert.throws(
+      () => member.client.deleteOutbox(record.id, "outbox-pending-1"),
+      (error: unknown) => error instanceof RemoteClientError && error.status === 400 && error.code === "outbox-pending",
+    );
+    member.store.remove("remoteOutbox", "outbox-pending-1");
+  } finally {
+    await api.close();
+    await host.close();
+    member.client.stop();
+    member.store.close();
+  }
+});
+
+test("unread counts, mentions, read marks, and member routes stay on the member device", async () => {
+  const host = await hostFixture();
+  const member = await memberFixture();
+  const api = await memberApiFixture(member);
+  try {
+    await host.startRemote();
+    const group = await createSharedGroupFixture(host, "未读群");
+    const { record } = await joinGroup(host, group.id, member, "小明");
+    await member.client.syncGroup(record.id);
+    const listed = () => member.client.list().find((entry) => entry.id === record.id)!;
+    // The join notice is a system message and never counts as unread.
+    assert.equal(listed().unreadCount, 0);
+    assert.equal(listed().mentioned, false);
+
+    host.remoteGroups.recordOwnerMessage(group.conversationId, "unread-msg-0001", "今天同步一下");
+    host.remoteGroups.recordOwnerMessage(group.conversationId, "unread-msg-0002", "@小明 请看一下文档");
+    const third = host.remoteGroups.recordOwnerMessage(group.conversationId, "unread-msg-0003", "收到请回复")!;
+    await member.client.syncGroup(record.id);
+    assert.equal(listed().unreadCount, 3);
+    assert.equal(listed().mentioned, true);
+    assert.equal(listed().lastMessage?.seq, third.seq);
+    assert.equal(listed().lastMessage?.text, "收到请回复");
+
+    // My own message is delivered and cached, but it is not unread.
+    member.store.put("remoteOutbox", {
+      id: "outbox-own-0001",
+      groupId: record.id,
+      clientMsgId: "member-own-0001",
+      text: "好的，我看看",
+      createdAt: Date.now() + 1000,
+      status: "pending",
+    } satisfies RemoteOutboxRecord);
+    await member.client.syncGroup(record.id);
+    const own = member.client.messages(record.id).find((message) => message.clientMsgId === "member-own-0001");
+    assert.equal(own?.seq, 5);
+    assert.equal(own?.author.memberId, record.memberId);
+    assert.equal(listed().unreadCount, 3);
+
+    // Reading up to seq 4 clears every unread message; the own message at seq 5 stays excluded.
+    const read = await api.call(`/api/remote-groups/${record.id}/read`, {
+      method: "POST",
+      body: JSON.stringify({ seq: 4 }),
+    });
+    assert.equal(read.status, 200, JSON.stringify(read.value));
+    assert.equal(read.value.group.lastReadSeq, 4);
+    assert.equal(read.value.group.memberToken, undefined);
+    assert.equal(member.client.get(record.id).lastReadSeq, 4);
+    // Read marks only move forward.
+    assert.equal(member.client.markRead(record.id, 2).lastReadSeq, 4);
+    assert.equal(listed().unreadCount, 0);
+    assert.equal(listed().mentioned, false);
+
+    // @所有人 counts as a mention; a longer name with the same prefix does not.
+    host.remoteGroups.recordOwnerMessage(group.conversationId, "unread-msg-0004", "@所有人 明天上午十点开会");
+    await member.client.syncGroup(record.id);
+    assert.equal(listed().unreadCount, 1);
+    assert.equal(listed().mentioned, true);
+    assert.equal(listed().lastMessage?.seq, 6);
+    const summary = await api.call("/api/remote-groups");
+    assert.equal(summary.status, 200);
+    assert.equal(JSON.stringify(summary.value).includes(record.memberToken), false);
+    const routed = summary.value.groups.find((entry: { id: string }) => entry.id === record.id);
+    assert.equal(routed.unreadCount, 1);
+    assert.equal(routed.mentioned, true);
+    assert.equal(routed.lastMessage.seq, 6);
+    const detail = await api.call(`/api/remote-groups/${record.id}`);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.value.messages.length, 6);
+    assert.equal(detail.value.group.memberToken, undefined);
+
+    const readAgain = await api.call(`/api/remote-groups/${record.id}/read`, {
+      method: "POST",
+      body: JSON.stringify({ seq: 6 }),
+    });
+    assert.equal(readAgain.status, 200);
+    assert.equal(readAgain.value.group.lastReadSeq, 6);
+    host.remoteGroups.recordOwnerMessage(group.conversationId, "unread-msg-0005", "@小明明 你好");
+    await member.client.syncGroup(record.id);
+    assert.equal(listed().unreadCount, 1);
+    assert.equal(listed().mentioned, false);
+  } finally {
+    await api.close();
+    await host.close();
+    member.client.stop();
+    member.store.close();
+  }
+});
+
+test("group changes leave sequenced system notices for rename, bot changes, leave, and removal", async () => {
+  const host = await hostFixture();
+  const first = await memberFixture();
+  const second = await memberFixture();
+  const observer = await memberFixture();
+  try {
+    await host.startRemote();
+    const group = await createSharedGroupFixture(host, "系统消息群");
+    const joinedFirst = await joinGroup(host, group.id, first, "小明");
+    const joinedSecond = await joinGroup(host, group.id, second, "小红");
+    const joinedObserver = await joinGroup(host, group.id, observer, "小刚");
+
+    const systemMessages = () =>
+      host.store
+        .visibleMessages(group.conversationId)
+        .filter((message) => message.role === "system");
+    assert.deepEqual(systemMessages().map((message) => messageText(message)), [
+      "小明 通过邀请加入群聊",
+      "小红 通过邀请加入群聊",
+      "小刚 通过邀请加入群聊",
+    ]);
+
+    const renamed = await host.call(`/api/shared-groups/${group.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title: "新群名" }),
+    });
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.value));
+    // A patch that changes nothing writes no notice.
+    const noop = await host.call(`/api/shared-groups/${group.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title: "新群名", botIds: [host.bot.id] }),
+    });
+    assert.equal(noop.status, 200, JSON.stringify(noop.value));
+    // Only the rename notice was added (4 total); the no-op patch added nothing.
+    assert.equal(systemMessages().length, 4);
+
+    const secondBot = host.store.createBot({ name: "二号助手", agentId: "second-helper" });
+    const added = await host.call(`/api/shared-groups/${group.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ botIds: [host.bot.id, secondBot.id] }),
+    });
+    assert.equal(added.status, 200, JSON.stringify(added.value));
+    const removed = await host.call(`/api/shared-groups/${group.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ botIds: [host.bot.id] }),
+    });
+    assert.equal(removed.status, 200, JSON.stringify(removed.value));
+
+    await first.client.leave(joinedFirst.record.id);
+    assert.equal(first.client.get(joinedFirst.record.id).state, "left");
+    const remove = await host.call(`/api/shared-groups/${group.id}/members/${joinedSecond.record.memberId}`, {
+      method: "DELETE",
+    });
+    assert.equal(remove.status, 200, JSON.stringify(remove.value));
+
+    const expected = [
+      "小明 通过邀请加入群聊",
+      "小红 通过邀请加入群聊",
+      "小刚 通过邀请加入群聊",
+      "群名已改为『新群名』",
+      "群主添加了 Bot 二号助手",
+      "群主移除了 Bot 二号助手",
+      "小明 退出了群聊",
+      "群主将 小红 移出群聊",
+    ];
+    assert.deepEqual(systemMessages().map((message) => messageText(message)), expected);
+    assert.deepEqual(systemMessages().map((message) => message.seq), [1, 2, 3, 4, 5, 6, 7, 8]);
+    for (const message of systemMessages()) {
+      assert.deepEqual(message.author, { kind: "system", name: "群聊" });
+    }
+
+    // The observer who stayed picks the notices up through incremental sync.
+    await observer.client.syncGroup(joinedObserver.record.id);
+    const remoteSystem = observer.client
+      .messages(joinedObserver.record.id)
+      .filter((message) => message.role === "system");
+    assert.deepEqual(remoteSystem.map((message) => message.text), expected);
+    assert.deepEqual(remoteSystem.map((message) => message.seq), [1, 2, 3, 4, 5, 6, 7, 8]);
+    // System notices never count as unread.
+    assert.equal(observer.client.list().find((entry) => entry.id === joinedObserver.record.id)?.unreadCount, 0);
+  } finally {
+    await host.close();
+    first.client.stop();
+    first.store.close();
+    second.client.stop();
+    second.store.close();
+    observer.client.stop();
+    observer.store.close();
   }
 });

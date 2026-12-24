@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { authClient } from "../../lib/auth";
+import { useLocalSession } from "../../lib/local-workbench";
 import {
-  clearSharedContext,
+  clearSharedMessages,
   createSharedGroup,
   createSharedInvite,
   disbandSharedGroup,
@@ -18,6 +21,7 @@ import {
   type SharedGroupDetail,
   type SharedGroupListItem,
 } from "../../lib/remote-collab";
+import { notifyThreadHiddenChanged, writeThreadHiddenThrough } from "../../lib/thread-view-hide";
 
 function errorText(cause: unknown, fallback: string): string {
   return cause instanceof Error && cause.message ? cause.message : fallback;
@@ -182,7 +186,13 @@ export function SharedGroupPanel({
   const [createdInvite, setCreatedInvite] = useState<CreatedInvite | undefined>(undefined);
   const [copied, setCopied] = useState(false);
   const [renewKey, setRenewKey] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<"disband" | "clear" | null>(null);
+  const [confirming, setConfirming] = useState<"disband" | null>(null);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
+  const [clearNotice, setClearNotice] = useState<string | null>(null);
+  const session = useLocalSession(() => authClient.useSession());
+  const userId = session.data?.user.id;
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -302,6 +312,45 @@ export function SharedGroupPanel({
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       setError("复制失败，请手动选中复制");
+    }
+  }
+
+  function openClearDialog() {
+    setClearError(null);
+    setClearNotice(null);
+    setClearOpen(true);
+  }
+
+  function closeClearDialog() {
+    if (deleting) return;
+    setClearOpen(false);
+    setClearError(null);
+  }
+
+  /** Fold the group chat away on this computer only; data, Bots and members are untouched. */
+  function hideGroupChat() {
+    const throughSeq = detail?.group.messageSeq ?? 0;
+    writeThreadHiddenThrough(userId, conversationId, throughSeq);
+    notifyThreadHiddenChanged(conversationId);
+    setClearOpen(false);
+    setClearError(null);
+    setClearNotice("已在这台电脑上隐藏；在聊天页顶部点「显示已隐藏的消息」可以找回。");
+  }
+
+  async function removeGroupChat() {
+    if (!shared || deleting) return;
+    setDeleting(true);
+    setClearError(null);
+    try {
+      const result = await clearSharedMessages(shared.id);
+      if (!mounted.current) return;
+      setClearOpen(false);
+      setClearNotice(`已永久删除 ${result.removed} 条聊天记录，并重置了群内 Bot 的上下文。`);
+      await load(false);
+    } catch (cause) {
+      if (mounted.current) setClearError(errorText(cause, "清空聊天记录失败"));
+    } finally {
+      if (mounted.current) setDeleting(false);
     }
   }
 
@@ -613,39 +662,18 @@ export function SharedGroupPanel({
       <hr className="border-border" />
 
       <section className="flex flex-col gap-2 text-sm">
-        <span className="font-medium text-foreground">群内 Bot 上下文</span>
+        <span className="font-medium text-foreground">聊天记录</span>
         <p className="text-xs text-muted-foreground">
-          清空后，群内 Bot 不再记得之前的群消息（不会影响私聊记忆）。
+          只在这台电脑上隐藏，或从主机永久删除并重置群内 Bot 的上下文。
         </p>
-        {confirming === "clear" ? (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className={smallButtonClass}
-              disabled={busy}
-              onClick={() => {
-                setConfirming(null);
-                void run(async () => {
-                  await clearSharedContext(shared.id);
-                  await load(false);
-                }, "清空上下文失败");
-              }}
-            >
-              确认清空
-            </button>
-            <button type="button" className={smallButtonClass} onClick={() => setConfirming(null)}>
-              取消
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            className={smallButtonClass + " self-start py-1.5"}
-            onClick={() => setConfirming("clear")}
-          >
-            清空群内 Bot 上下文
-          </button>
-        )}
+        {clearNotice ? <p className="text-xs text-muted-foreground">{clearNotice}</p> : null}
+        <button
+          type="button"
+          className={smallButtonClass + " self-start py-1.5"}
+          onClick={openClearDialog}
+        >
+          清空聊天记录…
+        </button>
       </section>
 
       <hr className="border-border" />
@@ -703,6 +731,61 @@ export function SharedGroupPanel({
           解散共享群
         </button>
       )}
+
+      {clearOpen
+        ? createPortal(
+            <div className="fixed inset-0 z-[100] flex items-center justify-center bg-overlay/40 p-4">
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="清空这个群的聊天记录？"
+                className="flex w-full max-w-md flex-col gap-3 rounded-2xl border border-border bg-background p-5 shadow-xl"
+              >
+                <h2 className="text-base font-semibold text-foreground">清空这个群的聊天记录？</h2>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  <span className="font-medium text-foreground">仅在界面隐藏：</span>
+                  只收起你这里看到的记录，新消息照常显示；群成员、Bot、以后新进群的人都不受影响。之后可以点「显示已隐藏的消息」找回。
+                </p>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  <span className="font-medium text-foreground">永久删除：</span>
+                  从主机删除这个群当前的全部聊天记录（不可恢复），并清空群内所有 Bot 的上下文；群成员自己电脑上已收到的记录仍保留，新加入的成员看不到这些记录。有 Bot 正在回复时需要等它说完。
+                </p>
+                {clearError ? (
+                  <p role="alert" className="text-sm text-destructive">
+                    {clearError}
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    className={smallButtonClass + " py-1.5"}
+                    disabled={deleting}
+                    onClick={closeClearDialog}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className={smallButtonClass + " py-1.5"}
+                    disabled={deleting}
+                    onClick={hideGroupChat}
+                  >
+                    仅在界面隐藏
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-lg bg-destructive px-2.5 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50"
+                    disabled={deleting}
+                    onClick={() => void removeGroupChat()}
+                  >
+                    {deleting ? "正在删除…" : "永久删除"}
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

@@ -21,7 +21,9 @@ export function setConclusionFirstPreference(value: boolean) {
 }
 
 export function hydrateConclusionFirstPreference(value: string) {
-  enabled = value !== "off";
+  const next = value !== "off";
+  if (next === enabled) return;
+  enabled = next;
   for (const listener of listeners) listener();
 }
 

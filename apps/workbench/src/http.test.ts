@@ -2169,3 +2169,75 @@ test("feedback rates only a bot reply and only the reasons it can aggregate", as
     assert.equal(store.get("feedback", "feedback:bot-reply"), undefined);
   } finally { await api.close(); service.detach(); store.close(); }
 });
+
+test("messages sent while a bot is busy wait in the conversation queue until sent, edited or removed", async () => {
+  const f = await fixture();
+  try {
+    f.store.put("tasks", {
+      id: "busy-task", conversationId: f.conversation.id, botId: f.bot.id, status: "running",
+    });
+    const messagesBefore = f.store.messages(f.conversation.id).length;
+    const post = (path: string, input: unknown) => fetch(`${f.url}${path}`, {
+      method: "POST", headers: f.headers, body: JSON.stringify(input),
+    });
+    const submit = (submissionId: string, message: string) => post("/api/submissions", {
+      submissionId, conversationId: f.conversation.id, botId: f.bot.id, message,
+      draftText: `${message} @Example`, draftBindings: [{ start: 0, end: 4 }],
+      mentions: [f.bot.id], imageHandling: "file",
+    });
+    const queueOf = async () => (await (await fetch(
+      `${f.url}/api/snapshot?conversationId=${f.conversation.id}`, { headers: f.headers },
+    )).json()).queue as { items: { id: string; draftText?: string }[]; paused: boolean };
+
+    const first = await submit("wait-1", "First");
+    assert.equal(first.status, 202);
+    const firstReceipt = await first.json();
+    assert.equal(firstReceipt.queued, true);
+    assert.equal(firstReceipt.queueItem.id, "wait-1");
+    assert.equal(firstReceipt.queueItem.draftText, "First @Example");
+    assert.deepEqual(firstReceipt.queueItem.draftBindings, [{ start: 0, end: 4 }]);
+    assert.deepEqual(firstReceipt.queueItem.mentions, [f.bot.id]);
+    assert.equal(firstReceipt.queueItem.imageHandling, "file");
+    assert.equal((await submit("wait-2", "Second")).status, 202);
+    assert.equal(f.store.messages(f.conversation.id).length, messagesBefore,
+      "waiting messages stay out of the transcript");
+    assert.equal(f.store.get<SubmissionRecord>("submissions", "wait-1"), undefined);
+    assert.deepEqual((await queueOf()).items.map((item) => item.id), ["wait-1", "wait-2"]);
+    assert.equal((await queueOf()).paused, false);
+
+    const reordered = await post(`/api/queues/${f.conversation.id}/reorder`, { ids: ["wait-2", "wait-1"] });
+    assert.equal(reordered.status, 200);
+    assert.deepEqual((await reordered.json()).items.map((item: { id: string }) => item.id), ["wait-2", "wait-1"]);
+
+    const edited = await post(`/api/queues/${f.conversation.id}/messages/wait-1/withdraw`, {});
+    assert.equal(edited.status, 200);
+    assert.equal((await edited.json()).item.draftText, "First @Example");
+    assert.deepEqual((await queueOf()).items.map((item) => item.id), ["wait-2"]);
+
+    const sent = await post(`/api/queues/${f.conversation.id}/messages/wait-2/send`, {});
+    assert.equal(sent.status, 202);
+    assert.deepEqual(await sent.json(), { ok: true });
+    assert.equal(f.store.get<SubmissionRecord>("submissions", "wait-2")?.queueMode, "steer");
+    assert.deepEqual((await queueOf()).items, []);
+
+    await submit("wait-3", "Third");
+    const removed = await fetch(`${f.url}/api/queues/${f.conversation.id}/messages/wait-3`, {
+      method: "DELETE", headers: f.headers,
+    });
+    assert.equal(removed.status, 200);
+    assert.deepEqual((await queueOf()).items, []);
+
+    // A group whose target Bot is busy waits the same way and keeps its recipients.
+    const group = f.store.createConversation("group", [f.bot.id], "Example group");
+    f.store.put("tasks", {
+      id: "group-busy", conversationId: group.id, botId: f.bot.id, status: "running",
+    });
+    const grouped = await post("/api/group-submissions", {
+      submissionId: "wait-group", conversationId: group.id, botIds: [f.bot.id], message: "Group wait",
+    });
+    assert.equal(grouped.status, 202);
+    const groupedReceipt = await grouped.json();
+    assert.equal(groupedReceipt.queued, true);
+    assert.deepEqual(groupedReceipt.queueItem.botIds, [f.bot.id]);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});

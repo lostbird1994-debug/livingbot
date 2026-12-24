@@ -745,6 +745,10 @@ msgstr "Allow"
 msgid "Allow Accessibility for LivingBot to click and type on this Mac."
 msgstr "Allow Accessibility for LivingBot to click and type on this Mac."
 
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Allow Accessibility for MiniSkydive to move the mouse, click and type."
+msgstr "Allow Accessibility for MiniSkydive to move the mouse, click and type."
+
 #: src/pages/shell/bot-panel.tsx
 msgid "Allow cross-space bot communication"
 msgstr "Allow cross-space bot communication"
@@ -764,6 +768,10 @@ msgstr "Allow once"
 #: src/components/DesktopPermissionsBanner.tsx
 msgid "Allow Screen Recording for LivingBot to take screenshots."
 msgstr "Allow Screen Recording for LivingBot to take screenshots."
+
+#: src/components/DesktopPermissionsBanner.tsx
+msgid "Allow Screen Recording for MiniSkydive to take screenshots."
+msgstr "Allow Screen Recording for MiniSkydive to take screenshots."
 
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 msgid "Allow writing"
@@ -2208,6 +2216,10 @@ msgstr "Could not download {0}. Try again."
 msgid "Could not download {name}. Try again."
 msgstr "Could not download {name}. Try again."
 
+#: src/pages/shell/use-composer-actions.ts
+msgid "Could not edit the waiting message"
+msgstr "Could not edit the waiting message"
+
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Could not enable tools"
 msgstr "Could not enable tools"
@@ -2400,6 +2412,10 @@ msgstr "Could not remove skills"
 msgid "Could not remove the credential"
 msgstr "Could not remove the credential"
 
+#: src/pages/shell/use-composer-actions.ts
+msgid "Could not remove the waiting message"
+msgstr "Could not remove the waiting message"
+
 #: src/pages/model-settings/providers-section.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not rename connection"
@@ -2416,6 +2432,10 @@ msgstr "Could not rename space"
 #: src/pages/shell/message-cards.tsx
 msgid "Could not render chart"
 msgstr "Could not render chart"
+
+#: src/pages/shell/use-composer-actions.ts
+msgid "Could not reorder the waiting messages"
+msgstr "Could not reorder the waiting messages"
 
 #: src/pages/Auth.tsx
 msgid "Could not reset password"
@@ -2834,6 +2854,7 @@ msgstr "Default scope"
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/archived-chats.tsx
 #: src/pages/shell/dialogs.tsx
+#: src/pages/shell/pending-queue.tsx
 #: src/pages/SpaceSettingSection.tsx
 msgid "Delete"
 msgstr "Delete"
@@ -3126,6 +3147,7 @@ msgstr "Each name can be used once."
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/shell/message-hover-actions.tsx
+#: src/pages/shell/pending-queue.tsx
 msgid "Edit"
 msgstr "Edit"
 
@@ -3412,6 +3434,7 @@ msgstr "Fields to compare, e.g. id, modifiedTime (optional)"
 
 #: src/pages/Artifacts.tsx
 #: src/pages/McpServersOverlay.tsx
+#: src/pages/shell/pending-queue.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "File"
 msgstr "File"
@@ -3479,6 +3502,10 @@ msgstr "Finishing MCP connection…"
 #: src/pages/SpaceSettingsPanel.tsx
 msgid "Following the global default"
 msgstr "Following the global default"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Forgets earlier context"
+msgstr "Forgets earlier context"
 
 #: src/pages/Auth.tsx
 msgid "Forgot password?"
@@ -3577,6 +3604,7 @@ msgid "Granting…"
 msgstr "Granting…"
 
 #: src/lib/identity-display.ts
+#: src/pages/GroupPanel.tsx
 #: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/shell/chat-header.tsx
 #: src/pages/SpaceSearch.tsx
@@ -3749,6 +3777,7 @@ msgid "Ignore"
 msgstr "Ignore"
 
 #: src/pages/Artifacts.tsx
+#: src/pages/shell/pending-queue.tsx
 msgid "Image"
 msgstr "Image"
 
@@ -4417,6 +4446,10 @@ msgstr "Messaging"
 #: src/lib/wake-listener.ts
 msgid "Microphone failed"
 msgstr "Microphone failed"
+
+#: src/pages/settings-nav.ts
+msgid "Mini Skydive"
+msgstr "Mini Skydive"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
@@ -5421,6 +5454,7 @@ msgid "Pull request"
 msgstr "Pull request"
 
 #: src/pages/ActivityList.tsx
+#: src/pages/shell/pending-queue.tsx
 msgid "Queued"
 msgstr "Queued"
 
@@ -5725,6 +5759,10 @@ msgstr "Renews {day}"
 msgid "Reopen"
 msgstr "Reopen"
 
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Repeats mistakes"
+msgstr "Repeats mistakes"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Replace"
 msgstr "Replace"
@@ -5743,6 +5781,7 @@ msgid "Replace value"
 msgstr "Replace value"
 
 #: src/pages/shell/message-hover-actions.tsx
+#: src/pages/shell/pending-queue.tsx
 #: src/pages/shell/quote-selection-button.tsx
 msgid "Reply"
 msgstr "Reply"
@@ -6221,6 +6260,7 @@ msgstr "Self-hosted"
 #: src/components/call/VoiceTaskCard.tsx
 #: src/pages/shell/composer.tsx
 #: src/pages/shell/message-view.tsx
+#: src/pages/shell/pending-queue.tsx
 msgid "Send"
 msgstr "Send"
 
@@ -7122,6 +7162,10 @@ msgstr "Today"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Tokens"
 msgstr "Tokens"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "Too slow"
+msgstr "Too slow"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Tool arguments (JSON)"
@@ -8050,19 +8094,3 @@ msgstr "Retry"
 #: src/pages/shell/bili-whale-panel.tsx
 msgid "首次配置请同时填写 SESSDATA 和 bili_jct"
 msgstr "Enter both SESSDATA and bili_jct for first-time setup"
-
-#: src/pages/shell/message-feedback-panel.tsx
-msgid "Too slow"
-msgstr "Too slow"
-
-#: src/pages/shell/message-feedback-panel.tsx
-msgid "Repeats mistakes"
-msgstr "Repeats mistakes"
-
-#: src/pages/shell/message-feedback-panel.tsx
-msgid "Forgets earlier context"
-msgstr "Forgets earlier context"
-
-#: src/pages/settings-nav.ts
-msgid "Mini Skydive"
-msgstr "Mini Skydive"

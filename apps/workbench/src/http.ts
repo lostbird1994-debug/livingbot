@@ -100,6 +100,7 @@ import {
 } from "./insights.ts";
 import { openSkydive, skydiveAppPath } from "./skydive.ts";
 import { SkydiveModelSync } from "./skydive-model.ts";
+import { SkydivePermissions } from "./skydive-permissions.ts";
 import type { AuditSettingsInput } from "./system-settings.ts";
 import { SystemSettings } from "./system-settings.ts";
 import { nameTurnTitles, readKernelConfig } from "./turn-titles.ts";
@@ -299,6 +300,39 @@ function string(value: unknown, name: string): string {
   return value;
 }
 
+/** Composer state a queued message keeps so the pencil can rebuild the draft later. */
+function queueDraft(input: Record<string, unknown>): {
+  mentions?: unknown[];
+  draftText?: string;
+  draftBindings?: unknown[];
+  imageHandling?: "confirm" | "file";
+} {
+  const draft: {
+    mentions?: unknown[];
+    draftText?: string;
+    draftBindings?: unknown[];
+    imageHandling?: "confirm" | "file";
+  } = {};
+  if (input.mentions !== undefined) {
+    if (!Array.isArray(input.mentions)) throw new HttpFailure(400, "Invalid mentions");
+    if (input.mentions.length) draft.mentions = input.mentions;
+  }
+  if (input.draftText !== undefined) {
+    if (typeof input.draftText !== "string") throw new HttpFailure(400, "Invalid draft text");
+    draft.draftText = input.draftText;
+  }
+  if (input.draftBindings !== undefined) {
+    if (!Array.isArray(input.draftBindings)) throw new HttpFailure(400, "Invalid draft bindings");
+    draft.draftBindings = input.draftBindings;
+  }
+  if (input.imageHandling !== undefined) {
+    if (input.imageHandling !== "confirm" && input.imageHandling !== "file")
+      throw new HttpFailure(400, "Invalid image handling");
+    draft.imageHandling = input.imageHandling;
+  }
+  return draft;
+}
+
 /** Reject a reason the local service could not aggregate later, rather than storing free text. */
 function isFeedbackReason(value: string): value is FeedbackReasonCode {
   return (FEEDBACK_REASON_CODES as readonly string[]).includes(value);
@@ -439,6 +473,7 @@ export function createWorkbenchApi(options: ApiOptions) {
     primaryConnection: options.modelSettings?.primaryConnection ? primaryConnection : undefined,
     readGlobal: options.modelSettings ? () => options.modelSettings!.read() : undefined,
   });
+  const skydivePermissions = new SkydivePermissions({ kernelConfigPath: options.kernelConfigPath });
   const voice = localVoice(options.service.store);
   const voiceLive = createVoiceLive();
   const calls = localCalls(options.service);
@@ -765,13 +800,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       const agentId = string(input.agentId, "agentId");
       const sessionKey = string(input.sessionKey, "sessionKey");
       const runId = string(input.runId, "runId");
-      // Shared-group guest agents get only their group-collaboration guidance:
-      // never the owner's personal rules, skills or memory hints.
-      const sharedGuidance = options.remoteGroups?.guestGuidance(sessionKey);
-      if (sharedGuidance) {
-        json(response, 200, { context: sharedGuidance, placement: "append" });
-        return;
-      }
+      // A shared-group turn keeps the Bot's own guidance (rules, workspace rules, work method)
+      // and only appends the shared-group scene notes at the end.
+      const sharedScene = options.remoteGroups?.sharedSceneGuidance(sessionKey) ?? "";
       // The user's own rules outrank every method rule below and every batch above, so they are
       // read first and carried by both kinds of turn.
       const preferences = store.get<Record<string, unknown>>("settings", "preferences");
@@ -795,7 +826,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         // and gets ignored next to a long conversation; the review then answers as if it had
         // received nothing at all.
         json(response, 200, {
-          context: [rules, spaceRules, review].filter(Boolean).join("\n\n"),
+          context: [rules, spaceRules, review, sharedScene].filter(Boolean).join("\n\n"),
           placement: "append",
         });
         return;
@@ -835,6 +866,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         "文件交付：用户需要看到或留下的东西，最终回复前用 livingbot_deliver_file 交付——包括你截的过程图。文件在工作区里就给 tasks/ 或 projects/ 下的相对路径，在桌面或其他目录就给绝对路径，它会把文件复制一份发出去。只有收到成功结果才能说已交付；没交付就别在回复里贴路径当成交付。",
         "后台任务：长活先派后台，别闷头自己干到底。用 sessions_spawn（runtime 用 subagent，自带隔离上下文）派后台子代理，回用户一句「我让后台去弄」，你继续聊别的，子代理做完会把结果带回来。该派：要花几十秒以上的；多步骤、要一步步操作用户一串动作的（例如代办报销流程、批量整理一批文件、逐个查网页）；彼此独立的并行活。别派：一步能做完的；要立刻给出结果的（查一下、读一下、算一下）；需要和用户来回确认的。判据不是「能不能自己做」，是「这件事适不适合让用户在等」。用户明确要你派，就开工第一步就派，光说不动或说「我让后台去弄」却不调工具不算。用户中途发新消息时，手上那件还没干完的活如果还要很久，先用 sessions_spawn 把它转后台，再用 sessions_yield 结束本轮，回头接用户的新消息。可用 livingbot_background 查看本对话还在跑的后台任务，或在用户要求时取消某一条；不要用轮询等结果，子代理做完会把结果带回来。",
       ];
+      if (sharedScene) sections.push(sharedScene);
       const privateSession = /^agent:[^:]+:explicit:livingbot-([a-zA-Z0-9-]+)$/.exec(sessionKey);
       const conversation = privateSession
         ? store.get<Conversation>("conversations", privateSession[1]!)
@@ -966,6 +998,27 @@ export function createWorkbenchApi(options: ApiOptions) {
           ...(typeof input.content === "string" ? { content: input.content } : {}),
         });
         json(response, 200, result);
+      } catch (error) {
+        if (error instanceof RemoteGroupError) {
+          json(response, error.status, { error: error.message, code: error.code });
+          return;
+        }
+        throw error;
+      }
+      return;
+    }
+    if (url.pathname === "/api/kernel/shared-group-policy" && method === "POST") {
+      if (!options.nativeToolToken || !options.remoteGroups)
+        throw new HttpFailure(404, "Shared group policy is unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      try {
+        const policy = await options.remoteGroups.sharedGroupPolicy({
+          agentId: string(input.agentId, "agentId"),
+          sessionKey: string(input.sessionKey, "sessionKey"),
+          ...(typeof input.runId === "string" ? { runId: input.runId } : {}),
+        });
+        json(response, 200, policy);
       } catch (error) {
         if (error instanceof RemoteGroupError) {
           json(response, error.status, { error: error.message, code: error.code });
@@ -1519,11 +1572,11 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, { ok: true });
       return;
     }
-    const sharedClear = /^\/api\/shared-groups\/([^/]+)\/clear-context$/.exec(url.pathname);
+    const sharedClear = /^\/api\/shared-groups\/([^/]+)\/messages\/clear$/.exec(url.pathname);
     if (sharedClear && method === "POST") {
       const groups = requireRemoteGroups();
-      const group = await groups.clearContext(decodeURIComponent(sharedClear[1]!));
-      json(response, 200, { group });
+      const { removed } = await groups.clearMessages(decodeURIComponent(sharedClear[1]!));
+      json(response, 200, { removed });
       return;
     }
     const sharedMember = /^\/api\/shared-groups\/([^/]+)\/members\/([^/]+)$/.exec(url.pathname);
@@ -1684,6 +1737,50 @@ export function createWorkbenchApi(options: ApiOptions) {
       });
       return;
     }
+    const remoteOlder = /^\/api\/remote-groups\/([^/]+)\/older$/.exec(url.pathname);
+    if (remoteOlder && method === "POST") {
+      const client = requireRemoteClient();
+      const id = decodeURIComponent(remoteOlder[1]!);
+      const page = await client.loadOlder(id);
+      json(response, 200, {
+        messages: client.messages(id),
+        hasOlder: page.hasOlder,
+        group: publicRemoteGroup(client.get(id)),
+      });
+      return;
+    }
+    const remoteOutboxRetry =
+      /^\/api\/remote-groups\/([^/]+)\/outbox\/([^/]+)\/retry$/.exec(url.pathname);
+    if (remoteOutboxRetry && method === "POST") {
+      const client = requireRemoteClient();
+      const id = decodeURIComponent(remoteOutboxRetry[1]!);
+      await client.retryOutbox(id, decodeURIComponent(remoteOutboxRetry[2]!));
+      json(response, 200, {
+        group: publicRemoteGroup(client.get(id)),
+        messages: client.messages(id),
+      });
+      return;
+    }
+    const remoteOutboxItem = /^\/api\/remote-groups\/([^/]+)\/outbox\/([^/]+)$/.exec(url.pathname);
+    if (remoteOutboxItem && method === "DELETE") {
+      const client = requireRemoteClient();
+      const id = decodeURIComponent(remoteOutboxItem[1]!);
+      client.deleteOutbox(id, decodeURIComponent(remoteOutboxItem[2]!));
+      json(response, 200, {
+        group: publicRemoteGroup(client.get(id)),
+        messages: client.messages(id),
+      });
+      return;
+    }
+    const remoteRead = /^\/api\/remote-groups\/([^/]+)\/read$/.exec(url.pathname);
+    if (remoteRead && method === "POST") {
+      const client = requireRemoteClient();
+      const id = decodeURIComponent(remoteRead[1]!);
+      const input = await body(request);
+      const seq = typeof input.seq === "number" && Number.isFinite(input.seq) ? input.seq : 0;
+      json(response, 200, { group: publicRemoteGroup(client.markRead(id, seq)) });
+      return;
+    }
     const remoteDownload = /^\/api\/remote-groups\/([^/]+)\/download$/.exec(url.pathname);
     if (remoteDownload && method === "POST") {
       const client = requireRemoteClient();
@@ -1753,6 +1850,19 @@ export function createWorkbenchApi(options: ApiOptions) {
       }
       const input = await body(request);
       json(response, 200, await skydiveModel.update(input));
+      return;
+    }
+    // MiniSkydive's computer-use work runs in its own Python process, so its Accessibility
+    // and Screen Recording grants are separate from LivingBot's own.
+    if (method === "GET" && url.pathname === "/api/skydive/permissions") {
+      json(response, 200, await skydivePermissions.read());
+      return;
+    }
+    if (method === "POST" && url.pathname === "/api/skydive/permissions/request") {
+      const input = await body(request);
+      const kind = input.kind === "accessibility" || input.kind === "screenRecording" ? input.kind : null;
+      if (!kind) throw new HttpFailure(400, "Unknown permission");
+      json(response, 200, await skydivePermissions.request(kind));
       return;
     }
     if (method === "POST" && url.pathname === "/api/file-batches") {
@@ -3295,6 +3405,7 @@ export function createWorkbenchApi(options: ApiOptions) {
               ...(note ? { note } : {}),
             })),
           cursor: store.cursor(),
+          queue: options.service.queueState(conversationId),
           kernel: { phase: options.service.kernel.phase },
           ...(remoteSummary() ? { remote: remoteSummary() } : {}),
         });
@@ -4001,11 +4112,23 @@ export function createWorkbenchApi(options: ApiOptions) {
           )
           .map((task) => options.service.cancel(task.id)),
       );
+      if (
+        conversation.sharedGroupId &&
+        (typeof input.title === "string" || members !== undefined)
+      ) {
+        // A shared group owns its title and Bot roster: apply the edit there so remote
+        // members, guest agents and system messages stay in step with the host's group.
+        await requireRemoteGroups().updateGroup(conversation.sharedGroupId, {
+          ...(typeof input.title === "string" ? { title: input.title } : {}),
+          ...(members ? { botIds: members } : {}),
+        });
+      }
+      const current = store.get<Conversation>("conversations", id) ?? conversation;
       json(
         response,
         200,
         store.put("conversations", {
-          ...conversation,
+          ...current,
           ...(typeof input.title === "string" ? { title: input.title.trim() } : {}),
           ...(members ? { botIds: members } : {}),
           ...(typeof input.pinned === "boolean" ? { pinned: input.pinned } : {}),
@@ -4379,6 +4502,34 @@ export function createWorkbenchApi(options: ApiOptions) {
       });
       return;
     }
+    const queueMessageAction = /^\/api\/queues\/([^/]+)\/messages\/([^/]+)\/(send|withdraw)$/.exec(url.pathname);
+    if (method === "POST" && queueMessageAction) {
+      const conversationId = decodeURIComponent(queueMessageAction[1]);
+      const id = decodeURIComponent(queueMessageAction[2]);
+      if (queueMessageAction[3] === "send") {
+        await options.service.sendQueuedNow(conversationId, id);
+        json(response, 202, { ok: true });
+        return;
+      }
+      json(response, 200, { item: options.service.withdrawQueuedMessage(conversationId, id) });
+      return;
+    }
+    const queueMessage = /^\/api\/queues\/([^/]+)\/messages\/([^/]+)$/.exec(url.pathname);
+    if (method === "DELETE" && queueMessage) {
+      options.service.removeQueuedMessage(decodeURIComponent(queueMessage[1]), decodeURIComponent(queueMessage[2]));
+      json(response, 200, { ok: true });
+      return;
+    }
+    const queueReorder = /^\/api\/queues\/([^/]+)\/reorder$/.exec(url.pathname);
+    if (method === "POST" && queueReorder) {
+      const input = await body(request);
+      if (!Array.isArray(input.ids) || !input.ids.every((id) => typeof id === "string"))
+        throw new HttpFailure(400, "Invalid queue order");
+      json(response, 200, {
+        items: options.service.reorderQueue(decodeURIComponent(queueReorder[1]), input.ids as string[]),
+      });
+      return;
+    }
     if (method === "POST" && url.pathname === "/api/submissions") {
       const input = await body(request);
       if (
@@ -4402,7 +4553,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       )
         throw new HttpFailure(400, "Invalid attachment identities");
       const submissionId = string(input.submissionId, "submissionId");
-      const task = await options.service.submit({
+      const draft = queueDraft(input);
+      const outcome = await options.service.submitFromUser({
         submissionId,
         ...(input.replyToMessageId !== undefined
           ? { replyToMessageId: string(input.replyToMessageId, "replyToMessageId") }
@@ -4422,7 +4574,13 @@ export function createWorkbenchApi(options: ApiOptions) {
         ...(input.reportConversationId !== undefined
           ? { reportConversationId: string(input.reportConversationId, "reportConversationId") }
           : {}),
+        ...draft,
       });
+      if (outcome.queued) {
+        json(response, 202, { queued: true, queueItem: outcome.item });
+        return;
+      }
+      const task = outcome.task;
       // The acceptance receipt carries where the message sits and which run it started,
       // so a sender needs no second request for the task and the whole transcript.
       json(response, 202, {
@@ -4474,7 +4632,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         }
         botIds = matched;
       }
-      const receipt = await options.service.submitGroup({
+      const outcome = await options.service.submitGroupFromUser({
         submissionId,
         ...(input.replyToMessageId !== undefined
           ? { replyToMessageId: string(input.replyToMessageId, "replyToMessageId") }
@@ -4487,11 +4645,16 @@ export function createWorkbenchApi(options: ApiOptions) {
         ...(input.queueMode ? { queueMode: input.queueMode as "followup" | "steer" } : {}),
         message,
         ...(input.attachmentIds ? { attachmentIds: input.attachmentIds as string[] } : {}),
+        ...queueDraft(input),
       });
+      if (outcome.queued) {
+        json(response, 202, { queued: true, queueItem: outcome.item });
+        return;
+      }
       // The group's one visible input is what the sender renders; its seq saves the same
       // second request the single-recipient receipt does.
       json(response, 202, {
-        ...receipt,
+        ...outcome.receipt,
         seq: inputSeq(store, conversationId, `group-input:${submissionId}`),
       });
       return;

@@ -41,11 +41,15 @@ vi.mock("../../lib/prepare-image", () => ({
 
 type Rpc = {
   routines: { testRun: ReturnType<typeof vi.fn> };
-  artifacts: { create: ReturnType<typeof vi.fn> };
+  artifacts: { create: ReturnType<typeof vi.fn>; getById: ReturnType<typeof vi.fn> };
   threads: {
     send: ReturnType<typeof vi.fn>;
     sendWithRoutines: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
+    queueSend: ReturnType<typeof vi.fn>;
+    queueWithdraw: ReturnType<typeof vi.fn>;
+    queueRemove: ReturnType<typeof vi.fn>;
+    queueReorder: ReturnType<typeof vi.fn>;
   };
 };
 
@@ -53,6 +57,9 @@ let rpc: Rpc;
 let me: Me | null;
 let snapshot: ThreadSnapshot | null;
 let navigate: ReturnType<typeof vi.fn>;
+let refreshBots: ReturnType<typeof vi.fn>;
+let refreshThread: ReturnType<typeof vi.fn>;
+let snapshotUpdates: ThreadSnapshot[];
 let root: Root;
 let latest: ReturnType<typeof useComposerActions>;
 
@@ -72,10 +79,14 @@ function Harness() {
     bootstrapMe: me,
     activeSnapshot: snapshot,
     navigate: navigate as never,
-    refreshBots: async () => undefined,
-    refreshThreadRef: ref(async () => ({}) as ThreadSnapshot),
+    refreshBots: refreshBots as unknown as () => Promise<void>,
+    refreshThreadRef: ref(refreshThread as unknown as (id: string) => Promise<ThreadSnapshot>),
     refreshGroupThreadRef: ref(async () => ({}) as ThreadSnapshot),
-    updateSnapshot: () => undefined,
+    updateSnapshot: (update: (prev: ThreadSnapshot | null) => ThreadSnapshot | null) => {
+      const previous = snapshot;
+      const next = update(previous);
+      if (next !== previous && next) snapshotUpdates.push(next);
+    },
     terminalRunReceipts: ref(new Set<string>()),
     computerRef: ref<ComputerStatus | null>(null),
     commitComputer: () => undefined,
@@ -99,10 +110,21 @@ beforeEach(() => {
   me = null;
   snapshot = null;
   navigate = vi.fn();
+  refreshBots = vi.fn(async () => undefined);
+  refreshThread = vi.fn(async () => ({}) as ThreadSnapshot);
+  snapshotUpdates = [];
   rpc = {
     routines: { testRun: vi.fn() },
-    artifacts: { create: vi.fn() },
-    threads: { send: vi.fn(), sendWithRoutines: vi.fn(), stop: vi.fn() },
+    artifacts: { create: vi.fn(), getById: vi.fn() },
+    threads: {
+      send: vi.fn(),
+      sendWithRoutines: vi.fn(),
+      stop: vi.fn(),
+      queueSend: vi.fn().mockResolvedValue({ ok: true }),
+      queueWithdraw: vi.fn(),
+      queueRemove: vi.fn().mockResolvedValue({ ok: true }),
+      queueReorder: vi.fn().mockResolvedValue({ items: [] }),
+    },
   };
   root = createRoot(document.createElement("div"));
   act(() => root.render(<Harness />));
@@ -910,4 +932,298 @@ it("leaves nothing behind once the message with its file is accepted", async () 
 
   expect(latest.composerAttachments).toEqual([]);
   expect(forgetStoredAttachments).toHaveBeenCalledWith("bot-1");
+});
+
+
+it("keeps a message the busy server queued out of the transcript and sends its draft", async () => {
+  rpc.threads.send.mockResolvedValue({
+    taskId: "q1",
+    runId: "q1",
+    seq: -1,
+    queued: true,
+    queueId: "q1",
+  });
+  let accepted = false;
+  await act(async () => {
+    accepted = await latest.sendMessage("hello", [], "queued-nonce", undefined, {
+      text: "hello draft",
+      bindings: [],
+    });
+  });
+  await flush();
+  expect(accepted).toBe(true);
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      botId: "bot-1",
+      clientNonce: "queued-nonce",
+      text: "hello",
+      draftText: "hello draft",
+      draftBindings: [],
+    }),
+  );
+  expect(latest.pendingSends).toEqual([]);
+});
+
+it("drives the waiting queue through its RPC calls", async () => {
+  const item = {
+    id: "q1",
+    conversationId: "conv-1",
+    botId: "bot-1",
+    botIds: ["bot-1"],
+    text: "hello",
+    position: 0,
+    createdAt: 1,
+  };
+  await act(async () => {
+    await latest.sendQueuedMessage(item);
+    await latest.removeQueuedMessage(item);
+    await latest.reorderQueuedMessages(["q2", "q1"]);
+  });
+  expect(rpc.threads.queueSend).toHaveBeenCalledWith({ botId: "bot-1", id: "q1" });
+  expect(rpc.threads.queueRemove).toHaveBeenCalledWith({ botId: "bot-1", id: "q1" });
+  expect(rpc.threads.queueReorder).toHaveBeenCalledWith({ botId: "bot-1", ids: ["q2", "q1"] });
+});
+
+function runningSnapshot(overrides: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
+  return {
+    threadId: "thread-1",
+    cursor: 1,
+    botId: "bot-1",
+    run: {
+      id: "run-live",
+      botId: "bot-1",
+      threadId: "thread-1",
+      taskId: "task-live",
+      status: "running",
+      trigger: "user",
+      routineId: null,
+      modelProvider: null,
+      modelId: null,
+      error: null,
+      startedAt: "2026-01-01T00:00:00.000Z",
+      completedAt: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+    olderCursor: null,
+    messages: [],
+    ...overrides,
+  };
+}
+
+it("shows a queued receipt in the waiting strip without reloading the chat or the roster", async () => {
+  const item = {
+    id: "q1",
+    conversationId: "conv-1",
+    botId: "bot-1",
+    botIds: ["bot-1"],
+    text: "hello",
+    position: 1,
+    createdAt: 10,
+  };
+  snapshot = runningSnapshot({ queue: { paused: true, items: [] } });
+  act(() => root.render(<Harness />));
+  rpc.threads.send.mockResolvedValue({
+    taskId: "q1",
+    runId: "q1",
+    seq: -1,
+    queued: true,
+    queueId: "q1",
+    queueItem: item,
+  });
+  let accepted = false;
+  await act(async () => {
+    accepted = await latest.sendMessage("hello", [], "queued-nonce");
+  });
+  await flush();
+
+  expect(accepted).toBe(true);
+  expect(refreshBots).not.toHaveBeenCalled();
+  expect(refreshThread).not.toHaveBeenCalled();
+  // Nothing entered the transcript, so the chat is not asked to follow a new reply.
+  expect(latest.sentCount).toBe(0);
+  expect(snapshotUpdates).toHaveLength(1);
+  expect(snapshotUpdates[0]?.queue).toEqual({ paused: false, items: [item] });
+  expect(latest.pendingSends).toEqual([]);
+});
+
+it("keeps one waiting entry when a queued receipt names an item already on the strip", async () => {
+  const waiting = {
+    id: "q1",
+    conversationId: "conv-1",
+    botId: "bot-1",
+    botIds: ["bot-1"],
+    text: "hello",
+    position: 0,
+    createdAt: 10,
+  };
+  const confirmed = { ...waiting, updatedAt: 11 };
+  snapshot = runningSnapshot({ queue: { paused: false, items: [waiting] } });
+  act(() => root.render(<Harness />));
+  rpc.threads.send.mockResolvedValue({
+    taskId: "q1",
+    runId: "q1",
+    seq: -1,
+    queued: true,
+    queueId: "q1",
+    queueItem: confirmed,
+  });
+  await act(async () => {
+    await latest.sendMessage("hello", [], "queued-nonce");
+  });
+
+  expect(refreshBots).not.toHaveBeenCalled();
+  expect(refreshThread).not.toHaveBeenCalled();
+  expect(snapshotUpdates).toHaveLength(1);
+  expect(snapshotUpdates[0]?.queue?.items).toEqual([confirmed]);
+});
+
+it("puts a queued retry on the waiting strip without reloading the chat", async () => {
+  const item = {
+    id: "q2",
+    conversationId: "conv-1",
+    botId: "bot-1",
+    botIds: ["bot-1"],
+    text: "retry me",
+    position: 0,
+    createdAt: 20,
+  };
+  snapshot = runningSnapshot({ queue: { paused: false, items: [] } });
+  act(() => root.render(<Harness />));
+  rpc.threads.send.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => {
+    await latest.sendMessage("retry me", [], "retry-nonce");
+    latest.settleSendOutcome("retry-nonce", "kept");
+  });
+  expect(latest.pendingSends[0]?.status).toBe("failed");
+  refreshBots.mockClear();
+  refreshThread.mockClear();
+  snapshotUpdates = [];
+  rpc.threads.send.mockResolvedValue({
+    taskId: "q2",
+    runId: "q2",
+    seq: -1,
+    queued: true,
+    queueId: "q2",
+    queueItem: item,
+  });
+  await act(async () => {
+    await latest.retryPendingSend("retry-nonce");
+  });
+  await flush();
+
+  expect(refreshBots).not.toHaveBeenCalled();
+  expect(refreshThread).not.toHaveBeenCalled();
+  expect(snapshotUpdates).toHaveLength(1);
+  expect(snapshotUpdates[0]?.queue).toEqual({ paused: false, items: [item] });
+  expect(latest.pendingSends).toEqual([]);
+});
+
+it("puts a withdrawn waiting message back into the composer with its file, reply and draft", async () => {
+  const parent = {
+    id: "original",
+    threadId: "thread-1",
+    seq: 1,
+    role: "bot" as const,
+    botId: "bot-1",
+    blocks: [{ kind: "text" as const, text: "Original answer" }],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  snapshot = {
+    threadId: "thread-1",
+    cursor: 2,
+    botId: "bot-1",
+    run: null,
+    olderCursor: null,
+    messages: [parent],
+  };
+  act(() => root.render(<Harness />));
+  rpc.threads.queueWithdraw.mockResolvedValue({
+    item: {
+      id: "q1",
+      conversationId: "conv-1",
+      botId: "bot-1",
+      botIds: ["bot-1"],
+      text: "with file",
+      replyToMessageId: "original",
+      replyQuote: "Original",
+      attachmentIds: ["artifact-a.txt"],
+      attachments: [{ id: "artifact-a.txt", name: "a.txt", mimeType: "text/plain", size: 3 }],
+      draftText: "with file",
+      draftBindings: [],
+      position: 0,
+      createdAt: 1,
+    },
+  });
+  rpc.artifacts.getById.mockResolvedValue({
+    id: "artifact-a.txt",
+    contentBase64: btoa("abc"),
+  });
+  await act(async () => {
+    await latest.withdrawQueuedMessage({
+      id: "q1",
+      conversationId: "conv-1",
+      botId: "bot-1",
+      botIds: ["bot-1"],
+      text: "with file",
+      attachmentIds: ["artifact-a.txt"],
+      attachments: [{ id: "artifact-a.txt", name: "a.txt", mimeType: "text/plain", size: 3 }],
+      draftText: "with file",
+      draftBindings: [],
+      position: 0,
+      createdAt: 1,
+    });
+  });
+  await flush();
+  expect(rpc.threads.queueWithdraw).toHaveBeenCalledWith({ botId: "bot-1", id: "q1" });
+  expect(latest.restoredDraft).toMatchObject({ text: "with file", bindings: [] });
+  expect(latest.composerAttachments.map((attachment) => attachment.file.name)).toEqual(["a.txt"]);
+  expect(await latest.composerAttachments[0]!.file.text()).toBe("abc");
+  expect(latest.replyTarget?.id).toBe("original");
+  expect(latest.replyQuote).toBe("Original");
+});
+
+it("draws a message to a busy chat in the waiting strip from the first frame", async () => {
+  const item = {
+    id: "busy-nonce",
+    conversationId: "conv-1",
+    botId: "bot-1",
+    botIds: ["bot-1"],
+    text: "hello",
+    position: 0,
+    createdAt: 10,
+  };
+  snapshot = runningSnapshot({ queue: { paused: false, items: [] } });
+  act(() => root.render(<Harness />));
+  let finish!: (value: never) => void;
+  rpc.threads.send.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  let sending!: Promise<boolean>;
+  await act(async () => {
+    sending = latest.sendMessage("hello", [], "busy-nonce");
+    await Promise.resolve();
+  });
+  // The chat is still answering, so the message waits in the strip instead of showing as a
+  // sent bubble that would vanish a moment later.
+  expect(latest.pendingSends).toEqual([]);
+  expect(latest.queuedMessages.map((entry) => [entry.id, entry.pending])).toEqual([
+    ["busy-nonce", true],
+  ]);
+  await act(async () => {
+    finish({
+      taskId: "busy-nonce",
+      runId: "busy-nonce",
+      seq: -1,
+      queued: true,
+      queueId: "busy-nonce",
+      queueItem: item,
+    } as never);
+    await sending;
+  });
+  await flush();
+  expect(latest.pendingSends).toEqual([]);
+  expect(latest.queuedMessages).toEqual([]);
+  expect(snapshotUpdates.at(-1)?.queue).toEqual({ paused: false, items: [item] });
 });

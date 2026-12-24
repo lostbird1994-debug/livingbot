@@ -74,16 +74,28 @@ export function InteractionCard({
     }
   }
 
-  if (prompt.kind === "approval") {
+  if (prompt.kind === "approval" || prompt.kind === "plugin-approval") {
+    const isPlugin = prompt.kind === "plugin-approval";
+    const plugin = prompt.pluginApproval;
     const metadata = prompt.approval;
-    const operation =
-      metadata?.host === "node"
+    const operation = isPlugin
+      ? `共享群「${plugin?.groupTitle ?? "未命名群"}」· ${plugin?.botName ?? "Bot"} 请求操作`
+      : metadata?.host === "node"
         ? "运行节点命令"
         : metadata?.host === "sandbox"
           ? "运行沙箱命令"
           : "运行本机命令";
     const analysis = metadata?.commandAnalysis;
-    const context = (
+    const context = isPlugin ? (
+      <>
+        {plugin?.toolName && (
+          <p className="break-all text-xs text-muted-foreground">工具：{plugin.toolName}</p>
+        )}
+        {plugin?.severity === "critical" && (
+          <p className="text-xs font-medium text-destructive">这是高风险操作，请确认后再允许。</p>
+        )}
+      </>
+    ) : (
       <>
         {metadata?.taskTitle && (
           <p className="whitespace-pre-wrap break-words text-sm">所属任务：{metadata.taskTitle}</p>
@@ -113,17 +125,33 @@ export function InteractionCard({
         )}
       </>
     );
-    const command = (
+    const command = isPlugin ? (
+      <>
+        <p className="whitespace-pre-wrap break-words text-sm font-medium">{plugin?.title ?? prompt.title}</p>
+        {plugin?.description && (
+          <pre className="max-h-64 min-w-0 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 font-mono text-xs leading-relaxed">
+            <code>{plugin.description}</code>
+          </pre>
+        )}
+      </>
+    ) : (
       <>
         <pre className="max-h-64 min-w-0 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 font-mono text-xs leading-relaxed">
           <code>{metadata?.command ?? prompt.title}</code>
         </pre>
       </>
     );
+    const decisionLabel = isPlugin
+      ? { "allow-once": "允许一次", "allow-always": "本会话允许", deny: "拒绝" }
+      : decisions;
     const outcome = prompt.answer?.decision
-      ? { "allow-once": "已允许这次", "allow-always": "已始终允许", deny: "已拒绝" }[
-          prompt.answer.decision
-        ]
+      ? isPlugin
+        ? { "allow-once": "已允许这次", "allow-always": "本会话已允许", deny: "已拒绝" }[
+            prompt.answer.decision
+          ]
+        : { "allow-once": "已允许这次", "allow-always": "已始终允许", deny: "已拒绝" }[
+            prompt.answer.decision
+          ]
       : statusText[prompt.status];
     if (!open)
       return (
@@ -168,7 +196,9 @@ export function InteractionCard({
         </details>
         {prompt.decisions.includes("allow-always") && !pendingAnswer.current && (
           <p className="text-xs text-muted-foreground">
-            “始终允许”会保存授权，后续匹配的操作可直接运行。
+            {isPlugin
+              ? "“本会话允许”会记住这一类操作，本次会话结束或应用重启后失效。"
+              : "“始终允许”会保存授权，后续匹配的操作可直接运行。"}
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">
@@ -191,7 +221,7 @@ export function InteractionCard({
                 }
                 onClick={() => void submit({ resolutionId: crypto.randomUUID(), decision })}
               >
-                {decisions[decision]}
+                {decisionLabel[decision]}
               </Button>
             ))
           )}

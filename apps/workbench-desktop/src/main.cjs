@@ -50,6 +50,27 @@ let officePreview;
 let voiceMode;
 // Where http(s) links handed to the shell end up; the page picks, the shell acts.
 let linkOpenMode = "system";
+// A shared-group approval is waiting for the owner: keep nudging until they look.
+let approvalAttention = false;
+let approvalBounceId = null;
+function armApprovalAttention() {
+  if (!approvalAttention || !window || window.isDestroyed() || window.isFocused()) return;
+  if (process.platform === "darwin" && app.dock?.bounce) {
+    if (approvalBounceId === null) approvalBounceId = app.dock.bounce("critical");
+  } else {
+    window.flashFrame(true);
+  }
+}
+function clearApprovalAttentionVisual() {
+  if (approvalBounceId !== null && app.dock?.cancelBounce) app.dock.cancelBounce(approvalBounceId);
+  approvalBounceId = null;
+  if (window && !window.isDestroyed()) window.flashFrame(false);
+}
+function setApprovalAttention(active) {
+  approvalAttention = active === true;
+  if (approvalAttention) armApprovalAttention();
+  else clearApprovalAttentionVisual();
+}
 let stopping = false;
 let stopped = false;
 let backendExited;
@@ -389,6 +410,12 @@ async function start() {
     requireOwnedFrame(event);
     return connection;
   });
+  // A shared-group approval waits on the owner; bounce the Dock or flash the taskbar
+  // until the page says it has been answered (or the window comes to the front).
+  ipcMain.handle("desktop.approval.alert", (event, active) => {
+    requireOwnedFrame(event);
+    setApprovalAttention(active);
+  });
   // Office files are laid out by the local editor engine rather than the page. Null means this
   // computer has no engine, and the page keeps its own download answer.
   officePreview = createOfficePreview({ dataRoot });
@@ -571,6 +598,8 @@ async function start() {
       window.hide();
     }
   });
+  window.on("focus", clearApprovalAttentionVisual);
+  window.on("blur", armApprovalAttention);
   window.webContents.on("unresponsive", (_event, details) => {
     rendererDiagnostics.lifecycle("unresponsive", {
       reason: "renderer-unresponsive",

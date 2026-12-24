@@ -31,7 +31,11 @@ export function setSpaceRulesText(spaceId: string, text: string) {
 }
 
 export function hydrateSpaceRules(value: Record<string, string>) {
-  rules = Object.keys(value).length ? value : EMPTY;
+  const next = Object.keys(value).length ? value : EMPTY;
+  // The roster refresh re-hydrates preferences; keep the previous reference when nothing
+  // changed so subscribers do not re-render for an identical copy.
+  if (JSON.stringify(next) === JSON.stringify(rules)) return;
+  rules = next;
   for (const listener of listeners) listener();
 }
 

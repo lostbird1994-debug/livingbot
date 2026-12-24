@@ -23,6 +23,7 @@ export function setSharedRules(value: string) {
 }
 
 export function hydrateSharedRules(value: string) {
+  if (value === text) return;
   text = value;
   for (const listener of listeners) listener();
 }

@@ -88,7 +88,11 @@ export type CreatedInvite = {
 
 export type RemoteGroupSummary = Omit<RemoteGroupRecord, "memberToken"> & {
   pendingCount?: number;
-  lastMessage?: unknown;
+  lastMessage?: RemoteCachedMessage;
+  /** Locally computed: cached messages after this device's read mark that aren't my own. */
+  unreadCount?: number;
+  /** Locally computed: at least one unread message mentions my display name or everyone. */
+  mentioned?: boolean;
 };
 
 export type RemoteSummary = {
@@ -242,9 +246,10 @@ export const openTailscaleApp = () =>
     body: "{}",
   });
 
-export const clearSharedContext = (groupId: string) =>
-  remoteApi<{ group: SharedGroup }>(
-    `/api/shared-groups/${encodeURIComponent(groupId)}/clear-context`,
+/** Permanently delete this group's host-side messages and reset its Bot sessions. */
+export const clearSharedMessages = (groupId: string) =>
+  remoteApi<{ removed: number }>(
+    `/api/shared-groups/${encodeURIComponent(groupId)}/messages/clear`,
     { method: "POST", body: "{}" },
   );
 
@@ -304,6 +309,32 @@ export const syncRemoteGroup = (id: string) =>
   remoteApi<{ group: RemoteGroupSummary; messages: RemoteCachedMessage[] }>(
     `/api/remote-groups/${encodeURIComponent(id)}/sync`,
     { method: "POST", body: "{}" },
+  );
+
+/** Ask the host for one more page of older history (50 messages). */
+export const loadOlderRemoteGroup = (id: string) =>
+  remoteApi<{ messages: RemoteCachedMessage[]; hasOlder: boolean; group: RemoteGroupSummary }>(
+    `/api/remote-groups/${encodeURIComponent(id)}/older`,
+    { method: "POST", body: "{}" },
+  );
+
+export const retryRemoteOutbox = (id: string, itemId: string) =>
+  remoteApi<{ group: RemoteGroupSummary; messages: RemoteCachedMessage[] }>(
+    `/api/remote-groups/${encodeURIComponent(id)}/outbox/${encodeURIComponent(itemId)}/retry`,
+    { method: "POST", body: "{}" },
+  );
+
+export const deleteRemoteOutbox = (id: string, itemId: string) =>
+  remoteApi<{ group: RemoteGroupSummary; messages: RemoteCachedMessage[] }>(
+    `/api/remote-groups/${encodeURIComponent(id)}/outbox/${encodeURIComponent(itemId)}`,
+    { method: "DELETE" },
+  );
+
+/** Advance this device's read mark (local only; the host never hears about it). */
+export const markRemoteGroupRead = (id: string, seq: number) =>
+  remoteApi<{ group: RemoteGroupSummary }>(
+    `/api/remote-groups/${encodeURIComponent(id)}/read`,
+    { method: "POST", body: JSON.stringify({ seq }) },
   );
 
 export function sharedFilePath(groupId: string, fileId: string): string {
