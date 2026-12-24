@@ -38,6 +38,7 @@ import type { VoiceTaskBridge } from "./http.ts";
 import { previewOpenClawFixedContext } from "../../../packages/kernel-runtime/src/context-preview.ts";
 import { SUPER_ADMIN_AGENT_ID } from "../../../packages/workbench/src/system-policy.ts";
 import { SystemSettings } from "./system-settings.ts";
+import { createFingerprintSource } from "../../../packages/workbench/src/run-fingerprint.ts";
 import {
   DEFAULT_REMOTE_PORT,
   loadDeviceIdentity,
@@ -207,6 +208,19 @@ export async function launchWorkbench(options: {
     },
   });
   const service = new WorkbenchService(store, kernel, new OpenClawCapabilities(kernel), new Files(store, workspaces), memory, new OpenClawRoutines(kernel));
+  // Every accepted run gets a version snapshot of prompt/guidance/skills/model so later
+  // changes can be compared against the baseline the run actually saw.
+  service.setFingerprintSource(
+    createFingerprintSource({
+      store,
+      workspacesRoot: workspaces.root,
+      configPath: paths.config,
+      systemPromptPaths: [
+        fileURLToPath(new URL("../../../scripts/prompts/livingbot-system-prompt.mjs", import.meta.url)),
+        join(dirname(options.kernelEntry), "scripts", "prompts", "livingbot-system-prompt.mjs"),
+      ],
+    }),
+  );
   const nativeToolToken = randomBytes(32).toString("base64url");
   const agentRegistration = new OpenClawAgents(kernel);
   const log = (line: string) => console.error(line);

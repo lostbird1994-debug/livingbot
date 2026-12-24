@@ -296,6 +296,36 @@ export function NativeMemorySettings({ onBusyChange }: { onBusyChange?: (busy: b
     </div>
   );
 }
+function IdleReviewSettings() {
+  const state = useNativeSettings<{
+    enabled: boolean;
+    lastRunAt?: number;
+    lastAbandonedAt?: number;
+    reviewing?: boolean;
+  }>("/api/system/idle-review");
+  return (
+    <SettingsGroup title="空闲复盘">
+      {state.feedback}
+      <SettingsRow
+        label={<Label htmlFor="idle-review">空闲时自动复盘</Label>}
+        control={
+          <Switch
+            id="idle-review"
+            checked={state.data?.enabled ?? false}
+            disabled={!state.data || state.busy}
+            onCheckedChange={(enabled) => void state.save({ enabled }, "/api/system/idle-review")}
+          />
+        }
+      />
+      {state.data?.lastRunAt ? (
+        <SettingsRow
+          label="上次复盘"
+          control={<span className="text-sm">{formatTime(state.data.lastRunAt)}</span>}
+        />
+      ) : null}
+    </SettingsGroup>
+  );
+}
 export function NativeAdvancedSettings({
   onBusyChange,
 }: {
@@ -323,6 +353,7 @@ export function NativeAdvancedSettings({
         !state.error && <LoadingState label="正在读取高级设置" />
       ) : (
         <>
+          <IdleReviewSettings />
           <SettingsGroup title="共享能力审计">
             <SettingsRow
               label={

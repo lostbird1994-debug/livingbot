@@ -110,6 +110,8 @@ export type Task = {
   routine?: { id: string; jobId: string; sessionId: string; occurrenceId: string; runId: string };
   /** Messages bound to a scheduled daily review, fixed when the native run starts. */
   dailyReview?: DailyReviewBatch;
+  /** Marks a super-admin review run started by the idle detector. */
+  idleReview?: { reviewId: string };
   processes?: TaskProcess[];
 };
 

@@ -25,6 +25,8 @@ import type { RoutineProvider } from "../../kernel-runtime/src/routines.ts";
 import { routineExecutionId } from "../../kernel-runtime/src/routines.ts";
 import { nativeWidgets } from "./widgets.ts";
 import { sharedGroupTurnMessage } from "./shared-group-prompt.ts";
+import { saveRunFingerprint } from "./run-fingerprint.ts";
+import type { FingerprintSource } from "./run-fingerprint.ts";
 
 const backgroundStatuses = new Set<Task["status"]>(["queued", "running", "waiting", "stopping"]);
 
@@ -55,6 +57,7 @@ type SubmissionInput = {
   groupSubmissionId?: string;
   originBotId?: string;
   queueMode?: "followup" | "steer";
+  idleReviewId?: string;
 };
 
 /** Additions a queued message keeps so withdrawing it can rebuild the composer. */
@@ -96,7 +99,13 @@ export class WorkbenchService {
   private readonly advancingFileBatches = new Map<string, Promise<void>>();
   private readonly drainingQueues = new Map<string, Promise<void>>();
   private detached = false;
+  private fingerprintSource?: FingerprintSource;
   private readonly observer: (observation: RuntimeObservation) => void;
+
+  /** Version data attached to every accepted run, supplied by the host at startup. */
+  setFingerprintSource(source: FingerprintSource | undefined): void {
+    this.fingerprintSource = source;
+  }
 
   constructor(store: WorkbenchStore, kernel: KernelControl, capabilityProvider?: CapabilityProvider, files?: Files, memoryProvider?: MemoryProvider, routineProvider?: RoutineProvider) {
     this.store = store;
@@ -1100,6 +1109,18 @@ export class WorkbenchService {
         : await send();
       if (!accepted.runId) throw new Error("Kernel acceptance did not include a run identity");
       this.store.acceptSubmission(submission.id, accepted.runId, this.kernel.generation);
+      if (this.fingerprintSource) {
+        try {
+          const acceptedTask = this.task(submission.taskId);
+          saveRunFingerprint(this.store, {
+            runId: accepted.runId,
+            task: acceptedTask,
+            versions: this.fingerprintSource(acceptedTask),
+          });
+        } catch (error) {
+          this.diagnostic("fingerprint", error, accepted.runId);
+        }
+      }
       this.interactions.replayPending(accepted.runId);
       this.projector.replayPending(accepted.runId);
     } catch (error) {

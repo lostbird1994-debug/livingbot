@@ -75,6 +75,8 @@ const allowedKinds = new Set([
   "remoteGroups",
   "remoteOutbox",
   "remoteMessages",
+  "runFingerprints",
+  "idleReviews",
 ]);
 
 /** What a transcript filter reads besides its own messages, loaded once per pass. */
@@ -507,6 +509,31 @@ export class WorkbenchStore extends EventEmitter {
       LIMIT 1`)
         .get(),
     );
+  }
+
+  /** Whether any submission is still waiting for kernel acceptance. */
+  hasPendingSubmissions(): boolean {
+    return Boolean(
+      this.db
+        .prepare(
+          `SELECT 1 FROM records WHERE kind='submissions'
+           AND json_extract(data,'$.state')='pending' LIMIT 1`,
+        )
+        .get(),
+    );
+  }
+
+  /** Timestamp of the most recent reader-visible user message anywhere, if any. */
+  latestUserMessageAt(): number | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT MAX(CAST(json_extract(data,'$.createdAt') AS INTEGER)) AS latest FROM records
+         WHERE kind='messages'
+           AND json_extract(data,'$.role')='user'
+           AND COALESCE(json_extract(data,'$.silent'),0)=0`,
+      )
+      .get();
+    return typeof row?.latest === "number" ? row.latest : undefined;
   }
 
   memoryRecoveryReviews<T>(botId: string): T[] {
@@ -1406,6 +1433,7 @@ export class WorkbenchStore extends EventEmitter {
     groupSubmissionId?: string;
     originBotId?: string;
     queueMode?: "followup" | "steer";
+    idleReviewId?: string;
   }): { task: Task; submission: SubmissionRecord; duplicate: boolean } {
     if ((!input.message.trim() && !input.attachmentIds?.length) || input.message.length > 500_000)
       throw new Error("Invalid message length");
@@ -1503,13 +1531,16 @@ export class WorkbenchStore extends EventEmitter {
             ? "通话收尾"
             : input.submissionId.startsWith("admin-delegation:")
               ? "管理员分派"
-              : "开场引导"
+              : input.submissionId.startsWith("idle-review:")
+                ? "空闲复盘"
+                : "开场引导"
           : input.message.slice(0, 100),
         status: "queued",
         createdAt: now,
         updatedAt: now,
         ...(input.parentTaskId ? { parentTaskId: input.parentTaskId } : {}),
         ...(input.fileBatchId ? { fileBatchId: input.fileBatchId } : {}),
+        ...(input.idleReviewId ? { idleReview: { reviewId: input.idleReviewId } } : {}),
       };
       const submission: SubmissionRecord = {
         id: input.submissionId,
