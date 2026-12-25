@@ -2521,7 +2521,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       const now = Date.now();
       // One verdict per message: a change of mind replaces it instead of stacking rows, and an
       // up vote drops the reasons a previous down vote carried.
-      store.put("feedback", {
+      const saved: StoredFeedback = {
         id,
         conversationId: message.conversationId,
         messageId,
@@ -2530,7 +2530,17 @@ export function createWorkbenchApi(options: ApiOptions) {
         ...(down && note ? { note } : {}),
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
-      });
+      };
+      store.put("feedback", saved);
+      // A down vote asks the super admin to look right away; self-evolution's switch decides.
+      if (down) {
+        void idleReview.feedbackDown(saved).catch((error: unknown) => {
+          store.recordEvent("operation.failed", id, {
+            stage: "feedback-review",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        });
+      }
       json(response, 200, { ok: true });
       return;
     }

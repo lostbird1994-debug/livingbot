@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Message, Run, StoredFeedback, Task, ToolUsageRecord } from "./contracts.ts";
 import {
+  FEEDBACK_REVIEW_TRIGGER_MESSAGE,
   IdleReview,
   buildIdleReviewEvidence,
   idleReviewGuidance,
@@ -249,18 +250,13 @@ test("guidance is only attached to an idle review run and carries its evidence",
   f.store.close();
 });
 
-test("settings copy exposes the trigger message, rules and evidence note", () => {
+test("settings copy exposes both triggers, the rules and the evidence note", () => {
   const instructions = idleReviewInstructions();
   assert.match(instructions, /空闲复盘：系统现在空闲/);
+  assert.match(instructions, /反馈复盘：用户刚刚给一条 Bot 回复点了踩/);
   assert.match(instructions, /改完必须报告/);
   assert.match(instructions, /最近 24 小时的运行证据/);
-});
-
-test("settings copy exposes the trigger message, rules and evidence note", () => {
-  const instructions = idleReviewInstructions();
-  assert.match(instructions, /空闲复盘：系统现在空闲/);
-  assert.match(instructions, /改完必须报告/);
-  assert.match(instructions, /最近 24 小时的运行证据/);
+  assert.match(instructions, /多轮对话记录/);
 });
 
 test("idle review waits for 15 quiet minutes and triggers once per day", async () => {
@@ -331,5 +327,288 @@ test("a user returning cancels the running review and clears the active round", 
   const settings = readIdleReviewSettings(f.store);
   assert.equal(settings.currentTaskId, undefined);
   assert.equal(settings.lastAbandonedAt, clock.value);
+  f.store.close();
+});
+
+test("evidence pack carries the whole multi-turn transcript and puts the downvoted talk first", () => {
+  const f = fixture();
+  const conversationId = f.conversation.id;
+  // A three-round conversation where the reader finally thumbs down the last reply.
+  say(f.store, conversationId, "q1", "user", "帮我看下这个月的发票", NOW - 40 * MINUTE);
+  f.store.put("tasks", {
+    id: "task-1",
+    botId: f.bot.id,
+    conversationId,
+    reportConversationId: conversationId,
+    title: "看发票",
+    status: "completed",
+    createdAt: NOW - 39 * MINUTE,
+    updatedAt: NOW - 38 * MINUTE,
+  });
+  say(f.store, conversationId, "a1", "assistant", "第一轮回答：列出三张发票", NOW - 38 * MINUTE, {
+    taskId: "task-1",
+  });
+  say(f.store, conversationId, "q2", "user", "不对，我要的是按月份汇总", NOW - 30 * MINUTE);
+  f.store.put("tasks", {
+    id: "task-2",
+    botId: f.bot.id,
+    conversationId,
+    reportConversationId: conversationId,
+    title: "按月份汇总",
+    status: "completed",
+    createdAt: NOW - 29 * MINUTE,
+    updatedAt: NOW - 28 * MINUTE,
+  });
+  say(f.store, conversationId, "a2", "assistant", "第二轮回答：还是逐条列出，没有汇总", NOW - 28 * MINUTE, {
+    taskId: "task-2",
+    botId: f.bot.id,
+  });
+  const feedback: StoredFeedback = {
+    id: "feedback:a2",
+    conversationId,
+    messageId: "a2",
+    sentiment: "down",
+    reasons: ["misunderstood_question"],
+    note: "说了要按月份汇总",
+    createdAt: NOW - 27 * MINUTE,
+    updatedAt: NOW - 27 * MINUTE,
+  };
+  f.store.put("feedback", feedback);
+  // A louder failure in another conversation must not push the focused talk off the top.
+  const otherBot = f.store.createBot({ name: "Atlas Two", agentId: "atlas-two" });
+  const otherConversation = f.store.privateConversation(otherBot.id);
+  f.store.put("tasks", {
+    id: "task-other",
+    botId: otherBot.id,
+    conversationId: otherConversation.id,
+    reportConversationId: otherConversation.id,
+    title: "别的任务",
+    status: "failed",
+    error: "boom",
+    createdAt: NOW - 3600_000,
+    updatedAt: NOW - 60_000,
+  });
+
+  const evidence = buildIdleReviewEvidence(f.store, {
+    now: NOW,
+    adminBotId: f.admin.id,
+    focus: {
+      conversationId,
+      messageId: "a2",
+      reasons: ["misunderstood_question"],
+      note: "说了要按月份汇总",
+      at: feedback.updatedAt,
+    },
+  });
+  assert.equal(evidence.focus?.kind, "feedback");
+  assert.equal(evidence.focus?.messageId, "a2");
+  assert.equal(evidence.focus?.botName, "Atlas");
+  assert.deepEqual(evidence.focus?.reasons, ["misunderstood_question"]);
+  assert.equal(evidence.focus?.note, "说了要按月份汇总");
+  assert.equal(evidence.candidates[0]?.conversationId, conversationId);
+  const focused = evidence.candidates[0]!;
+  assert.ok(focused.signals.includes("feedback_focus"));
+  assert.deepEqual(
+    focused.transcript?.map((turn) => [turn.role, turn.text, turn.downvoted ?? false]),
+    [
+      ["user", "帮我看下这个月的发票", false],
+      ["bot", "第一轮回答：列出三张发票", false],
+      ["user", "不对，我要的是按月份汇总", false],
+      ["bot", "第二轮回答：还是逐条列出，没有汇总", true],
+    ],
+  );
+  assert.equal(focused.negativeFeedback[0]?.messageId, "a2");
+  f.store.close();
+});
+
+test("a down vote triggers a review immediately and carries the multi-turn context", async () => {
+  const f = fixture();
+  say(f.store, f.conversation.id, "q1", "user", "这周的报销怎么还没出", NOW - 3 * MINUTE);
+  f.store.put("tasks", {
+    id: "task-1",
+    botId: f.bot.id,
+    conversationId: f.conversation.id,
+    reportConversationId: f.conversation.id,
+    title: "报销进度",
+    status: "completed",
+    createdAt: NOW - 3 * MINUTE,
+    updatedAt: NOW - 2 * MINUTE,
+  });
+  say(f.store, f.conversation.id, "a1", "assistant", "已经提交了，等财务审核", NOW - 2 * MINUTE, {
+    taskId: "task-1",
+  });
+  say(f.store, f.conversation.id, "q2", "user", "我说的是上周那笔差旅", NOW - 90_000);
+  f.store.put("tasks", {
+    id: "task-2",
+    botId: f.bot.id,
+    conversationId: f.conversation.id,
+    reportConversationId: f.conversation.id,
+    title: "差旅报销",
+    status: "completed",
+    createdAt: NOW - 90_000,
+    updatedAt: NOW - 60_000,
+  });
+  say(f.store, f.conversation.id, "a2", "assistant", "上周差旅还没交发票", NOW - 60_000, {
+    taskId: "task-2",
+  });
+  f.store.put("messages", {
+    id: "a2",
+    conversationId: f.conversation.id,
+    botId: f.bot.id,
+    role: "assistant",
+    taskId: "task-2",
+    blocks: [{ id: "b-a2", kind: "text", text: "上周差旅还没交发票" }],
+    final: true,
+    createdAt: NOW - 60_000,
+    updatedAt: NOW - 60_000,
+  });
+  const feedback: StoredFeedback = {
+    id: "feedback:a2",
+    conversationId: f.conversation.id,
+    messageId: "a2",
+    sentiment: "down",
+    reasons: ["forgot", "vague_answer"],
+    note: "它忘了前面说的是差旅",
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+  f.store.put("feedback", feedback);
+  const { service, calls } = fakeService(f.store);
+  const review = new IdleReview({ service, store: f.store, now: () => NOW });
+  // The user just spoke a minute ago and an idle round already ran today: still immediate.
+  review.save({ enabled: true });
+  assert.equal(await review.feedbackDown(feedback), "triggered");
+  assert.equal(calls.submit.length, 1);
+  const submitted = calls.submit[0] as {
+    message?: string;
+    hiddenInput?: boolean;
+    idleReviewId?: string;
+    queueMode?: string;
+  };
+  assert.equal(submitted.message, FEEDBACK_REVIEW_TRIGGER_MESSAGE);
+  assert.equal(submitted.hiddenInput, true);
+  assert.equal(submitted.queueMode, "followup");
+  assert.ok(submitted.idleReviewId);
+  const record = f.store.get<{
+    id: string;
+    taskId?: string;
+    trigger?: { kind: string; messageId: string; feedbackAt: number };
+    evidence: { focus?: { messageId: string }; candidates: { transcript?: unknown[] }[] };
+  }>("idleReviews", submitted.idleReviewId!);
+  assert.equal(record?.taskId, "task-1");
+  assert.equal(record?.trigger?.kind, "feedback");
+  assert.equal(record?.trigger?.messageId, "a2");
+  assert.equal(record?.trigger?.feedbackAt, NOW);
+  assert.equal(record?.evidence.focus?.messageId, "a2");
+  assert.equal(record?.evidence.candidates[0]?.transcript?.length, 4);
+  const settings = readIdleReviewSettings(f.store);
+  assert.equal(settings.lastRunAt, NOW);
+  assert.equal(settings.currentTaskId, "task-1");
+
+  // Clicking down again on the same reply does not start another round.
+  assert.equal(await review.feedbackDown(feedback), "skipped");
+  assert.equal(calls.submit.length, 1);
+  f.store.close();
+});
+
+test("feedback reviews wait for the switch and skip the super admin's own replies", async () => {
+  const f = fixture();
+  say(f.store, f.conversation.id, "q1", "user", "你好", NOW - 60_000);
+  f.store.put("tasks", {
+    id: "task-1",
+    botId: f.bot.id,
+    conversationId: f.conversation.id,
+    reportConversationId: f.conversation.id,
+    title: "打招呼",
+    status: "completed",
+    createdAt: NOW - 60_000,
+    updatedAt: NOW - 30_000,
+  });
+  say(f.store, f.conversation.id, "a1", "assistant", "你好呀", NOW - 30_000, { taskId: "task-1" });
+  const feedback: StoredFeedback = {
+    id: "feedback:a1",
+    conversationId: f.conversation.id,
+    messageId: "a1",
+    sentiment: "down",
+    reasons: ["other"],
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+  f.store.put("feedback", feedback);
+  const { service, calls } = fakeService(f.store);
+  const review = new IdleReview({ service, store: f.store, now: () => NOW });
+  review.save({ enabled: false });
+  assert.equal(await review.feedbackDown(feedback), "skipped");
+  assert.equal(calls.submit.length, 0);
+
+  const enabled = new IdleReview({ service, store: f.store, now: () => NOW });
+  enabled.save({ enabled: true });
+  // A down vote on the super admin's own reply never starts a review of itself.
+  say(f.store, f.adminConversation.id, "admin-reply", "assistant", "这是超管的回复", NOW - 30_000, {
+    botId: f.admin.id,
+  });
+  assert.equal(
+    await enabled.feedbackDown({
+      ...feedback,
+      id: "feedback:admin-reply",
+      conversationId: f.adminConversation.id,
+      messageId: "admin-reply",
+    }),
+    "skipped",
+  );
+  assert.equal(calls.submit.length, 0);
+  f.store.close();
+});
+
+test("a feedback review keeps running when the user returns and its guidance explains the trigger", async () => {
+  const f = fixture();
+  say(f.store, f.conversation.id, "q1", "user", "帮我导出月报", NOW - 5 * MINUTE);
+  f.store.put("tasks", {
+    id: "task-1",
+    botId: f.bot.id,
+    conversationId: f.conversation.id,
+    reportConversationId: f.conversation.id,
+    title: "导出月报",
+    status: "completed",
+    createdAt: NOW - 5 * MINUTE,
+    updatedAt: NOW - 4 * MINUTE,
+  });
+  say(f.store, f.conversation.id, "a1", "assistant", "导出失败了", NOW - 4 * MINUTE, {
+    taskId: "task-1",
+  });
+  const feedback: StoredFeedback = {
+    id: "feedback:a1",
+    conversationId: f.conversation.id,
+    messageId: "a1",
+    sentiment: "down",
+    reasons: ["wrong_context"],
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+  f.store.put("feedback", feedback);
+  const { service, calls } = fakeService(f.store);
+  const review = new IdleReview({ service, store: f.store, now: () => NOW });
+  assert.equal(await review.feedbackDown(feedback), "triggered");
+  f.store.put<Run>("runs", {
+    id: "review-run",
+    taskId: "task-1",
+    sessionKey: "agent:system-super-admin:explicit:livingbot-x",
+    generation: 1,
+    state: "running",
+    lastSequence: 0,
+    createdAt: NOW,
+  });
+  const guide = idleReviewGuidance(f.store, "review-run");
+  assert.ok(guide);
+  assert.match(guide!, /用户点踩/);
+  assert.match(guide!, /transcript/);
+  assert.match(guide!, /帮我导出月报/);
+  assert.match(guide!, /导出失败了/);
+  assert.match(guide!, /downvoted/);
+  // The user speaks again: a review the user asked for is not abandoned.
+  say(f.store, f.conversation.id, "q2", "user", "我又来了", NOW + MINUTE);
+  const later = new IdleReview({ service, store: f.store, now: () => NOW + 2 * MINUTE });
+  assert.equal(await later.tick(), "running");
+  assert.deepEqual(calls.cancel, []);
   f.store.close();
 });

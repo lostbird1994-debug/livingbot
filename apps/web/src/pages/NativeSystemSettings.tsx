@@ -116,8 +116,14 @@ function useNativeSettings<T>(path: string, onBusyChange?: (value: boolean) => v
       active = false;
     };
   }, [path]);
-  async function save(input: unknown, endpoint = path) {
+  async function save(
+    input: unknown,
+    endpoint = path,
+    optimistic?: (current: T) => T,
+  ) {
     if (!client || busy) return;
+    const previous = data;
+    if (optimistic && previous !== undefined) setData(optimistic(previous));
     setBusy(true);
     setError("");
     setNotice("");
@@ -127,6 +133,7 @@ function useNativeSettings<T>(path: string, onBusyChange?: (value: boolean) => v
       setNotice((result as {applyState?:string}).applyState === "pending" ? "已保存，等待当前任务结束后生效" : "已保存");
       return result;
     } catch (cause) {
+      if (optimistic && previous !== undefined) setData(previous);
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setBusy(false);
@@ -184,7 +191,7 @@ export function NativeMemorySettings({ onBusyChange }: { onBusyChange?: (busy: b
     setDraft((current) => current && { ...current, ...value });
   return (
     <div className="max-w-[760px] space-y-6">
-      {state.feedback}
+      <div className="min-h-5">{state.feedback}</div>
       {!draft ? (
         !state.error && <LoadingState label="正在读取记忆设置" />
       ) : (
@@ -296,11 +303,7 @@ export function NativeMemorySettings({ onBusyChange }: { onBusyChange?: (busy: b
     </div>
   );
 }
-export function NativeAdministratorSettings({
-  onBusyChange,
-}: {
-  onBusyChange?: (busy: boolean) => void;
-}) {
+export function NativeAdministratorSettings() {
   const state = useNativeSettings<{
     enabled: boolean;
     lastRunAt?: number;
@@ -308,23 +311,25 @@ export function NativeAdministratorSettings({
     reviewing?: boolean;
     instructions?: string;
   }>("/api/system/idle-review");
-  useEffect(() => {
-    onBusyChange?.(state.busy);
-    return () => onBusyChange?.(false);
-  }, [state.busy, onBusyChange]);
   return (
     <div className="max-w-[760px] space-y-6">
-      {state.feedback}
+      {/* The slot keeps its height so "已保存" never pushes the settings below it. */}
+      <div className="min-h-5">{state.feedback}</div>
       <SettingsGroup title="自我进化（RSI）">
         <SettingsRow
           label={<Label htmlFor="rsi-enabled">启用自我进化</Label>}
-          description="空闲 15 分钟后，超级管理员检查最近 24 小时出错或让你不满意的任务，自行修正有把握的问题，并在私聊里汇报改了什么；每天最多一轮，你一发消息它就让路。"
+          description="空闲 15 分钟后，或者你给 Bot 的回复点了踩，超级管理员会复盘：读完整段对话，自行修正有把握的问题，并在私聊里汇报改了什么；空闲巡检每天最多一轮，你一发消息它就让路。"
           control={
             <Switch
               id="rsi-enabled"
               checked={state.data?.enabled ?? false}
-              disabled={!state.data || state.busy}
-              onCheckedChange={(enabled) => void state.save({ enabled }, "/api/system/idle-review")}
+              disabled={!state.data}
+              onCheckedChange={(enabled) =>
+                void state.save({ enabled }, "/api/system/idle-review", (current) => ({
+                  ...current,
+                  enabled,
+                }))
+              }
             />
           }
         />
@@ -372,7 +377,7 @@ export function NativeAdvancedSettings({
     setDraft((current) => current && { ...current, ...value });
   return (
     <div className="max-w-[760px] space-y-6">
-      {state.feedback}
+      <div className="min-h-5">{state.feedback}</div>
       {!draft ? (
         !state.error && <LoadingState label="正在读取高级设置" />
       ) : (

@@ -193,8 +193,7 @@ function GlobalPages({
     return <NativeMemorySettings onBusyChange={onVoiceBusy} />;
   if (localConnected() && section === "advanced")
     return <NativeAdvancedSettings onBusyChange={onVoiceBusy} />;
-  if (localConnected() && section === "administrator")
-    return <NativeAdministratorSettings onBusyChange={onVoiceBusy} />;
+  if (localConnected() && section === "administrator") return <NativeAdministratorSettings />;
   if (section === "system") return <SystemSettings />;
   if (localConnected() && section === "rules") return <SharedRulesSettings />;
   if (section === "shortcuts") return <ShortcutSettings />;
