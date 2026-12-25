@@ -306,6 +306,7 @@ export function NativeAdministratorSettings({
     lastRunAt?: number;
     lastAbandonedAt?: number;
     reviewing?: boolean;
+    instructions?: string;
   }>("/api/system/idle-review");
   useEffect(() => {
     onBusyChange?.(state.busy);
@@ -317,6 +318,7 @@ export function NativeAdministratorSettings({
       <SettingsGroup title="自我进化（RSI）">
         <SettingsRow
           label={<Label htmlFor="rsi-enabled">启用自我进化</Label>}
+          description="空闲 15 分钟后，超级管理员检查最近 24 小时出错或让你不满意的任务，自行修正有把握的问题，并在私聊里汇报改了什么；每天最多一轮，你一发消息它就让路。"
           control={
             <Switch
               id="rsi-enabled"
@@ -336,6 +338,15 @@ export function NativeAdministratorSettings({
           />
         ) : null}
       </SettingsGroup>
+      <details>
+        <summary className="cursor-pointer text-sm">查看自我进化提示词</summary>
+        <Textarea
+          aria-label="自我进化提示词"
+          className="mt-3 min-h-64 text-sm"
+          readOnly
+          value={state.data?.instructions ?? ""}
+        />
+      </details>
     </div>
   );
 }

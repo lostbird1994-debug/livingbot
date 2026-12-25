@@ -56,7 +56,11 @@ import {
   FEEDBACK_REASON_CODES,
 } from "../../../packages/workbench/src/contracts.ts";
 import { dailyReviewGuidance } from "../../../packages/workbench/src/daily-review.ts";
-import { IdleReview, idleReviewGuidance } from "../../../packages/workbench/src/idle-review.ts";
+import {
+  IdleReview,
+  idleReviewGuidance,
+  idleReviewInstructions,
+} from "../../../packages/workbench/src/idle-review.ts";
 import { maxFileBytes } from "../../../packages/workbench/src/files.ts";
 import type { InteractionAnswer } from "../../../packages/workbench/src/interactions.ts";
 import type { Marketplace } from "../../../packages/workbench/src/marketplace.ts";
@@ -2693,11 +2697,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     if (url.pathname === "/api/system/idle-review" && (method === "GET" || method === "POST")) {
-      json(
-        response,
-        200,
-        method === "GET" ? idleReview.status() : idleReview.save(await body(request)),
-      );
+      const status = method === "GET" ? idleReview.status() : idleReview.save(await body(request));
+      json(response, 200, { ...status, instructions: idleReviewInstructions() });
       return;
     }
     if (method === "GET" && url.pathname === "/api/preferences") {

@@ -5,6 +5,7 @@ import {
   IdleReview,
   buildIdleReviewEvidence,
   idleReviewGuidance,
+  idleReviewInstructions,
   readIdleReviewSettings,
 } from "./idle-review.ts";
 import type { WorkbenchService } from "./service.ts";
@@ -246,6 +247,20 @@ test("guidance is only attached to an idle review run and carries its evidence",
   assert.match(guide!, /还没生效的部分/);
   assert.match(guide!, /重装\/升级可能覆盖/);
   f.store.close();
+});
+
+test("settings copy exposes the trigger message, rules and evidence note", () => {
+  const instructions = idleReviewInstructions();
+  assert.match(instructions, /空闲复盘：系统现在空闲/);
+  assert.match(instructions, /改完必须报告/);
+  assert.match(instructions, /最近 24 小时的运行证据/);
+});
+
+test("settings copy exposes the trigger message, rules and evidence note", () => {
+  const instructions = idleReviewInstructions();
+  assert.match(instructions, /空闲复盘：系统现在空闲/);
+  assert.match(instructions, /改完必须报告/);
+  assert.match(instructions, /最近 24 小时的运行证据/);
 });
 
 test("idle review waits for 15 quiet minutes and triggers once per day", async () => {
