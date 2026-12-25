@@ -1139,6 +1139,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         ...(input.sessionKey === undefined ? {} : { sessionKey: input.sessionKey }),
         ...(input.runId === undefined ? {} : { runId: input.runId }),
         ...(input.error === undefined ? {} : { error: input.error }),
+        ...(input.input === undefined ? {} : { input: input.input }),
         ...(input.at === undefined ? {} : { at: input.at }),
       });
       json(response, 200, { recorded: true });

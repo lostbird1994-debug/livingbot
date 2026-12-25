@@ -296,34 +296,47 @@ export function NativeMemorySettings({ onBusyChange }: { onBusyChange?: (busy: b
     </div>
   );
 }
-function IdleReviewSettings() {
+export function NativeAdministratorSettings({
+  onBusyChange,
+}: {
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const state = useNativeSettings<{
     enabled: boolean;
     lastRunAt?: number;
     lastAbandonedAt?: number;
     reviewing?: boolean;
   }>("/api/system/idle-review");
+  useEffect(() => {
+    onBusyChange?.(state.busy);
+    return () => onBusyChange?.(false);
+  }, [state.busy, onBusyChange]);
   return (
-    <SettingsGroup title="空闲复盘">
+    <div className="max-w-[760px] space-y-6">
       {state.feedback}
-      <SettingsRow
-        label={<Label htmlFor="idle-review">空闲时自动复盘</Label>}
-        control={
-          <Switch
-            id="idle-review"
-            checked={state.data?.enabled ?? false}
-            disabled={!state.data || state.busy}
-            onCheckedChange={(enabled) => void state.save({ enabled }, "/api/system/idle-review")}
-          />
-        }
-      />
-      {state.data?.lastRunAt ? (
+      <SettingsGroup title="自我进化（RSI）">
         <SettingsRow
-          label="上次复盘"
-          control={<span className="text-sm">{formatTime(state.data.lastRunAt)}</span>}
+          label={<Label htmlFor="rsi-enabled">启用自我进化</Label>}
+          control={
+            <Switch
+              id="rsi-enabled"
+              checked={state.data?.enabled ?? false}
+              disabled={!state.data || state.busy}
+              onCheckedChange={(enabled) => void state.save({ enabled }, "/api/system/idle-review")}
+            />
+          }
         />
-      ) : null}
-    </SettingsGroup>
+        {state.data?.reviewing ? (
+          <SettingsRow label="状态" control={<span className="text-sm">正在复盘</span>} />
+        ) : null}
+        {state.data?.lastRunAt ? (
+          <SettingsRow
+            label="上次复盘"
+            control={<span className="text-sm">{formatTime(state.data.lastRunAt)}</span>}
+          />
+        ) : null}
+      </SettingsGroup>
+    </div>
   );
 }
 export function NativeAdvancedSettings({
@@ -353,7 +366,6 @@ export function NativeAdvancedSettings({
         !state.error && <LoadingState label="正在读取高级设置" />
       ) : (
         <>
-          <IdleReviewSettings />
           <SettingsGroup title="共享能力审计">
             <SettingsRow
               label={

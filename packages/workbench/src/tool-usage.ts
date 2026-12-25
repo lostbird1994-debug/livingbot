@@ -17,6 +17,7 @@ export type ToolUsageInput = {
   runId?: unknown;
   durationMs: unknown;
   error?: unknown;
+  input?: unknown;
   at?: unknown;
 };
 
@@ -74,6 +75,7 @@ export function recordToolUsage(
   const sessionKey = optionalText(input.sessionKey, "sessionKey", 512);
   const runId = optionalText(input.runId, "runId", 512);
   const error = optionalText(input.error, "error", 1000);
+  const callInput = optionalText(input.input, "input", 400);
   const record: ToolUsageRecord = {
     id: `tool-usage:${toolCallId}`,
     toolCallId,
@@ -85,6 +87,7 @@ export function recordToolUsage(
     ...(runId === undefined ? {} : { runId }),
     durationMs: input.durationMs,
     ...(error === undefined ? {} : { error }),
+    ...(callInput === undefined ? {} : { input: callInput }),
     at: input.at === undefined ? now : (input.at as number),
     recordedAt: now,
   };

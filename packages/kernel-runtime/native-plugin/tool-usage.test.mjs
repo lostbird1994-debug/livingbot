@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeToolCall, registerToolUsage } from "./tool-usage.mjs";
+import { normalizeToolCall, registerToolUsage, summarizeParams } from "./tool-usage.mjs";
 
 function setup({ fail = false, response = null } = {}) {
   const calls = [];
@@ -68,6 +68,7 @@ test("after_tool_call reports normalized usage fire-and-forget", async () => {
         sessionKey: context.sessionKey,
         runId: "run-1",
         durationMs: 120,
+        input: 'id=skills_read args={"name":"local-office-tables"}',
         at: "number",
       },
     );
@@ -75,6 +76,27 @@ test("after_tool_call reports normalized usage fire-and-forget", async () => {
   } finally {
     f.restore();
   }
+});
+
+test("parameter summaries keep diagnostic keys, mask secrets and clip long values", () => {
+  assert.equal(summarizeParams(undefined), undefined);
+  assert.equal(summarizeParams({}), undefined);
+  const summary = summarizeParams({
+    file: "C:/notes/月报.xlsx",
+    path: "p".repeat(200),
+    apiKey: "sk-secret",
+    token: "abc",
+    password: "hunter2",
+    content: "x".repeat(200),
+  });
+  assert.match(summary, /file=C:\/notes\/月报.xlsx/);
+  assert.match(summary, /apiKey=\[已隐藏\]/);
+  assert.match(summary, /token=\[已隐藏\]/);
+  assert.match(summary, /password=\[已隐藏\]/);
+  assert.doesNotMatch(summary, /sk-secret|hunter2|abc/);
+  assert.ok(!summary.includes("x".repeat(200)));
+  assert.ok(summary.length <= 401);
+  assert.equal(summarizeParams({ file: "a\nb" }), 'file="a b"');
 });
 
 test("tool normalization matches the board's kernel tool buckets", () => {

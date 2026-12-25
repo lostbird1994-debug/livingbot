@@ -1147,6 +1147,8 @@ export type ToolUsageRecord = {
   runId?: string;
   durationMs: number;
   error?: string;
+  /** Redacted parameter summary of the call (keys + short values), never secrets. */
+  input?: string;
   at: number;
   recordedAt: number;
 };

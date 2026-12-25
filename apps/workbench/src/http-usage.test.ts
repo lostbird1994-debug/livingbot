@@ -589,6 +589,8 @@ test("native tool usage records durations idempotently and prunes reports older 
       { at: -5 },
       { target: "x".repeat(301) },
       { sessionKey: 5 },
+      { input: 7 },
+      { input: "x".repeat(401) },
     ]) {
       assert.equal((await post({ ...input, ...changed })).status, 400);
     }
@@ -603,16 +605,20 @@ test("native tool usage records durations idempotently and prunes reports older 
       recordedAt: old,
     });
     assert.equal((await post(input)).status, 200);
-    assert.equal((await post({ ...input, durationMs: 240, error: "boom" })).status, 200);
+    assert.equal(
+      (await post({ ...input, durationMs: 240, error: "boom", input: 'path=/tmp/a.xlsx' })).status,
+      200,
+    );
     const records = f.store.listWithIdPrefix<{
       id: string;
       durationMs: number;
       error?: string;
+      input?: string;
       recordedAt: number;
     }>("toolUsage", "tool-usage:");
     assert.deepEqual(
-      records.map((record) => [record.id, record.durationMs, record.error]),
-      [["tool-usage:call-1", 240, "boom"]],
+      records.map((record) => [record.id, record.durationMs, record.error, record.input]),
+      [["tool-usage:call-1", 240, "boom", "path=/tmp/a.xlsx"]],
     );
     assert.ok(records[0]!.recordedAt > 0);
   } finally {

@@ -450,10 +450,6 @@ msgstr "{title}, saved as {savedAs}"
 msgid "{toolCount, plural, one {# tool} other {# tools}}"
 msgstr "{toolCount, plural, one {# tool} other {# tools}}"
 
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "@ 的时候用这个，改过记得同步"
-msgstr "Used when @-mentioning you; update it if you rename"
-
 #. placeholder {0}: mention.name
 #: src/pages/shell/composer.tsx
 msgid "@{0}"
@@ -1085,10 +1081,6 @@ msgstr "Available to shell commands as {commandVariable}"
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Avatar Studio"
 msgstr "Avatar Studio"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "B 站凭据"
-msgstr "Bilibili credentials"
 
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/integrations/skills-dialog.tsx
@@ -6748,6 +6740,10 @@ msgstr "Subscription required"
 msgid "Sunday"
 msgstr "Sunday"
 
+#: src/pages/settings-nav.ts
+msgid "Super admin"
+msgstr "Super admin"
+
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
 msgid "Supports images"
@@ -7858,239 +7854,10 @@ msgstr "Your voice provider is out of credit."
 msgid "Your voice provider key was rejected."
 msgstr "Your voice provider key was rejected."
 
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "一次最多看几条"
-msgstr "Videos per wake"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "不爱看"
-msgstr "Avoid"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "两次之间至少隔（分钟）"
-msgstr "Minimum gap (minutes)"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "什么时候醒"
-msgstr "When she wakes"
-
-#. placeholder {0}: status.plan.atText ?? "待定"
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "今天：{0} 醒"
-msgstr "Today: wakes at {0}"
-
-#. placeholder {0}: status.plan.reason ?? "自己决定的"
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "今天：不看（{0}）"
-msgstr "Today: skipping ({0})"
-
-#. placeholder {0}: Math.round(settings.night.skipChance * 100)
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "今天不想看的概率：{0}%"
-msgstr "Chance of skipping today: {0}%"
-
-#. placeholder {0}: plan.atText ?? "稍后"
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "今晚 {0} 醒过来"
-msgstr "Waking tonight at {0}"
-
-#. placeholder {0}: plan.reason ?? ""
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "今晚不想看：{0}"
-msgstr "Skipping tonight: {0}"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "从"
-msgstr "From"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "作息"
-msgstr "Schedule"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "你的 B 站 mid"
-msgstr "Your Bilibili mid"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "你的昵称"
-msgstr "Your display name"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "依赖体检"
-msgstr "Dependency check"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "保存凭据"
-msgstr "Save credentials"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "保存设置"
-msgstr "Save settings"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "值得发的分数线（0–20）"
-msgstr "Share score threshold (0–20)"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "允许分享"
-msgstr "Allow sharing"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "全天监听"
-msgstr "Listen all day"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "关掉就在评论区 @ 你；打开走私信（需要两个号互关）。两条路共用同一份额度。"
-msgstr "Off: @-mentions you in the comments. On: direct message (needs two mutual-follow accounts). Both share one quota."
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "凭据只写不读，留空保留原值"
-msgstr "Credentials are write-only; leave blank to keep existing values"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "凭据已保存（内容不会回显）"
-msgstr "Credentials saved (never echoed back"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "分享"
-msgstr "Sharing"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "分享评论要 @ 的人；在个人空间地址栏里能看到"
-msgstr "The person to @ in shared comments; it is in your profile URL"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "到"
-msgstr "To"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "发到 B 站私信"
-msgstr "Send as Bilibili DM"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "听人找她"
-msgstr "Listening"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "在 bilibili.com 按 F12 → Application → Cookies → https://www.bilibili.com，复制这三个值。 SESSDATA 是 HttpOnly，用 document.cookie 拿不到，必须手动复制。"
-msgstr "On bilibili.com press F12 → Application → Cookies → https://www.bilibili.com and copy these three values. SESSDATA is HttpOnly, so document.cookie cannot read it; copy it by hand."
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "她怎么自称"
-msgstr "How she refers to herself"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "她是谁"
-msgstr "Who she is"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "工具"
-msgstr "Tools"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "工具链就位"
-msgstr "Toolchain ready"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "工具链还没就位"
-msgstr "Toolchain not in place"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "已保存，下一次醒来就按这个来"
-msgstr "Saved; takes effect on her next wake"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "已配置"
-msgstr "Set"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "怎么称呼你"
-msgstr "What she calls you"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "打扰你的方式与额度"
-msgstr "How she reaches you, and how often"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "摆烂也是一种活法；她掷到不看时会写日记说明理由"
-msgstr "Skipping is allowed too; when she rolls a skip she still writes a diary entry explaining why"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "未配置"
-msgstr "Not set"
-
 #: src/pages/shell/composer-usage.tsx
 msgid "模型请求耗时"
 msgstr "模型请求耗时"
 
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "正在读她的设置…"
-msgstr "Reading her settings…"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "每天最多几条"
-msgstr "Daily maximum"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "爱看"
-msgstr "Likes"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "爱看什么"
-msgstr "What she likes"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "用顿号或逗号分隔"
-msgstr "Separate with commas"
-
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "留空使用官方地址"
 msgstr "留空使用官方地址"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "监听会真的发请求，新号别开"
-msgstr "Listening makes real requests; leave it off on a young account"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "直播间弹幕"
-msgstr "Live-stream chat"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "确认她真的能干活"
-msgstr "Check that she can actually work"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "私信监听（只认你）"
-msgstr "DM listening (you only)"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "角色名"
-msgstr "Character name"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "评论区监听"
-msgstr "Comment listening"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "请至少填写一项需要更新的凭据"
-msgstr "Enter at least one credential to update"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "读不到设置。她可能还没有自己的文件夹。"
-msgstr "Could not read the settings. She may not have her own folder yet."
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "醒几次"
-msgstr "Wakes"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "重掷今晚计划"
-msgstr "Roll tonight's plan again"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "重试"
-msgstr "Retry"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "首次配置请同时填写 SESSDATA 和 bili_jct"
-msgstr "Enter both SESSDATA and bili_jct for first-time setup"

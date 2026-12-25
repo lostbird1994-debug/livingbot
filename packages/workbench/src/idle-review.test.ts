@@ -147,7 +147,11 @@ test("evidence pack collects failed tasks with tool errors, feedback and fingerp
   say(f.store, f.conversation.id, "q1", "user", "请导出月报", NOW - 50 * MINUTE);
   const task = failedTask(f);
   putRun(f.store, task.id);
-  putTool(f.store, "1", "run-1", { durationMs: 5000, error: "timeout" });
+  putTool(f.store, "1", "run-1", {
+    durationMs: 5000,
+    error: "timeout",
+    input: 'path="C:/notes/月报.xlsx"',
+  });
   putTool(f.store, "2", "run-1", { toolName: "read", durationMs: 200 });
   say(f.store, f.conversation.id, "reply-1", "assistant", "导表脚本报错，未完成", NOW - 3100_000, {
     taskId: task.id,
@@ -184,6 +188,14 @@ test("evidence pack collects failed tasks with tool errors, feedback and fingerp
   assert.equal(candidate.negativeFeedback.length, 1);
   assert.equal(candidate.toolSummary.errors, 1);
   assert.equal(candidate.toolSummary.calls, 2);
+  assert.deepEqual(
+    candidate.toolSummary.recentErrors.map(({ toolName, error, input }) => ({
+      toolName,
+      error,
+      input,
+    })),
+    [{ toolName: "exec", error: "timeout", input: 'path="C:/notes/月报.xlsx"' }],
+  );
   assert.equal(candidate.error, undefined);
   f.store.close();
 });
@@ -230,6 +242,9 @@ test("guidance is only attached to an idle review run and carries its evidence",
   assert.match(guide!, /<<<IDLE_REVIEW_EVIDENCE>>>/);
   assert.match(guide!, /task-failed/);
   assert.match(guide!, /改完必须报告/);
+  assert.match(guide!, /大白话/);
+  assert.match(guide!, /还没生效的部分/);
+  assert.match(guide!, /重装\/升级可能覆盖/);
   f.store.close();
 });
 

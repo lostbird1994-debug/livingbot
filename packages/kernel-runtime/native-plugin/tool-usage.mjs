@@ -101,6 +101,46 @@ export function normalizeToolCall(rawName, rawParams) {
   return { tool: name, target: "", category: "builtin" };
 }
 
+const SENSITIVE_PARAM = /(key|token|secret|password|passwd|authorization|cookie|credential)/i;
+const MAX_PARAMS = 400;
+const MAX_VALUE = 120;
+
+function paramValue(value) {
+  if (typeof value === "string") {
+    const compact = value.replace(/\s+/g, " ").trim();
+    return /[\s"=]/.test(compact) ? JSON.stringify(compact) : compact;
+  }
+  if (typeof value === "number" || typeof value === "boolean" || value === null) return String(value);
+  try {
+    return JSON.stringify(value) ?? "";
+  } catch {
+    return "[复杂值]";
+  }
+}
+
+/**
+ * A redacted, bounded summary of the call's arguments so a later review can tell
+ * wrong-parameter errors from tool bugs. Sensitive-looking keys are masked and
+ * long values are clipped; this is diagnostic text, never the full input.
+ */
+export function summarizeParams(raw) {
+  const params = record(raw);
+  if (!params) return undefined;
+  const parts = [];
+  for (const [name, value] of Object.entries(params).slice(0, 12)) {
+    if (SENSITIVE_PARAM.test(name)) {
+      parts.push(`${name}=[已隐藏]`);
+      continue;
+    }
+    const shown = paramValue(value);
+    const clipped = shown.length > MAX_VALUE ? `${shown.slice(0, MAX_VALUE)}…` : shown;
+    parts.push(`${name}=${clipped}`);
+  }
+  const summary = parts.join(" ").trim();
+  if (!summary) return undefined;
+  return summary.length > MAX_PARAMS ? `${summary.slice(0, MAX_PARAMS)}…` : summary;
+}
+
 function describeError(value) {
   if (value === undefined || value === null || value === false || value === "") return undefined;
   const text = value instanceof Error ? value.message : String(value);
@@ -119,6 +159,7 @@ function report(event, context, target, token) {
   const sessionKey = text(context?.sessionKey, 512);
   const runId = text(event?.runId ?? context?.runId, 512);
   const error = describeError(event?.error);
+  const callInput = summarizeParams(event?.params ?? event?.args);
   const payload = {
     toolCallId,
     toolName: normalized.tool,
@@ -129,6 +170,7 @@ function report(event, context, target, token) {
     ...(runId ? { runId } : {}),
     durationMs,
     ...(error ? { error } : {}),
+    ...(callInput ? { input: callInput } : {}),
     at: Date.now(),
   };
   void fetch(new URL("/api/kernel/tool-usage", target), {

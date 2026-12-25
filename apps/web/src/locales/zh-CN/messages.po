@@ -450,10 +450,6 @@ msgstr "{title}，保存为 {savedAs}"
 msgid "{toolCount, plural, one {# tool} other {# tools}}"
 msgstr "{toolCount, plural, one {# 个工具} other {# 个工具}}"
 
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "@ 的时候用这个，改过记得同步"
-msgstr "@ 的时候用这个，改过记得同步"
-
 #. placeholder {0}: mention.name
 #: src/pages/shell/composer.tsx
 msgid "@{0}"
@@ -1085,10 +1081,6 @@ msgstr "Shell 命令可通过 {commandVariable} 使用"
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Avatar Studio"
 msgstr "头像工作室"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "B 站凭据"
-msgstr "B 站凭据"
 
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/integrations/skills-dialog.tsx
@@ -6748,6 +6740,10 @@ msgstr "需要订阅"
 msgid "Sunday"
 msgstr "周日"
 
+#: src/pages/settings-nav.ts
+msgid "Super admin"
+msgstr "超级管理员"
+
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
 msgid "Supports images"
@@ -7858,239 +7854,10 @@ msgstr "你的语音提供方额度已用完。"
 msgid "Your voice provider key was rejected."
 msgstr "你的语音提供方拒绝了该密钥。"
 
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "一次最多看几条"
-msgstr "一次最多看几条"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "不爱看"
-msgstr "不爱看"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "两次之间至少隔（分钟）"
-msgstr "两次之间至少隔（分钟）"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "什么时候醒"
-msgstr "什么时候醒"
-
-#. placeholder {0}: status.plan.atText ?? "待定"
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "今天：{0} 醒"
-msgstr "今天：{0} 醒"
-
-#. placeholder {0}: status.plan.reason ?? "自己决定的"
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "今天：不看（{0}）"
-msgstr "今天：不看（{0}）"
-
-#. placeholder {0}: Math.round(settings.night.skipChance * 100)
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "今天不想看的概率：{0}%"
-msgstr "今天不想看的概率：{0}%"
-
-#. placeholder {0}: plan.atText ?? "稍后"
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "今晚 {0} 醒过来"
-msgstr "今晚 {0} 醒过来"
-
-#. placeholder {0}: plan.reason ?? ""
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "今晚不想看：{0}"
-msgstr "今晚不想看：{0}"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "从"
-msgstr "从"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "作息"
-msgstr "作息"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "你的 B 站 mid"
-msgstr "你的 B 站 mid"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "你的昵称"
-msgstr "你的昵称"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "依赖体检"
-msgstr "依赖体检"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "保存凭据"
-msgstr "保存凭据"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "保存设置"
-msgstr "保存设置"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "值得发的分数线（0–20）"
-msgstr "值得发的分数线（0–20）"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "允许分享"
-msgstr "允许分享"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "全天监听"
-msgstr "全天监听"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "关掉就在评论区 @ 你；打开走私信（需要两个号互关）。两条路共用同一份额度。"
-msgstr "关掉就在评论区 @ 你；打开走私信（需要两个号互关）。两条路共用同一份额度。"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "凭据只写不读，留空保留原值"
-msgstr "凭据只写不读，留空保留原值"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "凭据已保存（内容不会回显）"
-msgstr "凭据已保存（内容不会回显）"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "分享"
-msgstr "分享"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "分享评论要 @ 的人；在个人空间地址栏里能看到"
-msgstr "分享评论要 @ 的人；在个人空间地址栏里能看到"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "到"
-msgstr "到"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "发到 B 站私信"
-msgstr "发到 B 站私信"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "听人找她"
-msgstr "听人找她"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "在 bilibili.com 按 F12 → Application → Cookies → https://www.bilibili.com，复制这三个值。 SESSDATA 是 HttpOnly，用 document.cookie 拿不到，必须手动复制。"
-msgstr "在 bilibili.com 按 F12 → Application → Cookies → https://www.bilibili.com，复制这三个值。 SESSDATA 是 HttpOnly，用 document.cookie 拿不到，必须手动复制。"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "她怎么自称"
-msgstr "她怎么自称"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "她是谁"
-msgstr "她是谁"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "工具"
-msgstr "工具"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "工具链就位"
-msgstr "工具链就位"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "工具链还没就位"
-msgstr "工具链还没就位"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "已保存，下一次醒来就按这个来"
-msgstr "已保存，下一次醒来就按这个来"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "已配置"
-msgstr "已配置"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "怎么称呼你"
-msgstr "怎么称呼你"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "打扰你的方式与额度"
-msgstr "打扰你的方式与额度"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "摆烂也是一种活法；她掷到不看时会写日记说明理由"
-msgstr "摆烂也是一种活法；她掷到不看时会写日记说明理由"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "未配置"
-msgstr "未配置"
-
 #: src/pages/shell/composer-usage.tsx
 msgid "模型请求耗时"
 msgstr "模型请求耗时"
 
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "正在读她的设置…"
-msgstr "正在读她的设置…"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "每天最多几条"
-msgstr "每天最多几条"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "爱看"
-msgstr "爱看"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "爱看什么"
-msgstr "爱看什么"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "用顿号或逗号分隔"
-msgstr "用顿号或逗号分隔"
-
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "留空使用官方地址"
 msgstr ""
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "监听会真的发请求，新号别开"
-msgstr "监听会真的发请求，新号别开"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "直播间弹幕"
-msgstr "直播间弹幕"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "确认她真的能干活"
-msgstr "确认她真的能干活"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "私信监听（只认你）"
-msgstr "私信监听（只认你）"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "角色名"
-msgstr "角色名"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "评论区监听"
-msgstr "评论区监听"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "请至少填写一项需要更新的凭据"
-msgstr "请至少填写一项需要更新的凭据"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "读不到设置。她可能还没有自己的文件夹。"
-msgstr "读不到设置。她可能还没有自己的文件夹。"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "醒几次"
-msgstr "醒几次"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "重掷今晚计划"
-msgstr "重掷今晚计划"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "重试"
-msgstr "重试"
-
-#: src/pages/shell/bili-whale-panel.tsx
-msgid "首次配置请同时填写 SESSDATA 和 bili_jct"
-msgstr "首次配置请同时填写 SESSDATA 和 bili_jct"

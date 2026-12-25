@@ -40,7 +40,11 @@ import { LocalKnowledgeSettings } from "./LocalKnowledgeSettings";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
 import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
 import { ModelSettingsOverlay } from "./ModelSettingsOverlay";
-import { NativeAdvancedSettings, NativeMemorySettings } from "./NativeSystemSettings";
+import {
+  NativeAdministratorSettings,
+  NativeAdvancedSettings,
+  NativeMemorySettings,
+} from "./NativeSystemSettings";
 import { PaymentWalletSettingsPanel } from "./PaymentWalletSettingsPanel";
 import { SpaceRulesSection } from "./SpaceRulesSection";
 import { SkydiveModelSettings } from "./SkydiveModelSettings";
@@ -189,6 +193,8 @@ function GlobalPages({
     return <NativeMemorySettings onBusyChange={onVoiceBusy} />;
   if (localConnected() && section === "advanced")
     return <NativeAdvancedSettings onBusyChange={onVoiceBusy} />;
+  if (localConnected() && section === "administrator")
+    return <NativeAdministratorSettings onBusyChange={onVoiceBusy} />;
   if (section === "system") return <SystemSettings />;
   if (localConnected() && section === "rules") return <SharedRulesSettings />;
   if (section === "shortcuts") return <ShortcutSettings />;
