@@ -613,13 +613,24 @@ export function UserMessageImages({
 
 const THUMB_MAX_WIDTH = 320;
 const THUMB_MAX_HEIGHT = 240;
+/** A tall screenshot keeps a readable width: past this ratio it is cropped, not squeezed. */
+const THUMB_MIN_WIDTH = 160;
 /** The box a thumbnail keeps while its own size is still unknown. */
 const THUMB_PLACEHOLDER = { width: 240, height: 180 };
 
-/** The box a picture settles into: its own proportions, inside the thumbnail limits. */
-function thumbBox(size: ImageSize) {
+/**
+ * The box a picture settles into: its own proportions, inside the thumbnail limits. A tall
+ * picture (a phone screenshot, a long page) stops shrinking in width once it would turn into
+ * an unreadable strip — like WeChat it fills a readable card and shows the top of the picture.
+ */
+export function thumbBox(size: ImageSize) {
   const scale = Math.min(1, THUMB_MAX_WIDTH / size.width, THUMB_MAX_HEIGHT / size.height);
-  return { width: Math.round(size.width * scale), height: Math.round(size.height * scale) };
+  const width = Math.round(size.width * scale);
+  const height = Math.round(size.height * scale);
+  if (scale < 1 && width < THUMB_MIN_WIDTH) {
+    return { width: THUMB_MIN_WIDTH, height: THUMB_MAX_HEIGHT, crop: true };
+  }
+  return { width, height, crop: false };
 }
 
 /** Reuses the artifact preview for local files before they have been uploaded. */
@@ -669,7 +680,9 @@ export function MessageImage({
             onSize?.(next);
             if (!size) setMeasured(next);
           }}
-          className="absolute inset-0 size-full bg-white object-contain"
+          className={`absolute inset-0 size-full bg-white ${
+            box.crop ? "object-cover object-top" : "object-contain"
+          }`}
         />
       ) : (
         <span className="absolute inset-0 bg-muted" role="img" aria-label={name} />
@@ -715,7 +728,7 @@ export function MessageImage({
             )}
           </PopoverContent>
         </Popover>
-      ) : shape === "thumb" ? (
+      ) : shape === "thumb" || shape === "card" ? (
         thumbnail
       ) : shape === "tile" ? (
         <button
@@ -729,14 +742,6 @@ export function MessageImage({
           ) : (
             <span className="block size-full" />
           )}
-        </button>
-      ) : src ? (
-        <button
-          type="button"
-          onClick={openFull}
-          className="max-w-[240px] overflow-hidden rounded-[20px]"
-        >
-          <img src={src} alt={name} className="max-h-48 w-full bg-white object-cover" />
         </button>
       ) : (
         <span className="block rounded-[20px] bg-muted px-4 py-3 text-[14px] text-muted-foreground">

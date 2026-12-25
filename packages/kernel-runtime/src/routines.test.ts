@@ -170,3 +170,43 @@ test("native inventory pages discover conversational jobs without declaration ke
   assert.deepEqual(calls.map((call) => call.offset), [0, 2]);
   assert(calls.every((call) => call.agentId === "atlas" && call.includeDisabled === true));
 });
+
+test("idle-only schedules are created with the native rule and parsed from the native job", async () => {
+  const f = fixture();
+  const created = await f.adapter.create({ ...definition, idleOnly: true });
+  assert.equal(created.idleOnly, true);
+  const sent = f.calls.find((call) => call.method === "cron.add")!.params;
+  assert.equal(sent.idleOnly, true);
+  assert.equal((await f.adapter.create({ ...definition, idleOnly: true })).idleOnly, true);
+  assert.equal(f.calls.filter((call) => call.method === "cron.add").length, 1);
+  const plainFixture = fixture();
+  const plain = await plainFixture.adapter.create(definition);
+  assert.equal("idleOnly" in plain, false);
+});
+
+test("an existing matching schedule without the idle rule gains it instead of conflicting", async () => {
+  const f = fixture();
+  await f.adapter.create(definition);
+  const converged = await f.adapter.create({ ...definition, idleOnly: true });
+  assert.equal(converged.idleOnly, true);
+  const update = f.calls.find((call) => call.method === "cron.update")!.params;
+  assert.deepEqual(update, { id: "native-job", expectedConfigRevision: "revision-one", patch: { idleOnly: true } });
+  assert.equal(f.calls.filter((call) => call.method === "cron.add").length, 1);
+  const settled = await f.adapter.create({ ...definition, idleOnly: true });
+  assert.equal(settled.idleOnly, true);
+  assert.equal(f.calls.filter((call) => call.method === "cron.update").length, 1);
+});
+
+test("editing a schedule carries the idle rule only when the change asks for it", async () => {
+  const f = fixture();
+  await f.adapter.create({ ...definition, idleOnly: true });
+  const edit = { name: "Revised work", message: "Revised brief", schedule: definition.schedule };
+  await f.adapter.update("native-job", "revision-one", edit);
+  assert.deepEqual(f.calls.find((call) => call.method === "cron.update")!.params, {
+    id: "native-job", expectedConfigRevision: "revision-one", patch: {
+      name: edit.name, schedule: edit.schedule, payload: { kind: "agentTurn", message: edit.message },
+    },
+  });
+  const kept = await f.adapter.get("native-job");
+  assert.equal(kept.idleOnly, true);
+});

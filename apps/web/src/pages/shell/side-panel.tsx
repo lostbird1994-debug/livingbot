@@ -134,12 +134,10 @@ export function ShellSidePanel({
     ? panel === "home" || section !== null || panel === "document" || panel === "web"
     : panel === "document" || panel === "web";
 
-  // Only the sections this bot actually has: skills need the local service, 养鱼 its project.
+  // Only the sections this bot actually has: skills need the local service.
   const available: PanelSection[] = active
-    ? (["computer", "loaded", "skills", "routines", "whale"] as const).filter(
-        (entry) =>
-          (entry !== "skills" || localConnected()) &&
-          (entry !== "whale" || active.spawnKey === "bili-whale"),
+    ? (["computer", "loaded", "skills", "routines"] as const).filter(
+        (entry) => entry !== "skills" || localConnected(),
       )
     : [];
 

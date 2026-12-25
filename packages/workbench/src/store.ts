@@ -559,14 +559,17 @@ export class WorkbenchStore extends EventEmitter {
 
   put<T extends { id: string }>(kind: string, value: T, eventType = `${kind}.changed`): T {
     if (!allowedKinds.has(kind)) throw new Error("Invalid product record kind");
+    const record = kind === "messages"
+      ? this.stampTurnSeq(value as unknown as Message) as unknown as T
+      : value;
     return this.transaction(() => {
       const now = Date.now();
       const result = this.db
         .prepare(`INSERT INTO records(kind,id,data,created_at,updated_at) VALUES(?,?,?,?,?)
         ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at
         WHERE records.data<>excluded.data`)
-        .run(kind, value.id, JSON.stringify(value), now, now);
-      if (!result.changes) return value;
+        .run(kind, record.id, JSON.stringify(record), now, now);
+      if (!result.changes) return record;
       // Voice credentials and invite/token hashes share the local database's protection,
       // never its public event journal. As with native model settings, clients receive
       // metadata only.
@@ -577,20 +580,50 @@ export class WorkbenchStore extends EventEmitter {
         kind === "voiceCallConfig" ||
         kind === "groupTokens" ||
         kind === "groupInvites";
-      const groupId = (value as unknown as { groupId?: unknown }).groupId;
+      const groupId = (record as unknown as { groupId?: unknown }).groupId;
       this.recordEvent(
         eventType,
-        value.id,
+        record.id,
         privateRecord
-          ? { id: value.id, ...(typeof groupId === "string" ? { groupId } : {}) }
-          : value,
+          ? { id: record.id, ...(typeof groupId === "string" ? { groupId } : {}) }
+          : record,
         privateRecord ? undefined : kind,
       );
       // A reply the reader has not acknowledged yet is unread from the moment it exists,
       // so the sidebar dot and the "New" divider come from the stored boundary.
-      if (kind === "messages") this.noteArrival(value as unknown as Message);
-      return value;
+      if (kind === "messages") this.noteArrival(record as unknown as Message);
+      return record;
     });
+  }
+
+  /** Stamps the owning turn onto a message so every live event, snapshot and stored row agrees. */
+  private stampTurnSeq(message: Message): Message {
+    if (message.turnSeq !== undefined || !message.taskId) return message;
+    const turnSeq = this.get<Task>("tasks", message.taskId)?.turnSeq;
+    return turnSeq === undefined ? message : { ...message, turnSeq };
+  }
+
+  /** Next turn number of a conversation; call inside the transaction that creates the task. */
+  nextTurnSeq(conversationId: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT MAX(CAST(json_extract(data,'$.turnSeq') AS INTEGER)) AS seq FROM records
+         WHERE kind='tasks' AND json_extract(data,'$.conversationId')=?
+           AND json_extract(data,'$.turnSeq') IS NOT NULL`,
+      )
+      .get(conversationId) as { seq?: number | null } | undefined;
+    const current = typeof row?.seq === "number" && Number.isFinite(row.seq) ? row.seq : 0;
+    return current + 1;
+  }
+
+  /** The turn a steering input joins: the live turn of that Bot in this conversation, else the newest open one. */
+  private activeTurnSeq(conversationId: string, botId: string): number | undefined {
+    const open = this.find<Task>("tasks", "conversationId", conversationId)
+      .filter((task) => task.botId === botId && task.turnSeq !== undefined &&
+        !["completed", "failed", "cancelled"].includes(task.status));
+    const live = open.filter((task) => ["running", "waiting"].includes(task.status));
+    const pool = live.length ? live : open;
+    return pool.sort((a, b) => (b.turnSeq ?? 0) - (a.turnSeq ?? 0) || b.createdAt - a.createdAt)[0]?.turnSeq;
   }
 
   /** Drop one row outright, as when a reader takes a verdict back. */
@@ -1288,9 +1321,12 @@ export class WorkbenchStore extends EventEmitter {
         // turn's reply — including messages stored before the marker was written.
         .map((message) => {
           const task = message.taskId ? context.task(message.taskId) : undefined;
-          return message.routine === undefined && task?.routine
-            ? { ...message, routine: true }
-            : message;
+          const turnSeq = message.turnSeq ?? task?.turnSeq;
+          return {
+            ...message,
+            ...(message.routine === undefined && task?.routine ? { routine: true } : {}),
+            ...(turnSeq !== undefined ? { turnSeq } : {}),
+          };
         })
         // A retried turn's replies stay stored as evidence but no longer belong to the
         // transcript the reader sees.
@@ -1315,7 +1351,11 @@ export class WorkbenchStore extends EventEmitter {
             !context.task(message.taskId ?? "")?.routine,
         )
     );
-    return ordered ? shaped : shaped.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    return ordered ? shaped : shaped.sort((a, b) => {
+      if (a.turnSeq !== undefined && b.turnSeq !== undefined && a.turnSeq !== b.turnSeq)
+        return a.turnSeq - b.turnSeq;
+      return a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+    });
   }
 
   /**
@@ -1399,6 +1439,8 @@ export class WorkbenchStore extends EventEmitter {
       if (previous && JSON.stringify(previous) !== JSON.stringify(normalized))
         throw new Error("Group input identity conflicts with existing content");
       if (!previous) this.put("settings", normalized, "group-input.recorded");
+      // One group message is one turn: every recipient's answer belongs to it.
+      const turnSeq = this.nextTurnSeq(input.conversationId);
       return normalized.botIds.map((botId) =>
         this.beginSubmission({
           submissionId: `group:${createHash("sha256")
@@ -1412,6 +1454,7 @@ export class WorkbenchStore extends EventEmitter {
           attachmentIds: input.attachmentIds,
           groupSubmissionId: input.submissionId,
           queueMode: input.queueMode,
+          turnSeq,
         }),
       );
     });
@@ -1434,6 +1477,8 @@ export class WorkbenchStore extends EventEmitter {
     originBotId?: string;
     queueMode?: "followup" | "steer";
     idleReviewId?: string;
+    /** Set by a group batch so every recipient answers inside the same turn. */
+    turnSeq?: number;
   }): { task: Task; submission: SubmissionRecord; duplicate: boolean } {
     if ((!input.message.trim() && !input.attachmentIds?.length) || input.message.length > 500_000)
       throw new Error("Invalid message length");
@@ -1521,6 +1566,11 @@ export class WorkbenchStore extends EventEmitter {
           Math.max(message.createdAt + 1, (message.interruptions?.at(-1)?.createdAt ?? 0) + 2),
         ),
       );
+      const turnSeq = input.turnSeq ?? (input.parentTaskId
+        ? this.get<Task>("tasks", input.parentTaskId)?.turnSeq
+        : input.queueMode === "steer"
+          ? this.activeTurnSeq(input.conversationId, input.botId) ?? this.nextTurnSeq(input.conversationId)
+          : this.nextTurnSeq(input.conversationId));
       const task: Task = {
         id: randomUUID(),
         botId: input.botId,
@@ -1536,6 +1586,7 @@ export class WorkbenchStore extends EventEmitter {
                 : "开场引导"
           : input.message.slice(0, 100),
         status: "queued",
+        ...(turnSeq !== undefined ? { turnSeq } : {}),
         createdAt: now,
         updatedAt: now,
         ...(input.parentTaskId ? { parentTaskId: input.parentTaskId } : {}),
@@ -1635,6 +1686,7 @@ export class WorkbenchStore extends EventEmitter {
             : { clientNonce: input.groupSubmissionId ?? input.submissionId }),
           ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
           ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
+          ...(turnSeq !== undefined ? { turnSeq } : {}),
           final: true,
           createdAt: now,
           updatedAt: now,
@@ -1793,6 +1845,7 @@ export class WorkbenchStore extends EventEmitter {
         reportConversationId,
         title: previousTask?.title || prompt.message.slice(0, 100),
         status: "queued",
+        ...(previousTask?.turnSeq !== undefined ? { turnSeq: previousTask.turnSeq } : {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -1900,6 +1953,7 @@ export class WorkbenchStore extends EventEmitter {
         reportConversationId,
         title: text.slice(0, 100),
         status: "queued",
+        ...(previousTask?.turnSeq !== undefined ? { turnSeq: previousTask.turnSeq } : {}),
         createdAt: now,
         updatedAt: now,
       };

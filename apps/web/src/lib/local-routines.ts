@@ -104,10 +104,12 @@ export function createLocalRoutinesHandler(
       const body = identity.extend({ clientNonce: z.string().min(1).max(200).optional() }).parse(input);
       const routine = await refresh(body.routineId);
       if (!routine.revision) throw new Error("Refresh this schedule before running it.");
-      const result = await post<{ runId: string | null }>(`${endpoint(body.routineId)}/run`, {
+      const result = await post<{ runId: string | null; deferred?: boolean }>(`${endpoint(body.routineId)}/run`, {
         revision: routine.revision,
         ...(body.clientNonce ? { clientNonce: body.clientNonce } : {}),
       });
+      // An idle-only schedule triggered while the Bot is busy runs as soon as the turn ends.
+      if (result.deferred) return { runId: "deferred" };
       if (!result.runId) throw new Error("这次运行已开始，但原生运行标识还没有返回");
       return { runId: result.runId };
     }

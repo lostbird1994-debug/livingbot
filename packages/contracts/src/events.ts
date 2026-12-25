@@ -572,6 +572,10 @@ export const ThreadMessageSchema = z.object({
   replyQuote: z.string().optional(),
   replyPreview: ReplyPreviewSchema.nullable().optional(),
   runId: Id.optional(),
+  /** Conversation-scoped turn number; a question and everything it produced share one. */
+  turnSeq: z.number().int().positive().optional(),
+  /** The task that produced this message, so cards and blocks stay with their turn. */
+  taskId: Id.optional(),
   /** The short title this turn shows in the chat's margin; only the message that opened it has one. */
   turnTitle: z.string().optional(),
   routine: z.boolean().optional(),

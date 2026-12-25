@@ -22,7 +22,12 @@ import {
   webLogoAvatarActivity,
 } from "../../lib/logo-avatar-activity.js";
 import { askForDesktopPermissionAfterFailure } from "../../lib/desktop-permission-prompt";
-import { localConnected, localThreadEventMatches, openLocalThreadEvents } from "../../lib/local-workbench";
+import {
+  localConnected,
+  localLiveMessageEvent,
+  localThreadEventMatches,
+  openLocalThreadEvents,
+} from "../../lib/local-workbench";
 import {
   beginThreadSwitch,
   markOnce,
@@ -137,6 +142,46 @@ export function useThreadSync({
   // A very fast run can finish over SSE while its threads.send response is still
   // returning. Do not let that late receipt resurrect terminal work as queued.
   const terminalRunReceipts = useRef(new Set<string>());
+
+  // Live messages arrive per streamed frame. Committing every one re-parses the growing
+  // markdown faster than the screen paints; keep only the newest payload per message and
+  // commit once per animation frame instead. Each payload carries the whole message, so
+  // dropping the earlier ones loses nothing.
+  const liveBatch = useRef<{ pending: Map<string, ProductEvent>; frame: number }>({
+    pending: new Map(),
+    frame: 0,
+  });
+  const cancelLiveBatch = useCallback(() => {
+    const batch = liveBatch.current;
+    if (batch.frame !== 0) cancelAnimationFrame(batch.frame);
+    batch.frame = 0;
+    batch.pending.clear();
+  }, []);
+  useEffect(() => cancelLiveBatch, [cancelLiveBatch]);
+  function applyEventBatched(
+    event: ProductEvent,
+    commitComputerNext: (next: ComputerStatus | null) => void,
+  ) {
+    if (event.type !== "thread.message.updated" || event.payload.localLiveMessage !== true) {
+      applyThreadEvent(event, commitSnapshot, commitComputerNext, snapshotRef, computerRef);
+      return;
+    }
+    const batch = liveBatch.current;
+    batch.pending.set(String(event.payload.messageId ?? event.id), event);
+    if (batch.frame !== 0) return;
+    batch.frame = requestAnimationFrame(() => {
+      batch.frame = 0;
+      const queued = [...batch.pending.values()];
+      batch.pending.clear();
+      const before = snapshotRef.current;
+      let next = before;
+      for (const item of queued) {
+        if (!next || next.threadId !== item.threadId) continue;
+        next = reduceThreadSnapshot(next, item);
+      }
+      if (next !== before) commitSnapshot(next);
+    });
+  }
 
   /**
    * Each chat's last snapshot, so reopening it paints at once. The live load and
@@ -307,6 +352,9 @@ export function useThreadSync({
       const refreshed = await refresh(threadSnapshotSignal(signal));
       coveredCursor = Math.max(coveredCursor, refreshed.cursor);
     });
+    // The projector rewrites a running run's record (new sequence) on every streamed frame;
+    // only its state can change what the chat shows, so remember the last seen state.
+    const runStates = new Map<string, string>();
     try {
       for await (const stored of openLocalThreadEvents(
         anySignal([signal, readStop.signal]),
@@ -331,6 +379,7 @@ export function useThreadSync({
         if (stored.type === "journal.reset") {
           resetHistory();
           terminalRunReceipts.current.clear();
+          runStates.clear();
         }
         if (["tasks.changed", "bots.changed", "conversations.changed", "journal.reset"].includes(stored.type)) {
           void sidebarRefresh().catch(() => undefined);
@@ -346,6 +395,37 @@ export function useThreadSync({
           localThreadEventMatches(stored, target.threadId, target.botId) &&
           (stored.type === "journal.reset" || stored.cursor > coveredCursor)
         ) {
+          // A live message arrives with its whole content already, so show it straight away
+          // instead of re-reading the thread snapshot for every streamed frame.
+          const parentId =
+            typeof stored.data.replyToMessageId === "string"
+              ? stored.data.replyToMessageId
+              : undefined;
+          const replyPreview = parentId
+            ? snapshotRef.current?.messages.find((message) => message.id === parentId)
+                ?.replyPreview
+            : undefined;
+          const live = localLiveMessageEvent(
+            stored,
+            { threadId: target.threadId, botId: target.botId },
+            replyPreview,
+          );
+          if (live) {
+            coveredCursor = Math.max(coveredCursor, stored.cursor);
+            yield live;
+            continue;
+          }
+          if (stored.type === "runs.changed") {
+            const id = typeof stored.data.id === "string" ? stored.data.id : "";
+            const state = typeof stored.data.state === "string" ? stored.data.state : "";
+            if (id && state) {
+              if (runStates.get(id) === state) {
+                coveredCursor = Math.max(coveredCursor, stored.cursor);
+                continue;
+              }
+              runStates.set(id, state);
+            }
+          }
           // Delivery never waits for the read. The message the reader just sent is already on
           // screen, and a terminal state arrives with the read this asks for.
           void snapshotRefresh.invalidate().catch((error: unknown) => {
@@ -475,8 +555,7 @@ export function useThreadSync({
           }
         }
       },
-      applyEvent: (event) =>
-        applyThreadEvent(event, commitSnapshot, commitComputer, snapshotRef, computerRef),
+      applyEvent: (event) => applyEventBatched(event, commitComputer),
       onEvent: (event, initial) => {
         const currentBot = botsRef.current.find((bot) => bot.id === active.id);
         notifyBrowserForEvent(
@@ -579,16 +658,10 @@ export function useThreadSync({
             ),
       beforeEvent: (event) => webLogoAvatarActivity.apply(avatarSource, event),
       applyEvent: (event) =>
-        applyThreadEvent(
-          event,
-          commitSnapshot,
-          (next) => {
-            if (isComputerStatusEvent(event) && event.botId !== computerBotIdRef.current) return;
-            commitComputer(next);
-          },
-          snapshotRef,
-          computerRef,
-        ),
+        applyEventBatched(event, (next) => {
+          if (isComputerStatusEvent(event) && event.botId !== computerBotIdRef.current) return;
+          commitComputer(next);
+        }),
       onEvent: (event, initial) => {
         const eventBot = botsRef.current.find((bot) => bot.id === event.botId);
         notifyBrowserForEvent(

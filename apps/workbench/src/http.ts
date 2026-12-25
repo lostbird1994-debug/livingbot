@@ -4541,8 +4541,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       const conversationId = decodeURIComponent(queueMessageAction[1]);
       const id = decodeURIComponent(queueMessageAction[2]);
       if (queueMessageAction[3] === "send") {
-        await options.service.sendQueuedNow(conversationId, id);
-        json(response, 202, { ok: true });
+        const outcome = await options.service.sendQueuedNow(conversationId, id);
+        json(response, 202, { ok: true, sent: outcome.sent, ...(outcome.sent ? {} : { reason: outcome.reason }) });
         return;
       }
       json(response, 200, { item: options.service.withdrawQueuedMessage(conversationId, id) });

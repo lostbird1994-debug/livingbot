@@ -32,6 +32,7 @@ import {
   truncatedPlainText,
 } from "@livingbot/core";
 import { toast } from "@livingbot/ui-web";
+import { compareTranscriptOrder } from "./message-order";
 /**
  * Local-service boundary for the desktop build.
  *
@@ -105,6 +106,8 @@ let resolved: Connection | null = null;
 const interactions = new Map<string, Interaction>();
 type LocalHistory = { messages: LocalMessage[]; artifacts?: Artifact[]; cursor: number };
 const histories = new Map<string, { value?: LocalHistory; pending?: Promise<LocalHistory> }>();
+/** Latest artifact rows per conversation, so a live message renders file cards without a snapshot. */
+const conversationArtifacts = new Map<string, Artifact[]>();
 const productMessages = new WeakMap<
   LocalMessage,
   {
@@ -165,9 +168,7 @@ async function threadHistory(
       for (const id of delta.removedMessageIds ?? []) rows.delete(id);
       for (const message of delta.messages) rows.set(message.id, message);
       const value = {
-        messages: [...rows.values()].sort(
-          (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
-        ),
+        messages: [...rows.values()].sort(compareTranscriptOrder),
         artifacts: delta.artifacts ?? previous?.artifacts,
         cursor: delta.cursor,
       };
@@ -431,6 +432,7 @@ type LocalSnapshot = {
     status: string;
     updatedAt?: number;
     createdAt?: number;
+    stopRequestedAt?: number;
   }[];
   interactions: Interaction[];
   artifacts?: Artifact[];
@@ -1051,6 +1053,8 @@ function productMessage(
     seq,
     botId: message.botId || botId || undefined,
     runId: message.runId,
+    ...(message.turnSeq !== undefined ? { turnSeq: message.turnSeq } : {}),
+    ...(message.taskId ? { taskId: message.taskId } : {}),
     ...(message.clientNonce ? { clientNonce: message.clientNonce } : {}),
     ...(callIdFromClientNonce(message.clientNonce) ? { callId: callIdFromClientNonce(message.clientNonce) } : {}),
     role: message.role === "assistant" ? "bot" : message.role,
@@ -1214,11 +1218,13 @@ async function threadSnapshot(
           snapshot.tasks.find((task) => task.id === prompt.taskId)?.botId ?? botId,
         ),
       ),
-  ].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  ].sort(compareTranscriptOrder);
   const group = groupId
     ? snapshot.conversations.find((entry) => entry.id === groupId && entry.kind === "group")
     : undefined;
   const artifacts = history.artifacts ?? snapshot.artifacts ?? [];
+  if (artifacts.length) conversationArtifacts.set(conversationId, artifacts);
+  else conversationArtifacts.delete(conversationId);
   const artifactRevision = JSON.stringify(artifacts);
   const localById = new Map(messages.map((message) => [message.id, message]));
   const verdicts = new Map<string, ProductFeedback>(
@@ -1279,15 +1285,26 @@ async function latestRun(connection: Connection, taskId: string): Promise<LocalR
   return detail.run ?? undefined;
 }
 
-function botStatus(tasks: { botId: string; status: string }[], botId: string) {
-  const running = tasks.filter(
-    (task) =>
-      task.botId === botId && ["queued", "running", "waiting", "stopping"].includes(task.status),
-  );
-  if (running.some((task) => task.status === "running" || task.status === "stopping"))
-    return "running";
-  if (running.some((task) => task.status === "waiting")) return "waiting_input";
-  return running.length ? "queued" : "idle";
+/** A stop that never reached its run would otherwise keep the Bot working forever. */
+const STOP_STUCK_MS = 60_000;
+
+export function botStatus(
+  tasks: { botId: string; status: string; stopRequestedAt?: number }[],
+  botId: string,
+  now = Date.now(),
+) {
+  const active = tasks.filter((task) => {
+    if (task.botId !== botId) return false;
+    if (!["queued", "running", "waiting", "stopping"].includes(task.status)) return false;
+    return !(
+      task.status === "stopping" &&
+      typeof task.stopRequestedAt === "number" &&
+      now - task.stopRequestedAt > STOP_STUCK_MS
+    );
+  });
+  if (active.some((task) => task.status === "running" || task.status === "stopping")) return "running";
+  if (active.some((task) => task.status === "waiting")) return "waiting_input";
+  return active.length ? "queued" : "idle";
 }
 
 function bot(bot: LocalBot, threadId?: string, status = "idle") {
@@ -1380,6 +1397,7 @@ function productGroup(
     unread,
     updatedAt: latest?.updatedAt ?? new Date(group.updatedAt ?? group.createdAt).toISOString(),
     createdAt: new Date(group.createdAt).toISOString(),
+    ...(group.sharedGroupId ? { sharedGroupId: group.sharedGroupId } : {}),
   });
 }
 
@@ -2408,11 +2426,29 @@ export async function localRpc(
         .filter((bot) => (bot.spaceId ?? "local") === selectedLocalSpaceId(connection))
         .map((bot) => bot.id),
     );
-    const runs = (snapshot.runs ?? [])
+    // One task has one current run: earlier attempts (an interrupted run later
+    // continued, a retry) are history rather than rows in "Now".
+    const latestRunByTask = new Map<string, NativeRun>();
+    for (const run of snapshot.runs ?? []) {
+      const current = latestRunByTask.get(run.taskId);
+      if (!current || run.createdAt >= current.createdAt) latestRunByTask.set(run.taskId, run);
+    }
+    const runs = [...latestRunByTask.values()]
       .flatMap((run) => {
         const task = snapshot.tasks.find((task) => task.id === run.taskId);
         if (!task || !visibleBotIds.has(task.botId)) return [];
-        const terminal = ["completed", "failed", "cancelled"].includes(run.state);
+        // The task decides whether the work is over. Its run record can still be the
+        // interrupted attempt a continuation replaced, which is not waiting work.
+        const finished =
+          task.status === "completed"
+            ? "completed"
+            : task.status === "failed"
+              ? "failed"
+              : task.status === "cancelled"
+                ? "cancelled"
+                : undefined;
+        const terminal =
+          finished !== undefined || ["completed", "failed", "cancelled"].includes(run.state);
         if (active === terminal) return [];
         const group = snapshot.conversations.find(
           (chat) => chat.id === task.conversationId && chat.kind === "group",
@@ -2426,9 +2462,10 @@ export async function localRpc(
             groupName: group?.title ?? null,
             threadId: task.conversationId,
             status:
-              run.state === "interrupted"
+              finished ??
+              (run.state === "interrupted"
                 ? "waiting_input"
-                : productRun(run, task.botId, task.conversationId, task.id).status,
+                : productRun(run, task.botId, task.conversationId, task.id).status),
             trigger: task.routine ? "routine" : "user",
             notificationsEnabled: true,
             promptSnippet: task.title,
@@ -2827,8 +2864,7 @@ export async function localRpc(
     if (!body.id) throw new Error("缺少队列消息标识");
     const message = `${base}/messages/${encodeURIComponent(body.id)}`;
     if (path === "threads.queueSend") {
-      await request(connection, `${message}/send`, { method: "POST", body: "{}" });
-      return { ok: true };
+      return request(connection, `${message}/send`, { method: "POST", body: "{}" });
     }
     if (path === "threads.queueWithdraw")
       return request(connection, `${message}/withdraw`, { method: "POST", body: "{}" });
@@ -3152,6 +3188,54 @@ export async function localRpc(
     return { url: URL.createObjectURL(await response.blob()) };
   }
   throw new Error(`本机服务尚未实现：${path}`);
+}
+
+/**
+ * A local journal `messages.changed` record already carries the whole message, so the open
+ * chat can update just that one message instead of re-reading the thread snapshot for every
+ * streamed token. Returns null for any other record (or a payload too incomplete to trust),
+ * leaving the caller to refresh the snapshot as before.
+ */
+export function localLiveMessageEvent(
+  stored: { cursor: number; type: string; data: Record<string, unknown> },
+  target: { threadId: string; botId?: string },
+  replyPreview?: ReplyPreview | null,
+): ProductEvent | null {
+  if (stored.type !== "messages.changed") return null;
+  const data = stored.data as Partial<LocalMessage> | undefined;
+  if (!data || typeof data.id !== "string" || data.conversationId !== target.threadId) return null;
+  if (data.removedAt !== undefined || !Array.isArray(data.blocks)) return null;
+  if (data.role !== "user" && data.role !== "assistant" && data.role !== "system") return null;
+  const message = data as LocalMessage;
+  const artifacts = conversationArtifacts.get(target.threadId) ?? [];
+  const converted = productMessage(message, 0, target.botId ?? message.botId ?? "", artifacts);
+  return {
+    id: `local:${stored.cursor}:${message.id}`,
+    spaceId: selectedLocalSpaceId(),
+    botId: message.botId || target.botId || "",
+    threadId: target.threadId,
+    ...(message.runId ? { runId: message.runId } : {}),
+    seq: stored.cursor,
+    type: "thread.message.updated",
+    createdAt: new Date(message.createdAt ?? Date.now()).toISOString(),
+    payload: {
+      messageId: message.id,
+      localTranscript: true,
+      localLiveMessage: true,
+      role: converted.role,
+      blocks: converted.blocks,
+      ...(converted.clientNonce ? { clientNonce: converted.clientNonce } : {}),
+      ...(converted.callId ? { callId: converted.callId } : {}),
+      ...(converted.replyToMessageId ? { replyToMessageId: converted.replyToMessageId } : {}),
+      ...(converted.replyQuote ? { replyQuote: converted.replyQuote } : {}),
+      ...(replyPreview ?? converted.replyPreview
+        ? { replyPreview: replyPreview ?? converted.replyPreview }
+        : {}),
+      ...(converted.routine ? { routine: true } : {}),
+      ...(converted.turnTitle ? { turnTitle: converted.turnTitle } : {}),
+      ...(converted.senderName ? { senderName: converted.senderName } : {}),
+    },
+  };
 }
 
 /**

@@ -83,6 +83,9 @@ function bindHelper(
       id: childId, botId: parent.botId, conversationId,
       reportConversationId: parent.reportConversationId, parentTaskId: parent.id,
       title: helperTitle(args), status: parent.stopRequestedAt === undefined ? "queued" : "stopping",
+      turnSeq: conversationId === parent.conversationId && parent.turnSeq !== undefined
+        ? parent.turnSeq
+        : store.nextTurnSeq(conversationId),
       ...(parent.stopRequestedAt !== undefined ? { stopRequestedAt: parent.stopRequestedAt } : {}),
       delegation: { executor: helperExecutor(args), sessionKey: childKey, parentRunId: run.id, toolCallId },
       createdAt: now, updatedAt: now,

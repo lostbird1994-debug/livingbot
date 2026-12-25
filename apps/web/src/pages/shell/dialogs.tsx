@@ -533,6 +533,7 @@ export function DeleteItemDialog({
   noun,
   title,
   description,
+  confirmLabel,
   onCancel,
   onConfirm,
 }: {
@@ -540,6 +541,7 @@ export function DeleteItemDialog({
   noun: "group" | "routine" | "section" | "space";
   title?: React.ReactNode;
   description?: React.ReactNode;
+  confirmLabel?: string;
   onCancel: () => void;
   onConfirm: () => Promise<void>;
 }) {
@@ -584,7 +586,7 @@ export function DeleteItemDialog({
               });
             }}
           >
-            {deleting ? <Trans>Deleting…</Trans> : <Trans>Delete</Trans>}
+            {deleting ? <Trans>Deleting…</Trans> : (confirmLabel ?? <Trans>Delete</Trans>)}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

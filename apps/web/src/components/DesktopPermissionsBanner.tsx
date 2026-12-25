@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import { Monitor, MousePointerClick, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { desktopBridge } from "../lib/desktop";
 import { localVoiceFetch } from "../lib/local-workbench";
 
@@ -176,8 +177,10 @@ export function DesktopPermissionsBanner() {
   const visible = rows.filter((row) => missing[row.id] && !dismissed[row.id]).slice(0, 1);
   if (visible.length === 0) return null;
 
-  return (
-    <div className="app-no-drag pointer-events-none fixed top-3 left-1/2 z-50 flex max-w-[min(92vw,560px)] -translate-x-1/2 flex-col items-stretch gap-2">
+  // Portalled to the end of <body>: the chat title bar underneath is a window drag region, and
+  // a no-drag box only cuts a hole in it when it comes later in the document.
+  return createPortal(
+    <div className="app-no-drag pointer-events-none fixed top-3 left-1/2 z-[100] flex max-w-[min(92vw,560px)] -translate-x-1/2 flex-col items-stretch gap-2">
       {visible.map(({ id, Icon, message, request, open }) => (
         <div
           key={id}
@@ -191,10 +194,11 @@ export function DesktopPermissionsBanner() {
             variant="secondary"
             onClick={() => {
               // macOS lists an app in a privacy pane only after it has asked. Once the stale row
-              // is removed, opening the pane alone shows no LivingBot entry, so ask first.
-              void Promise.resolve(request?.())
-                .catch(() => undefined)
-                .finally(() => void open?.());
+              // is removed, opening the pane alone shows no LivingBot entry, so ask first — but
+              // never let a slow probe swallow the click.
+              const asked = Promise.resolve(request?.()).catch(() => undefined);
+              const deadline = new Promise((resolve) => window.setTimeout(resolve, 800));
+              void Promise.race([asked, deadline]).then(() => open?.());
             }}
           >
             <Trans>Open Settings</Trans>
@@ -209,6 +213,7 @@ export function DesktopPermissionsBanner() {
           </button>
         </div>
       ))}
-    </div>
+    </div>,
+    document.body,
   );
 }

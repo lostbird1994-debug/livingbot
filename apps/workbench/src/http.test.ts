@@ -271,7 +271,7 @@ test("interrupted reply history, search and a verdict address the displayed cont
       } },
     });
     stream(1, "BEFORE");
-    await f.service.submit({ ...input, submissionId: "second", message: "INTERRUPT" });
+    await f.service.submit({ ...input, submissionId: "second", message: "INTERRUPT", queueMode: "steer" });
     stream(2, "BEFOREAFTER");
     const history = await (await fetch(`${f.url}/api/conversations/${f.conversation.id}/messages`, { headers: f.headers })).json();
     assert.deepEqual(history.messages.map((message: { blocks: { kind: string; text?: string }[] }) =>
@@ -2216,7 +2216,7 @@ test("messages sent while a bot is busy wait in the conversation queue until sen
 
     const sent = await post(`/api/queues/${f.conversation.id}/messages/wait-2/send`, {});
     assert.equal(sent.status, 202);
-    assert.deepEqual(await sent.json(), { ok: true });
+    assert.deepEqual(await sent.json(), { ok: true, sent: true });
     assert.equal(f.store.get<SubmissionRecord>("submissions", "wait-2")?.queueMode, "steer");
     assert.deepEqual((await queueOf()).items, []);
 

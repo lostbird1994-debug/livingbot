@@ -9,6 +9,7 @@ import type {
   ThreadSnapshot,
 } from "@livingbot/contracts";
 import { RUN_TRIGGERS, TaskResultSchema } from "@livingbot/contracts";
+import { compareTranscriptOrder } from "./message-order";
 import {
   callIdFromClientNonce,
   isActive,
@@ -581,10 +582,19 @@ export function reduceThreadSnapshot(
         ? prev.messages
         : prev.messages.filter((message) => message.seq <= retryFromSeq);
     const known = visible.find((message) => message.id === id);
+    // Local snapshot messages carry their position as seq; a live update must keep that
+    // scale (or extend it) rather than adopt the journal cursor, or later seq comparisons
+    // ("is there a newer question") misread the order.
+    const localLive = event.payload.localLiveMessage === true;
+    const seq = localLive
+      ? (known?.seq ?? visible.reduce((highest, message) => Math.max(highest, message.seq), -1) + 1)
+      : retryFromSeq === undefined
+        ? event.seq
+        : (known?.seq ?? retryFromSeq);
     const next: ThreadMessage = {
       id,
       threadId: event.threadId,
-      seq: retryFromSeq === undefined ? event.seq : (known?.seq ?? retryFromSeq),
+      seq,
       role,
       clientNonce:
         typeof event.payload.clientNonce === "string"
@@ -604,6 +614,30 @@ export function reduceThreadSnapshot(
                 : known?.clientNonce,
             ) ?? known?.callId),
       ...replyMetadata(event.payload, known),
+      ...(typeof event.payload.turnSeq === "number"
+        ? { turnSeq: event.payload.turnSeq }
+        : known?.turnSeq !== undefined
+          ? { turnSeq: known.turnSeq }
+          : {}),
+      ...(typeof event.payload.taskId === "string"
+        ? { taskId: event.payload.taskId }
+        : known?.taskId !== undefined
+          ? { taskId: known.taskId }
+          : {}),
+      ...(typeof event.payload.turnTitle === "string"
+        ? { turnTitle: event.payload.turnTitle }
+        : known?.turnTitle !== undefined
+          ? { turnTitle: known.turnTitle }
+          : {}),
+      ...(typeof event.payload.senderName === "string"
+        ? { senderName: event.payload.senderName }
+        : known?.senderName !== undefined
+          ? { senderName: known.senderName }
+          : {}),
+      ...(known?.routineName !== undefined ? { routineName: known.routineName } : {}),
+      ...(known?.feedback !== undefined ? { feedback: known.feedback } : {}),
+      ...(known?.feedbackReasons !== undefined ? { feedbackReasons: known.feedbackReasons } : {}),
+      ...(known?.feedbackNote !== undefined ? { feedbackNote: known.feedbackNote } : {}),
       createdAt: known?.createdAt ?? event.createdAt,
     };
     const replacedSubagentIds = new Set(
@@ -616,7 +650,7 @@ export function reduceThreadSnapshot(
     // Local history can deliver a newly restored continuation after a later user
     // input. Match its durable ordering instead of its network arrival order.
     if (event.payload.localTranscript === true) {
-      messages.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+      messages.sort(compareTranscriptOrder);
     }
     return { ...prev, cursor: event.seq, messages };
   }

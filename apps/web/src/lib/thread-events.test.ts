@@ -63,6 +63,81 @@ describe("thread event reduction", () => {
     }));
     expect(next?.messages.map((item) => item.id)).toEqual(["before", "interruption", "continuation", "later-input"]);
   });
+  it("applies a live local message in place without turning the journal cursor into its seq", () => {
+    const initial = snapshot([
+      { ...message("question", [{ kind: "text", text: "问" }], 0), role: "user" },
+      { ...message("reply", [{ kind: "text", text: "第一段" }], 1), runId: "run-1" },
+    ]);
+    const next = reduceThreadSnapshot(initial, event({
+      type: "thread.message.updated",
+      seq: 42,
+      payload: {
+        messageId: "reply",
+        role: "bot",
+        localTranscript: true,
+        localLiveMessage: true,
+        blocks: [{ kind: "text", text: "第一段，继续。" }],
+      },
+    }));
+    expect(next?.messages.map((item) => [item.id, item.seq])).toEqual([
+      ["question", 0],
+      ["reply", 1],
+    ]);
+    expect(next?.messages[1]?.blocks).toEqual([{ kind: "text", text: "第一段，继续。" }]);
+    expect(next?.cursor).toBe(42);
+  });
+
+  it("puts a brand-new live local message after the existing positions", () => {
+    const initial = snapshot([
+      { ...message("question", [{ kind: "text", text: "问" }], 0), role: "user" },
+      {
+        ...message("earlier", [{ kind: "text", text: "旧回复" }], 1),
+        runId: "run-0",
+        createdAt: "2026-08-16T00:00:01.000Z",
+      },
+    ]);
+    const next = reduceThreadSnapshot(initial, event({
+      type: "thread.message.updated",
+      seq: 80,
+      createdAt: "2026-08-16T00:00:02.000Z",
+      payload: {
+        messageId: "fresh",
+        role: "bot",
+        localTranscript: true,
+        localLiveMessage: true,
+        blocks: [{ kind: "text", text: "新回复" }],
+      },
+    }));
+    expect(next?.messages.map((item) => [item.id, item.seq])).toEqual([
+      ["question", 0],
+      ["earlier", 1],
+      ["fresh", 2],
+    ]);
+  });
+
+  it("keeps local-only annotations across a live message update", () => {
+    const initial = snapshot([
+      {
+        ...message("question", [{ kind: "text", text: "改标题" }], 0),
+        role: "user",
+        turnTitle: "改标题",
+        senderName: "小林",
+      },
+    ]);
+    const next = reduceThreadSnapshot(initial, event({
+      type: "thread.message.updated",
+      seq: 12,
+      payload: {
+        messageId: "question",
+        role: "user",
+        localTranscript: true,
+        localLiveMessage: true,
+        blocks: [{ kind: "text", text: "改标题" }],
+      },
+    }));
+    expect(next?.messages[0]).toMatchObject({ turnTitle: "改标题", senderName: "小林" });
+  });
+
   it("shows a committed direct send as queued before its snapshot refresh returns", () => {
     const initial = snapshot([message("user-1", [{ kind: "text", text: "Continue" }], 4)]);
 

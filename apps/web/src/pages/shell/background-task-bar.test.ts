@@ -1,6 +1,10 @@
 import type { BackgroundTask } from "@livingbot/contracts";
 import { describe, expect, it } from "vitest";
-import { backgroundTaskSummary } from "./background-task-bar";
+import {
+  SETTLED_LINGER_MS,
+  backgroundTaskSummary,
+  visibleBackgroundTasks,
+} from "./background-task-bar";
 
 function task(overrides: Partial<BackgroundTask>): BackgroundTask {
   return {
@@ -16,6 +20,8 @@ function task(overrides: Partial<BackgroundTask>): BackgroundTask {
     ...overrides,
   };
 }
+
+const none = new Set<string>();
 
 describe("background task strip wording", () => {
   it("counts only active helpers while work is running", () => {
@@ -34,5 +40,42 @@ describe("background task strip wording", () => {
     ]);
     expect(summary.active).toBe(0);
     expect(summary.label).toBe("后台任务 · 已完成");
+  });
+});
+
+describe("background task visibility", () => {
+  const done = (overrides: Partial<BackgroundTask> = {}) =>
+    task({ taskId: "done", status: "completed", active: false, updatedAt: 10_000, ...overrides });
+
+  it("keeps a finished success briefly after its last update", () => {
+    const visible = visibleBackgroundTasks([done()], 10_000 + SETTLED_LINGER_MS - 1, none);
+    expect(visible.map((entry) => entry.taskId)).toEqual(["done"]);
+  });
+
+  it("lets a finished success age out once the linger window passes", () => {
+    expect(visibleBackgroundTasks([done()], 10_000 + SETTLED_LINGER_MS, none)).toEqual([]);
+  });
+
+  it("keeps a stop requested by the user on the same short linger as a success", () => {
+    const cancelled = done({ taskId: "c", status: "cancelled" });
+    expect(visibleBackgroundTasks([cancelled], 10_000 + SETTLED_LINGER_MS, none)).toEqual([]);
+  });
+
+  it("keeps a failed or interrupted helper until the user dismisses it", () => {
+    const failed = done({ taskId: "f", status: "failed" });
+    const interrupted = done({ taskId: "i", status: "interrupted" });
+    const later = 10_000 + 24 * 60 * 60 * 1000;
+    expect(visibleBackgroundTasks([failed, interrupted], later, none).map((entry) => entry.taskId)).toEqual([
+      "f",
+      "i",
+    ]);
+    expect(
+      visibleBackgroundTasks([failed, interrupted], later, new Set(["f"])).map((entry) => entry.taskId),
+    ).toEqual(["i"]);
+  });
+
+  it("always keeps running helpers regardless of age", () => {
+    const running = task({ taskId: "r", status: "running", active: true, updatedAt: 1 });
+    expect(visibleBackgroundTasks([running], 10_000, none).map((entry) => entry.taskId)).toEqual(["r"]);
   });
 });

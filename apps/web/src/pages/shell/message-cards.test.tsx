@@ -30,7 +30,7 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 import { connectMcpOauth } from "../../lib/mcp-connect";
-import { AppConnectCard, McpApprovalCard } from "./message-cards";
+import { AppConnectCard, McpApprovalCard, thumbBox } from "./message-cards";
 
 function popupFlow({ focused }: { focused: boolean }) {
   const channels: FakeChannel[] = [];
@@ -53,6 +53,12 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it("keeps a tall screenshot readable instead of squeezing it into a strip", () => {
+  expect(thumbBox({ width: 1170, height: 2532 })).toEqual({ width: 160, height: 240, crop: true });
+  expect(thumbBox({ width: 800, height: 600 })).toEqual({ width: 320, height: 240, crop: false });
+  expect(thumbBox({ width: 120, height: 80 })).toEqual({ width: 120, height: 80, crop: false });
 });
 
 it("approves the bot after OAuth completes while a COOP popup keeps focus", async () => {

@@ -392,6 +392,47 @@ describe("execution timeline", () => {
     root.unmount();
   });
 
+  it("keeps a finished file change inside the run's own card, without the standalone label", () => {
+    const html = renderToStaticMarkup(
+      <ActivityTimeline
+        live={false}
+        blocks={[
+          { kind: "progress", text: "整理记忆目录。" },
+          {
+            kind: "file_change",
+            path: "MEMORY.md",
+            before: "旧",
+            after: "新",
+          },
+        ]}
+      />,
+    );
+    expect(html).toContain('data-testid="file-change-card"');
+    expect(html).not.toContain("已改好");
+    expect(visibleText(html)).toContain("改了 1 个文件");
+    expect(html).toMatch(/data-testid="activity-timeline"[\s\S]*data-testid="file-change-card"/);
+  });
+
+  it("shows a file change as working, with no finished label, while the run is live", () => {
+    const html = renderToStaticMarkup(
+      <ActivityTimeline
+        live
+        blocks={[
+          {
+            kind: "file_change",
+            path: "MEMORY.md",
+            before: "旧",
+            after: "新",
+          },
+        ]}
+      />,
+    );
+    expect(visibleText(html)).toContain("Working…");
+    expect(visibleText(html)).toContain("改了 1 个文件");
+    expect(html).not.toContain("已改好");
+    expect(html).not.toContain("Completed");
+  });
+
   it("pauses reasoning follow while the reader scrolls up and resumes near the bottom", async () => {
     const container = document.createElement("div");
     const root = createRoot(container);

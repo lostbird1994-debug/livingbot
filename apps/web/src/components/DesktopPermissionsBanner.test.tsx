@@ -85,14 +85,14 @@ const flush = async () => {
 };
 
 const settingsButton = (text: string) =>
-  [...host.querySelectorAll("button")].find(
+  [...document.body.querySelectorAll("button")].find(
     (button) =>
       button.textContent?.includes("Open Settings") &&
       button.closest('[role="status"]')?.textContent?.includes(text),
   );
 
 const dismissButton = (text: string) =>
-  [...host.querySelectorAll("button")].find(
+  [...document.body.querySelectorAll("button")].find(
     (button) =>
       button.getAttribute("aria-label") === "Dismiss" &&
       button.closest('[role="status"]')?.textContent?.includes(text),
@@ -101,8 +101,8 @@ const dismissButton = (text: string) =>
 it("reminds for each missing grant and opens the matching pane", async () => {
   await act(async () => root.render(<DesktopPermissionsBanner />));
   await flush();
-  expect(host.textContent).toContain("Allow Accessibility for LivingBot");
-  expect(host.textContent).not.toContain("Allow Screen Recording");
+  expect(document.body.textContent).toContain("Allow Accessibility for LivingBot");
+  expect(document.body.textContent).not.toContain("Allow Screen Recording");
 
   const openAccessibility = settingsButton("Allow Accessibility");
   await act(async () => {
@@ -116,8 +116,8 @@ it("reminds for each missing grant and opens the matching pane", async () => {
   await act(async () => {
     dismissAccessibility?.click();
   });
-  expect(host.textContent).not.toContain("Allow Accessibility for LivingBot");
-  expect(host.textContent).toContain("Allow Screen Recording for LivingBot");
+  expect(document.body.textContent).not.toContain("Allow Accessibility for LivingBot");
+  expect(document.body.textContent).toContain("Allow Screen Recording for LivingBot");
 
   const openScreen = settingsButton("Allow Screen Recording");
   await act(async () => {
@@ -131,22 +131,22 @@ it("reminds for each missing grant and opens the matching pane", async () => {
 it("shows one reminder at a time in order, moving on once each is granted", async () => {
   await act(async () => root.render(<DesktopPermissionsBanner />));
   await flush();
-  expect(host.textContent).toContain("Allow Accessibility");
-  expect(host.textContent).not.toContain("Allow Screen Recording");
+  expect(document.body.textContent).toContain("Allow Accessibility");
+  expect(document.body.textContent).not.toContain("Allow Screen Recording");
 
   trusted = true;
   await act(async () => {
     await vi.advanceTimersByTimeAsync(2_500);
   });
   await flush();
-  expect(host.textContent).not.toContain("Allow Accessibility");
-  expect(host.textContent).toContain("Allow Screen Recording");
+  expect(document.body.textContent).not.toContain("Allow Accessibility");
+  expect(document.body.textContent).toContain("Allow Screen Recording");
   screenGranted = true;
   await act(async () => {
     await vi.advanceTimersByTimeAsync(2_500);
   });
   await flush();
-  expect(host.textContent).toBe("");
+  expect(document.body.textContent).toBe("");
 });
 
 it("checks MiniSkydive's own grants and asks its interpreter before opening the pane", async () => {
@@ -171,7 +171,7 @@ it("checks MiniSkydive's own grants and asks its interpreter before opening the 
   });
   await act(async () => root.render(<DesktopPermissionsBanner />));
   await flush();
-  expect(host.textContent).toContain("Allow Accessibility for MiniSkydive");
+  expect(document.body.textContent).toContain("Allow Accessibility for MiniSkydive");
 
   const openMini = settingsButton("MiniSkydive");
   await act(async () => {
@@ -193,7 +193,7 @@ it("stays quiet outside the macOS desktop app", async () => {
   window.rakazoDesktop = { platform: "win32" } as unknown as Window["rakazoDesktop"];
   await act(async () => root.render(<DesktopPermissionsBanner />));
   await flush();
-  expect(host.textContent).toBe("");
+  expect(document.body.textContent).toBe("");
   expect(hasAccessibility).not.toHaveBeenCalled();
   expect(hasScreenRecording).not.toHaveBeenCalled();
 });

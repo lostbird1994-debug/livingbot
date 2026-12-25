@@ -113,6 +113,14 @@ export function ChatContextMenu({
         else dialogs.setDeleteGroupTarget(group!);
         onClose();
       }}
+      onDisband={
+        group?.sharedGroupId
+          ? () => {
+              onClose();
+              dialogs.setDisbandGroupTarget(group);
+            }
+          : undefined
+      }
     />
   );
 }

@@ -101,6 +101,8 @@ export type Task = {
   };
   title: string;
   status: TaskStatus;
+  /** Conversation-scoped turn number; a question and everything it produced share one. */
+  turnSeq?: number;
   createdAt: number;
   updatedAt: number;
   error?: string;
@@ -233,6 +235,8 @@ export type Message = {
   botId?: string;
   role: "user" | "assistant" | "system";
   taskId?: string;
+  /** Conversation-scoped turn number; messages of one turn always sort together. */
+  turnSeq?: number;
   runId?: string;
   blocks: Block[];
   final: boolean;

@@ -9,7 +9,7 @@ import { SkillDocuments } from "../../kernel-runtime/src/skill-documents.ts";
 import { adminPath } from "./admin.ts";
 import type { NativeAuthority } from "./authority.ts";
 import { nativeTask } from "./authority.ts";
-import type { Bot, Conversation, Message, Task } from "./contracts.ts";
+import type { Bot, Conversation, Message, Run, Task } from "./contracts.ts";
 import type { WorkbenchService } from "./service.ts";
 import type { Workspaces } from "./workspaces.ts";
 
@@ -235,31 +235,40 @@ export class BotHealth {
     return target;
   }
 
+  /** A change belongs to the turn that made it: its card travels with that turn's reply. */
   private publish(task: Task, change: { path: string; backup?: string; before: string; after: string }) {
     const now = Date.now();
-    this.service.store.put<Message>(
-      "messages",
-      {
-        id: `file-change:${randomUUID()}`,
-        conversationId: task.conversationId,
-        role: "assistant",
-        taskId: task.id,
-        final: true,
-        blocks: [
-          {
-            id: "file-change",
-            kind: "file_change",
-            path: change.path,
-            ...(change.backup ? { backup: change.backup } : {}),
-            before: clipped(change.before),
-            after: clipped(change.after),
-          },
-        ],
-        createdAt: now,
-        updatedAt: now,
-      },
-      "messages.delivered",
-    );
+    const store = this.service.store;
+    const block = {
+      id: `file-change:${randomUUID()}`,
+      kind: "file_change" as const,
+      path: change.path,
+      ...(change.backup ? { backup: change.backup } : {}),
+      before: clipped(change.before),
+      after: clipped(change.after),
+    };
+    const runs = store.find<Run>("runs", "taskId", task.id);
+    const latest = runs.at(-1);
+    const reply = latest ? store.get<Message>("messages", `engine:${latest.id}`) : undefined;
+    if (reply && reply.taskId === task.id) {
+      store.put<Message>("messages", {
+        ...reply,
+        blocks: [...reply.blocks, block],
+        updatedAt: Math.max(now, reply.updatedAt + 1),
+      });
+      return;
+    }
+    store.put<Message>("messages", {
+      id: `file-change:${randomUUID()}`,
+      conversationId: task.conversationId,
+      botId: task.botId,
+      role: "assistant",
+      taskId: task.id,
+      final: true,
+      blocks: [block],
+      createdAt: now,
+      updatedAt: now,
+    });
   }
 
   private async read(path: string, binary = false, allowAbsent = false) {

@@ -65,4 +65,20 @@ describe("mergeFileChangeRuns", () => {
     const messages = [message("file-change:1", [change("a.md")], "2026-12-24T10:28:11.000Z")];
     expect(mergeFileChangeRuns(messages)).toBe(messages);
   });
+
+  it("never folds messages that already belong to a turn", () => {
+    const first = { ...message("engine:1", [change("a.md")], "2026-12-24T10:28:11.000Z"), turnSeq: 2 };
+    const second = { ...message("engine:2", [change("b.md")], "2026-12-24T10:28:20.000Z"), turnSeq: 3 };
+    const messages = [first, second];
+    expect(mergeFileChangeRuns(messages)).toBe(messages);
+  });
+
+  it("does not fold standalone changes across a turn message", () => {
+    const messages = [
+      message("file-change:1", [change("a.md")], "2026-12-24T10:28:11.000Z"),
+      { ...message("engine:1", [change("b.md")], "2026-12-24T10:28:20.000Z"), turnSeq: 2 },
+      message("file-change:2", [change("c.md")], "2026-12-24T10:28:30.000Z"),
+    ];
+    expect(mergeFileChangeRuns(messages)).toBe(messages);
+  });
 });

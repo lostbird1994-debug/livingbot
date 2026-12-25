@@ -1,12 +1,11 @@
 /** The bot sections the panel can show as tabs. */
-export type PanelSection = "computer" | "loaded" | "skills" | "routines" | "whale";
+export type PanelSection = "computer" | "loaded" | "skills" | "routines";
 
 export const PANEL_SECTIONS: readonly PanelSection[] = [
   "computer",
   "loaded",
   "skills",
   "routines",
-  "whale",
 ];
 
 export function isPanelSection(panel: Panel | null | undefined): panel is PanelSection {
@@ -38,7 +37,6 @@ const durablePanels: readonly Panel[] = [
   "routines",
   "loaded",
   "skills",
-  "whale",
   "routine",
   "group-settings",
   null,

@@ -77,6 +77,7 @@ export type UserSubmissionOutcome =
 export type UserGroupOutcome =
   | { queued: true; item: QueuedMessage }
   | { queued: false; receipt: GroupReceipt };
+export type SendQueuedNowOutcome = { sent: true } | { sent: false; reason: "busy" };
 
 type HistoryCheckpoint = { id: string; cursor?: string; sessionId?: string };
 
@@ -93,6 +94,7 @@ export class WorkbenchService {
   readonly routines?: Routines;
   private readonly projector: EngineProjector;
   private readonly dispatching = new Map<string, Promise<Task>>();
+  private readonly queueRetryAttempts = new Map<string, number>();
   private readonly recovering = new Map<string, Promise<void>>();
   private readonly recoveringRoutines = new Map<string, Promise<void>>();
   private readonly watchingRoutineRuns = new Set<string>();
@@ -199,9 +201,8 @@ export class WorkbenchService {
       if (!this.files) throw new Error("File storage is unavailable");
       this.files.validateAttachments(input.attachmentIds, input.botId, input.conversationId);
     }
-    const started = this.store.beginSubmission({ ...input,
-      queueMode: input.queueMode ?? (input.hiddenInput || input.originBotId ? "followup" : "steer"),
-    });
+    // Every turn waits its turn: only an explicit steer asks to join a live reply.
+    const started = this.store.beginSubmission({ ...input, queueMode: input.queueMode ?? "followup" });
     return this.sendSubmission(started.submission);
   }
 
@@ -389,14 +390,24 @@ export class WorkbenchService {
     });
   }
 
-  /** Paper plane: take one waiting message out of the queue and steer it into the live turn. */
-  async sendQueuedNow(conversationId: string, id: string): Promise<void> {
+  /**
+   * Paper plane: send one waiting message now. A user turn that is still running takes it as
+   * a steer (appended to the live reply); an idle chat starts it right away as the next turn.
+   * A scheduled run never takes a steer — the message stays in the queue until the bot is free.
+   */
+  async sendQueuedNow(conversationId: string, id: string): Promise<SendQueuedNowOutcome> {
     const item = this.store.get<QueuedMessage>("queuedMessages", id);
     if (!item || item.conversationId !== conversationId) throw new Error("Unknown queued message");
+    const recipients = item.botIds.length ? item.botIds : [item.botId];
+    const active = this.store.find<Task>("tasks", "conversationId", conversationId)
+      .filter((task) => backgroundStatuses.has(task.status) && recipients.includes(task.botId));
+    const steerable = active.some((task) =>
+      ["running", "waiting"].includes(task.status) && !task.routine && !task.delegation && !task.parentTaskId);
+    if (active.length && !steerable) return { sent: false, reason: "busy" };
     this.store.remove("queuedMessages", id, { conversationId });
     this.setQueuePaused(conversationId, false);
     try {
-      await this.dispatchQueuedItem(item, "steer");
+      await this.dispatchQueuedItem(item, steerable ? "steer" : "followup");
     } catch (error) {
       if (!this.store.get<SubmissionRecord>("submissions", item.id) &&
         !this.store.get("settings", `group-input:${item.id}`)) {
@@ -404,6 +415,7 @@ export class WorkbenchService {
       }
       throw error;
     }
+    return { sent: true };
   }
 
   removeQueuedMessage(conversationId: string, id: string): void {
@@ -455,14 +467,29 @@ export class WorkbenchService {
       if (!this.store.get<Conversation>("conversations", conversationId)) return;
       if (this.isBusy(conversationId, head.botIds.length ? head.botIds : [head.botId])) return;
       try {
-        await this.dispatchQueuedItem(head, "steer");
+        await this.dispatchQueuedItem(head, "followup");
       } catch (error) {
         this.diagnostic("queue-dispatch", error, head.id);
+        this.scheduleQueueRetry(conversationId);
         return;
       }
+      this.queueRetryAttempts.delete(conversationId);
       // Drop the row only after the submission is durable: a crash before this keeps it.
       if (this.store.get<QueuedMessage>("queuedMessages", head.id)) this.store.remove("queuedMessages", head.id, { conversationId });
     }
+  }
+
+  /** Keeps a message whose dispatch failed in the queue and tries again a few times. */
+  private scheduleQueueRetry(conversationId: string): void {
+    const attempts = (this.queueRetryAttempts.get(conversationId) ?? 0) + 1;
+    if (attempts > 3) return;
+    this.queueRetryAttempts.set(conversationId, attempts);
+    const timer = setTimeout(() => {
+      if (this.detached) return;
+      void this.drainQueue(conversationId)
+        .catch((error: unknown) => this.diagnostic("queue-drain", error, conversationId));
+    }, 1_500 * attempts);
+    timer.unref?.();
   }
 
   private drainAllQueues(): void {
@@ -665,6 +692,7 @@ export class WorkbenchService {
         reportConversationId: routine.conversationId,
         title: routine.name,
         status: "failed",
+        turnSeq: this.store.nextTurnSeq(routine.conversationId),
         createdAt: now,
         updatedAt: now,
         error,
@@ -835,7 +863,7 @@ export class WorkbenchService {
       }
     }
     // Persist every recipient and the one visible input before any network work.
-    return this.submitBatch(this.store.beginGroup({ ...input, queueMode: input.queueMode ?? "steer" }));
+    return this.submitBatch(this.store.beginGroup({ ...input, queueMode: input.queueMode ?? "followup" }));
   }
 
   async submitFileBatch(input: FileBatchInput): Promise<FileBatchReceipt> {

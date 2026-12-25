@@ -14,7 +14,7 @@ export function groupActivityBlocks(blocks: readonly MessageBlock[]): ActivitySe
   const segments: ActivitySegment[] = [];
   let run: MessageBlock[] = [];
   const flush = () => {
-    const lastActivity = run.findLastIndex(isToolActivityBlock);
+    const lastActivity = run.findLastIndex((block) => isToolActivityBlock(block) || block.kind === "file_change");
     if (lastActivity !== -1) {
       segments.push({ kind: "activity", blocks: run.slice(0, lastActivity + 1) });
     }
@@ -23,7 +23,7 @@ export function groupActivityBlocks(blocks: readonly MessageBlock[]): ActivitySe
   };
   for (const [index, block] of blocks.entries()) {
     if ((block.kind === "text" && block.preview) || anchors.has(index)) { flush(); segments.push({ kind: "block", block }); continue; }
-    if (isToolActivityBlock(block) || block.kind === "text" || block.kind === "progress") {
+    if (isToolActivityBlock(block) || block.kind === "file_change" || block.kind === "text" || block.kind === "progress") {
       run.push(block);
       continue;
     }
@@ -38,6 +38,8 @@ export function groupActivityBlocks(blocks: readonly MessageBlock[]): ActivitySe
 export function needsTimeline(segment: ActivitySegment): boolean {
   return (
     segment.kind === "activity" &&
-    (segment.blocks.length > 1 || segment.blocks[0]?.kind === "reasoning")
+    (segment.blocks.length > 1 ||
+      segment.blocks[0]?.kind === "reasoning" ||
+      segment.blocks.some((block) => block.kind === "file_change"))
   );
 }

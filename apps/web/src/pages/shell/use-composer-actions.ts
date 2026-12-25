@@ -1036,7 +1036,9 @@ export function useComposerActions({
       if (!target) return;
       setSendError(null);
       try {
-        await rpc.threads.queueSend({ ...target, id: item.id });
+        const outcome = await rpc.threads.queueSend({ ...target, id: item.id });
+        if (outcome?.sent === false)
+          toast.info(t`A scheduled task is using this bot right now. This message stays first in line and will send as soon as it finishes.`);
       } catch (error) {
         setSendError(errorText(error, t`Failed to send message`));
       }

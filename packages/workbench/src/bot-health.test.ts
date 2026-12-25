@@ -36,6 +36,18 @@ async function fixture() {
     lastSequence: -1,
     createdAt: Date.now(),
   });
+  store.put<Message>("messages", {
+    id: "engine:run-health",
+    conversationId: conversation.id,
+    botId: bot.id,
+    role: "assistant",
+    taskId: task.id,
+    runId: "run-health",
+    blocks: [],
+    final: false,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  });
   const workspaces = new Workspaces(join(process.cwd(), root, "bots"));
   const workspace = join(workspaces.root, bot.agentId);
   await mkdir(workspace, { recursive: true });
@@ -77,7 +89,12 @@ test("a health write keeps the previous text, returns both sides and answers wit
       .messages(f.conversation.id)
       .find((item: Message) => item.blocks.some((block) => block.kind === "file_change"));
     assert.ok(message, "expected a file change card");
-    assert.deepEqual(message.blocks[0], {
+    assert.equal(message.id, "engine:run-health", "the change joins the turn's own reply");
+    assert.equal(f.store.messages(f.conversation.id).length, 1, "no separate card message is created");
+    const card = message.blocks[0];
+    assert.ok(card && card.kind === "file_change");
+    assert.match(card.id, /^file-change:/u);
+    assert.deepEqual({ ...card, id: "file-change" }, {
       id: "file-change",
       kind: "file_change",
       path: "notes.md",

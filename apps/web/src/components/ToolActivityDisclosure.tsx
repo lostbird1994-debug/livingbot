@@ -20,6 +20,7 @@ import {
 import type { ReactNode } from "react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { groupActivityBlocks, needsTimeline } from "../lib/activity-timeline";
+import { FileChangeCard } from "./FileChangeCard";
 import { commandAction, commandTarget } from "../lib/command-action";
 import { toolStepCount } from "../lib/tool-activity-view";
 import { shortDetail, type ToolFamily, toolFamily } from "../lib/tool-step-visual";
@@ -203,15 +204,19 @@ export function ToolSteps({
 export function ToolActivityDisclosure({
   live,
   toolCount,
+  fileCount = 0,
   durationMs,
   children,
 }: {
   live: boolean;
   toolCount: number;
+  /** File changes made inside this run; they belong to the same fold, not a card of their own. */
+  fileCount?: number;
   durationMs?: number;
   children: ReactNode;
 }) {
   const duration = formatCompactDuration(durationMs);
+  const edited = fileCount > 0 ? <span>· 改了 {fileCount} 个文件</span> : null;
   // Open while the run works, so the person can watch; folded away once it ends, so a finished
   // chat stays readable.
   const [open, setOpen] = useState(live);
@@ -235,10 +240,14 @@ export function ToolActivityDisclosure({
             <span>
               {toolCount > 0 ? <Plural value={toolCount} one="# tool" other="# tools" /> : null}
             </span>
+            {edited}
           </span>
         ) : duration ? (
-          <span>
-            <Trans>Completed {duration}</Trans>
+          <span className="flex items-center gap-2">
+            <span>
+              <Trans>Completed {duration}</Trans>
+            </span>
+            {edited}
           </span>
         ) : (
           <span className="flex items-center gap-2">
@@ -246,6 +255,7 @@ export function ToolActivityDisclosure({
             <span>
               {toolCount > 0 ? <Plural value={toolCount} one="# tool" other="# tools" /> : null}
             </span>
+            {edited}
           </span>
         )}
         <ChevronRight
@@ -425,6 +435,7 @@ export function ActivityTimeline({
       block.kind === "steps",
   );
   const toolCount = stepBlocks.reduce((sum, block) => sum + toolStepCount(block.steps), 0);
+  const fileCount = blocks.filter((block) => block.kind === "file_change").length;
   // The clock lands on whichever group finished last; an earlier one still speaks for the run.
   const durationMs = stepBlocks.findLast((block) => block.durationMs !== undefined)?.durationMs;
   const last = activeBlock;
@@ -433,7 +444,12 @@ export function ActivityTimeline({
       <div className="w-full min-w-0 ps-1">
         {/* One fold per turn: it opens while the run works and closes when it ends, so a
             finished answer never leaves a wall of thoughts and steps in the transcript. */}
-        <ToolActivityDisclosure live={live} toolCount={toolCount} durationMs={durationMs}>
+        <ToolActivityDisclosure
+          live={live}
+          toolCount={toolCount}
+          fileCount={fileCount}
+          durationMs={durationMs}
+        >
           <div className="space-y-2.5">
             {blocks.map((block, index) => {
               if (block.kind === "reasoning") {
@@ -452,6 +468,17 @@ export function ActivityTimeline({
                       </ChatMarkdown>
                     )}
                   </div>
+                );
+              if (block.kind === "file_change")
+                return (
+                  <FileChangeCard
+                    key={index}
+                    path={block.path}
+                    backup={block.backup}
+                    before={block.before}
+                    after={block.after}
+                    embedded
+                  />
                 );
               if (block.kind !== "steps") return null;
               return (

@@ -11,7 +11,8 @@ export function FileChangeCard({
   backup,
   before,
   after,
-}: FileChange) {
+  embedded = false,
+}: FileChange & { embedded?: boolean }) {
   const added = after.length - before.length;
   return (
     <section
@@ -19,8 +20,8 @@ export function FileChangeCard({
       data-testid="file-change-card"
     >
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <span className="font-medium">已改好</span>
-        <span className="min-w-0 break-all text-muted-foreground">{path}</span>
+        {embedded ? null : <span className="font-medium">已改好</span>}
+        <span className={embedded ? "min-w-0 break-all font-medium" : "min-w-0 break-all text-muted-foreground"}>{path}</span>
         {before && (
           <span className={added < 0 ? "text-muted-foreground" : "text-success"}>
             {added >= 0 ? `+${added}` : added} 字
@@ -50,9 +51,15 @@ export function FileChangeCard({
 }
 
 /** One file reads like its own change; a burst of edits folds under a single summary. */
-export function FileChangesCard({ changes }: { changes: readonly FileChange[] }) {
+export function FileChangesCard({
+  changes,
+  embedded = false,
+}: {
+  changes: readonly FileChange[];
+  embedded?: boolean;
+}) {
   if (changes.length === 0) return null;
-  if (changes.length === 1) return <FileChangeCard {...changes[0]!} />;
+  if (changes.length === 1) return <FileChangeCard {...changes[0]!} embedded={embedded} />;
   const files = new Set(changes.map((change) => change.path)).size;
   return (
     <section
@@ -61,12 +68,12 @@ export function FileChangesCard({ changes }: { changes: readonly FileChange[] })
     >
       <details>
         <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="font-medium">已改好</span>
-          <span className="text-muted-foreground">{files} 个文件</span>
+          {embedded ? null : <span className="font-medium">已改好</span>}
+          <span className={embedded ? "font-medium" : "text-muted-foreground"}>{files} 个文件</span>
         </summary>
         <div className="mt-2 space-y-2">
           {changes.map((change, i) => (
-            <FileChangeCard key={`${change.path}:${i}`} {...change} />
+            <FileChangeCard key={`${change.path}:${i}`} {...change} embedded={embedded} />
           ))}
         </div>
       </details>

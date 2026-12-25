@@ -127,7 +127,7 @@ test("finishing a turn drains waiting messages in order, one at a time", async (
     endRun(f, "u1");
     await until(() => f.kernel.sent.length === 2);
     assert.match(f.kernel.sent[1]!.message, /second/u);
-    assert.equal(f.kernel.sent[1]!.queueMode, "steer");
+    assert.equal(f.kernel.sent[1]!.queueMode, "followup");
     // The second turn is still running, so the third message keeps waiting.
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(f.kernel.sent.length, 2);
@@ -156,9 +156,11 @@ test("Stop pauses waiting messages until the paper plane or a new composer messa
     endRun(f, "u1", "aborted");
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(f.kernel.sent.length, 1, "a paused queue must not auto-send");
-    // Paper plane delivers the waiting message into the live turn and lifts the pause.
-    await f.service.sendQueuedNow(f.privateId, "u2");
+    // Paper plane sends the waiting message now and lifts the pause.
+    const outcome = await f.service.sendQueuedNow(f.privateId, "u2");
+    assert.deepEqual(outcome, { sent: true });
     assert.equal(f.kernel.sent.length, 2);
+    assert.equal(f.kernel.sent[1]!.queueMode, "followup");
     assert.match(f.kernel.sent[1]!.message, /second/u);
     assert.equal(f.service.queueState(f.privateId).paused, false);
     assert.equal(f.service.queueState(f.privateId).items.length, 0);
@@ -208,7 +210,37 @@ test("paper plane, pencil, delete and drag reorder operate on waiting messages",
 
     await f.service.sendQueuedNow(f.privateId, "u3");
     assert.equal(f.kernel.sent.length, 2);
+    assert.equal(f.kernel.sent[1]!.queueMode, "steer", "a live user turn takes a steered message");
     assert.match(f.kernel.sent[1]!.message, /msg u3/u);
+    assert.equal(f.service.queueState(f.privateId).items.length, 0);
+  } finally { f.service.detach(); f.store.close(); }
+});
+
+test("paper plane leaves a message in line while a scheduled task is running", async () => {
+  const f = fixture();
+  try {
+    const now = Date.now();
+    f.store.put("tasks", {
+      id: "scheduled:review", botId: f.atlas.id, conversationId: f.privateId,
+      title: "Daily review", status: "running",
+      routine: { id: "r", jobId: "j", sessionId: "s", occurrenceId: "cron:j:1", runId: "run:r" },
+      createdAt: now, updatedAt: now,
+    });
+    await f.service.submitFromUser({
+      submissionId: "u1", conversationId: f.privateId, botId: f.atlas.id, message: "for later",
+    });
+    assert.deepEqual(f.service.queueState(f.privateId).items.map((item) => item.id), ["u1"]);
+    const blocked = await f.service.sendQueuedNow(f.privateId, "u1");
+    assert.deepEqual(blocked, { sent: false, reason: "busy" });
+    assert.equal(f.kernel.sent.length, 0);
+    assert.deepEqual(f.service.queueState(f.privateId).items.map((item) => item.id), ["u1"],
+      "the message stays first in line instead of steering into the scheduled run");
+
+    f.store.updateTask("scheduled:review", "completed");
+    const sent = await f.service.sendQueuedNow(f.privateId, "u1");
+    assert.deepEqual(sent, { sent: true });
+    assert.equal(f.kernel.sent.length, 1);
+    assert.equal(f.kernel.sent[0]!.queueMode, "followup");
     assert.equal(f.service.queueState(f.privateId).items.length, 0);
   } finally { f.service.detach(); f.store.close(); }
 });

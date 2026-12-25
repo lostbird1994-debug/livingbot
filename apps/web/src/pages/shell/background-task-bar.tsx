@@ -1,13 +1,21 @@
 import type { BackgroundTask } from "@livingbot/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@livingbot/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Loader2, Square, Workflow } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronDown, Loader2, Square, Workflow, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocalJournalRefresh } from "../../lib/local-workbench";
 import type { SpaceQueries } from "../../lib/query";
 import type { RpcClient } from "../../lib/rpc";
 
-/** What the strip says, separated from the JSX so it can be checked without mounting. */
+/** How long a finished-successfully helper keeps its "just finished" confirmation on screen. */
+export const SETTLED_LINGER_MS = 5_000;
+
+const reviewStatuses = new Set(["failed", "interrupted"]);
+
+/**
+ * What the strip says, separated from the JSX so it can be checked without mounting.
+ * Callers pass the helpers that are actually on stage (see visibleBackgroundTasks).
+ */
 export function backgroundTaskSummary(tasks: readonly BackgroundTask[]): {
   label: string; active: number; shown: BackgroundTask[];
 } {
@@ -17,6 +25,23 @@ export function backgroundTaskSummary(tasks: readonly BackgroundTask[]): {
     ? `${active.length} 个后台任务运行中`
     : `后台任务 · ${statusWords[shown[0]!.status] ?? shown[0]!.status}`;
   return { label, active: active.length, shown };
+}
+
+/**
+ * Helpers that belong on screen right now. Running ones stay for as long as they run;
+ * a success lingers for a moment after finishing so the strip does not vanish mid-read;
+ * a failure or interruption waits until the user dismisses it; dismissed ones stay gone.
+ */
+export function visibleBackgroundTasks(
+  tasks: readonly BackgroundTask[],
+  now: number,
+  dismissed: ReadonlySet<string>,
+): BackgroundTask[] {
+  return tasks.filter((task) => {
+    if (dismissed.has(task.taskId)) return false;
+    if (task.active || reviewStatuses.has(task.status)) return true;
+    return now - task.updatedAt < SETTLED_LINGER_MS;
+  });
 }
 
 const statusWords: Record<string, string> = {
@@ -29,6 +54,17 @@ const statusWords: Record<string, string> = {
   cancelled: "已取消",
   interrupted: "已中断",
 };
+
+const DISMISSED_KEY = "livingbot:background-tasks:dismissed";
+
+function readDismissed(): ReadonlySet<string> {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(DISMISSED_KEY) ?? "[]");
+    return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
 
 function elapsed(createdAt: number, now: number): string {
   const seconds = Math.max(0, Math.floor((now - createdAt) / 1000));
@@ -57,6 +93,7 @@ export function BackgroundTaskBar({
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(readDismissed);
   const query = useQuery({
     ...queries.taskSessions.background.queryOptions({ input: { conversationId: conversationId ?? "" } }),
     enabled: Boolean(conversationId),
@@ -75,13 +112,26 @@ export function BackgroundTaskBar({
     },
   );
   const tasks = query.data?.tasks ?? [];
-  const active = tasks.filter((task) => task.active);
+  const visible = useMemo(() => visibleBackgroundTasks(tasks, now, dismissed), [tasks, now, dismissed]);
+  const active = visible.filter((task) => task.active);
   useEffect(() => {
     if (!active.length) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [active.length]);
-  if (!tasks.length) return null;
+  // Wake exactly when the newest "just finished" confirmation ages out.
+  const nextExpiry = useMemo(() => {
+    const expiries = visible
+      .filter((task) => !task.active && !reviewStatuses.has(task.status))
+      .map((task) => task.updatedAt + SETTLED_LINGER_MS);
+    return expiries.length ? Math.min(...expiries) : null;
+  }, [visible]);
+  useEffect(() => {
+    if (nextExpiry === null) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, nextExpiry - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [nextExpiry]);
+  if (!visible.length) return null;
   async function stop(task: BackgroundTask) {
     setStopping((previous) => new Set(previous).add(task.taskId));
     try {
@@ -95,7 +145,16 @@ export function BackgroundTaskBar({
       });
     }
   }
-  const summary = backgroundTaskSummary(tasks);
+  function dismiss(task: BackgroundTask) {
+    const next = new Set(dismissed).add(task.taskId);
+    setDismissed(next);
+    try {
+      window.localStorage.setItem(DISMISSED_KEY, JSON.stringify([...next]));
+    } catch {
+      // Storage unavailable: the dismissal still holds for this mount.
+    }
+  }
+  const summary = backgroundTaskSummary(visible);
   return (
     <div className="pointer-events-auto flex justify-center px-4 pb-1">
       <Popover open={open} onOpenChange={(value) => setOpen(Boolean(value))}>
@@ -116,7 +175,7 @@ export function BackgroundTaskBar({
             后台任务
           </div>
           <ul className="max-h-72 overflow-y-auto py-1">
-            {tasks.map((task) => {
+            {visible.map((task) => {
               const stops = task.active && !stopping.has(task.taskId);
               return (
                 <li key={task.taskId} className="flex items-center gap-2 px-3 py-1.5 text-xs">
@@ -143,7 +202,17 @@ export function BackgroundTaskBar({
                     </Button>
                   ) : task.active ? (
                     <span className="text-[11px] text-muted-foreground">停止中…</span>
-                  ) : null}
+                  ) : (
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      title="关闭"
+                      aria-label={`关闭后台任务「${task.title || ""}」`}
+                      onClick={() => dismiss(task)}
+                    >
+                      <X className="size-3" aria-hidden />
+                    </Button>
+                  )}
                 </li>
               );
             })}

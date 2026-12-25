@@ -9,6 +9,7 @@ import {
 import { Pencil, Settings, Trash2 } from "lucide-react";
 import type { ComponentProps, RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { disbandSharedGroup } from "../../lib/remote-collab";
 import type { Panel } from "../../lib/right-panel-state";
 import type { createSpaceRpc } from "../../lib/rpc";
 import { selectSpace } from "../../lib/rpc";
@@ -33,6 +34,7 @@ type SectionTarget = { section: BotSection; spaceId: string };
 export function useShellDialogs() {
   const [deleteTarget, setDeleteTarget] = useState<Bot | null>(null);
   const [deleteGroupTarget, setDeleteGroupTarget] = useState<Group | null>(null);
+  const [disbandGroupTarget, setDisbandGroupTarget] = useState<Group | null>(null);
   const [deleteSpaceTarget, setDeleteSpaceTarget] = useState<Space | null>(null);
   const [spaceMenu, setSpaceMenu] = useState<{
     id: string;
@@ -57,6 +59,8 @@ export function useShellDialogs() {
     setDeleteTarget,
     deleteGroupTarget,
     setDeleteGroupTarget,
+    disbandGroupTarget,
+    setDisbandGroupTarget,
     deleteSpaceTarget,
     setDeleteSpaceTarget,
     spaceMenu,
@@ -131,6 +135,8 @@ export function ShellDialogs({
     setDeleteTarget,
     deleteGroupTarget,
     setDeleteGroupTarget,
+    disbandGroupTarget,
+    setDisbandGroupTarget,
     deleteSpaceTarget,
     setDeleteSpaceTarget,
     spaceMenu,
@@ -239,11 +245,38 @@ export function ShellDialogs({
         <DeleteItemDialog
           item={deleteGroupTarget}
           noun="group"
+          description={
+            deleteGroupTarget.sharedGroupId
+              ? "这个群正在共享给同事。删除后本机聊天记录无法找回，同事也会被移出这个群。只想停止共享、保留聊天记录，请改用右键菜单里的「解散共享群」。"
+              : undefined
+          }
           onCancel={() => setDeleteGroupTarget(null)}
           onConfirm={async () => {
+            // A shared group answers to colleagues too: end the share properly first so
+            // their devices see it disbanded instead of silently disappearing.
+            if (deleteGroupTarget.sharedGroupId) {
+              await disbandSharedGroup(deleteGroupTarget.sharedGroupId).catch(() => undefined);
+            }
             await rpc.groups.remove({ groupId: deleteGroupTarget.id });
             setDeleteGroupTarget(null);
             setPanel(null);
+            await refreshBots(true);
+          }}
+        />
+      ) : null}
+
+      {disbandGroupTarget ? (
+        <DeleteItemDialog
+          item={disbandGroupTarget}
+          noun="group"
+          title="解散共享群？"
+          description="解散后，同事会被移出这个群，邀请码立即失效；群里的聊天记录会留在你的本机。"
+          confirmLabel="解散共享群"
+          onCancel={() => setDisbandGroupTarget(null)}
+          onConfirm={async () => {
+            if (!disbandGroupTarget.sharedGroupId) return;
+            await disbandSharedGroup(disbandGroupTarget.sharedGroupId);
+            setDisbandGroupTarget(null);
             await refreshBots(true);
           }}
         />

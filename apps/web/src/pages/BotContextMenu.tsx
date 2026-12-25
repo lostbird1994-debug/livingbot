@@ -20,6 +20,7 @@ import {
   Pencil,
   Pin,
   Trash2,
+  Unplug,
 } from "lucide-react";
 
 type ChatMenuTarget = Pick<Bot, "name" | "pinned" | "sectionId" | "unread">;
@@ -38,6 +39,7 @@ export function BotContextMenu({
   onClear,
   onArchive,
   onDelete,
+  onDisband,
 }: {
   bot: ChatMenuTarget;
   onClose: () => void;
@@ -52,6 +54,8 @@ export function BotContextMenu({
   onClear: () => void;
   onArchive: () => void;
   onDelete: () => void;
+  /** Present only while a group is shared with colleagues. */
+  onDisband?: () => void;
 }) {
   const { t } = useLingui();
 
@@ -117,6 +121,12 @@ export function BotContextMenu({
         <Archive />
         {t`Archive`}
       </ContextMenuItem>
+      {onDisband ? (
+        <ContextMenuItem onClick={onDisband}>
+          <Unplug />
+          解散共享群
+        </ContextMenuItem>
+      ) : null}
       <ContextMenuItem variant="destructive" onClick={onDelete}>
         <Trash2 />
         {t`Delete`}

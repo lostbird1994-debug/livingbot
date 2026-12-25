@@ -48,7 +48,6 @@ import { lazyComponent } from "../../lib/preload-recovery";
 import { useSpaceQueries } from "../../lib/query";
 import { errorText } from "../../lib/user-error";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
-import { BiliWhaleSection } from "./bili-whale-panel";
 import { ChatModelPicker } from "./chat-model-picker";
 import { ExclusiveSkills } from "./skill-document";
 
@@ -102,7 +101,7 @@ export function ComputerModePicker({
   );
 }
 
-export type BotPanelTab = "computer" | "routines" | "loaded" | "skills" | "whale";
+export type BotPanelTab = "computer" | "routines" | "loaded" | "skills";
 
 /** The sections the Bot settings dialog shows one at a time. */
 export type BotSettingsPage = "role" | "model" | "appearance" | "voice" | "memory" | "tools";
@@ -436,9 +435,6 @@ export function BotSettings({
     return saveQueueRef.current;
   }
 
-  // 养鱼设置只属于装了这个项目的 bot：建 bot 时用 spawnKey 打标，别的 bot 看不到这个标签页。
-  const hasWhale = bot.spawnKey === "bili-whale";
-
   // The panel's sections are also the Bot settings dialog's pages, so each one is a single
   // element both places render instead of a second copy of every field.
   const profileHeader = (
@@ -762,11 +758,6 @@ export function BotSettings({
             </ErrorBoundary>
           ) : null}
         </TabsContent>
-        {hasWhale ? (
-          <TabsContent value="whale" data-testid="bot-settings-whale">
-            <BiliWhaleSection bot={bot} active={tab === "whale"} />
-          </TabsContent>
-        ) : null}
       </Tabs>
       {error ? <p className="mt-2 text-[13px] text-destructive">{error}</p> : null}
     </div>

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import type { RoutineDefinition, NativeRoutine, RoutineOutcome, RoutineProvider } from "../../kernel-runtime/src/routines.ts";
+import type { RoutineDefinition, RoutineEdit, NativeRoutine, RoutineOutcome, RoutineProvider } from "../../kernel-runtime/src/routines.ts";
 import { WorkbenchStore } from "./store.ts";
 import { Routines } from "./routines.ts";
-import { DAILY_REVIEW_PROMPT } from "./daily-review.ts";
+import { DAILY_REVIEW_CRON, DAILY_REVIEW_NAME, DAILY_REVIEW_PROMPT, dailyReviewRoutineId } from "./daily-review.ts";
 import {
   MEMORY_ORGANIZATION_PROMPT,
   memoryOrganizationRoutineId,
@@ -293,6 +293,28 @@ test("native events update one occurrence receipt, preserve uncertain delivery a
   assert.equal(repeatedReceipts, 0, "An unchanged native receipt does not grow the journal");
   assert.deepEqual(f.counts(), { creates: 1, changes: 0 });
   f.routines.detach(); f.store.close();
+});
+
+test("waiting for an idle Bot is not recorded as a schedule result", async () => {
+  const f = fixture();
+  try {
+    await f.routines.create(f.input);
+    f.provider.history = async () => ({
+      entries: [
+        {
+          occurrenceKey: "time:9", jobId: "native-job", status: "skipped", error: "cron: admission deferred",
+          delivery: "not-requested", timestamp: 9,
+        },
+        {
+          occurrenceKey: "run:done", runId: "done", jobId: "native-job", status: "ok", completion: "succeeded",
+          delivery: "unknown", timestamp: 10,
+        },
+      ],
+      hasMore: false,
+    });
+    await f.routines.refresh(f.input.id);
+    assert.deepEqual(f.routines.receipts(f.input.id).map((item) => item.runId), ["done"]);
+  } finally { f.routines.detach(); f.store.close(); }
 });
 
 test("a finish event during an older history read gets another pass without a polling timer", async () => {
@@ -645,6 +667,78 @@ test("the system daily review is created once and adopts an existing same-named 
   } finally { f.routines.detach(); f.store.close(); }
 });
 
+test("built-in routines ask the kernel to wait for an idle Bot while user schedules keep their own timing", async () => {
+  const store = new WorkbenchStore(":memory:");
+  const bot = store.createBot({ name: "Atlas", agentId: "atlas" });
+  const conversation = store.privateConversation(bot.id);
+  const jobs = new Map<string, NativeRoutine>();
+  const updates: RoutineEdit[] = [];
+  let creates = 0;
+  let revision = 0;
+  const provider: RoutineProvider = {
+    async list(agentId) { return [...jobs.values()].filter((job) => job.agentId === agentId); },
+    async create(definition) {
+      const job: NativeRoutine = { ...definition, id: `declared-${++creates}`, revision: `r${++revision}`, enabled: true };
+      jobs.set(job.id, job);
+      return job;
+    },
+    async get(id) { return jobs.get(id)!; },
+    async setEnabled(id, _revision, enabled) {
+      const next = { ...jobs.get(id)!, enabled, revision: `r${++revision}` };
+      jobs.set(id, next);
+      return next;
+    },
+    async update(id, _revision, changes) {
+      updates.push(changes);
+      const next = { ...jobs.get(id)!, ...changes, revision: `r${++revision}` };
+      jobs.set(id, next);
+      return next;
+    },
+    async remove() {},
+    async runNow() { return { runId: null }; },
+    async history() { return { entries: [], hasMore: false }; },
+  };
+  const routines = new Routines(store, provider);
+  try {
+    // A built-in job created before the rule shipped keeps its prompt and gains the idle rule.
+    const reviewId = dailyReviewRoutineId(bot.id);
+    const declarationKey = `livingbot:${createHash("sha256").update(reviewId).digest("hex")}`;
+    jobs.set("legacy-review", {
+      id: "legacy-review", agentId: "atlas", declarationKey,
+      sessionKey: store.engineSessionKey(conversation.id, bot.id),
+      name: DAILY_REVIEW_NAME, message: DAILY_REVIEW_PROMPT,
+      schedule: { kind: "cron", expr: DAILY_REVIEW_CRON, tz: "Asia/Shanghai" },
+      enabled: true, revision: "r-old",
+    });
+    await routines.discover();
+    assert.equal(routines.get(reviewId).builtinKind, "daily-review");
+    assert.equal(routines.get(reviewId).idleOnly, undefined);
+    await routines.ensureDailyReview(bot.id);
+    assert.equal(jobs.get("legacy-review")!.idleOnly, true);
+    assert.equal(routines.get(reviewId).idleOnly, true);
+    assert.deepEqual(updates.map((change) => [change.idleOnly, change.message]), [[true, DAILY_REVIEW_PROMPT]]);
+    await routines.ensureDailyReview(bot.id);
+    assert.equal(updates.length, 1, "A second pass must not patch the same job again");
+
+    await routines.ensureBotHealth(bot.id);
+    const health = routines.list().find((row) => row.builtinKind === "bot-health")!;
+    assert.equal(health.idleOnly, true);
+    assert.equal(jobs.get(health.nativeId!)!.idleOnly, true);
+
+    // A user-created schedule is not held back by a running user turn.
+    await routines.create({
+      id: "user-one", botId: bot.id, conversationId: conversation.id,
+      name: "User summary", message: "Synthetic task", schedule: { kind: "every", everyMs: 86_400_000 },
+    });
+    const user = routines.get("user-one");
+    assert.equal("idleOnly" in user, false);
+    assert.equal(jobs.get(user.nativeId!)!.idleOnly, undefined);
+  } finally {
+    routines.detach();
+    store.close();
+  }
+});
+
 test("daily maintenance routines are created once per Bot at ten-minute offsets", async () => {
   const store = new WorkbenchStore(":memory:");
   const bot = store.createBot({ name: "Atlas", agentId: "atlas" });
@@ -711,6 +805,69 @@ test("daily maintenance routines are created once per Bot at ten-minute offsets"
     store.close();
   }
 });
+test("a rate-limited built-in update resumes after the kernel's retry window", async () => {
+  const store = new WorkbenchStore(":memory:");
+  const bot = store.createBot({ name: "Atlas", agentId: "atlas" });
+  const conversation = store.privateConversation(bot.id);
+  const jobs = new Map<string, NativeRoutine>();
+  let creates = 0;
+  let updates = 0;
+  let revision = 0;
+  let limited = true;
+  const provider: RoutineProvider = {
+    async list(agentId) { return [...jobs.values()].filter((job) => job.agentId === agentId); },
+    async create(definition) {
+      const job: NativeRoutine = { ...definition, id: `declared-${++creates}`, revision: `r${++revision}`, enabled: true };
+      jobs.set(job.id, job);
+      return job;
+    },
+    async get(id) { return jobs.get(id)!; },
+    async setEnabled(id, _revision, enabled) {
+      const next = { ...jobs.get(id)!, enabled, revision: `r${++revision}` };
+      jobs.set(id, next);
+      return next;
+    },
+    async update(id, _revision, changes) {
+      updates++;
+      if (limited) {
+        limited = false;
+        throw new Error("rate limit exceeded for cron.update; retry after 0s");
+      }
+      const next = { ...jobs.get(id)!, ...changes, revision: `r${++revision}` };
+      jobs.set(id, next);
+      return next;
+    },
+    async remove() {},
+    async runNow() { return { runId: null }; },
+    async history() { return { entries: [], hasMore: false }; },
+  };
+  const routines = new Routines(store, provider);
+  try {
+    const reviewId = dailyReviewRoutineId(bot.id);
+    const declarationKey = `livingbot:${createHash("sha256").update(reviewId).digest("hex")}`;
+    jobs.set("legacy-review", {
+      id: "legacy-review", agentId: "atlas", declarationKey,
+      sessionKey: store.engineSessionKey(conversation.id, bot.id),
+      name: DAILY_REVIEW_NAME, message: DAILY_REVIEW_PROMPT,
+      schedule: { kind: "cron", expr: DAILY_REVIEW_CRON, tz: "Asia/Shanghai" },
+      enabled: true, revision: "r-old",
+    });
+    await routines.discover();
+    await routines.ensureBuiltinRoutines();
+    assert.equal(updates, 2, "The limited pass stops and retries once the kernel allows writes");
+    assert.equal(jobs.get("legacy-review")!.idleOnly, true);
+    assert.equal(routines.get(reviewId).idleOnly, true);
+    for (const kind of ["bot-health", "memory-organization", "workspace-organization"]) {
+      const row = routines.list().find((entry) => entry.botId === bot.id && entry.builtinKind === kind);
+      assert.equal(row?.idleOnly, true, `${kind} is created with the idle rule`);
+      assert.equal(row?.state, "ready");
+    }
+  } finally {
+    routines.detach();
+    store.close();
+  }
+});
+
 test("a schedule the kernel left unbound is rebound into the panel, never dropped", async () => {
   const store = new WorkbenchStore(":memory:");
   try {
@@ -755,4 +912,64 @@ test("a schedule the kernel left unbound is rebound into the panel, never droppe
       assert.equal(routines.list().length, 1);
     } finally { routines.detach(); }
   } finally { store.close(); }
+});
+
+test("a manual run of an idle-only routine waits for the running turn instead of being skipped", async () => {
+  const store = new WorkbenchStore(":memory:");
+  const bot = store.createBot({ name: "Atlas", agentId: "atlas" });
+  const conversation = store.privateConversation(bot.id);
+  const jobs = new Map<string, NativeRoutine>();
+  let runs = 0;
+  const provider: RoutineProvider = {
+    async list(agentId) { return [...jobs.values()].filter((job) => job.agentId === agentId); },
+    async create(definition) {
+      const job: NativeRoutine = { ...definition, id: `job-${jobs.size + 1}`, revision: "one", enabled: true };
+      jobs.set(job.id, job);
+      return job;
+    },
+    async get(id) { return jobs.get(id)!; },
+    async setEnabled(id, _revision, enabled) { return { ...jobs.get(id)!, enabled }; },
+    async update(id, _revision, changes) { return { ...jobs.get(id)!, ...changes }; },
+    async remove() {},
+    async runNow() { runs += 1; return { runId: `manual-${runs}` }; },
+    async history() { return { entries: [], hasMore: false }; },
+  };
+  const routines = new Routines(store, provider);
+  try {
+    await routines.create({
+      id: "builtin:daily-review:atlas", botId: bot.id, conversationId: conversation.id,
+      name: "Daily review", message: "Synthetic review", builtinKind: "daily-review",
+      schedule: { kind: "cron", expr: "0 18 * * *", tz: "Asia/Shanghai" },
+    });
+    await routines.create({
+      id: "user-schedule", botId: bot.id, conversationId: conversation.id,
+      name: "User schedule", message: "Synthetic work",
+      schedule: { kind: "cron", expr: "0 9 * * *", tz: "Asia/Shanghai" },
+    });
+    const task: Task = {
+      id: "turn-1", botId: bot.id, conversationId: conversation.id, reportConversationId: conversation.id,
+      title: "User turn", status: "running", turnSeq: 1, createdAt: 1, updatedAt: 1,
+    };
+    store.put<Task>("tasks", task);
+
+    const review = routines.get("builtin:daily-review:atlas");
+    assert.equal(review.idleOnly, true);
+    assert.deepEqual(await routines.testRun(review.id, review.revision!), { runId: null, deferred: true });
+    assert.equal(runs, 0, "The kernel is not asked to start a run the Bot cannot admit");
+    // The deferred trigger is registered once, even if the user clicks again.
+    assert.deepEqual(await routines.testRun(review.id, review.revision!), { runId: null, deferred: true });
+    // A user schedule is not held back by a running turn.
+    const user = routines.get("user-schedule");
+    assert.deepEqual(await routines.testRun(user.id, user.revision!), { runId: "manual-1" });
+
+    store.put<Task>("tasks", { ...task, status: "completed", updatedAt: 2 });
+    await new Promise((resolve) => setTimeout(resolve, 2_300));
+    assert.equal(runs, 2, "The deferred run fires once the Bot is idle");
+    // Once the Bot is idle a manual run goes straight to the kernel.
+    const current = routines.get("builtin:daily-review:atlas");
+    assert.deepEqual(await routines.testRun(current.id, current.revision!), { runId: "manual-3" });
+  } finally {
+    routines.detach();
+    store.close();
+  }
 });

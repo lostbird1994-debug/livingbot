@@ -178,6 +178,7 @@ it("draws a file change as its card, and a burst of them as one summary", () => 
   ]);
   expect(container.querySelectorAll('[data-testid="file-change-card"]')).toHaveLength(1);
   expect(container.textContent).toContain("MEMORY.md");
+  expect(container.textContent).toContain("已改好");
 
   renderView("bot", [
     { kind: "file_change", path: "MEMORY.md", before: "旧", after: "新" },
@@ -191,12 +192,59 @@ it("draws a file change as its card, and a burst of them as one summary", () => 
   expect(group?.textContent).toContain("memory/a.md");
 });
 
+it("keeps a turn's file change inside its folded card: working while live, completed when done", () => {
+  const message = (active: boolean): ThreadMessage => ({
+    id: "engine:run-1",
+    runId: "run-1",
+    threadId: "thread",
+    seq: 1,
+    role: "bot",
+    createdAt: new Date().toISOString(),
+    blocks: [
+      { kind: "progress", text: "整理记忆目录。" },
+      { kind: "file_change", path: "MEMORY.md", before: "旧", after: "新" },
+    ],
+  });
+  renderView("bot", message(true).blocks, {
+    message: message(true),
+    showToolActivity: true,
+    active: true,
+  });
+  const card = container.querySelector('[data-testid="tool-activity"]');
+  expect(card).not.toBeNull();
+  expect(card?.querySelector('[data-testid="file-change-card"]')).not.toBeNull();
+  expect(container.textContent).toContain("Working…");
+  expect(container.textContent).toContain("改了 1 个文件");
+  expect(container.textContent).not.toContain("已改好");
+
+  renderView("bot", message(false).blocks, {
+    message: message(false),
+    showToolActivity: true,
+  });
+  const done = container.querySelector('[data-testid="tool-activity"]');
+  expect(done?.querySelector('[data-testid="file-change-card"]')).not.toBeNull();
+  expect(container.textContent).toContain("Completed");
+  expect(container.textContent).not.toContain("已改好");
+});
+
 it("hides the action rail until a bot reply finishes", () => {
   renderView("bot", [{ kind: "text", text: "Still being written…" }], { active: true });
   expect(container.querySelector('[data-testid="message-hover-actions"]')).toBeNull();
 
   renderView("bot", [{ kind: "text", text: "The completed reply." }]);
   expect(container.querySelector('[data-testid="message-hover-actions"]')).not.toBeNull();
+});
+
+it("paces the live text block of a running reply instead of dropping it in whole", () => {
+  // Local replies stream as ordinary text blocks; the paced reveal has to own them while the
+  // run is active, not only cloud progress blocks.
+  renderView("bot", [{ kind: "text", text: "正在逐字输出的回复" }], { active: true });
+  const bubble = container.querySelector('[data-testid="message-bot-bubble"]');
+  expect(bubble?.querySelector(".rk-chat-markdown-streaming")).not.toBeNull();
+  expect(bubble?.querySelector(".rk-chat-markdown-cursor")).not.toBeNull();
+
+  renderView("bot", [{ kind: "text", text: "正在逐字输出的回复" }]);
+  expect(container.querySelector(".rk-chat-markdown-cursor")).toBeNull();
 });
 
 it("keeps the action rail on a reply that folds steps and delivers a file", () => {

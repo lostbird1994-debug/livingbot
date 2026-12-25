@@ -689,7 +689,7 @@ test("steering retains its exact submission mode through a lost acknowledgment a
   kernel.handler = undefined;
   await service.reconcile();
   assert.deepEqual(kernel.sent.map((entry) => [entry.idempotencyKey, entry.queueMode]), [
-    [input.submissionId, "steer"], ["steering-input", "steer"], ["steering-input", "steer"],
+    [input.submissionId, "followup"], ["steering-input", "steer"], ["steering-input", "steer"],
   ]);
   assert.equal(store.messages(input.conversationId).length, 2);
   assert.equal(service.task(original.id).status, "running");

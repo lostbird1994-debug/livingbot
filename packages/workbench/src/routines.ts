@@ -57,6 +57,8 @@ export type Routine = RoutineInput & {
   state: "pending" | "ready" | "unavailable" | "removed";
   createdAt: number; updatedAt: number; nativeId?: string; revision?: string;
   enabled: boolean; nextRunAt?: number; lastRunAt?: number; runningAt?: number;
+  /** Native schedule waits for the agent to be idle instead of consuming an occurrence while busy. */
+  idleOnly?: boolean;
   /** Set when the schedule was removed; receipts stay readable. */
   removedAt?: number;
   error?: string; disabledReason?: string;
@@ -73,11 +75,29 @@ function content(input: RoutineEdit): RoutineEdit {
     typeof input.message !== "string" || !input.message.trim() || input.message.length > 16_000) {
     throw new Error("Enter a name and task for the schedule");
   }
-  return { name: input.name.trim(), message: input.message.trim(), schedule: routineSchedule(input.schedule) };
+  return {
+    name: input.name.trim(), message: input.message.trim(), schedule: routineSchedule(input.schedule),
+    ...(typeof input.idleOnly === "boolean" ? { idleOnly: input.idleOnly } : {}),
+  };
 }
+/** The kernel's write limiter names the wait in its error; honour it before retrying. */
+function rateLimitWait(error: unknown): number {
+  const message = error instanceof Error ? error.message : String(error);
+  if (!/rate limit/i.test(message)) return 0;
+  const seconds = /retry after (\d+)\s*s/i.exec(message);
+  const wait = seconds ? Number(seconds[1]) * 1_000 : 60_000;
+  return Math.min(Math.max(wait + 1_000, 2_000), 90_000);
+}
+
 function sameContent(left: RoutineEdit, right: RoutineEdit): boolean {
   return left.name === right.name && left.message === right.message &&
-    JSON.stringify(left.schedule) === JSON.stringify(right.schedule);
+    JSON.stringify(left.schedule) === JSON.stringify(right.schedule) &&
+    (typeof right.idleOnly !== "boolean" || (left.idleOnly === true) === right.idleOnly);
+}
+/** An idle-only schedule the kernel retried while its Bot was busy; the occurrence was not consumed. */
+function deferredAdmission(entry: RoutineOutcome): boolean {
+  return entry.status === "skipped" && typeof entry.error === "string" &&
+    entry.error.includes("admission deferred");
 }
 function localTimezone(): string {
   try {
@@ -87,6 +107,11 @@ function localTimezone(): string {
   }
 }
 
+/** A Bot that still has an active turn cannot admit an idle-only schedule; the kernel would skip it. */
+const activeTaskStatuses = new Set<Task["status"]>(["queued", "running", "waiting", "stopping"]);
+const deferredRetryMs = 2_000;
+const deferredWaitMs = 10 * 60_000;
+
 /** Product journal for native schedules. No application timer dispatches work. */
 export class Routines {
   private readonly store: WorkbenchStore;
@@ -95,11 +120,17 @@ export class Routines {
   private readonly changing = new Map<string, Promise<Routine>>();
   private readonly refreshing = new Map<string, Promise<void>>();
   private readonly refreshAgain = new Set<string>();
+  /** Manual runs of idle-only schedules waiting for the Bot's current turn to finish. */
+  private readonly waitingRuns = new Map<string, ReturnType<typeof setTimeout>>();
   private detached = false;
   constructor(store: WorkbenchStore, provider: RoutineProvider, onRefreshed?: (id: string) => Promise<void>) {
     this.store = store; this.provider = provider; this.onRefreshed = onRefreshed;
   }
-  detach(): void { this.detached = true; }
+  detach(): void {
+    this.detached = true;
+    for (const timer of this.waitingRuns.values()) clearTimeout(timer);
+    this.waitingRuns.clear();
+  }
   list(): Routine[] { return this.store.list<Routine>("routines", -1); }
   receipts(id: string): RoutineReceipt[] {
     this.get(id);
@@ -174,6 +205,7 @@ export class Routines {
       const task: Task = {
         id, botId: routine.botId, conversationId: routine.conversationId,
         reportConversationId: routine.conversationId, title: current.name, status: "running",
+        turnSeq: this.store.nextTurnSeq(routine.conversationId),
         createdAt: now, updatedAt: now,
         routine: { id: routine.id, jobId: input.jobId, sessionId: input.sessionId, occurrenceId, runId: input.runId },
         ...(dailyReview ? { dailyReview } : {}),
@@ -224,6 +256,8 @@ export class Routines {
       // Identity checks and disabling must remain possible after archival.
       sessionKey: this.store.engineSessionKey(input.conversationId, input.botId, { allowArchived: true }),
       name: input.name, message: input.message, schedule: input.schedule,
+      // Built-in work yields to a running user turn instead of competing with it for the Bot.
+      ...(input.builtinKind ? { idleOnly: true } : {}),
     };
   }
   private accept(routine: Routine, native: NativeRoutine): Routine {
@@ -233,8 +267,10 @@ export class Routines {
       native.sessionKey !== expected.sessionKey || routine.nativeId && native.id !== routine.nativeId) {
       throw new Error("Native schedule ownership changed");
     }
+    const { idleOnly: _previousIdleOnly, ...rest } = routine;
     const next: Routine = {
-      ...routine, name: native.name, message: native.message, schedule: native.schedule,
+      ...rest, name: native.name, message: native.message, schedule: native.schedule,
+      ...(native.idleOnly === true ? { idleOnly: true } : {}),
       nativeId: native.id, revision: native.revision, enabled: native.enabled, state: "ready",
       nextRunAt: native.nextRunAt, lastRunAt: native.lastRunAt, runningAt: native.runningAt,
       disabledReason: native.disabledReason, error: undefined,
@@ -304,16 +340,48 @@ export class Routines {
       }
     });
   }
-  async testRun(id: string, revision: string): Promise<{ runId: string | null }> {
+  async testRun(id: string, revision: string): Promise<{ runId: string | null; deferred?: true }> {
     const routine = this.get(id);
     if (!routine.nativeId || !routine.revision || routine.revision !== revision) {
       throw new Error("Refresh this schedule before running it");
     }
     if (routine.runningAt !== undefined) throw new Error("这次执行还没有结束");
     this.store.engineSessionKey(routine.conversationId, routine.botId);
+    // An idle-only schedule cannot start while the Bot is answering; the kernel would skip
+    // the manual run and leave a failure notice. Wait for the turn instead and then run it.
+    if (routine.idleOnly === true && this.busy(routine)) {
+      this.deferRun(routine.id, Date.now() + deferredWaitMs);
+      return { runId: null, deferred: true };
+    }
     const result = await this.provider.runNow(routine.nativeId);
     void this.refresh(id).catch(() => undefined);
     return result;
+  }
+
+  private busy(routine: Routine): boolean {
+    const active = this.store.find<Task>("tasks", "conversationId", routine.conversationId)
+      .some((task) => task.botId === routine.botId && activeTaskStatuses.has(task.status));
+    return active || this.store.queueFor(routine.conversationId).length > 0;
+  }
+
+  private deferRun(id: string, deadline: number): void {
+    if (this.detached || this.waitingRuns.has(id)) return;
+    const timer = setTimeout(() => {
+      this.waitingRuns.delete(id);
+      const routine = this.store.get<Routine>("routines", id);
+      if (this.detached || !routine?.nativeId || routine.state === "removed" || !routine.enabled) return;
+      if (this.busy(routine)) {
+        if (Date.now() < deadline) this.deferRun(id, deadline);
+        return;
+      }
+      void this.provider.runNow(routine.nativeId)
+        .then(() => this.refresh(id))
+        .catch((error: unknown) => {
+          if (!this.detached) this.store.put("routines", { ...this.get(id), error: String(error), updatedAt: Date.now() });
+        });
+    }, deferredRetryMs);
+    timer.unref?.();
+    this.waitingRuns.set(id, timer);
   }
 
   /**
@@ -368,10 +436,10 @@ export class Routines {
       }
       // A job created before this feature shipped still carries its own brief, so the
       // canonical review prompt replaces it while its name and schedule stay.
-      if (row.message !== DAILY_REVIEW_PROMPT && row.revision) {
+      if ((row.message !== DAILY_REVIEW_PROMPT || row.idleOnly !== true) && row.revision) {
         try {
           await this.update(row.id, row.revision, {
-            name: row.name, message: DAILY_REVIEW_PROMPT, schedule: row.schedule,
+            name: row.name, message: DAILY_REVIEW_PROMPT, schedule: row.schedule, idleOnly: true,
           });
         } catch (error) {
           if (!this.detached)
@@ -428,12 +496,13 @@ export class Routines {
         await this.install(row);
         return;
       }
-      if (row.message !== spec.prompt && row.revision) {
+      if ((row.message !== spec.prompt || row.idleOnly !== true) && row.revision) {
         try {
           await this.update(row.id, row.revision, {
             name: row.name,
             message: spec.prompt,
             schedule: row.schedule,
+            idleOnly: true,
           });
         } catch (error) {
           if (!this.detached)
@@ -492,27 +561,40 @@ export class Routines {
     });
   }
   async ensureBuiltinRoutines(): Promise<void> {
-    let pending = this.store.list<Bot>("bots", -1)
+    const pending = this.store.list<Bot>("bots", -1)
       .filter((bot) => !bot.removedAt && !bot.archivedAt)
       .map((bot) => bot.id);
-    // A restart refuses cron updates for a moment, so the one pass that carries a new prompt
-    // would fail on every job and leave it stale until someone edited a routine by hand.
-    for (const waitMs of [0, 2_000, 5_000]) {
-      if (waitMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
+    let waiting = pending;
+    let delayMs = 0;
+    // A restart refuses cron updates for a moment, and the kernel rate-limits bursts of
+    // control-plane writes. Both pass: retry the unconfirmed Bots, waiting as long as the
+    // kernel asks when it rate-limits so the built-ins still gain their idle rule.
+    for (let attempt = 0; waiting.length && attempt < 8; attempt += 1) {
+      if (delayMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
       const failed: string[] = [];
-      for (const botId of pending) {
+      let nextDelayMs = 2_000;
+      for (let index = 0; index < waiting.length; index += 1) {
+        const botId = waiting[index]!;
         try {
           await this.ensureDailyReview(botId);
           await this.ensureBotHealth(botId);
           await this.ensureMemoryOrganization(botId);
           await this.ensureWorkspaceOrganization(botId);
-        } catch {
+        } catch (error) {
           // One Bot's kernel job must not block the rest; its routine row keeps the error.
           failed.push(botId);
+          const retryAfter = rateLimitWait(error);
+          if (retryAfter > 0) {
+            // The kernel is refusing writes for a while; stop this pass and resume after it.
+            nextDelayMs = Math.max(nextDelayMs, retryAfter);
+            if (index + 1 < waiting.length) failed.push(...waiting.slice(index + 1));
+            break;
+          }
         }
       }
       if (!failed.length) return;
-      pending = failed;
+      waiting = failed;
+      delayMs = nextDelayMs;
     }
   }
 
@@ -644,6 +726,7 @@ export class Routines {
       if (this.detached) return;
       this.store.transaction(() => {
         for (const entry of page.entries) {
+          if (deferredAdmission(entry)) continue;
           const receiptId = `${routine.nativeId}:${entry.occurrenceKey}`;
           this.store.put<RoutineReceipt>("routineReceipts", {
             ...entry, id: receiptId, routineId: id, botId: routine.botId, conversationId: routine.conversationId,

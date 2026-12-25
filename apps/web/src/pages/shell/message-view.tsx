@@ -353,7 +353,9 @@ export const MessageView = memo(function MessageView({
                   </span>
                 </div>
               )}
-              {fileChanges.length > 0 && fileChanges.length === visibleNarrationBlocks.length ? (
+              {!message.runId &&
+              fileChanges.length > 0 &&
+              fileChanges.length === visibleNarrationBlocks.length ? (
                 <FileChangesCard changes={fileChanges} />
               ) : (
                 groupActivityBlocks(visibleNarrationBlocks).map((segment, i) => {
@@ -440,7 +442,7 @@ export const MessageView = memo(function MessageView({
                         streamKey={`${message.runId ?? message.id}:${visibleNarrationBlocks.indexOf(block)}`}
                         streaming={
                           isLive &&
-                          block.kind === "progress" &&
+                          message.role === "bot" &&
                           block === visibleNarrationBlocks.at(-1)
                         }
                         renderMention={renderMention}
@@ -484,7 +486,9 @@ export const MessageView = memo(function MessageView({
                     text={block.text}
                     streamKey={`${message.runId ?? message.id}:${visibleNarrationBlocks.indexOf(block)}`}
                     streaming={
-                      isLive && block.kind === "progress" && block === visibleNarrationBlocks.at(-1)
+                      isLive &&
+                      message.role === "bot" &&
+                      block === visibleNarrationBlocks.at(-1)
                     }
                     renderMention={renderMention}
                     renderLocalFile={!isLive ? renderLocalFile : undefined}
@@ -761,7 +765,7 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "file_change") {
             return (
               <div key={i} className="flex justify-start">
-                <FileChangesCard changes={[block]} />
+                <FileChangesCard changes={[block]} embedded={Boolean(message.runId) || isLive} />
               </div>
             );
           }
@@ -776,14 +780,19 @@ export const MessageView = memo(function MessageView({
                   dir="auto"
                 >
                   <div data-quote-message-id={quoteMessageId}>
-                    <ChatMarkdown
+                    <PacedMarkdown
+                      text={block.text}
+                      streamKey={`${message.runId ?? message.id}:${visibleNarrationBlocks.indexOf(block)}`}
+                      streaming={
+                        isLive &&
+                        message.role === "bot" &&
+                        block === visibleNarrationBlocks.at(-1)
+                      }
                       renderMention={renderMention}
                       renderLocalFile={
                         message.role === "bot" && !isLive ? renderLocalFile : undefined
                       }
-                    >
-                      {block.text}
-                    </ChatMarkdown>
+                    />
                   </div>
                 </div>
               </div>

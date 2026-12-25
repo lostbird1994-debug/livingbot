@@ -37,7 +37,6 @@ import type { BoardEvents, PrismaClient, ThreadEvents } from "@livingbot/db";
 import type { BillingService } from "./billing.js";
 import { accountRoutes } from "./routes/account.js";
 import { availabilityRoutes } from "./routes/availability.js";
-import { biliWhaleRoutes } from "./routes/bili-whale.js";
 import { boardsRoutes } from "./routes/boards.js";
 import { botsRoutes } from "./routes/bots.js";
 import { computerRoutes } from "./routes/computer.js";
@@ -165,7 +164,6 @@ export function createRouter(deps: RouterDeps) {
     ...spacesRoutes(ctx),
     ...modelsRoutes(ctx),
     ...botsRoutes(ctx),
-    ...biliWhaleRoutes(ctx),
     ...threadsRoutes(ctx),
     ...taskSessionsRoutes(ctx),
     ...computerRoutes(ctx),

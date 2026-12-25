@@ -9,9 +9,11 @@ import {
 } from "@livingbot/contracts";
 import {
   adoptConnection,
+  botStatus,
   forgetConnection,
   localConnected,
   localConnection,
+  localLiveMessageEvent,
   localRpc,
   localUploadAttachment,
   openLocalThreadEvents,
@@ -1121,4 +1123,136 @@ it("routes waiting-message actions to the conversation queue endpoints", async (
     { path: "/api/queues/conversation-1/messages/queued-1", method: "DELETE", body: undefined },
     { path: "/api/queues/conversation-1/reorder", method: "POST", body: { ids: ["queued-2", "queued-1"] } },
   ]);
+});
+
+it("turns a matching journal message record into an in-place live update event", () => {
+  const event = localLiveMessageEvent(
+    {
+      cursor: 91,
+      type: "messages.changed",
+      data: {
+        id: "engine:run-1",
+        conversationId: "conversation-1",
+        botId: "bot-1",
+        role: "assistant",
+        runId: "run-1",
+        createdAt: 1760000000000,
+        blocks: [{ id: "text:1", kind: "text", text: "正在输出" }],
+      },
+    },
+    { threadId: "conversation-1", botId: "bot-1" },
+  );
+  expect(event).toMatchObject({
+    type: "thread.message.updated",
+    threadId: "conversation-1",
+    botId: "bot-1",
+    runId: "run-1",
+    seq: 91,
+    payload: {
+      messageId: "engine:run-1",
+      role: "bot",
+      localTranscript: true,
+      localLiveMessage: true,
+      blocks: [{ kind: "text", text: "正在输出" }],
+    },
+  });
+});
+
+it("leaves journal records that are not a complete live message to the snapshot refresh", () => {
+  const target = { threadId: "conversation-1", botId: "bot-1" };
+  expect(
+    localLiveMessageEvent(
+      {
+        cursor: 5,
+        type: "messages.changed",
+        data: { id: "m", conversationId: "other", role: "assistant", blocks: [] },
+      },
+      target,
+    ),
+  ).toBeNull();
+  expect(
+    localLiveMessageEvent(
+      {
+        cursor: 6,
+        type: "messages.changed",
+        data: {
+          id: "m",
+          conversationId: "conversation-1",
+          role: "assistant",
+          blocks: [],
+          removedAt: 123,
+        },
+      },
+      target,
+    ),
+  ).toBeNull();
+  expect(
+    localLiveMessageEvent(
+      { cursor: 7, type: "runs.changed", data: { id: "run-1", state: "running" } },
+      target,
+    ),
+  ).toBeNull();
+});
+
+it("shows a task through its newest run so an interrupted attempt never reads as waiting", async () => {
+  const bots = [{ id: "bot-1", name: "Writer", agentId: "writer", spaceId: "local", createdAt: 1 }];
+  const tasks = [
+    {
+      id: "task-done", botId: "bot-1", conversationId: "conv-done",
+      reportConversationId: "conv-done", title: "已完成的任务", status: "completed",
+      createdAt: 10, updatedAt: 40,
+    },
+    {
+      id: "task-paused", botId: "bot-1", conversationId: "conv-paused",
+      reportConversationId: "conv-paused", title: "中断待继续的任务", status: "interrupted",
+      createdAt: 11, updatedAt: 41,
+    },
+  ];
+  const runs = [
+    {
+      id: "run-old", taskId: "task-done", sessionKey: "s", generation: 1,
+      state: "interrupted", lastSequence: 1, createdAt: 10,
+    },
+    {
+      id: "run-new", taskId: "task-done", sessionKey: "s", generation: 2,
+      state: "completed", lastSequence: 2, createdAt: 30, endedAt: 40,
+    },
+    {
+      id: "run-paused", taskId: "task-paused", sessionKey: "s", generation: 1,
+      state: "interrupted", lastSequence: 1, createdAt: 11,
+    },
+  ];
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+    if (new URL(input).pathname === "/api/runs") {
+      return Response.json({ bots, conversations: [], tasks, runs, cursor: 3 });
+    }
+    return Response.json({});
+  }));
+  const active = await localRpc("runs.list", { filter: "active" }) as {
+    runs: { runId: string; status: string }[];
+  };
+  expect(active.runs.map((row) => [row.runId, row.status])).toEqual([
+    ["run-paused", "waiting_input"],
+  ]);
+  const recent = await localRpc("runs.list", { filter: "recent" }) as {
+    runs: { runId: string; status: string }[];
+  };
+  expect(recent.runs.map((row) => [row.runId, row.status])).toEqual([
+    ["run-new", "completed"],
+  ]);
+});
+
+it("keeps a bot idle once a stop request has been stuck without reaching its run", () => {
+  const botId = "bot-one";
+  const now = 1_000_000;
+  expect(botStatus([{ botId, status: "running" }], botId, now)).toBe("running");
+  expect(botStatus([{ botId, status: "waiting" }], botId, now)).toBe("waiting_input");
+  expect(botStatus([{ botId, status: "queued" }], botId, now)).toBe("queued");
+  expect(botStatus([{ botId: "other", status: "running" }], botId, now)).toBe("idle");
+  expect(botStatus([{ botId, status: "stopping", stopRequestedAt: now - 10_000 }], botId, now)).toBe("running");
+  expect(botStatus([{ botId, status: "stopping", stopRequestedAt: now - 61_000 }], botId, now)).toBe("idle");
+  expect(botStatus([
+    { botId, status: "stopping", stopRequestedAt: now - 61_000 },
+    { botId, status: "queued" },
+  ], botId, now)).toBe("queued");
 });

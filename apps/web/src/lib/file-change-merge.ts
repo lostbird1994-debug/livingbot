@@ -24,6 +24,14 @@ export function mergeFileChangeRuns(messages: ThreadMessage[]): ThreadMessage[] 
   let currentAt = 0;
   let merged = false;
   for (const message of messages) {
+    // A message stamped with its turn already belongs to that turn's fold; a legacy standalone
+    // file-change message only folds with its own kind, never across a turn.
+    if (message.turnSeq !== undefined) {
+      if (current) result.push(current);
+      current = undefined;
+      result.push(message);
+      continue;
+    }
     if (!isFileChangeOnly(message)) {
       if (current) result.push(current);
       current = undefined;

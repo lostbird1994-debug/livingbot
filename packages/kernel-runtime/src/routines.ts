@@ -8,8 +8,10 @@ export type RoutineSchedule =
 export type RoutineDefinition = {
   declarationKey: string; agentId: string; sessionKey: string;
   name: string; message: string; schedule: RoutineSchedule;
+  /** Wait for the agent to be idle instead of consuming an occurrence while a turn is running. */
+  idleOnly?: boolean;
 };
-export type RoutineEdit = Pick<RoutineDefinition, "name" | "message" | "schedule">;
+export type RoutineEdit = Pick<RoutineDefinition, "name" | "message" | "schedule"> & { idleOnly?: boolean };
 export type NativeRoutine = Omit<RoutineDefinition, "declarationKey"> & {
   declarationKey?: string;
   id: string; enabled: boolean; revision: string;
@@ -89,6 +91,7 @@ function job(value: unknown): NativeRoutine {
     id: text(record.id), ...(record.declarationKey ? { declarationKey: text(record.declarationKey) } : {}), agentId,
     sessionKey: text(record.sessionKey), name: text(record.name), message: text(payload.message),
     schedule: routineSchedule(record.schedule), enabled: record.enabled, revision: text(record.configRevision),
+    ...(record.idleOnly === true ? { idleOnly: true } : {}),
     nextRunAt: timestamp(state.nextRunAtMs), lastRunAt: timestamp(state.lastRunAtMs),
     runningAt: timestamp(state.runningAtMs),
     ...(typeof object(state.autoDisabled).reason === "string" ? { disabledReason: String(object(state.autoDisabled).reason) } : {}),
@@ -187,6 +190,12 @@ export class OpenClawRoutines implements RoutineProvider {
         if (selected.agentId !== definition.agentId || selected.sessionKey !== definition.sessionKey ||
           selected.name !== definition.name || selected.message !== definition.message ||
           JSON.stringify(selected.schedule) !== JSON.stringify(schedule)) throw new Error("The saved schedule differs from this request");
+        // A job created before the idle rule shipped keeps its content and gets the rule added.
+        if (definition.idleOnly === true && selected.idleOnly !== true) {
+          return job(await this.gateway.request("cron.update", {
+            id: selected.id, expectedConfigRevision: selected.revision, patch: { idleOnly: true },
+          }));
+        }
         return selected;
       }
       if (page.hasMore !== true) break;
@@ -216,6 +225,7 @@ export class OpenClawRoutines implements RoutineProvider {
       id, expectedConfigRevision: revision, patch: {
         name: text(changes.name), schedule: routineSchedule(changes.schedule),
         payload: { kind: "agentTurn", message: text(changes.message) },
+        ...(typeof changes.idleOnly === "boolean" ? { idleOnly: changes.idleOnly } : {}),
       },
     }));
   }

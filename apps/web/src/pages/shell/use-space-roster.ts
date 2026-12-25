@@ -432,10 +432,27 @@ export function useSpaceBootstrap({
     document.addEventListener("visibilitychange", refreshVisibleBots);
     // Poll skips while a refresh is in flight; focus/visibility and event-driven
     // callers still bump botsRefreshEpoch so only the latest response applies.
-    const poll = localConnected() ? undefined : window.setInterval(() => {
-      if (botsRefreshInFlight.current > 0) return;
-      refreshVisibleBots();
-    }, 3_000);
+    // A local service pushes events, so its poll is only a slow safety net for a
+    // missed event (a finished turn must not keep the Bot "working"): it runs while
+    // the page is visible and skips when something refreshed the roster in the last
+    // few seconds. A remote server has no push, so its poll stays the main source.
+    const local = localConnected();
+    let seenApplied = botsRefreshApplied.current;
+    let lastAppliedAt = Date.now();
+    const poll = local
+      ? window.setInterval(() => {
+          if (botsRefreshApplied.current !== seenApplied) {
+            seenApplied = botsRefreshApplied.current;
+            lastAppliedAt = Date.now();
+          }
+          if (botsRefreshInFlight.current > 0) return;
+          if (Date.now() - lastAppliedAt < 4_000) return;
+          refreshVisibleBots();
+        }, 5_000)
+      : window.setInterval(() => {
+          if (botsRefreshInFlight.current > 0) return;
+          refreshVisibleBots();
+        }, 3_000);
     return () => {
       cancelled = true;
       window.clearTimeout(refreshTimer);

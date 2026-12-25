@@ -82235,89 +82235,6 @@ var accountSecuritySchema = external_exports.object({
 });
 var legacyAuthCapabilitiesSchema = authCapabilitiesSchema.omit({ sso: true, passwordAuth: true }).strict().transform((value) => ({ ...value, passwordAuth: true, sso: null }));
 
-// packages/contracts/src/bili-whale.ts
-var BiliWhalePersonaSchema = object({
-  /** 角色名；留空则用 bot 名字。 */
-  name: string2().max(40),
-  /** 怎么称呼使用者。 */
-  ownerTitle: string2().max(40),
-  /** 怎么自称。 */
-  selfClaim: string2().max(40)
-});
-var BiliWhaleOwnerSchema = object({
-  /** 分享评论里要 @ 的人的 mid。 */
-  mid: string2().max(40),
-  /** 缓存昵称，@ 人时用；改过昵称要重新校准。 */
-  name: string2().max(60)
-});
-var BiliWhaleWindowSchema = object({
-  /** HH:MM，"24:00" 表示当天结束。 */
-  start: string2().regex(/^(?:[01]?\d|2[0-3]):[0-5]\d$/, "\u65F6\u95F4\u5E94\u5728 00:00 \u81F3 23:59 \u4E4B\u95F4"),
-  end: string2().regex(/^(?:(?:[01]?\d|2[0-3]):[0-5]\d|24:00)$/, "\u65F6\u95F4\u5E94\u5728 00:00 \u81F3 24:00 \u4E4B\u95F4"),
-  /** 这个窗口里醒几次（0 = 不醒）；代码侧硬上限 3。 */
-  wakes: number2().int().min(0).max(3)
-});
-var BiliWhaleNightSchema = object({
-  windows: array(BiliWhaleWindowSchema).min(1).max(3),
-  /** 今天不想看的概率，0–1。 */
-  skipChance: number2().min(0).max(1),
-  /** 两次醒来之间至少隔多少分钟。 */
-  minGapMin: number2().int().min(0).max(240),
-  /** 每次醒来最多看几条。 */
-  maxVideos: number2().int().min(1).max(20)
-});
-var BiliWhaleShareSchema = object({
-  enabled: boolean2(),
-  /** comment = 在评论区 @ 主人；dm = B 站私信（需要两个号且互关）。 */
-  via: _enum2(["comment", "dm"]),
-  /** 分享打分门槛，0–20；低于它就不发。 */
-  minScore: number2().int().min(0).max(20),
-  /** 连续多少天没得到回应后开始降低分享额度。 */
-  silentAfterDays: number2().int().min(1).max(60)
-});
-var BiliWhaleListenSchema = object({
-  /** 评论区监听（每轮都会真的请求一次，新号建议关）。 */
-  comment: boolean2(),
-  commentIntervalSec: number2().int().min(30).max(3600),
-  /** 私信监听：只有主人一个对话方，最省 token。 */
-  dm: boolean2(),
-  /** 全天监听还是只在作息窗口内。 */
-  allDay: boolean2(),
-  /** 直播间弹幕。 */
-  live: boolean2()
-});
-var BiliWhaleSettingsSchema = object({
-  persona: BiliWhalePersonaSchema,
-  owner: BiliWhaleOwnerSchema,
-  preferences: object({
-    like: array(string2().max(80)).max(30),
-    dislike: array(string2().max(80)).max(30)
-  }),
-  night: BiliWhaleNightSchema,
-  share: BiliWhaleShareSchema,
-  quota: object({ shareDaily: number2().int().min(0).max(10) }),
-  listen: BiliWhaleListenSchema
-});
-var BiliWhaleCredentialStateSchema = object({
-  configured: boolean2(),
-  sessdata: boolean2(),
-  biliJct: boolean2(),
-  buvid3: boolean2()
-});
-var BiliWhalePlanSchema = object({
-  action: string2(),
-  atText: string2().nullable(),
-  reason: string2().nullable()
-});
-var BiliWhaleStatusSchema = object({
-  /** 项目目录（工具链所在处），用来告诉用户文件在哪。 */
-  projectDir: string2(),
-  /** 工具链是否就位。 */
-  ready: boolean2(),
-  credentials: BiliWhaleCredentialStateSchema,
-  plan: BiliWhalePlanSchema.nullable()
-});
-
 // packages/contracts/src/board.ts
 var TICKET_STATUSES = ["todo", "doing", "review", "blocked", "done", "closed"];
 var TicketStatusSchema = _enum2(TICKET_STATUSES);
@@ -84895,26 +84812,6 @@ var appContract = {
     put: oc.input(BotSecretPutInput).output(BotSecretMetadata),
     remove: oc.input(object({ botId: Id, name: StoredBotSecretName })).output(object({ ok: literal(true) }))
   },
-  /**
-   * B 站养鱼：某个 bot 的专属附加设置。配置与凭据都落在该 bot 自己的文件夹里，
-   * 工具链（命令行）与设置页读写同一份，不存在两套状态。
-   */
-  biliWhale: {
-    get: oc.input(object({ botId: Id })).output(object({ settings: BiliWhaleSettingsSchema, status: BiliWhaleStatusSchema })),
-    save: oc.input(object({ botId: Id, settings: BiliWhaleSettingsSchema })).output(object({ ok: literal(true) })),
-    saveCredentials: oc.input(
-      object({
-        botId: Id,
-        sessdata: string2().max(4e3),
-        biliJct: string2().max(400),
-        buvid3: string2().max(4e3)
-      })
-    ).output(object({ ok: literal(true) })),
-    /** 依赖体检：真的跑一次工具链，把结果原样返回。 */
-    deps: oc.input(object({ botId: Id })).output(object({ text: string2() })),
-    /** 现在掷一次骰子，看看今晚几点醒 / 要不要看。 */
-    planNow: oc.input(object({ botId: Id })).output(BiliWhalePlanSchema)
-  }
 };
 
 // packages/contracts/src/server-headers.ts

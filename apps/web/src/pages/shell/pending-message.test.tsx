@@ -153,9 +153,11 @@ it("lays a picture out at its final size before its bytes have painted", () => {
   const trigger = container.querySelector<HTMLButtonElement>(
     "[data-testid='pending-message-bubble'] button",
   )!;
-  // 1170x2532 fitted into 320x240 is 111x240, so the bubble never grows after the send.
-  expect(trigger.style.width).toBe("111px");
-  expect(trigger.style.aspectRatio).toBe("111 / 240");
+  // A 1170x2532 phone screenshot keeps a readable card width (160x240) instead of
+  // collapsing to a 111px strip, so the bubble never grows after the send.
+  expect(trigger.style.width).toBe("160px");
+  expect(trigger.style.aspectRatio).toBe("160 / 240");
+  expect(trigger.querySelector("img")?.className).toContain("object-cover");
 });
 
 it("holds the whole placeholder box while a picture of unknown size loads", () => {

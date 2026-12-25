@@ -185,6 +185,8 @@ export const GroupSchema = z.object({
   unread: z.boolean(),
   updatedAt: z.string(),
   createdAt: z.string(),
+  /** Set while this conversation is published as a shared group on the local workbench. */
+  sharedGroupId: z.string().optional(),
 });
 export type Group = z.infer<typeof GroupSchema>;
 

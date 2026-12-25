@@ -21,7 +21,7 @@ const create = {
 
 function fixture(options: {
   routines?: Routine[]; entries?: RoutineReceipt[]; messages?: Message[];
-  failAccess?: boolean; failUpdate?: boolean;
+  failAccess?: boolean; failUpdate?: boolean; deferredRun?: boolean;
 } = {}) {
   let saved = structuredClone(original);
   const calls: { path: string; method: string; body?: Record<string, unknown> }[] = [];
@@ -50,7 +50,7 @@ function fixture(options: {
       saved = { ...saved, enabled: Boolean(body?.enabled), revision: "r3" };
       value = saved;
     } else if (path.endsWith("/history")) value = { entries: options.entries ?? [] };
-    else if (path.endsWith("/run")) value = { runId: "native-run-1" };
+    else if (path.endsWith("/run")) value = options.deferredRun ? { runId: null, deferred: true } : { runId: "native-run-1" };
     else if (path.endsWith("/remove")) saved = { ...saved, state: "removed", enabled: false };
     else if (path === "/api/snapshot") value = {
       conversations: [{ id: "conversation-1", kind: "group" }],
@@ -180,6 +180,11 @@ describe("original UI to native routines mapping", () => {
     expect(f.calls.at(-1)).toMatchObject({
       path: "/api/routines/routine%2Fone/remove", method: "POST", body: { revision: "r1" },
     });
+  });
+
+  it("treats a run deferred until the Bot is idle as accepted", async () => {
+    const f = fixture({ deferredRun: true });
+    expect(await f.handle("routines.testRun", { routineId: original.id })).toEqual({ runId: "deferred" });
   });
 
   it("refuses an unknown procedure and unsupported options without touching native routines", async () => {

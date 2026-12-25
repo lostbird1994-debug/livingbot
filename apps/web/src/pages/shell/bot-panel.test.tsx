@@ -873,27 +873,3 @@ describe("BotSettings cached data", () => {
     expect(patch).not.toHaveProperty("name");
   });
 });
-
-describe("bili-whale tab", () => {
-  it("is absent for a bot that does not carry the project", async () => {
-    await render();
-    expect(container.querySelector('[data-testid="bot-settings-whale"]')).toBeNull();
-  });
-
-  it("shows the project section for the bot that carries it", async () => {
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <BotSettings
-            tab="whale"
-            memoryProviderConfigured={false}
-            bot={bot("Billing", { spawnKey: "bili-whale" })}
-            onSave={onSave}
-          />
-        </QueryClientProvider>,
-      ),
-    );
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(container.querySelector('[data-testid="bot-settings-whale"]')).not.toBeNull();
-  });
-});
