@@ -35,6 +35,7 @@ import {
   UsageSettingsPanel,
 } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
+import { BotChannelsSection } from "./BotChannelsSection";
 import { DailyMaintenanceSettings } from "./DailyMaintenanceSettings";
 import { LocalKnowledgeSettings } from "./LocalKnowledgeSettings";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
@@ -48,6 +49,7 @@ import {
 import { PaymentWalletSettingsPanel } from "./PaymentWalletSettingsPanel";
 import { SpaceRulesSection } from "./SpaceRulesSection";
 import { SkydiveModelSettings } from "./SkydiveModelSettings";
+import { BotFileFenceSettings, FileFenceSettings } from "./FileFenceSettings";
 import { SpaceSettingSection } from "./SpaceSettingSection";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 import type { SettingsPanel } from "./settings-nav";
@@ -244,6 +246,9 @@ function GlobalPages({
   if (section === "skydive" && localConnected()) {
     return <SkydiveModelSettings />;
   }
+  if (section === "file-fence" && localConnected()) {
+    return <FileFenceSettings />;
+  }
   return null;
 }
 
@@ -370,6 +375,7 @@ const BOT_PAGES: Partial<Record<SettingsSection, BotSettingsPage>> = {
   "bot-memory": "memory",
   "bot-voice": "voice",
   "bot-tools": "tools",
+  "bot-channels": "channels",
 };
 
 /** Says whether this page's setting belongs to the bot or comes from the level above it. */
@@ -480,6 +486,12 @@ function BotPages({
             )}
             {section === "bot-review" ? (
               <DailyMaintenanceSettings key={bot.id} botId={bot.id} />
+            ) : section === "bot-file-fence" ? (
+              localConnected() ? (
+                <BotFileFenceSettings key={bot.id} botId={bot.id} />
+              ) : (
+                <p className="text-sm text-muted-foreground">文件访问围栏仅本机模式可用。</p>
+              )
             ) : localConnected() && page === "model" ? (
               <SpaceRpcProvider spaceId={null}>
                 <NativeModelInheritance onEdit={() => onSectionChange("models")} />
@@ -498,6 +510,8 @@ function BotPages({
                   </a>
                 </div>
               </div>
+            ) : localConnected() && page === "channels" ? (
+              <BotChannelsSection key={bot.id} botId={bot.id} />
             ) : (
               <BotSettings
                 key={bot.id}

@@ -60,6 +60,13 @@ import {
   MentionOptionIcon,
   slashActionLabel,
 } from "./composer-mentions";
+import {
+  ContextSourceChips,
+  ContextSourcePicker,
+  ContextSourceTrigger,
+  type ContextSourceTarget,
+  useComposerContextSources,
+} from "./context-sources";
 import { PendingQueue } from "./pending-queue";
 import type { QueueStripItem } from "./pending-queue";
 import { useComposerLayout } from "./use-composer-layout";
@@ -101,6 +108,7 @@ export const Composer = memo(function Composer({
   agentSkills,
   onSlashOpen,
   onSlashAction,
+  contextSourceTarget,
   draftKey,
   enterToSend,
   queuedMessages,
@@ -154,6 +162,8 @@ export const Composer = memo(function Composer({
   agentSkills?: AgentSkillCatalogEntry[];
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
+  /** Private chat only: lets the composer pin 资料仓库 sources as the conversation's context. */
+  contextSourceTarget?: ContextSourceTarget;
   draftKey: string;
   enterToSend: boolean;
   /** Messages waiting for the current turn to end, shown above the input. */
@@ -250,6 +260,7 @@ export const Composer = memo(function Composer({
     onText: insertDictation,
   });
   const [selectedSkill, setSelectedSkill] = useState<AgentSkillCatalogEntry | null>(null);
+  const contextSources = useComposerContextSources(contextSourceTarget);
   const editRevision = useRef(0);
   useEffect(
     () =>
@@ -1005,6 +1016,7 @@ export const Composer = memo(function Composer({
           })}
         </div>
       ) : null}
+      <ContextSourcePicker controller={contextSources} />
       <div
         ref={composerBarRef}
         data-testid="composer-bar"
@@ -1041,6 +1053,7 @@ export const Composer = memo(function Composer({
             expanded ? "col-span-3 row-start-1 px-1.5" : "col-start-2"
           }`}
         >
+          <ContextSourceChips controller={contextSources} />
           {selectedSkill ? (
             <ComposerChip
               data-testid="skill-chip"
@@ -1221,6 +1234,7 @@ export const Composer = memo(function Composer({
             <DictationControls talk={talk} />
           ) : (
             <>
+              <ContextSourceTrigger controller={contextSources} />
               <DictationControls talk={talk} disabled={disabled || onCall} />
               {/* A run in progress leaves only Stop until the draft can be sent, so an idle
                   Send never sits greyed next to it. */}

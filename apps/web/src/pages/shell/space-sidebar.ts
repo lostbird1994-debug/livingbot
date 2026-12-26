@@ -6,6 +6,8 @@ type SidebarChat = {
   preview?: string | null;
   pinned: boolean;
   sectionId: string | null;
+  /** Present when this chat is a group shared across machines. */
+  sharedGroupId?: string;
 };
 
 type SidebarSpace<TBot extends SidebarChat, TGroup extends SidebarChat> = {

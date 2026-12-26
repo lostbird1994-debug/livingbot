@@ -3,7 +3,12 @@ import { mkdir, mkdtemp, symlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { buildKernelConfig } from "./config.ts";
-import { preparePaths, runtimeEnvironment, runtimePaths } from "./paths.ts";
+import {
+  dropUnreachableProxyEnv,
+  preparePaths,
+  runtimeEnvironment,
+  runtimePaths,
+} from "./paths.ts";
 
 test("both Gateway and SDK use isolated credentials, temporary storage and HOME", () => {
   const paths = runtimePaths(resolve("local/synthetic-runtime"));
@@ -15,6 +20,27 @@ test("both Gateway and SDK use isolated credentials, temporary storage and HOME"
   assert.equal(env.OPENCLAW_NO_RESPAWN, "1");
   assert.equal(env.ANTHROPIC_API_KEY, undefined);
   assert.equal(env.OPENAI_API_KEY, undefined);
+});
+
+test("drops a system proxy that refuses connections so the kernel falls back to a direct request", () => {
+  const usable = {
+    HTTPS_PROXY: "http://127.0.0.1:9567",
+    https_proxy: "http://127.0.0.1:9567",
+    ALL_PROXY: "socks5://127.0.0.1:9567",
+    all_proxy: "socks5://127.0.0.1:9567",
+    NO_PROXY: "localhost,127.0.0.1",
+    no_proxy: "localhost,127.0.0.1",
+  };
+  const probed: string[] = [];
+  assert.deepEqual(
+    dropUnreachableProxyEnv(usable, (host, port) => {
+      probed.push(`${host}:${port}`);
+      return true;
+    }),
+    usable,
+  );
+  assert.deepEqual(probed, ["127.0.0.1:9567"]);
+  assert.deepEqual(dropUnreachableProxyEnv(usable, () => false), {});
 });
 
 test("preparing a root refuses lexical and symlink overlap with the previous version", async () => {

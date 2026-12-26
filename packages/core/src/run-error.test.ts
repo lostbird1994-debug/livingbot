@@ -187,6 +187,21 @@ describe("normalizeRunError", () => {
         tooLong,
       ],
       ['413: {"message":"Request entity too large"}', tooLong],
+      [
+        "Context overflow: prompt too large for the model. Try /reset (or /new) to start a fresh session, or use a larger-context model.",
+        tooLong,
+      ],
+      ["Context overflow: prompt too large for the model (precheck).", tooLong],
+      ["Context overflow: prompt too large for the model (mid-turn precheck).", tooLong],
+      [
+        "Context overflow — prompt too large for this model. Try a shorter message or a larger-context model.",
+        tooLong,
+      ],
+      [
+        "Context overflow recovery failed after 3 compact-and-retry attempts. Try reducing context or switching to a larger-context model.",
+        tooLong,
+      ],
+      ["Auto-compaction failed. Try again or run /compact.", tooLong],
       ["Required context exceeds the model context budget", tooLong],
       [
         '400: {"message":"Too many images provided.  This model supports up to 3 images","type":"invalid_request_error"}',
@@ -885,6 +900,7 @@ describe("local execution failures", () => {
     "Native task was cancelled",
     "底层任务已结束；请查看原生会话结果。",
     "底层任务已结束；取消前的操作可能已经执行。",
+    "OpenClaw couldn't finish this request. Check the conversation before trying again. For details, open Settings → Logs in the Control UI or run /logs.",
   ])("preserves a stopped task diagnostic: %s", (details) => {
     expect(normalizeRunError(details)).toEqual({
       summary: "The task stopped. Check its results before retrying.",

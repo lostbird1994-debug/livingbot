@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { ThreadMessage } from "@livingbot/contracts";
 import { previewMessageText as previewText } from "@livingbot/core";
+import { readableMessageBlocks } from "../../lib/readable-error";
 
 export type PendingAttachment = {
   id: string;
@@ -16,5 +17,8 @@ export type PendingAttachment = {
 export const FALLBACK_BOT_COLOR = "#85858A";
 
 export function previewMessageText(message: ThreadMessage): string {
-  return previewText(message, { photo: t`Photo`, attachment: t`Attachment`, message: t`Message` });
+  return previewText(
+    { ...message, blocks: readableMessageBlocks(message.blocks) },
+    { photo: t`Photo`, attachment: t`Attachment`, message: t`Message` },
+  );
 }

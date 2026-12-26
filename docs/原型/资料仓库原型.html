@@ -87,6 +87,7 @@
   .btn.primary:disabled{background:#1c1c1c24;color:#fff;box-shadow:none;cursor:default}
   .btn.ghost{background:#fff;border-color:var(--border);color:var(--fg)}
   .btn.ghost:hover{background:var(--accent)}
+  .btn.ghost[aria-pressed="true"]{background:var(--accent);border-color:#1c1c1c42;color:var(--fg);font-weight:550}
   .btn.danger{background:var(--danger);color:#fff}
   .btn.danger:hover{background:#b8222d}
   .head-actions{display:flex;align-items:center;gap:10px;flex:0 0 auto}
@@ -142,6 +143,10 @@
 
   .foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 9px 10px 15px;min-height:40px}
   .foot-left{display:flex;align-items:center;min-height:20px;font-size:12px;color:var(--faint);white-space:nowrap}
+  .foot-left .updated{display:inline-flex;align-items:center}
+  .foot-left.run{color:#0b6e3f;font-weight:500}
+  .run-dot{width:7px;height:7px;border-radius:50%;background:var(--success);display:inline-block;margin-right:5px;flex:0 0 auto;animation:runPulse 1.6s ease-in-out infinite}
+  @keyframes runPulse{0%,100%{opacity:1}50%{opacity:.4}}
   .foot-right{display:flex;align-items:center;gap:2px;flex:0 0 auto}
   .open-btn{display:inline-flex;align-items:center;gap:2px;height:28px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:12.5px;font-weight:450;cursor:pointer;transition:background .14s,color .14s}
   .open-btn svg.icon{width:12px;height:12px}
@@ -174,6 +179,7 @@
   .tile-plate svg.icon{width:22px;height:22px}
   .tile-name{font-size:12.5px;font-weight:500;letter-spacing:-0.005em;line-height:1.3;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tile-badge{position:absolute;top:8px;left:8px;width:18px;height:18px;border-radius:50%;background:#fbf0dc;color:var(--warning);display:grid;place-items:center}
+  .tile-run{position:absolute;top:9px;left:10px;width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 0 2px #fff}
   .tile-badge svg.icon{width:12px;height:12px}
   .tile-spin{position:absolute;top:10px;right:30px;display:grid;place-items:center}
   .tile .kebab{top:5px;right:5px;width:24px;height:24px;opacity:0;background:#fff;transition:opacity .14s,background .14s,color .14s}
@@ -290,6 +296,17 @@
   .bot-pill .avatar{width:20px;height:20px;font-size:9.5px;border:0;margin:0}
   .bot-pill:hover{border-color:#1c1c1c3d}
   .bot-pill[aria-pressed="true"]{background:var(--primary);border-color:var(--primary);color:#fff}
+  .drop.slim{padding:14px 16px;gap:5px}
+  .proj-list{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+  .proj-row{
+    display:flex;align-items:center;gap:10px;width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:11px;
+    background:#fff;cursor:pointer;text-align:left;transition:background .14s,border-color .14s;
+  }
+  .proj-row:hover{background:#fafafa;border-color:#1c1c1c30}
+  .proj-row[aria-checked="true"] .box{background:var(--primary);border-color:var(--primary);color:#fff}
+  .proj-info{display:flex;flex-direction:column;min-width:0;flex:1}
+  .proj-info b{font-size:13px;font-weight:550;line-height:1.35}
+  .proj-info small{font-size:11.5px;color:var(--muted);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .assure{margin:12px 0 0;font-size:11.5px;color:var(--faint)}
 
   /* ---------- toast ---------- */
@@ -338,6 +355,12 @@
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
   <symbol id="i-open" viewBox="0 0 24 24"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5Z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
   <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
@@ -375,6 +398,7 @@
           <p class="sub" id="count">5 个来源</p>
         </div>
         <div class="head-actions">
+          <button class="btn ghost" data-act="filter-projects" aria-pressed="false"><svg class="icon"><use href="#i-code"/></svg>只看项目</button>
           <div class="view-switch" role="group" aria-label="显示模式">
             <button data-act="mode" data-mode="detail" aria-pressed="true">详细</button>
             <button data-act="mode" data-mode="compact" aria-pressed="false">精简</button>
@@ -416,6 +440,23 @@
         <input class="input" id="addLink" placeholder="贴链接：飞书文档、多维表格、任意网页都行" aria-label="飞书链接" />
         <button class="btn ghost" data-act="use-link"><svg class="icon"><use href="#i-link"/></svg>识别</button>
       </div>
+      <div class="or-line">或者</div>
+      <button class="drop slim" data-act="scan-projects" type="button">
+        <svg class="icon"><use href="#i-code"/></svg>
+        <span>扫代码目录，把本机项目收进来</span>
+        <small>选一个放代码的目录，自动找出带 .git 的文件夹，你勾选要收哪些</small>
+      </button>
+    </div>
+
+    <div id="addProjects" hidden>
+      <div class="picked">
+        <span class="plate" style="background:#fef3c7;color:#b45309"><svg class="icon"><use href="#i-folder-open"/></svg></span>
+        <input class="input" id="rootPath" value="~/Desktop" aria-label="扫描的目录" />
+        <span class="kind-chip">扫描目录</span>
+      </div>
+      <p class="field-label" id="projFound"></p>
+      <div class="proj-list" id="projList"></div>
+      <p class="assure">只登记，不搬动你的代码；以后这个目录里新加的项目，再扫一下就能收。</p>
     </div>
 
     <div id="addStep2" hidden>
@@ -432,6 +473,7 @@
     <footer>
       <button class="btn ghost" data-act="close-add">取消</button>
       <button class="btn primary" id="addConfirm" data-act="confirm-add" hidden>添加</button>
+      <button class="btn primary" id="projConfirm" data-act="confirm-projects" hidden>收进来</button>
     </footer>
   </div>
 </div>
@@ -482,6 +524,7 @@
 
   var KIND = {
     folder: { icon: "i-folder", label: "本地文件夹", bg: "#fef3c7", fg: "#b45309" },
+    project: { icon: "i-code", label: "本机项目", bg: "#e0e7ff", fg: "#4338ca" },
     files: { icon: "i-files", label: "文件集", bg: "#ede9fe", fg: "#6d28d9" },
     bitable: { icon: "i-table", label: "飞书多维表格", bg: "#dcfce7", fg: "#15803d" },
     doc: { icon: "i-doc", label: "飞书文档", bg: "#dbeafe", fg: "#1d4ed8" },
@@ -490,11 +533,39 @@
 
   var sources = [
     {
+      id: "livingbot", name: "LivingBot2.0", kind: "project",
+      stats: "TypeScript · pnpm", updated: "2 小时前更新",
+      bots: ["feishu", "buyer"], state: "ok",
+      locator: "/Users/lostbird/Desktop/LivingBot2.0",
+      run: "stopped", cmd: "pnpm dev", port: 5173,
+      facts: [
+        { icon: "i-git", name: "main", sum: "3 处未提交" },
+        { icon: "i-terminal", name: "pnpm dev", sum: "跑在 5173 端口" },
+        { icon: "i-clock", name: "改完资料仓库原型", sum: "2 小时前" },
+        { icon: "i-folder", name: "apps/ packages/ docs/", sum: "1,208 个文件" }
+      ],
+      hidden: {}
+    },
+    {
       id: "database", name: "database", kind: "folder",
       stats: "12 个文件夹 · 3,842 个文件", updated: "3 天前更新", extra: "还有 8 项",
       bots: ["feishu", "buyer", "legal"], state: "ok",
       locator: "/Users/lostbird/Desktop/database",
       hidden: { n1b: ["qa"] }
+    },
+    {
+      id: "skydive", name: "MiniSkydive 大脑", kind: "project",
+      stats: "Python · venv", updated: "昨天更新",
+      bots: ["qa"], state: "ok",
+      locator: "/Users/lostbird/Desktop/MiniSkydive/agent",
+      run: "running", cmd: "python -m skydive_agent", port: 8790,
+      facts: [
+        { icon: "i-git", name: "main", sum: "工作区干净" },
+        { icon: "i-terminal", name: "python -m skydive_agent", sum: "跑在 8790 端口" },
+        { icon: "i-clock", name: "接好多任务任务卡", sum: "昨天" },
+        { icon: "i-folder", name: "skydive_agent/ scripts/", sum: "214 个文件" }
+      ],
+      hidden: {}
     },
     {
       id: "ledger", name: "合同台账", kind: "bitable",
@@ -531,6 +602,29 @@
   ];
 
   var trees = {
+    livingbot: [
+      { id: "p1", name: "apps", type: "folder", sum: "桌面端、网页端和后端服务", children: [
+        { id: "p1a", name: "workbench", type: "folder", sum: "内置后端：资料仓库、模型设置等接口都在这" },
+        { id: "p1b", name: "web", type: "folder", sum: "界面源码，React 页面" },
+        { id: "p1c", name: "workbench-desktop", type: "folder", sum: "Electron 桌面外壳与签名脚本" }
+      ]},
+      { id: "p2", name: "packages", type: "folder", sum: "共享代码与内核", children: [
+        { id: "p2a", name: "workbench", type: "folder", sum: "核心业务逻辑，前后端共用" },
+        { id: "p2b", name: "ui-tokens", type: "folder", sum: "颜色、圆角等主题变量" }
+      ]},
+      { id: "p3", name: "docs", type: "folder", sum: "方案与交接文档", children: [
+        { id: "p3a", name: "资料仓库-一页纸方案.md", type: "doc", sum: "资料仓库的设计定稿" }
+      ]},
+      { id: "p4", name: "package.json", type: "file", sum: "脚本清单：pnpm dev / build / test" }
+    ],
+    skydive: [
+      { id: "s1", name: "skydive_agent", type: "folder", sum: "大脑主程序", children: [
+        { id: "s1a", name: "agent", type: "folder", sum: "快路对话与 prompts" },
+        { id: "s1b", name: "tasks", type: "folder", sum: "任务卡：排队、并发与重试" }
+      ]},
+      { id: "s2", name: "scripts", type: "folder", sum: "启动与同步脚本" },
+      { id: "s3", name: "README.md", type: "doc", sum: "怎么启动大脑、怎么接 LivingBot" }
+    ],
     database: [
       { id: "n1", name: "客户资料", type: "folder", sum: "各客户的合同与往来文件，按客户名分文件夹", children: [
         { id: "n1a", name: "华东区", type: "folder", sum: "2024–2026 年华东客户资料，9 家客户", children: [
@@ -631,13 +725,26 @@
     return s.bots.map(function (id) { return avatarHTML(getBot(id)); }).join("") + PLUS_BOT;
   }
   function openTitle(s) {
-    return s.kind === "folder" || s.kind === "files"
-      ? "在访达中打开 " + s.locator
-      : "在飞书中打开 " + s.locator;
+    if (s.kind === "project") {
+      return s.run === "running"
+        ? "在浏览器中打开 localhost:" + s.port
+        : "启动 " + s.name + "（" + s.cmd + "）";
+    }
+    if (s.kind === "folder" || s.kind === "files") return "在访达中打开 " + s.locator;
+    if (s.kind === "web") return "在浏览器中打开 " + s.locator;
+    return "在飞书中打开 " + s.locator;
   }
   function previewHTML(s) {
     if (s.state === "scanning") {
       return '<div class="preview skeleton" aria-hidden="true"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>';
+    }
+    if (s.kind === "project" && s.facts) {
+      var frows = s.facts.map(function (f) {
+        return '<div class="prow"><svg class="icon picon"><use href="#' + f.icon + '"/></svg>' +
+          '<span class="pname">' + esc(f.name) + "</span>" +
+          (f.sum ? '<span class="psum">' + esc(f.sum) + "</span>" : "") + "</div>";
+      }).join("");
+      return '<div class="preview">' + frows + "</div>";
     }
     var nodes = trees[s.id] || [];
     if (!nodes.length) return '<div class="preview empty-preview">还没有内容</div>';
@@ -657,6 +764,9 @@
     var k = KIND[s.kind];
     var scanning = s.state === "scanning";
     var refreshing = s.state === "refreshing";
+    var isProject = s.kind === "project";
+    var starting = isProject && s.run === "starting";
+    var running = isProject && s.run === "running";
     var kindLine = scanning
       ? '<span class="kind-line">' + k.label + ' · <span class="spin-inline"><span class="spinner"></span>正在建立目录…</span></span>'
       : '<span class="kind-line">' + k.label + " · " + esc(s.stats) + "</span>";
@@ -664,12 +774,30 @@
       ? '<span class="notice"><svg class="icon"><use href="#i-alert"/></svg><span>找不到原件</span><button class="link-btn" data-act="relocate" data-id="' + s.id + '">重新定位</button></span>'
       : "";
     var footLeft;
+    var footLeftCls = "foot-left";
     if (scanning) {
       footLeft = '<span class="updated">刚刚添加</span>';
     } else if (refreshing) {
       footLeft = '<span class="updated spin-inline"><span class="spinner"></span>正在更新…</span>';
+    } else if (starting) {
+      footLeft = '<span class="updated spin-inline"><span class="spinner"></span>正在启动…</span>';
+    } else if (running) {
+      footLeftCls += " run";
+      footLeft = '<span class="updated"><i class="run-dot"></i>运行中 · localhost:' + s.port + "</span>";
     } else {
       footLeft = '<span class="updated">' + esc(s.updated) + "</span>";
+    }
+    var primaryBtn;
+    if (isProject) {
+      if (running) {
+        primaryBtn = '<button class="open-btn" data-act="stop" data-id="' + s.id + '" aria-label="停止 ' + esc(s.name) + '"><svg class="icon"><use href="#i-stop"/></svg>停止</button>';
+      } else if (starting) {
+        primaryBtn = '<button class="open-btn" data-act="noop" data-id="' + s.id + '" aria-label="正在启动 ' + esc(s.name) + '"><span class="spinner"></span>启动中</button>';
+      } else {
+        primaryBtn = '<button class="open-btn" data-act="run" data-id="' + s.id + '" aria-label="启动 ' + esc(s.name) + '"><svg class="icon"><use href="#i-play"/></svg>启动</button>';
+      }
+    } else {
+      primaryBtn = '<button class="open-btn" data-act="open" data-id="' + s.id + '" aria-label="打开原件 ' + esc(s.name) + '">打开<svg class="icon"><use href="#i-arrow"/></svg></button>';
     }
     return (
       '<article class="card" data-id="' + s.id + '">' +
@@ -682,9 +810,9 @@
           previewHTML(s) +
         "</div>" +
         '<div class="foot">' +
-          '<span class="foot-left">' + footLeft + "</span>" +
+          '<span class="' + footLeftCls + '">' + footLeft + "</span>" +
           '<span class="foot-right">' +
-            '<button class="open-btn" data-act="open" data-id="' + s.id + '" aria-label="打开原件 ' + esc(s.name) + '">打开<svg class="icon"><use href="#i-arrow"/></svg></button>' +
+            primaryBtn +
             '<button class="who" data-act="auth" data-id="' + s.id + '" aria-label="' + esc(whoLabel(s)) + '" title="' + esc(whoLabel(s)) + '">' + whoInner(s) + "</button>" +
           "</span>" +
         "</div>" +
@@ -697,7 +825,10 @@
     var badge = s.state === "missing"
       ? '<span class="tile-badge" title="找不到原件"><svg class="icon"><use href="#i-alert"/></svg></span>'
       : "";
-    var spin = (s.state === "scanning" || s.state === "refreshing")
+    var runDot = (s.kind === "project" && s.run === "running")
+      ? '<span class="tile-run" title="运行中"></span>'
+      : "";
+    var spin = (s.state === "scanning" || s.state === "refreshing" || (s.kind === "project" && s.run === "starting"))
       ? '<span class="tile-spin"><span class="spinner"></span></span>'
       : "";
     return (
@@ -706,7 +837,7 @@
           '<span class="plate tile-plate" style="background:' + k.bg + ";color:" + k.fg + '"><svg class="icon"><use href="#' + k.icon + '"/></svg></span>' +
           '<span class="tile-name">' + esc(s.name) + "</span>" +
         "</button>" +
-        badge + spin +
+        badge + runDot + spin +
         '<button class="kebab" data-act="menu" data-id="' + s.id + '" aria-label="更多操作"><svg class="icon"><use href="#i-more"/></svg></button>' +
       "</article>"
     );
@@ -728,17 +859,30 @@
     applyModeUI();
     renderList();
   }
+  var onlyProjects = false;
   function renderList() {
     var grid = $("#grid");
     grid.className = viewMode === "compact" ? "grid compact" : "grid";
-    if (!sources.length) {
-      grid.innerHTML = '<div class="empty">还没有登记资料</div>';
+    var list = onlyProjects
+      ? sources.filter(function (s) { return s.kind === "project"; })
+      : sources;
+    if (!list.length) {
+      grid.innerHTML = '<div class="empty">' + (onlyProjects ? "还没有收本机项目" : "还没有登记资料") + "</div>";
     } else if (viewMode === "compact") {
-      grid.innerHTML = sources.map(tileHTML).join("");
+      grid.innerHTML = list.map(tileHTML).join("");
     } else {
-      grid.innerHTML = sources.map(cardHTML).join("");
+      grid.innerHTML = list.map(cardHTML).join("");
     }
-    $("#count").textContent = sources.length ? sources.length + " 个来源" : "还没有来源";
+    $("#count").textContent = onlyProjects
+      ? (list.length ? list.length + " 个项目" : "还没有项目")
+      : (sources.length ? sources.length + " 个来源" : "还没有来源");
+  }
+  function setOnlyProjects(on) {
+    onlyProjects = !!on;
+    var btn = $('[data-act="filter-projects"]');
+    if (btn) btn.setAttribute("aria-pressed", String(onlyProjects));
+    closeFloat();
+    renderList();
   }
 
   /* ---------- 浮层 ---------- */
@@ -782,21 +926,72 @@
   }
 
   function openMenu(id, anchor) {
-    var html =
-      '<div class="menu" role="menu">' +
+    var s = getSource(id);
+    if (!s) return;
+    var html = '<div class="menu" role="menu">';
+    if (s.kind === "project") {
+      if (s.run === "running") {
+        html += '<button role="menuitem" data-act="stop" data-id="' + id + '"><svg class="icon"><use href="#i-stop"/></svg>停止</button>';
+      } else {
+        html += '<button role="menuitem" data-act="run" data-id="' + id + '"><svg class="icon"><use href="#i-play"/></svg>启动</button>';
+      }
+      html +=
+        '<button role="menuitem" data-act="do-folder" data-id="' + id + '"><svg class="icon"><use href="#i-folder-open"/></svg>打开文件夹</button>' +
+        '<button role="menuitem" data-act="do-editor" data-id="' + id + '"><svg class="icon"><use href="#i-code"/></svg>在编辑器打开</button>' +
+        '<button role="menuitem" data-act="do-terminal" data-id="' + id + '"><svg class="icon"><use href="#i-terminal"/></svg>打开终端</button>' +
+        '<button role="menuitem" data-act="do-inside" data-id="' + id + '"><svg class="icon"><use href="#i-tree"/></svg>里面有什么</button>' +
+        '<div class="sep"></div>' +
+        '<button role="menuitem" data-act="do-refresh" data-id="' + id + '"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>' +
+        '<button class="danger" role="menuitem" data-act="do-remove" data-id="' + id + '"><svg class="icon"><use href="#i-trash"/></svg>移除</button>' +
+        "</div>";
+    } else {
+      html +=
         '<button role="menuitem" data-act="do-open" data-id="' + id + '"><svg class="icon"><use href="#i-open"/></svg>打开</button>' +
         '<button role="menuitem" data-act="do-refresh" data-id="' + id + '"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button>' +
         '<button role="menuitem" data-act="do-inside" data-id="' + id + '"><svg class="icon"><use href="#i-tree"/></svg>里面有什么</button>' +
         '<div class="sep"></div>' +
         '<button class="danger" role="menuitem" data-act="do-remove" data-id="' + id + '"><svg class="icon"><use href="#i-trash"/></svg>移除</button>' +
-      "</div>";
+        "</div>";
+    }
     placeFloat(html, anchor);
   }
 
-  /* ---------- 动作：打开 / 刷新 ---------- */
+  /* ---------- 动作：打开 / 刷新 / 项目启动停止 ---------- */
+  function startProject(id) {
+    var s = getSource(id);
+    if (!s || s.kind !== "project") return;
+    if (s.state === "missing") {
+      toast("打不开：找不到「" + s.name + "」的文件夹，点「重新定位」试试", "warn");
+      return;
+    }
+    if (s.run === "running" || s.run === "starting") return;
+    s.run = "starting";
+    renderList();
+    setTimeout(function () {
+      var cur = getSource(id);
+      if (!cur || cur.run !== "starting") return;
+      cur.run = "running";
+      renderList();
+      toast("「" + cur.name + "」跑起来了 · localhost:" + cur.port);
+    }, 1200);
+  }
+  function stopProject(id) {
+    var s = getSource(id);
+    if (!s || s.kind !== "project") return;
+    if (s.run !== "running") return;
+    s.run = "stopped";
+    renderList();
+    toast("已停止「" + s.name + "」");
+  }
   function openSource(id) {
     var s = getSource(id);
     if (!s) return;
+    if (s.kind === "project") {
+      if (s.run === "running") { toast("已在浏览器中打开 localhost:" + s.port); return; }
+      if (s.run === "starting") return;
+      startProject(id);
+      return;
+    }
     if (s.state === "missing") {
       toast("打不开：找不到「" + s.name + "」的原件，点「重新定位」试试", "warn");
       return;
@@ -896,7 +1091,13 @@
     var s = getSource(sheetSourceId);
     if (!s) return;
     var k = KIND[s.kind];
-    var facts = s.state === "scanning" ? "正在建立目录…" : s.state === "refreshing" ? "正在更新…" : s.stats + " · " + s.updated;
+    var facts = s.state === "scanning"
+      ? "正在建立目录…"
+      : s.state === "refreshing"
+        ? "正在更新…"
+        : s.kind === "project" && s.run === "running"
+          ? s.stats + " · 运行中 · localhost:" + s.port
+          : s.stats + " · " + s.updated;
     $("#sheetHead").innerHTML =
       '<span class="plate" style="background:' + k.bg + ";color:" + k.fg + '"><svg class="icon"><use href="#' + k.icon + '"/></svg></span>' +
       '<div class="sheet-title"><h2>' + esc(s.name) + "</h2><p>" + esc(facts) + "</p></div>" +
@@ -967,9 +1168,12 @@
   var addTicket = 0;
   function resetAdd() {
     addDraft = null;
+    $("#addTitle").textContent = "添加来源";
     $("#addStep1").hidden = false;
     $("#addStep2").hidden = true;
+    $("#addProjects").hidden = true;
     $("#addConfirm").hidden = true;
+    $("#projConfirm").hidden = true;
     $("#addLink").value = "";
     $("#addBots").innerHTML = "";
   }
@@ -1120,6 +1324,102 @@
     btn.setAttribute("aria-pressed", String(addDraft.bots.indexOf(b) >= 0));
   }
 
+  /* ---------- 扫描本机项目 ---------- */
+  var PROJECT_CANDS = [
+    {
+      name: "qwen-audio-agent", branch: "main", dirty: "2 处未提交",
+      stack: "Node · pnpm", cmd: "pnpm start", port: 8765, selected: true,
+      facts: [
+        { icon: "i-git", name: "main", sum: "2 处未提交" },
+        { icon: "i-terminal", name: "pnpm start", sum: "跑在 8765 端口" },
+        { icon: "i-clock", name: "补了同源代理的说明", sum: "3 小时前" },
+        { icon: "i-folder", name: "src/ gateway/", sum: "126 个文件" }
+      ],
+      tree: [
+        { id: "q1", name: "src", type: "folder", sum: "网关与实时会话代理", children: [
+          { id: "q1a", name: "gateway", type: "folder", sum: "连接 OpenClaw 内核" },
+          { id: "q1b", name: "proxy", type: "folder", sum: "同源 /qwen-audio/* 代理" }
+        ]},
+        { id: "q2", name: "package.json", type: "file", sum: "脚本：pnpm start" }
+      ]
+    },
+    {
+      name: "invoice-ocr", branch: "main", dirty: "工作区干净",
+      stack: "Python · venv", cmd: "python run.py", port: 8000, selected: true,
+      facts: [
+        { icon: "i-git", name: "main", sum: "工作区干净" },
+        { icon: "i-terminal", name: "python run.py", sum: "跑在 8000 端口" },
+        { icon: "i-clock", name: "加了发票抬头识别", sum: "上周" },
+        { icon: "i-folder", name: "ocr/ samples/", sum: "58 个文件" }
+      ],
+      tree: [
+        { id: "v1", name: "ocr", type: "folder", sum: "发票识别主逻辑", children: [
+          { id: "v1a", name: "extract.py", type: "file", sum: "提取发票号、金额、抬头" }
+        ]},
+        { id: "v2", name: "samples", type: "folder", sum: "测试用假发票" },
+        { id: "v3", name: "run.py", type: "file", sum: "启动入口，默认 8000 端口" }
+      ]
+    }
+  ];
+  function openScanProjects() {
+    $("#addTitle").textContent = "扫描本机项目";
+    $("#addStep1").hidden = true;
+    $("#addStep2").hidden = true;
+    $("#addConfirm").hidden = true;
+    $("#addProjects").hidden = false;
+    $("#projConfirm").hidden = false;
+    PROJECT_CANDS.forEach(function (c) { c.selected = true; });
+    renderCands();
+  }
+  function renderCands() {
+    $("#projFound").textContent = "在 ~/Desktop 扫到 " + PROJECT_CANDS.length + " 个项目，勾选要收的";
+    $("#projList").innerHTML = PROJECT_CANDS.map(function (c, i) {
+      return (
+        '<button class="proj-row" role="checkbox" aria-checked="' + c.selected + '" data-act="toggle-cand" data-idx="' + i + '">' +
+          '<span class="box"><svg class="icon"><use href="#i-check"/></svg></span>' +
+          '<span class="proj-info"><b>' + esc(c.name) + "</b><small>" + esc(c.branch + " · " + c.dirty + " · " + c.cmd) + "</small></span>" +
+        "</button>"
+      );
+    }).join("");
+    var n = PROJECT_CANDS.filter(function (c) { return c.selected; }).length;
+    var btn = $("#projConfirm");
+    btn.disabled = !n;
+    btn.textContent = n ? "收进来（" + n + "）" : "收进来";
+  }
+  function toggleCand(idx) {
+    var c = PROJECT_CANDS[idx];
+    if (!c) return;
+    c.selected = !c.selected;
+    renderCands();
+  }
+  function confirmProjects() {
+    var picked = PROJECT_CANDS.filter(function (c) { return c.selected; });
+    if (!picked.length) return;
+    var t = Date.now().toString(36) + (++addTicket);
+    picked.forEach(function (c, i) {
+      var id = "src-" + t + "-" + i;
+      var src = {
+        id: id, name: c.name, kind: "project",
+        stats: c.stack, updated: "刚刚更新",
+        bots: [], state: "scanning",
+        locator: "/Users/lostbird/Desktop/" + c.name,
+        run: "stopped", cmd: c.cmd, port: c.port,
+        facts: c.facts, hidden: {}
+      };
+      trees[id] = c.tree;
+      sources.unshift(src);
+      setTimeout(function () {
+        if (!getSource(id)) return;
+        src.state = "ok";
+        renderList();
+        if (sheetSourceId === id) renderSheet();
+      }, 1600 + i * 300);
+    });
+    closeAdd();
+    renderList();
+    toast("已收进 " + picked.length + " 个项目，正在读分支和说明…");
+  }
+
   /* ---------- 移除 / 重新定位 ---------- */
   var removeId = null;
   function openRemove(id) {
@@ -1166,8 +1466,15 @@
     var act = el.dataset.act;
     switch (act) {
       case "mode": setViewMode(el.dataset.mode); break;
+      case "filter-projects": setOnlyProjects(!onlyProjects); break;
       case "nav": toast("原型里只有「资料仓库」可点"); break;
       case "open": openSource(el.dataset.id); break;
+      case "noop": break;
+      case "run": closeFloat(); startProject(el.dataset.id); break;
+      case "stop": closeFloat(); stopProject(el.dataset.id); break;
+      case "do-folder": closeFloat(); toast("已在访达中打开 " + getSource(el.dataset.id).locator); break;
+      case "do-editor": closeFloat(); toast("已在编辑器打开「" + getSource(el.dataset.id).name + "」"); break;
+      case "do-terminal": closeFloat(); toast("已在终端打开「" + getSource(el.dataset.id).name + "」的目录"); break;
       case "menu": if (floatEl && floatAnchor === el) { closeFloat(); break; } openMenu(el.dataset.id, el); break;
       case "auth": if (floatEl && floatAnchor === el) { closeFloat(); break; } placeFloat(authHTML(getSource(el.dataset.id)), el); break;
       case "relocate": openRelocate(el.dataset.id); break;
@@ -1194,6 +1501,9 @@
       case "pick-folder": startPick("folder"); break;
       case "pick-files": startPick("files"); break;
       case "use-link": startLink(); break;
+      case "scan-projects": openScanProjects(); break;
+      case "toggle-cand": toggleCand(Number(el.dataset.idx)); break;
+      case "confirm-projects": confirmProjects(); break;
       case "pick-bot": pickBot(el); break;
       case "confirm-add": confirmAdd(); break;
       case "close-remove": closeRemove(); break;

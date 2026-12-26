@@ -18,6 +18,7 @@ import { ChevronDown, CircleAlert, Lock, MoreHorizontal, Pencil, Trash2 } from "
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { Suspense } from "react";
 import { IconTooltip } from "../../components/IconTooltip";
+import { SharedGroupBadge } from "../../components/SharedGroupBadge";
 import type { BotsSidebarDensity } from "../../lib/bots-sidebar-density-pref";
 import { useComposerDraftMarks } from "../../lib/composer-draft";
 import {
@@ -467,6 +468,9 @@ export function SidebarRoster({
                             >
                               {item.chat.name}
                             </span>
+                            {item.kind === "group" && item.chat.sharedGroupId ? (
+                              <SharedGroupBadge />
+                            ) : null}
                             {item.chat.unread ? (
                               <span className="sr-only">
                                 <Trans> (unread)</Trans>

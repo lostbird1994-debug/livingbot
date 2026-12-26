@@ -104,7 +104,7 @@ export function ComputerModePicker({
 export type BotPanelTab = "computer" | "routines" | "loaded" | "skills";
 
 /** The sections the Bot settings dialog shows one at a time. */
-export type BotSettingsPage = "role" | "model" | "appearance" | "voice" | "memory" | "tools";
+export type BotSettingsPage = "role" | "model" | "appearance" | "voice" | "memory" | "tools" | "channels";
 
 /** A bot's profile above its Computer, Routines and other tabs. */
 export function BotSettings({

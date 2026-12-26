@@ -263,6 +263,7 @@ export const SpaceGroupSchema = GroupSchema.pick({
   preview: true,
   unread: true,
   updatedAt: true,
+  sharedGroupId: true,
 });
 export type SpaceGroup = z.infer<typeof SpaceGroupSchema>;
 

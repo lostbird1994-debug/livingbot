@@ -21,6 +21,7 @@ import { LoadingState } from "../components/ai/primitives";
 import { SettingsGroup, SettingsRow } from "../components/SettingsRows";
 import { localConnection } from "../lib/local-workbench";
 import { LocalKnowledgeSettings } from "./LocalKnowledgeSettings";
+import { readableError } from "../lib/readable-error";
 
 type AuditView = CapabilityAuditSettingsView;
 type Schedule = Pick<AuditSettingsInput, "cadence" | "hour" | "minute" | "weekday">;
@@ -423,7 +424,7 @@ export function NativeAdvancedSettings({
           </Button>
           {state.data?.routine?.error && (
             <p role="alert" className="text-sm text-destructive">
-              {state.data.routine.error}
+              {readableError(state.data.routine.error)}
             </p>
           )}
         </>

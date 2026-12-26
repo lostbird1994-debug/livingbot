@@ -22,10 +22,55 @@ export function macosSystemProxyEnv(): ProxyEnv {
       timeout: 3_000,
       encoding: "utf8",
     });
-    return (cachedResult = parseScutilProxy(out));
+    return (cachedResult = dropUnreachableProxyEnv(parseScutilProxy(out)));
   } catch {
     return (cachedResult = {});
   }
+}
+
+const PROXY_URL_KEYS = new Set(["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]);
+
+/** A TCP connect check so a proxy that is enabled in System Settings but no longer running is skipped. */
+function proxyEndpointReachable(host: string, port: string): boolean {
+  try {
+    execFileSync("/usr/bin/nc", ["-z", "-w", "1", host, port], { timeout: 1_500, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Drop proxy variables whose endpoint refuses connections instead of breaking every command. */
+export function dropUnreachableProxyEnv(
+  env: ProxyEnv,
+  reachable: (host: string, port: string) => boolean = proxyEndpointReachable,
+): ProxyEnv {
+  const cache = new Map<string, boolean>();
+  const isReachable = (url: string): boolean => {
+    let host: string;
+    let port: string;
+    try {
+      const parsed = new URL(url);
+      host = parsed.hostname;
+      port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+    } catch {
+      return true;
+    }
+    if (!host || !port) return true;
+    const key = `${host}:${port}`;
+    const known = cache.get(key);
+    if (known !== undefined) return known;
+    const result = reachable(host, port);
+    cache.set(key, result);
+    return result;
+  };
+  const kept: ProxyEnv = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (PROXY_URL_KEYS.has(key.toUpperCase()) && !isReachable(value)) continue;
+    kept[key] = value;
+  }
+  const hasProxy = Object.keys(kept).some((key) => PROXY_URL_KEYS.has(key.toUpperCase()));
+  return hasProxy ? kept : {};
 }
 
 /** Exposed for testing without requiring scutil. */

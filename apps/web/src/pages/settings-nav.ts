@@ -2,10 +2,12 @@ import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
   Brain,
+  Cable,
   CloudDownload,
   Cpu,
   CreditCard,
   Database,
+  FolderLock,
   Gauge,
   Keyboard,
   KeyRound,
@@ -70,6 +72,8 @@ const PANEL_SECTIONS: Record<SettingsPanel, readonly SettingsSection[]> = {
     "bot-review",
     "bot-voice",
     "bot-tools",
+    "bot-file-fence",
+    "bot-channels",
   ],
 };
 
@@ -85,6 +89,7 @@ const CAPABILITY_SECTIONS: readonly SettingsSection[] = [
   "bot-review",
   "bot-voice",
   "bot-tools",
+  "bot-channels",
 ];
 
 /**
@@ -101,7 +106,7 @@ function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec
           sections: ["general", "chat", "regional", "system", "rules", "shortcuts"],
         },
         { label: t`Capabilities`, sections: ["models", "voice", "skydive", "memory", "administrator"] },
-        { label: t`Security`, sections: ["confirmations", "advanced"] },
+        { label: t`Security`, sections: ["confirmations", "file-fence", "advanced"] },
       ],
       workspace: [
         { label: t`Workspace`, sections: ["space", "space-rules", "space-voice", "usage"] },
@@ -110,6 +115,7 @@ function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec
         { label: t`Identity`, sections: ["bot-role"] },
         { label: t`Appearance`, sections: ["bot-appearance"] },
         { label: t`Capabilities`, sections: CAPABILITY_SECTIONS },
+        { label: t`Security`, sections: ["bot-file-fence"] },
       ],
     };
   }
@@ -117,7 +123,7 @@ function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec
     global: [
       { label: t`General`, sections: ["general"] },
       { label: t`Capabilities`, sections: ["models", "voice"] },
-      { label: t`Security`, sections: ["confirmations", "vault"] },
+      { label: t`Security`, sections: ["confirmations", "file-fence", "vault"] },
       { label: t`Connections and devices`, sections: ["messaging", "computer"] },
       { label: t`Account`, sections: ["wallet", "billing", "updates"] },
     ],
@@ -130,6 +136,7 @@ function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec
       { label: t`Identity`, sections: ["bot-role"] },
       { label: t`Appearance`, sections: ["bot-appearance"] },
       { label: t`Capabilities`, sections: CAPABILITY_SECTIONS },
+      { label: t`Security`, sections: ["bot-file-fence"] },
     ],
   };
 }
@@ -190,6 +197,7 @@ const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   administrator: Sparkles,
   "space-voice": Volume2,
   confirmations: ShieldCheck,
+  "file-fence": FolderLock,
   "space-confirmations": ShieldCheck,
   vault: KeyRound,
   "space-vault": KeyRound,
@@ -206,6 +214,8 @@ const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   "bot-review": Sparkles,
   "bot-voice": Volume2,
   "bot-tools": Wrench,
+  "bot-file-fence": FolderLock,
+  "bot-channels": Cable,
 };
 
 /** The names the three panels carry in the account menu and their headers. */
@@ -244,6 +254,7 @@ export function useSettingsNavItems(
     administrator: t`Super admin`,
     "space-voice": available.native ? t`Voice preferences` : t`Voice`,
     confirmations: t`Approvals`,
+    "file-fence": t`File access fence`,
     "space-confirmations": t`Approvals`,
     vault: t`Vault`,
     "space-vault": t`Vault`,
@@ -260,6 +271,8 @@ export function useSettingsNavItems(
     "bot-review": t`Daily maintenance`,
     "bot-voice": t`Voice and notifications`,
     "bot-tools": available.native ? t`Tools and connections` : t`Tools and permissions`,
+    "bot-file-fence": t`File access fence`,
+    "bot-channels": t`渠道`,
   };
   const sections: readonly SettingsSection[] = available.native
     ? panel === "global"
@@ -275,6 +288,7 @@ export function useSettingsNavItems(
           "skydive",
           "administrator",
           "confirmations",
+          "file-fence",
           "memory",
           "advanced",
         ]
@@ -295,12 +309,16 @@ export function useSettingsNavItems(
     skydive: "Mini Skydive 模型 语音控制 电脑 桌面胶囊 skydive model key",
     administrator: "超级管理员 自我进化 自动优化 空闲复盘 RSI super admin idle review",
     confirmations: "审批 确认 权限 授权 规则 approval permission",
+    "file-fence": "文件访问围栏 围栏 文件权限 资料仓库 访问范围 审批 file fence sandbox permission",
     connections: "连接 账号 MCP OAuth 登录 工具 服务 connection login authorization",
     memory: "记忆 检索 搜索 来源 恢复 memory retrieval",
     "space-rules": "规则 工作区规则 本空间 rules workspace",
     "bot-review":
       "每日整理 每日复盘 复盘 整理记忆 整理工作区 清理 工作区 review maintenance tidy organize workspace memory skill 自省 学习 沉淀 频率 时间",
+    "bot-file-fence":
+      "文件访问围栏 围栏 文件权限 资料仓库 访问范围 审批 单个 Bot file fence sandbox permission",
     "bot-appearance": "外观 聊天背景 壁纸 主题 appearance background wallpaper",
+    "bot-channels": "渠道 连接 飞书 企业微信 微信 QQ 机器人 channel connect feishu wecom weixin qqbot",
     advanced: "高级 能力 审计 超级管理员 定期 频率 audit administrator",
   };
   return sections

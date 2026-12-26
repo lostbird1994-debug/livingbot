@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 /**
  * One bridge object shared by both world names. The selected frontend reads
@@ -12,6 +12,20 @@ const bridge = Object.freeze({
   connect: () => ipcRenderer.invoke("livingbot:connect"),
   approvalAlert: (active) => ipcRenderer.invoke("desktop.approval.alert", active === true),
   chooseMigrationBundle: () => ipcRenderer.invoke("livingbot:choose-migration-bundle"),
+  /** Native directory picker for 资料仓库 (code roots, relocated sources). */
+  dialog: {
+    chooseDirectory: (options) => ipcRenderer.invoke("desktop.dialog.chooseDirectory", options),
+  },
+  /** Absolute path of a dropped or picked file/folder; the renderer only gets its name otherwise. */
+  paths: {
+    forFile: (file) => {
+      try {
+        return webUtils.getPathForFile(file) || "";
+      } catch {
+        return "";
+      }
+    },
+  },
   onOpenResult: (open) => {
     const listener = (_event, id) => open(id);
     ipcRenderer.on("livingbot:open-result", listener);

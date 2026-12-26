@@ -920,6 +920,9 @@ msgstr "审批模型"
 msgid "Approvals"
 msgstr "审批"
 
+msgid "File access fence"
+msgstr "文件访问围栏"
+
 #: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/shell/message-cards.tsx
@@ -7858,6 +7861,35 @@ msgstr "你的语音提供方拒绝了该密钥。"
 msgid "模型请求耗时"
 msgstr "模型请求耗时"
 
+#: src/pages/settings-nav.ts
+msgid "渠道"
+msgstr "渠道"
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "留空使用官方地址"
 msgstr ""
+
+#. js-lingui-explicit-id
+#: src/lib/readable-error.ts
+msgid "This source couldn't be organized. Try again."
+msgstr "这次没整理成，可以再试一次"
+
+#. js-lingui-explicit-id
+#: src/lib/readable-error.ts
+msgid "Temporarily disconnected. It will retry automatically."
+msgstr "暂时没连上，稍后会自动再试"
+
+#. js-lingui-explicit-id
+#: src/lib/readable-error.ts
+msgid "Organizing didn't finish. Try again."
+msgstr "整理没有完成，可以再试一次"
+
+#. js-lingui-explicit-id
+#: src/lib/readable-error.ts
+msgid "Something went wrong. Try again."
+msgstr "出了点问题。请重试。"
+
+#. js-lingui-explicit-id
+#: src/lib/readable-error.ts
+msgid "The task didn't finish."
+msgstr "工作未完成。"

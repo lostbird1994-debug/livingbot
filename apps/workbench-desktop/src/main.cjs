@@ -527,6 +527,15 @@ async function start() {
     requireOwnedFrame(event);
     return result.canceled ? undefined : result.filePaths[0];
   });
+  ipcMain.handle("desktop.dialog.chooseDirectory", async (event, options = {}) => {
+    requireOwnedFrame(event);
+    const result = await dialog.showOpenDialog(window, {
+      title: typeof options?.title === "string" ? options.title : "选择目录",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    requireOwnedFrame(event);
+    return result.canceled ? null : result.filePaths[0];
+  });
   const mac = process.platform === "darwin";
   // The operating system owns Cmd+, and Cmd+W/Cmd+M, so the menu is what tells the
   // page to open Settings; the renderer never sees those keystrokes.

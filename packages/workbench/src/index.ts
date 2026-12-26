@@ -12,3 +12,4 @@ export * from "./memory.ts";
 export * from "./task-state.ts";
 export * from "./routines.ts";
 export * from "./marketplace.ts";
+export * from "./warehouse/index.ts";

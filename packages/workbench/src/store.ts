@@ -77,6 +77,10 @@ const allowedKinds = new Set([
   "remoteMessages",
   "runFingerprints",
   "idleReviews",
+  "warehouseSources",
+  "warehouseMaps",
+  "warehouseRoots",
+  "warehouseOrganizes",
 ]);
 
 /** What a transcript filter reads besides its own messages, loaded once per pass. */
@@ -559,9 +563,10 @@ export class WorkbenchStore extends EventEmitter {
 
   put<T extends { id: string }>(kind: string, value: T, eventType = `${kind}.changed`): T {
     if (!allowedKinds.has(kind)) throw new Error("Invalid product record kind");
-    const record = kind === "messages"
-      ? this.stampTurnSeq(value as unknown as Message) as unknown as T
-      : value;
+    const record =
+      kind === "messages"
+        ? (this.stampTurnSeq(value as unknown as Message) as unknown as T)
+        : value;
     return this.transaction(() => {
       const now = Date.now();
       const result = this.db
@@ -579,7 +584,11 @@ export class WorkbenchStore extends EventEmitter {
         kind === "voiceDictation" ||
         kind === "voiceCallConfig" ||
         kind === "groupTokens" ||
-        kind === "groupInvites";
+        kind === "groupInvites" ||
+        // Maps can be megabytes and the Feishu key is a secret: neither belongs in the event journal.
+        kind === "warehouseMaps" ||
+        kind === "warehouseOrganizes" ||
+        (kind === "settings" && (record as { id?: unknown }).id === "warehouse");
       const groupId = (record as unknown as { groupId?: unknown }).groupId;
       this.recordEvent(
         eventType,
@@ -618,12 +627,16 @@ export class WorkbenchStore extends EventEmitter {
 
   /** The turn a steering input joins: the live turn of that Bot in this conversation, else the newest open one. */
   private activeTurnSeq(conversationId: string, botId: string): number | undefined {
-    const open = this.find<Task>("tasks", "conversationId", conversationId)
-      .filter((task) => task.botId === botId && task.turnSeq !== undefined &&
-        !["completed", "failed", "cancelled"].includes(task.status));
+    const open = this.find<Task>("tasks", "conversationId", conversationId).filter(
+      (task) =>
+        task.botId === botId &&
+        task.turnSeq !== undefined &&
+        !["completed", "failed", "cancelled"].includes(task.status),
+    );
     const live = open.filter((task) => ["running", "waiting"].includes(task.status));
     const pool = live.length ? live : open;
-    return pool.sort((a, b) => (b.turnSeq ?? 0) - (a.turnSeq ?? 0) || b.createdAt - a.createdAt)[0]?.turnSeq;
+    return pool.sort((a, b) => (b.turnSeq ?? 0) - (a.turnSeq ?? 0) || b.createdAt - a.createdAt)[0]
+      ?.turnSeq;
   }
 
   /** Drop one row outright, as when a reader takes a verdict back. */
@@ -1303,7 +1316,9 @@ export class WorkbenchStore extends EventEmitter {
       let changed = 0;
       const now = Date.now();
       for (const assignment of assignments) {
-        changed += Number(statement.run(assignment.seq, now, assignment.id, conversationId).changes);
+        changed += Number(
+          statement.run(assignment.seq, now, assignment.id, conversationId).changes,
+        );
       }
       return changed;
     });
@@ -1315,47 +1330,47 @@ export class WorkbenchStore extends EventEmitter {
     context: TranscriptContext,
     ordered = false,
   ): Message[] {
-    const shaped = (
-      deliveredMessages(records, context.artifacts)
-        // A reply keeps saying what produced it, so a routine's answer is never read as a
-        // turn's reply — including messages stored before the marker was written.
-        .map((message) => {
-          const task = message.taskId ? context.task(message.taskId) : undefined;
-          const turnSeq = message.turnSeq ?? task?.turnSeq;
-          return {
-            ...message,
-            ...(message.routine === undefined && task?.routine ? { routine: true } : {}),
-            ...(turnSeq !== undefined ? { turnSeq } : {}),
-          };
-        })
-        // A retried turn's replies stay stored as evidence but no longer belong to the
-        // transcript the reader sees.
-        .filter((message) => message.removedAt === undefined)
-        .flatMap((message) =>
-          interruptedReplyParts(
-            message.interruptions
-              ? {
-                  ...message,
-                  interruptions: message.interruptions?.filter((cut) =>
-                    inputs.has(cut.afterMessageId),
-                  ),
-                }
-              : message,
-          ),
-        )
-        .filter(
-          (message) =>
-            message.role !== "assistant" ||
-            message.final ||
-            hasReplyContent(message.blocks) ||
-            !context.task(message.taskId ?? "")?.routine,
-        )
-    );
-    return ordered ? shaped : shaped.sort((a, b) => {
-      if (a.turnSeq !== undefined && b.turnSeq !== undefined && a.turnSeq !== b.turnSeq)
-        return a.turnSeq - b.turnSeq;
-      return a.createdAt - b.createdAt || a.id.localeCompare(b.id);
-    });
+    const shaped = deliveredMessages(records, context.artifacts)
+      // A reply keeps saying what produced it, so a routine's answer is never read as a
+      // turn's reply — including messages stored before the marker was written.
+      .map((message) => {
+        const task = message.taskId ? context.task(message.taskId) : undefined;
+        const turnSeq = message.turnSeq ?? task?.turnSeq;
+        return {
+          ...message,
+          ...(message.routine === undefined && task?.routine ? { routine: true } : {}),
+          ...(turnSeq !== undefined ? { turnSeq } : {}),
+        };
+      })
+      // A retried turn's replies stay stored as evidence but no longer belong to the
+      // transcript the reader sees.
+      .filter((message) => message.removedAt === undefined)
+      .flatMap((message) =>
+        interruptedReplyParts(
+          message.interruptions
+            ? {
+                ...message,
+                interruptions: message.interruptions?.filter((cut) =>
+                  inputs.has(cut.afterMessageId),
+                ),
+              }
+            : message,
+        ),
+      )
+      .filter(
+        (message) =>
+          message.role !== "assistant" ||
+          message.final ||
+          hasReplyContent(message.blocks) ||
+          !context.task(message.taskId ?? "")?.routine,
+      );
+    return ordered
+      ? shaped
+      : shaped.sort((a, b) => {
+          if (a.turnSeq !== undefined && b.turnSeq !== undefined && a.turnSeq !== b.turnSeq)
+            return a.turnSeq - b.turnSeq;
+          return a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+        });
   }
 
   /**
@@ -1566,11 +1581,14 @@ export class WorkbenchStore extends EventEmitter {
           Math.max(message.createdAt + 1, (message.interruptions?.at(-1)?.createdAt ?? 0) + 2),
         ),
       );
-      const turnSeq = input.turnSeq ?? (input.parentTaskId
-        ? this.get<Task>("tasks", input.parentTaskId)?.turnSeq
-        : input.queueMode === "steer"
-          ? this.activeTurnSeq(input.conversationId, input.botId) ?? this.nextTurnSeq(input.conversationId)
-          : this.nextTurnSeq(input.conversationId));
+      const turnSeq =
+        input.turnSeq ??
+        (input.parentTaskId
+          ? this.get<Task>("tasks", input.parentTaskId)?.turnSeq
+          : input.queueMode === "steer"
+            ? (this.activeTurnSeq(input.conversationId, input.botId) ??
+              this.nextTurnSeq(input.conversationId))
+            : this.nextTurnSeq(input.conversationId));
       const task: Task = {
         id: randomUUID(),
         botId: input.botId,
@@ -1583,7 +1601,9 @@ export class WorkbenchStore extends EventEmitter {
               ? "管理员分派"
               : input.submissionId.startsWith("idle-review:")
                 ? "空闲复盘"
-                : "开场引导"
+                : input.submissionId.startsWith("warehouse-organize:")
+                  ? "整理资料仓库"
+                  : "开场引导"
           : input.message.slice(0, 100),
         status: "queued",
         ...(turnSeq !== undefined ? { turnSeq } : {}),
@@ -2212,7 +2232,9 @@ export class WorkbenchStore extends EventEmitter {
   }
 
   queuePaused(conversationId: string): boolean {
-    return this.get<{ paused?: boolean }>("settings", `queue-pause:${conversationId}`)?.paused === true;
+    return (
+      this.get<{ paused?: boolean }>("settings", `queue-pause:${conversationId}`)?.paused === true
+    );
   }
 
   snapshot(): Snapshot {

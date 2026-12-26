@@ -28,6 +28,7 @@ import {
   sourceLabel,
 } from "../../lib/insights-format";
 import { StackedRunChart, type StackKey, TrendLineChart, type TrendMetricKey } from "./charts";
+import { readableError } from "../../lib/readable-error";
 
 export function SectionCard({
   title,
@@ -435,7 +436,7 @@ export function RunList({
               </span>
               {showError && run.error ? (
                 <span className="mt-0.5 line-clamp-2 block break-words text-[11px] text-destructive">
-                  {run.error}
+                  {readableError(run.error)}
                 </span>
               ) : null}
             </span>

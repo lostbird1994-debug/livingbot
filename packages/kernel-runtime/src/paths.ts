@@ -63,6 +63,54 @@ export async function preparePaths(
   }
 }
 
+const PROXY_URL_KEYS = new Set(["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]);
+
+/** A TCP connect check so a proxy that is enabled in System Settings but no longer running is skipped. */
+export function proxyEndpointReachable(host: string, port: string): boolean {
+  try {
+    execFileSync("/usr/bin/nc", ["-z", "-w", "1", host, port], { timeout: 1_500, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Drop proxy variables whose endpoint refuses connections. A dead system proxy is worse than no
+ * proxy: every model and network request fails with ECONNREFUSED until the app restarts.
+ */
+export function dropUnreachableProxyEnv(
+  env: Record<string, string>,
+  reachable: (host: string, port: string) => boolean = proxyEndpointReachable,
+): Record<string, string> {
+  const cache = new Map<string, boolean>();
+  const isReachable = (url: string): boolean => {
+    let host: string;
+    let port: string;
+    try {
+      const parsed = new URL(url);
+      host = parsed.hostname;
+      port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+    } catch {
+      return true;
+    }
+    if (!host || !port) return true;
+    const key = `${host}:${port}`;
+    const known = cache.get(key);
+    if (known !== undefined) return known;
+    const result = reachable(host, port);
+    cache.set(key, result);
+    return result;
+  };
+  const kept: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (PROXY_URL_KEYS.has(key.toUpperCase()) && !isReachable(value)) continue;
+    kept[key] = value;
+  }
+  const hasProxy = Object.keys(kept).some((key) => PROXY_URL_KEYS.has(key.toUpperCase()));
+  return hasProxy ? kept : {};
+}
+
 /**
  * Reads macOS system-level proxy settings from `scutil --proxy` and returns them as env vars.
  * Returns an empty object on non-macOS platforms, when scutil is unavailable, or when no proxy
@@ -108,7 +156,7 @@ function proxyEnvFromSystem(): Record<string, string> {
         result.no_proxy = list;
       }
     }
-    return result;
+    return dropUnreachableProxyEnv(result);
   } catch {
     return {};
   }
@@ -124,7 +172,8 @@ export function runtimeEnvironment(paths: RuntimePaths): NodeJS.ProcessEnv {
     OPENCLAW_STATE_DIR: paths.state,
     OPENCLAW_CONFIG_PATH: paths.config,
     OPENCLAW_NO_RESPAWN: "1",
-    OPENCLAW_SKIP_CHANNELS: "1",
+    // Channels are managed per Bot through the channel connectors UI, so the
+    // Gateway must start the configured channel accounts at boot.
     OPENCLAW_DISABLE_BONJOUR: "1",
     OPENCLAW_EXEC_SHELL_SNAPSHOT: "0",
   };

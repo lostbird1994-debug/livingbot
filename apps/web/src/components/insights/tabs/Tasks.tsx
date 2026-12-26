@@ -51,6 +51,7 @@ import {
   TabState,
   useInsightsData,
 } from "./shared";
+import { readableError } from "../../../lib/readable-error";
 
 function runHref(run: InsightsRunRow): string {
   return `/app/${run.botId}?m=${encodeURIComponent(`engine:${run.runId}`)}`;
@@ -822,7 +823,7 @@ function RunTopList({
               </span>
               {showError && run.error ? (
                 <span className="mt-0.5 line-clamp-2 block break-words text-[11px] text-destructive">
-                  {run.error}
+                  {readableError(run.error)}
                 </span>
               ) : null}
             </span>

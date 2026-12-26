@@ -1549,6 +1549,11 @@ function SpaceShell() {
             onShowAllMessages={hiddenThrough === null ? undefined : showAllMessages}
             onOpenNavigation={() => setMobileSidebarOpen(true)}
             onTogglePanel={toggleChatPanel}
+            onOpenChannels={
+              !inGroup && active
+                ? () => openSettings("bot-channels", bootstrapMe?.spaceId ?? null, active.id)
+                : undefined
+            }
           />
           {hiddenThrough !== null ? (
             <div className="flex items-center justify-center gap-2 border-b border-border bg-card/60 px-4 py-2 text-xs text-muted-foreground">
@@ -1661,6 +1666,11 @@ function SpaceShell() {
               />
               <Composer
                 draftKey={inGroup ? `group:${groupId}` : `bot:${active?.id}`}
+                contextSourceTarget={
+                  !inGroup && active && activeSnapshot?.threadId
+                    ? { conversationId: activeSnapshot.threadId, botId: active.id }
+                    : undefined
+                }
                 enterToSend={enterToSend}
                 activeName={
                   inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name

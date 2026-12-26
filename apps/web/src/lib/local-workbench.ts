@@ -64,6 +64,7 @@ import { createLocalRoutinesHandler, productLocalRoutine } from "./local-routine
 import { hydrateLocalUiPreferences, uiPreferenceRevision } from "./local-ui-preferences";
 import type { FileOpenMode, LinkOpenMode } from "./opening-prefs";
 import { setFileOpenMode, setLinkOpenMode } from "./opening-prefs";
+import { readableStatusText } from "./readable-error";
 import type { AppTextSize, ChatWidth } from "./reading-prefs";
 import { setAppTextSize, setChatWidth } from "./reading-prefs";
 import { setRemoteImagesPreference } from "./remote-images-preference";
@@ -459,7 +460,7 @@ function lastMessageLine(
   const latest = conversationId ? snapshot.lastMessages?.[conversationId] : undefined;
   if (!latest) return undefined;
   return {
-    preview: truncatedPlainText(latest.text, 160).replace(/\s+/g, " ").trim(),
+    preview: truncatedPlainText(readableStatusText(latest.text), 160).replace(/\s+/g, " ").trim(),
     updatedAt: new Date(latest.createdAt).toISOString(),
   };
 }
@@ -1039,7 +1040,7 @@ function productMessage(
                     ? "拒绝"
                     : decision === "allow-always"
                       ? pluginApproval
-                        ? "本会话允许"
+                        ? "本次会话总是允许"
                         : "始终允许"
                       : "允许一次",
               }))

@@ -1,0 +1,738 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
+import { WarehouseService } from "../../../packages/workbench/src/warehouse/index.ts";
+import { createWarehouseHttp, type WarehouseCurator } from "./warehouse-http.ts";
+import { assertStartCommand, WarehouseRuntime } from "./warehouse-runtime.ts";
+
+const APP_TOKEN = "app-token-".padEnd(40, "a");
+const TOOL_TOKEN = "tool-token-".padEnd(40, "b");
+
+class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function setup(
+  store: WorkbenchStore,
+  organizer?: WarehouseCurator,
+  deps: ConstructorParameters<typeof WarehouseService>[1] = {},
+) {
+  const warehouse = new WarehouseService(store, deps);
+  const runtime = new WarehouseRuntime();
+  const handler = createWarehouseHttp({
+    warehouse,
+    runtime,
+    ...(organizer ? { organizer } : {}),
+    store,
+    token: APP_TOKEN,
+    nativeToolToken: TOOL_TOKEN,
+    authenticate: (request, token) => {
+      if (request.headers.authorization !== `Bearer ${token}`) {
+        throw new HttpError(401, "Authentication required");
+      }
+    },
+    input: async (request) => JSON.parse((request as unknown as { body?: string }).body ?? "{}"),
+    send: (_response, status, value) => {
+      captured = { status, value };
+    },
+    fail: (status, message) => new HttpError(status, message),
+  });
+  let captured: { status: number; value: unknown } | undefined;
+  const call = async (
+    method: string,
+    url: string,
+    options: { token?: string; body?: unknown } = {},
+  ) => {
+    captured = undefined;
+    const request = {
+      headers: options.token === undefined ? {} : { authorization: `Bearer ${options.token}` },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    } as unknown as IncomingMessage;
+    const handled = await handler(
+      new URL(url, "http://127.0.0.1"),
+      request,
+      {} as ServerResponse,
+      method,
+    );
+    assert.equal(handled, true);
+    return captured as unknown as { status: number; value: any };
+  };
+  return { warehouse, runtime, call };
+}
+
+test("http: sources CRUD, grants and remove keep files", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "lb-wh-data-"));
+  const sourceDir = await mkdtemp(join(tmpdir(), "lb-wh-src-"));
+  const store = new WorkbenchStore(join(dataDir, "test.sqlite"));
+  try {
+    await writeFile(join(sourceDir, "a.md"), "# A");
+    await mkdir(join(sourceDir, "secret"), { recursive: true });
+    await writeFile(join(sourceDir, "secret", "k.txt"), "k");
+    // A Bot record so the kernel endpoint can resolve the caller.
+    store.createBot({ name: "测试员", agentId: "tester" });
+    const bot = store.list<{ id: string; agentId: string }>("bots", -1)[0]!;
+    const { warehouse, runtime, call } = setup(store);
+    void runtime;
+
+    // Wrong token is refused before any work.
+    await assert.rejects(
+      () => call("GET", "/api/warehouse/sources", { token: "nope" }),
+      (error: unknown) => error instanceof HttpError && error.status === 401,
+    );
+
+    const empty = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+    assert.equal(empty.status, 200);
+    assert.deepEqual(empty.value.sources, []);
+
+    const added = await call("POST", "/api/warehouse/sources", {
+      token: APP_TOKEN,
+      body: { kind: "local_dir", locator: sourceDir, name: "资料夹", botIds: [bot.id] },
+    });
+    assert.equal(added.status, 201);
+    const id: string = added.value.source.id;
+    assert.equal(added.value.source.status, "scanning");
+
+    const duplicate = await call("POST", "/api/warehouse/sources", {
+      token: APP_TOKEN,
+      body: { kind: "local_dir", locator: sourceDir },
+    }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    assert.ok(duplicate instanceof HttpError && duplicate.status === 409);
+
+    await warehouse.refresh(id);
+    const map = await call("GET", `/api/warehouse/sources/${id}/map`, { token: APP_TOKEN });
+    assert.equal(map.status, 200);
+    assert.ok(map.value.nodes.some((node: { path: string }) => node.path === "a.md"));
+
+    const patched = await call("PATCH", `/api/warehouse/sources/${id}`, {
+      token: APP_TOKEN,
+      body: { name: "改名了", botIds: [bot.id] },
+    });
+    assert.equal(patched.value.source.name, "改名了");
+
+    // Kernel endpoint: needs the tool token, resolves the bot, sees the whole source.
+    await assert.rejects(
+      () =>
+        call("POST", "/api/kernel/warehouse", {
+          token: APP_TOKEN,
+          body: { operation: "list", agentId: "tester", sessionKey: "s", runId: "r" },
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 401,
+    );
+    const listed = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: { operation: "list", agentId: "tester", sessionKey: "s", runId: "r" },
+    });
+    assert.equal(listed.value.sources.length, 1);
+    const botMap = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: {
+        operation: "map",
+        source: id,
+        agentId: "tester",
+        sessionKey: "s",
+        runId: "r",
+      },
+    });
+    assert.ok(botMap.value.nodes.some((node: { path: string }) => node.path === "a.md"));
+    assert.ok(botMap.value.nodes.some((node: { path: string }) => node.path.startsWith("secret/")));
+
+    const opened = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: {
+        operation: "open",
+        source: id,
+        ref: "a.md",
+        agentId: "tester",
+        sessionKey: "s",
+        runId: "r",
+      },
+    });
+    assert.equal(opened.value.location, join(sourceDir, "a.md"));
+    assert.equal(opened.value.how, "local");
+
+    const inside = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: {
+        operation: "open",
+        source: id,
+        ref: "secret/k.txt",
+        agentId: "tester",
+        sessionKey: "s",
+        runId: "r",
+      },
+    });
+    assert.equal(inside.value.location, join(sourceDir, "secret", "k.txt"));
+
+    const removed = await call("DELETE", `/api/warehouse/sources/${id}`, { token: APP_TOKEN });
+    assert.equal(removed.status, 200);
+    const check = await mkdtemp(join(tmpdir(), "lb-wh-audit-")).then(async (audit) => {
+      await rm(audit, { recursive: true, force: true });
+      return true;
+    });
+    assert.ok(check);
+    // The original folder is untouched by removing the registration.
+    const { stat } = await import("node:fs/promises");
+    assert.ok((await stat(join(sourceDir, "a.md"))).isFile());
+  } finally {
+    store.close();
+    await rm(dataDir, { recursive: true, force: true });
+    await rm(sourceDir, { recursive: true, force: true });
+  }
+});
+
+test("http: feishu credentials gate feishu sources and never come back in responses", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "lb-wh-feishu-"));
+  const store = new WorkbenchStore(join(dataDir, "test.sqlite"));
+  try {
+    const { call } = setup(store);
+    const before = await call("GET", "/api/warehouse/integrations", { token: APP_TOKEN });
+    assert.equal(before.value.feishu.configured, false);
+    assert.equal(before.value.feishu.source, "none");
+    assert.deepEqual(before.value.feishu.connected, []);
+    await assert.rejects(
+      () =>
+        call("POST", "/api/warehouse/sources", {
+          token: APP_TOKEN,
+          body: { link: "https://acme.feishu.cn/base/AbC123" },
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 400,
+    );
+    const saved = await call("PUT", "/api/warehouse/integrations/feishu", {
+      token: APP_TOKEN,
+      body: { appId: "cli_demo", appSecret: "super-secret" },
+    });
+    assert.equal(saved.value.feishu.configured, true);
+    assert.equal(saved.value.feishu.source, "manual");
+    assert.ok(!JSON.stringify(saved.value).includes("super-secret"));
+    const after = await call("GET", "/api/warehouse/integrations", { token: APP_TOKEN });
+    assert.equal(after.value.feishu.configured, true);
+    assert.ok(!JSON.stringify(after.value).includes("super-secret"));
+  } finally {
+    store.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("http: a Bot already connected to Feishu lends its app to the warehouse", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "lb-wh-feishu-bot-"));
+  const store = new WorkbenchStore(join(dataDir, "test.sqlite"));
+  try {
+    const bot = store.createBot({ name: "飞书经理", agentId: "feishu-manager" });
+    const { call } = setup(store, undefined, {
+      readKernelConfig: () => ({
+        channels: {
+          feishu: {
+            accounts: {
+              "bot-manager": { appId: "cli_bot", appSecret: "bot-secret", enabled: true },
+            },
+          },
+        },
+        bindings: [
+          {
+            type: "route",
+            agentId: "feishu-manager",
+            match: { channel: "feishu", accountId: "bot-manager" },
+          },
+        ],
+      }),
+    });
+    const listed = await call("GET", "/api/warehouse/integrations", { token: APP_TOKEN });
+    assert.deepEqual(listed.value.feishu.connected, [
+      { botId: bot.id, botName: "飞书经理", appId: "cli_bot" },
+    ]);
+    assert.ok(!JSON.stringify(listed.value).includes("bot-secret"));
+    const chosen = await call("PUT", "/api/warehouse/integrations/feishu", {
+      token: APP_TOKEN,
+      body: { botId: bot.id },
+    });
+    assert.equal(chosen.value.feishu.configured, true);
+    assert.equal(chosen.value.feishu.source, "connected");
+    assert.equal(chosen.value.feishu.botId, bot.id);
+    assert.ok(!JSON.stringify(chosen.value).includes("bot-secret"));
+    await assert.rejects(
+      () =>
+        call("PUT", "/api/warehouse/integrations/feishu", {
+          token: APP_TOKEN,
+          body: { botId: "not-connected" },
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 400,
+    );
+  } finally {
+    store.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("http: roots scan lists project candidates and excludes collected ones", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "lb-wh-roots-"));
+  const rootDir = await mkdtemp(join(tmpdir(), "lb-wh-code-"));
+  const store = new WorkbenchStore(join(dataDir, "test.sqlite"));
+  try {
+    await mkdir(join(rootDir, "demo-app"), { recursive: true });
+    await writeFile(
+      join(rootDir, "demo-app", "package.json"),
+      JSON.stringify({ name: "demo-app", scripts: { dev: "vite" } }),
+    );
+    await mkdir(join(rootDir, "plain"), { recursive: true });
+    const { call } = setup(store);
+    const scanned = await call("POST", "/api/warehouse/roots/scan", {
+      token: APP_TOKEN,
+      body: { path: rootDir },
+    });
+    assert.equal(scanned.value.candidates.length, 1);
+    assert.equal(scanned.value.candidates[0].name, "demo-app");
+    assert.equal(scanned.value.candidates[0].startCommand, "npm run dev");
+    const roots = await call("GET", "/api/warehouse/roots", { token: APP_TOKEN });
+    assert.equal(roots.value.roots.length, 1);
+
+    // Once collected, the project no longer shows up as a candidate.
+    const added = await call("POST", "/api/warehouse/sources", {
+      token: APP_TOKEN,
+      body: { kind: "project", locator: join(rootDir, "demo-app") },
+    });
+    assert.equal(added.status, 201);
+    const again = await call("POST", "/api/warehouse/roots/scan", {
+      token: APP_TOKEN,
+      body: { rootId: roots.value.roots[0].id },
+    });
+    assert.equal(again.value.candidates.length, 0);
+
+    // Picking the project folder itself (a directory with .git at its root) also finds it.
+    const soloDir = join(rootDir, "solo-app");
+    await mkdir(join(soloDir, ".git"), { recursive: true });
+    const solo = await call("POST", "/api/warehouse/roots/scan", {
+      token: APP_TOKEN,
+      body: { path: soloDir },
+    });
+    assert.equal(solo.value.candidates.length, 1);
+    assert.equal(solo.value.candidates[0].path, soloDir);
+    assert.equal(solo.value.candidates[0].name, "solo-app");
+    assert.ok(solo.value.candidates[0].markers.includes(".git"));
+  } finally {
+    store.close();
+    await rm(dataDir, { recursive: true, force: true });
+    await rm(rootDir, { recursive: true, force: true });
+  }
+});
+
+test("start commands reject shell chaining", () => {
+  assert.equal(assertStartCommand("pnpm dev"), "pnpm dev");
+  assert.equal(assertStartCommand("python -m skydive_agent"), "python -m skydive_agent");
+  assert.throws(() => assertStartCommand("pnpm dev && rm -rf /"), /不对劲/);
+  assert.throws(() => assertStartCommand("pnpm dev; echo hi"), /不对劲/);
+  assert.throws(() => assertStartCommand("node $(whoami)"), /不对劲/);
+  assert.throws(() => assertStartCommand("   "), /启动命令/);
+});
+
+test("http: a project starts, reports its port, opens in browser, and stops", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "lb-wh-run-"));
+  const projectDir = await mkdtemp(join(tmpdir(), "lb-wh-proj-"));
+  const store = new WorkbenchStore(join(dataDir, "test.sqlite"));
+  const port = 47000 + Math.floor(Math.random() * 1000);
+  try {
+    await writeFile(
+      join(projectDir, "server.js"),
+      `const http = require("node:http");\n` +
+        `http.createServer((q, s) => s.end("ok")).listen(${port}, "127.0.0.1", () => console.log("Local: http://localhost:${port}"));\n`,
+    );
+    await writeFile(
+      join(projectDir, "package.json"),
+      JSON.stringify({ name: "demo", scripts: { serve: "node server.js" } }),
+    );
+    const { warehouse, runtime, call } = setup(store);
+    const added = await call("POST", "/api/warehouse/sources", {
+      token: APP_TOKEN,
+      body: { kind: "project", locator: projectDir },
+    });
+    const id: string = added.value.source.id;
+    const scanned = await warehouse.refresh(id);
+    assert.equal(scanned.status, "ok");
+    assert.equal(scanned.meta.startCommand, "npm run serve");
+
+    const started = await call("POST", `/api/warehouse/sources/${id}/run`, {
+      token: APP_TOKEN,
+      body: {},
+    });
+    assert.ok(["starting", "running"].includes(started.value.runtime.state));
+
+    let view = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      view = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+      if (view.value.sources[0].runtime.state === "running") break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.equal(view.value.sources[0].runtime.state, "running");
+    assert.equal(view.value.sources[0].runtime.port, port);
+
+    const browser = await call("POST", `/api/warehouse/sources/${id}/action`, {
+      token: APP_TOKEN,
+      body: { action: "browser" },
+    });
+    assert.equal(browser.value.url, `http://localhost:${port}`);
+
+    const stopped = await call("POST", `/api/warehouse/sources/${id}/stop`, {
+      token: APP_TOKEN,
+      body: {},
+    });
+    assert.equal(stopped.value.runtime.state, "stopped");
+    const after = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+    assert.equal(after.value.sources[0].runtime.state, "stopped");
+    await runtime.stopAll();
+  } finally {
+    store.close();
+    await rm(dataDir, { recursive: true, force: true });
+    await rm(projectDir, { recursive: true, force: true });
+  }
+});
+
+test("http: curator proposes, human confirms inline, and settings pick the curator", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "lb-wh-org-"));
+  const sourceDir = await mkdtemp(join(tmpdir(), "lb-wh-org-src-"));
+  const store = new WorkbenchStore(join(dataDir, "test.sqlite"));
+  try {
+    await mkdir(join(sourceDir, "docs"), { recursive: true });
+    await mkdir(join(sourceDir, "cache"), { recursive: true });
+    await writeFile(join(sourceDir, "docs", "readme.md"), "# 文档\n说明");
+    await writeFile(join(sourceDir, "cache", "tmp.bin"), "x");
+    const admin = store.createBot({ name: "超级管理员", agentId: "system-super-admin" });
+    const other = store.createBot({ name: "小王", agentId: "xiaowang" });
+    const requests: Array<{ sourceId: string; reason?: string; feedback?: string }> = [];
+    let curatorId = admin.id;
+    const curator: WarehouseCurator = {
+      isCurator: (botId) => botId === curatorId,
+      settings: () => ({
+        curatorBotId: curatorId,
+        bots: [
+          { id: admin.id, name: admin.name },
+          { id: other.id, name: other.name },
+        ],
+      }),
+      setCurator: (botId) => {
+        curatorId = botId;
+        return { curatorBotId: botId, bots: [] };
+      },
+      reconcile: () => {},
+      backfill: () => {},
+      request: async (sourceId, options) => {
+        requests.push({
+          sourceId,
+          ...(options?.reason ? { reason: options.reason } : {}),
+          ...(options?.feedback ? { feedback: options.feedback } : {}),
+        });
+        return { taskId: "task-1" };
+      },
+    };
+    const { warehouse, call } = setup(store, curator);
+
+    const settings = await call("GET", "/api/warehouse/settings", { token: APP_TOKEN });
+    assert.equal(settings.value.curatorBotId, admin.id);
+    const switched = await call("PUT", "/api/warehouse/settings", {
+      token: APP_TOKEN,
+      body: { curatorBotId: other.id },
+    });
+    assert.equal(switched.value.curatorBotId, other.id);
+    // Switch back so the super admin curates the rest of the test.
+    await call("PUT", "/api/warehouse/settings", {
+      token: APP_TOKEN,
+      body: { curatorBotId: admin.id },
+    });
+
+    const added = await call("POST", "/api/warehouse/sources", {
+      token: APP_TOKEN,
+      body: { kind: "local_dir", locator: sourceDir },
+    });
+    const id: string = added.value.source.id;
+    await warehouse.refresh(id);
+    const listed = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+    assert.equal(listed.value.sources[0].organize.status, "organizing");
+
+    // Humans can ask the curator to look again (with optional feedback).
+    const asked = await call("POST", `/api/warehouse/sources/${id}/organize`, {
+      token: APP_TOKEN,
+      body: { feedback: "多说说 docs 里有什么" },
+    });
+    assert.equal(asked.status, 200);
+    assert.deepEqual(requests.at(-1), {
+      sourceId: id,
+      reason: "feedback",
+      feedback: "多说说 docs 里有什么",
+    });
+
+    // Curator tools: a non-curator Bot is refused; the curator can sample and propose.
+    await assert.rejects(
+      () =>
+        call("POST", "/api/kernel/warehouse", {
+          token: TOOL_TOKEN,
+          body: {
+            operation: "propose",
+            source: id,
+            pitch: "p",
+            guide: "g",
+            agentId: "xiaowang",
+            sessionKey: "s",
+            runId: "r",
+          },
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 403,
+    );
+    const sampled = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: {
+        operation: "sample",
+        source: id,
+        path: "docs/",
+        agentId: "system-super-admin",
+        sessionKey: "s",
+        runId: "r",
+      },
+    });
+    assert.ok(sampled.value.entries.includes("docs/readme.md"));
+    assert.ok(sampled.value.samples[0].excerpt.includes("说明"));
+    const proposed = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: {
+        operation: "propose",
+        source: id,
+        title: "项目文档",
+        tags: ["文档", "团队"],
+        pitch: "项目说明文档",
+        guide: "## 内容\n- 团队文档",
+        highlights: [{ path: "docs", note: "正式文档" }],
+        bots: ["小王"],
+        agentId: "system-super-admin",
+        sessionKey: "s",
+        runId: "r",
+      },
+    });
+    assert.equal(proposed.value.status, "review");
+
+    const pending = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+    assert.equal(pending.value.sources[0].organize.proposal.pitch, "项目说明文档");
+    assert.equal(pending.value.sources[0].organize.proposal.title, "项目文档");
+    assert.deepEqual(pending.value.sources[0].organize.proposal.tags, ["文档", "团队"]);
+    assert.equal(pending.value.sources[0].organize.active, undefined);
+
+    const confirmed = await call("POST", `/api/warehouse/sources/${id}/organize/confirm`, {
+      token: APP_TOKEN,
+      body: { title: "项目资料", tags: ["#文档", " 团队 "], pitch: "项目的说明文档" },
+    });
+    assert.equal(confirmed.value.source.organize.status, "ok");
+    assert.equal(confirmed.value.source.organize.active.pitch, "项目的说明文档");
+    assert.equal(confirmed.value.source.organize.active.title, "项目资料");
+    assert.deepEqual(confirmed.value.source.organize.active.tags, ["文档", "团队"]);
+    assert.ok(confirmed.value.source.botIds.includes(other.id));
+    const map = await call("GET", `/api/warehouse/sources/${id}/map`, { token: APP_TOKEN });
+    assert.equal(
+      map.value.nodes.find((node: { path: string }) => node.path === "docs/").summary,
+      "正式文档",
+    );
+    assert.equal(
+      "hiddenFor" in map.value.nodes.find((node: { path: string }) => node.path === "cache/"),
+      false,
+    );
+    const botMap = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: { operation: "map", source: id, agentId: "xiaowang", sessionKey: "s", runId: "r" },
+    });
+    assert.ok(botMap.value.nodes.some((node: { path: string }) => node.path.startsWith("cache/")));
+
+    // Direct human edits update the active result, including title and tags.
+    const edited = await call("PUT", `/api/warehouse/sources/${id}/organize`, {
+      token: APP_TOKEN,
+      body: { title: "人工标题", tags: ["人工", "归档"], pitch: "人工改过的定位" },
+    });
+    assert.equal(edited.value.source.organize.active.pitch, "人工改过的定位");
+    assert.equal(edited.value.source.organize.active.title, "人工标题");
+    assert.deepEqual(edited.value.source.organize.active.tags, ["人工", "归档"]);
+  } finally {
+    store.close();
+    await rm(dataDir, { recursive: true, force: true });
+    await rm(sourceDir, { recursive: true, force: true });
+  }
+});
+
+test("http: super admin reads every source and stays out of grants, proposals and settings", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "lb-wh-super-"));
+  const sourceDir = await mkdtemp(join(tmpdir(), "lb-wh-super-src-"));
+  const store = new WorkbenchStore(join(dataDir, "test.sqlite"));
+  try {
+    await writeFile(join(sourceDir, "a.md"), "# A");
+    const admin = store.createBot({ name: "超级管理员", agentId: "system-super-admin" });
+    const other = store.createBot({ name: "小王", agentId: "xiaowang" });
+    const curator: WarehouseCurator = {
+      isCurator: (botId) => botId === admin.id,
+      settings: () => ({
+        curatorBotId: admin.id,
+        bots: [{ id: other.id, name: other.name }],
+        superAdminBotId: null,
+      }),
+      setCurator: () => ({ curatorBotId: admin.id, bots: [] }),
+      reconcile: () => {},
+      backfill: () => {},
+      request: async () => ({ taskId: "task-1" }),
+    };
+    const { warehouse, call } = setup(store, curator);
+
+    // The settings payload tells the UI which Bot is the super admin so pickers can skip it.
+    const settings = await call("GET", "/api/warehouse/settings", { token: APP_TOKEN });
+    assert.equal(settings.value.superAdminBotId, admin.id);
+
+    // Granting the super admin on create leaves it out of the stored grant list.
+    const added = await call("POST", "/api/warehouse/sources", {
+      token: APP_TOKEN,
+      body: { kind: "local_dir", locator: sourceDir, botIds: [admin.id] },
+    });
+    const id: string = added.value.source.id;
+    assert.deepEqual(added.value.source.botIds, []);
+    await warehouse.refresh(id);
+
+    // Without any grant, the super admin still lists, maps and opens the source.
+    const listed = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: { operation: "list", agentId: "system-super-admin", sessionKey: "s", runId: "r" },
+    });
+    assert.ok(listed.value.sources.some((entry: { id: string }) => entry.id === id));
+    const botMap = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: {
+        operation: "map",
+        source: id,
+        agentId: "system-super-admin",
+        sessionKey: "s",
+        runId: "r",
+      },
+    });
+    assert.ok(botMap.value.nodes.some((node: { path: string }) => node.path === "a.md"));
+    const opened = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: {
+        operation: "open",
+        source: id,
+        ref: "a.md",
+        agentId: "system-super-admin",
+        sessionKey: "s",
+        runId: "r",
+      },
+    });
+    assert.equal(opened.value.location, join(sourceDir, "a.md"));
+
+    // A proposal that names the super admin drops it before storing.
+    const proposed = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: {
+        operation: "propose",
+        source: id,
+        pitch: "p",
+        guide: "g",
+        bots: ["超级管理员", "小王"],
+        agentId: "system-super-admin",
+        sessionKey: "s",
+        runId: "r",
+      },
+    });
+    assert.equal(proposed.value.status, "review");
+    const pending = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+    assert.deepEqual(pending.value.sources[0].organize.proposal.botIds, [other.id]);
+
+    // Manual grant edits cannot add the super admin either.
+    const patched = await call("PATCH", `/api/warehouse/sources/${id}`, {
+      token: APP_TOKEN,
+      body: { botIds: [admin.id, other.id] },
+    });
+    assert.deepEqual(patched.value.source.botIds, [other.id]);
+  } finally {
+    store.close();
+    await rm(dataDir, { recursive: true, force: true });
+    await rm(sourceDir, { recursive: true, force: true });
+  }
+});
+
+test("http: private chat context pins warehouse sources, grants the bot and cleans up", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "lb-wh-ctx-"));
+  const sourceDir = await mkdtemp(join(tmpdir(), "lb-wh-ctx-src-"));
+  const store = new WorkbenchStore(join(dataDir, "test.sqlite"));
+  try {
+    await writeFile(join(sourceDir, "a.md"), "# A");
+    const bot = store.createBot({ name: "测试员", agentId: "tester" });
+    const conversation = store.privateConversation(bot.id);
+    const group = store.createConversation("group", [bot.id], "合成群");
+    const { call } = setup(store);
+
+    const added = await call("POST", "/api/warehouse/sources", {
+      token: APP_TOKEN,
+      body: { kind: "local_dir", locator: sourceDir, name: "资料夹" },
+    });
+    const id: string = added.value.source.id;
+    assert.deepEqual(added.value.source.botIds, []);
+
+    const initial = await call("GET", `/api/warehouse/conversations/${conversation.id}/context`, {
+      token: APP_TOKEN,
+    });
+    assert.deepEqual(initial.value.sourceIds, []);
+
+    // Unknown ids are dropped and duplicates collapse; the picked source is granted to the Bot.
+    const saved = await call("PUT", `/api/warehouse/conversations/${conversation.id}/context`, {
+      token: APP_TOKEN,
+      body: { sourceIds: [id, "src_missing", id] },
+    });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.value.sourceIds, [id]);
+    const listed = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+    assert.deepEqual(listed.value.sources[0].botIds, [bot.id]);
+    assert.deepEqual(
+      store.get<{ contextSourceIds?: string[] }>("conversations", conversation.id)?.contextSourceIds,
+      [id],
+    );
+
+    // Group chats never take composer context.
+    await assert.rejects(
+      () =>
+        call("PUT", `/api/warehouse/conversations/${group.id}/context`, {
+          token: APP_TOKEN,
+          body: { sourceIds: [id] },
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 404,
+    );
+
+    // Clearing the selection leaves the source in the warehouse and keeps the grant.
+    const cleared = await call("PUT", `/api/warehouse/conversations/${conversation.id}/context`, {
+      token: APP_TOKEN,
+      body: { sourceIds: [] },
+    });
+    assert.deepEqual(cleared.value.sourceIds, []);
+    assert.deepEqual(
+      store.get<{ contextSourceIds?: string[] }>("conversations", conversation.id)?.contextSourceIds,
+      undefined,
+    );
+
+    await call("PUT", `/api/warehouse/conversations/${conversation.id}/context`, {
+      token: APP_TOKEN,
+      body: { sourceIds: [id] },
+    });
+    await call("DELETE", `/api/warehouse/sources/${id}`, { token: APP_TOKEN });
+    assert.equal(
+      store.get<{ contextSourceIds?: string[] }>("conversations", conversation.id)?.contextSourceIds,
+      undefined,
+    );
+    const after = await call("GET", `/api/warehouse/conversations/${conversation.id}/context`, {
+      token: APP_TOKEN,
+    });
+    assert.deepEqual(after.value.sourceIds, []);
+  } finally {
+    store.close();
+    await rm(dataDir, { recursive: true, force: true });
+    await rm(sourceDir, { recursive: true, force: true });
+  }
+});

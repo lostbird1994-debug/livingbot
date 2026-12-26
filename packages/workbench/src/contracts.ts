@@ -68,6 +68,8 @@ export type Conversation = {
   updatedAt?: number;
   /** Present when this group is a cross-machine shared group hosted on this install. */
   sharedGroupId?: string;
+  /** 资料仓库来源 ids the user pinned in this private conversation's composer as its context. */
+  contextSourceIds?: string[];
 };
 
 export type ProductSpace = {

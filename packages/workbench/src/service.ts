@@ -1295,6 +1295,8 @@ export class WorkbenchService {
           botId: task.botId, message: submission.message,
           ...(submission.replyToMessageId ? { replyToMessageId: submission.replyToMessageId } : {}),
           ...(submission.replyQuote ? { replyQuote: submission.replyQuote } : {}),
+          ...(submission.hiddenInput ? { hiddenInput: true } : {}),
+          ...(submission.voicePlayback ? { voicePlayback: submission.voicePlayback } : {}),
           reportConversationId: submission.initialReportConversationId ?? task.reportConversationId, parentTaskId: task.parentTaskId,
           attachmentIds: submission.attachmentIds,
           groupSubmissionId: submission.groupSubmissionId,

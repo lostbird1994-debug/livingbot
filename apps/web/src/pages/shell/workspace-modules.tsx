@@ -17,6 +17,7 @@ import { ActivityList } from "../ActivityList";
 import { ArtifactsPage } from "../Artifacts";
 import { InsightsPage } from "../Insights";
 import { readShellOverlay, searchString, withShellOverlay } from "../shell-overlay";
+import { WarehousePage } from "../WarehousePage";
 import { LocalAbilityCenter } from "./local-ability-center";
 import type { SidebarSearch } from "./use-sidebar-search";
 import type { WorkspaceView } from "./workspace-navigation";
@@ -39,6 +40,7 @@ export function WorkspaceModules({
   openSkills: () => void;
 }) {
   if (view === "deliveries") return <ArtifactsPage embedded />;
+  if (view === "warehouse") return <WarehousePage bots={bots} />;
   if (view === "insights") return <InsightsPage bots={bots} />;
   if (view === "tasks") {
     return (

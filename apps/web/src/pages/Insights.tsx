@@ -67,6 +67,7 @@ import {
   sourceLabel,
 } from "../lib/insights-format";
 import { localConnected, localInsights } from "../lib/local-workbench";
+import { readableError } from "../lib/readable-error";
 
 const RANGE_OPTIONS: { key: InsightsRangeKey; label: string }[] = [
   { key: "today", label: "今日" },
@@ -895,7 +896,7 @@ function DetailRunList({
               </span>
               {showError && run.error ? (
                 <span className="mt-0.5 line-clamp-2 block break-words text-[11px] text-destructive">
-                  {run.error}
+                  {readableError(run.error)}
                 </span>
               ) : null}
             </span>

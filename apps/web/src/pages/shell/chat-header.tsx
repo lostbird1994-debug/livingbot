@@ -19,6 +19,8 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { SharedGroupBadge } from "../../components/SharedGroupBadge";
+import { ChannelBadges } from "./channel-badges";
 
 /** The chat's title bar: a bare title and its rarer actions on the page background, with no rule under it. */
 export function ChatHeader({
@@ -36,6 +38,7 @@ export function ChatHeader({
   onExportBot,
   onClearConversation,
   onShowAllMessages,
+  onOpenChannels,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
@@ -55,6 +58,8 @@ export function ChatHeader({
   onClearConversation?: () => void;
   /** Present while this device is hiding messages that the server still holds. */
   onShowAllMessages?: () => void;
+  /** Opens Bot settings → Channels when a channel badge is clicked. */
+  onOpenChannels?: () => void;
 }) {
   const { t } = useLingui();
   const hasMenu = Boolean(
@@ -88,7 +93,9 @@ export function ChatHeader({
             ? (activeGroup?.name ?? activeSnapshot?.groupName ?? t`Group`)
             : (active?.name ?? t`Select a bot`)}
         </span>
+        {inGroup && activeGroup?.sharedGroupId ? <SharedGroupBadge /> : null}
       </Button>
+      {!inGroup && active ? <ChannelBadges botId={active.id} onOpen={onOpenChannels} /> : null}
       <div className="ms-auto flex shrink-0 items-center gap-1">
         {/* The panel owns its own collapse button; this is the way back once it is closed. */}
         <Button

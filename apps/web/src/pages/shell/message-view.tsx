@@ -36,6 +36,7 @@ import type { ArtifactTarget } from "../../lib/artifact-open";
 import { localConnected, localInteraction, localInteractionClient } from "../../lib/local-workbench";
 import type { MessageFeedbackHandler } from "../../lib/message-feedback";
 import { messageProviderLabel } from "../../lib/messaging";
+import { readableMessageBlocks } from "../../lib/readable-error";
 import {
   isToolOnlyNarration,
   renderableMessageBlocks,
@@ -145,7 +146,8 @@ export const MessageView = memo(function MessageView({
   canRetry?: boolean;
   onRetryTurn?: (message: ThreadMessage) => void | Promise<void>;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
+  const locale = i18n.locale;
   // A question is rewritten where it stands: the turn it opened is replaced, so it is edited
   // in place rather than resent from the composer.
   const [editing, setEditing] = useState(false);
@@ -199,13 +201,16 @@ export const MessageView = memo(function MessageView({
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
   const blocks = useMemo(
     () =>
-      mentions?.length
-        ? withBlockMentions(
-            message.blocks,
-            mentions.map((bot) => ({ id: bot.botId, name: bot.name })),
-          )
-        : message.blocks,
-    [message.blocks, mentions],
+      readableMessageBlocks(
+        mentions?.length
+          ? withBlockMentions(
+              message.blocks,
+              mentions.map((bot) => ({ id: bot.botId, name: bot.name })),
+            )
+          : message.blocks,
+      ),
+    // The locale is a dependency because the status line is rendered in the active language.
+    [message.blocks, mentions, locale],
   );
   const visibleNarrationBlocks = renderableMessageBlocks(blocks, showToolActivity);
   const fileChanges = visibleNarrationBlocks.flatMap((block) =>

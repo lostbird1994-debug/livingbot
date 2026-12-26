@@ -17,6 +17,7 @@ import { useSpaceQueries } from "../lib/query";
 import { useSpaceRpc } from "../lib/space-rpc";
 import { errorText } from "../lib/user-error";
 import { statusLabel } from "./ActivityList";
+import { readableError } from "../lib/readable-error";
 
 export function MemoryOrganizationSettings() {
   const { t, i18n } = useLingui();
@@ -282,7 +283,7 @@ function OrganizationDiary({ routineId }: { routineId: string }) {
                   <Trans>Review completed; no documents changed</Trans>
                 </p>
               ) : null}
-              {run.error ? <p className="break-words text-destructive">{run.error}</p> : null}
+              {run.error ? <p className="break-words text-destructive">{readableError(run.error)}</p> : null}
               {run.changes.map((change, index) => (
                 <div key={`${change.path}-${index}`} className="break-words">
                   <p className={change.status === "failed" ? "text-destructive" : ""}>
@@ -298,7 +299,7 @@ function OrganizationDiary({ routineId }: { routineId: string }) {
                       {t`Full original archive`}: {change.archive}
                     </p>
                   ) : (
-                    <p className="text-destructive">{change.error}</p>
+                    <p className="text-destructive">{readableError(change.error)}</p>
                   )}
                 </div>
               ))}

@@ -15,6 +15,7 @@ const SETTINGS_SECTIONS = [
   "skydive",
   "administrator",
   "confirmations",
+  "file-fence",
   "vault",
   "messaging",
   "wallet",
@@ -34,6 +35,8 @@ const SETTINGS_SECTIONS = [
   "bot-review",
   "bot-voice",
   "bot-tools",
+  "bot-file-fence",
+  "bot-channels",
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];

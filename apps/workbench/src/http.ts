@@ -46,8 +46,8 @@ import type {
   ResultNotification,
   Run,
   ScratchpadItem,
-  StoredFeedback,
   SharedGroupFile,
+  StoredFeedback,
   SubmissionRecord,
   Task,
 } from "../../../packages/workbench/src/contracts.ts";
@@ -57,11 +57,15 @@ import {
 } from "../../../packages/workbench/src/contracts.ts";
 import { dailyReviewGuidance } from "../../../packages/workbench/src/daily-review.ts";
 import {
+  externalOfficeImportAppend,
+  importExternalOfficeFiles,
+} from "../../../packages/workbench/src/external-office-import.ts";
+import { maxFileBytes } from "../../../packages/workbench/src/files.ts";
+import {
   IdleReview,
   idleReviewGuidance,
   idleReviewInstructions,
 } from "../../../packages/workbench/src/idle-review.ts";
-import { maxFileBytes } from "../../../packages/workbench/src/files.ts";
 import type { InteractionAnswer } from "../../../packages/workbench/src/interactions.ts";
 import type { Marketplace } from "../../../packages/workbench/src/marketplace.ts";
 import { externalConnectionDirectory } from "../../../packages/workbench/src/mcp-directory.ts";
@@ -69,10 +73,6 @@ import {
   modelRequestDuration,
   recordModelRequestUsage,
 } from "../../../packages/workbench/src/model-usage.ts";
-import {
-  externalOfficeImportAppend,
-  importExternalOfficeFiles,
-} from "../../../packages/workbench/src/external-office-import.ts";
 import { officeRoutingAppend } from "../../../packages/workbench/src/office-routing.ts";
 import type { WorkbenchService } from "../../../packages/workbench/src/service.ts";
 import type {
@@ -86,7 +86,9 @@ import {
 } from "../../../packages/workbench/src/shared-rules.ts";
 import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { recordToolUsage } from "../../../packages/workbench/src/tool-usage.ts";
+import { WarehouseFail } from "../../../packages/workbench/src/warehouse/index.ts";
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
+import { BotChannels } from "./bot-channels.ts";
 import { BotRemoval } from "./bot-removal.ts";
 import { localCalls } from "./calls.ts";
 import {
@@ -103,6 +105,12 @@ import {
   loadInsightsWorld,
   periodOf,
 } from "./insights.ts";
+import type { RemoteClient } from "./remote-client.ts";
+import { RemoteClientError } from "./remote-client.ts";
+import type { RemoteGroups } from "./remote-groups.ts";
+import { RemoteGroupError } from "./remote-groups.ts";
+import type { RemoteStatus } from "./remote-server.ts";
+import { openTailscaleApp } from "./remote-server.ts";
 import { openSkydive, skydiveAppPath } from "./skydive.ts";
 import { SkydiveModelSync } from "./skydive-model.ts";
 import { SkydivePermissions } from "./skydive-permissions.ts";
@@ -111,12 +119,9 @@ import { SystemSettings } from "./system-settings.ts";
 import { nameTurnTitles, readKernelConfig } from "./turn-titles.ts";
 import { localVoice } from "./voice.ts";
 import { createVoiceLive } from "./voice-live.ts";
-import { RemoteClientError } from "./remote-client.ts";
-import type { RemoteClient } from "./remote-client.ts";
-import { RemoteGroupError } from "./remote-groups.ts";
-import type { RemoteGroups } from "./remote-groups.ts";
-import { openTailscaleApp } from "./remote-server.ts";
-import type { RemoteStatus } from "./remote-server.ts";
+import { contextSourcesGuidance } from "./warehouse-context.ts";
+import { createWarehouseHttp, type WarehouseBundle } from "./warehouse-http.ts";
+import { FileFence } from "./file-fence.ts";
 
 class HttpFailure extends Error {
   readonly status: number;
@@ -144,7 +149,9 @@ type ApiOptions = {
   connections?: ServiceConnections;
   authorizations?: ServiceAuthorizations;
   modelSettings?: Pick<OpenClawModelSettings, "read" | "save"> &
-    Partial<Pick<OpenClawModelSettings, "discover" | "saveChain" | "listModels" | "primaryConnection">>;
+    Partial<
+      Pick<OpenClawModelSettings, "discover" | "saveChain" | "listModels" | "primaryConnection">
+    >;
   botWorkspaces?: Workspaces;
   agentRegistration?: AgentRegistration;
   nativeContextPreview?: (agentId: string, sessionKey?: string) => Promise<NativeContextPreview>;
@@ -162,6 +169,8 @@ type ApiOptions = {
   remoteStatus?: () => RemoteStatus;
   /** This machine's host name, shown in invite text. */
   remoteHost?: () => string;
+  /** 资料仓库: sources, maps and the project runtimes (see warehouse-http.ts). */
+  warehouse?: WarehouseBundle;
 };
 
 /** Minimal surface of the voice task bridge the HTTP layer needs. */
@@ -483,6 +492,11 @@ export function createWorkbenchApi(options: ApiOptions) {
   const voiceLive = createVoiceLive();
   const calls = localCalls(options.service);
   const botRemoval = new BotRemoval(options.service, options.botWorkspaces);
+  const botChannels = new BotChannels(options.service, {
+    stateDir: options.kernelConfigPath
+      ? join(dirname(options.kernelConfigPath), "kernel-state")
+      : "",
+  });
   const approvalSettings = new OpenClawApprovalSettings(options.service.kernel);
   const memorySettings = new OpenClawMemorySettings(options.service.kernel);
   const systemSettings = new SystemSettings(
@@ -515,6 +529,25 @@ export function createWorkbenchApi(options: ApiOptions) {
   const administrator = options.botWorkspaces
     ? new SuperAdministrator(options.service, options.botWorkspaces)
     : undefined;
+  const warehouseHttp = options.warehouse
+    ? createWarehouseHttp({
+        warehouse: options.warehouse.service,
+        runtime: options.warehouse.runtime,
+        ...(options.warehouse.organizer ? { organizer: options.warehouse.organizer } : {}),
+        store: options.service.store,
+        token: options.token,
+        nativeToolToken: options.nativeToolToken,
+        authenticate,
+        input: (request) => body(request),
+        send: json,
+        fail: (status, message) => new HttpFailure(status, message),
+      })
+    : undefined;
+  const fileFence = new FileFence({
+    store: options.service.store,
+    ...(options.botWorkspaces ? { botWorkspaces: options.botWorkspaces } : {}),
+    ...(options.warehouse ? { warehouse: options.warehouse.service } : {}),
+  });
   const health = options.botWorkspaces
     ? new BotHealth(options.service, options.botWorkspaces, {
         preview: options.nativeContextPreview,
@@ -526,6 +559,8 @@ export function createWorkbenchApi(options: ApiOptions) {
     // Fence new submissions before waiting for native schedules or active runs.
     const bot = store.get<Bot>("bots", id)!;
     store.updateBot(id, { archivedAt: bot.archivedAt ?? Date.now() });
+    // An archived Bot must not keep receiving messages on chat channels.
+    await botChannels.disconnect(id).catch(() => undefined);
     try {
       for (const routine of routines?.list().filter((item) => item.botId === id) ?? []) {
         if (!routine.nativeId) {
@@ -553,13 +588,16 @@ export function createWorkbenchApi(options: ApiOptions) {
         response.end();
         return;
       }
-      const status = error instanceof HttpFailure
-        ? error.status
-        : error instanceof RemoteGroupError
+      const status =
+        error instanceof HttpFailure
           ? error.status
-          : error instanceof RemoteClientError && error.status >= 400 && error.status < 600
+          : error instanceof WarehouseFail
             ? error.status
-            : 400;
+            : error instanceof RemoteGroupError
+              ? error.status
+              : error instanceof RemoteClientError && error.status >= 400 && error.status < 600
+                ? error.status
+                : 400;
       json(response, status, {
         error: error instanceof Error ? error.message : "Request failed",
         ...(error instanceof RemoteGroupError || error instanceof RemoteClientError
@@ -752,6 +790,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       response.end(await readFile(actual));
       return;
     }
+    if (warehouseHttp && (await warehouseHttp(url, request, response, method))) return;
     if (method === "POST" && url.pathname === "/api/kernel/bot-health") {
       if (!options.nativeToolToken || !health) throw new HttpFailure(404, "Bot 体检不可用");
       authenticate(request, options.nativeToolToken);
@@ -915,7 +954,12 @@ export function createWorkbenchApi(options: ApiOptions) {
         }).catch(() => []);
         imports = externalOfficeImportAppend(imported);
       }
-      const append = [office, imports].filter(Boolean).join("\n");
+      // Sources picked in this private chat's composer are the context the user is speaking in.
+      const contextSources = contextSourcesGuidance(
+        options.warehouse?.service,
+        bot && conversation?.botIds.includes(bot.id) ? conversation : undefined,
+      );
+      const append = [contextSources, office, imports].filter(Boolean).join("\n");
       json(response, 200, { context, ...(append ? { append } : {}) });
       return;
     }
@@ -1056,6 +1100,36 @@ export function createWorkbenchApi(options: ApiOptions) {
         typeof input.reason === "string" ? input.reason : "共享群不允许该工具",
       );
       json(response, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === "/api/kernel/file-fence-policy" && method === "POST") {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      json(
+        response,
+        200,
+        await fileFence.policy({
+          agentId: string(input.agentId, "agentId"),
+          sessionKey: string(input.sessionKey, "sessionKey"),
+        }),
+      );
+      return;
+    }
+    if (url.pathname === "/api/kernel/file-fence-intent" && method === "POST") {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      json(
+        response,
+        200,
+        fileFence.recordIntent({
+          sessionKey: string(input.sessionKey, "sessionKey"),
+          ...(typeof input.agentId === "string" ? { agentId: input.agentId } : {}),
+          ...(typeof input.toolName === "string" ? { toolName: input.toolName } : {}),
+          ...(input.targets !== undefined ? { targets: input.targets } : {}),
+        }),
+      );
       return;
     }
     if (url.pathname === "/api/kernel/admin-context" && method === "POST") {
@@ -1431,6 +1505,54 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     authenticate(request, options.token);
+    if (url.pathname === "/api/file-fence/settings" && method === "GET") {
+      json(response, 200, fileFence.settings());
+      return;
+    }
+    if (url.pathname === "/api/file-fence/settings" && method === "POST") {
+      const input = await body(request);
+      json(
+        response,
+        200,
+        fileFence.saveSettings({
+          ...(typeof input.enabled === "boolean" ? { enabled: input.enabled } : {}),
+          ...(typeof input.autoAddToWarehouse === "boolean"
+            ? { autoAddToWarehouse: input.autoAddToWarehouse }
+            : {}),
+          ...(typeof input.askedAutoScan === "boolean" ? { askedAutoScan: input.askedAutoScan } : {}),
+        }),
+      );
+      return;
+    }
+    if (url.pathname === "/api/file-fence/bots" && method === "POST") {
+      const input = await body(request);
+      const botId = string(input.botId, "botId");
+      const enabled = input.enabled;
+      if (enabled !== null && typeof enabled !== "boolean") {
+        throw new HttpFailure(400, "enabled must be true, false or null");
+      }
+      json(response, 200, fileFence.setBotOverride(botId, enabled));
+      return;
+    }
+    if (url.pathname === "/api/file-fence/pending" && method === "POST") {
+      const input = await body(request);
+      json(response, 200, {
+        intent: fileFence.pending(typeof input.sessionKey === "string" ? input.sessionKey : ""),
+      });
+      return;
+    }
+    if (url.pathname === "/api/file-fence/warehouse" && method === "POST") {
+      const input = await body(request);
+      json(
+        response,
+        200,
+        await fileFence.addToWarehouse({
+          agentId: string(input.agentId, "agentId"),
+          path: string(input.path, "path"),
+        }),
+      );
+      return;
+    }
     if (url.pathname === "/api/remote/tailscale/open" && method === "POST") {
       json(response, 200, await openTailscaleApp());
       return;
@@ -1550,8 +1672,9 @@ export function createWorkbenchApi(options: ApiOptions) {
         return;
       }
     }
-    const sharedInviteRevoke =
-      /^\/api\/shared-groups\/([^/]+)\/invites\/([^/]+)\/revoke$/.exec(url.pathname);
+    const sharedInviteRevoke = /^\/api\/shared-groups\/([^/]+)\/invites\/([^/]+)\/revoke$/.exec(
+      url.pathname,
+    );
     if (sharedInviteRevoke && method === "POST") {
       const groups = requireRemoteGroups();
       groups.revokeInvite(
@@ -1561,8 +1684,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, { ok: true });
       return;
     }
-    const sharedInviteRenew =
-      /^\/api\/shared-groups\/([^/]+)\/invites\/([^/]+)\/renew$/.exec(url.pathname);
+    const sharedInviteRenew = /^\/api\/shared-groups\/([^/]+)\/invites\/([^/]+)\/renew$/.exec(
+      url.pathname,
+    );
     if (sharedInviteRenew && method === "POST") {
       const groups = requireRemoteGroups();
       const input = await body(request);
@@ -1738,10 +1862,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       const client = requireRemoteClient();
       const input = await body(request);
       const expiresInDays = typeof input.expiresInDays === "number" ? input.expiresInDays : 0;
-      const invite = await client.createInvite(
-        decodeURIComponent(remoteInvite[1]!),
-        expiresInDays,
-      );
+      const invite = await client.createInvite(decodeURIComponent(remoteInvite[1]!), expiresInDays);
       json(response, 201, { invite });
       return;
     }
@@ -1768,8 +1889,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       });
       return;
     }
-    const remoteOutboxRetry =
-      /^\/api\/remote-groups\/([^/]+)\/outbox\/([^/]+)\/retry$/.exec(url.pathname);
+    const remoteOutboxRetry = /^\/api\/remote-groups\/([^/]+)\/outbox\/([^/]+)\/retry$/.exec(
+      url.pathname,
+    );
     if (remoteOutboxRetry && method === "POST") {
       const client = requireRemoteClient();
       const id = decodeURIComponent(remoteOutboxRetry[1]!);
@@ -1879,7 +2001,8 @@ export function createWorkbenchApi(options: ApiOptions) {
     }
     if (method === "POST" && url.pathname === "/api/skydive/permissions/request") {
       const input = await body(request);
-      const kind = input.kind === "accessibility" || input.kind === "screenRecording" ? input.kind : null;
+      const kind =
+        input.kind === "accessibility" || input.kind === "screenRecording" ? input.kind : null;
       if (!kind) throw new HttpFailure(400, "Unknown permission");
       json(response, 200, await skydivePermissions.request(kind));
       return;
@@ -2946,7 +3069,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       const identity = typeof input.identity === "string" ? input.identity : "";
       if (identity.length > 20_000) throw new HttpFailure(400, "Bot instructions exceed the limit");
       const workspace = await options.botWorkspaces.initialize(agentId);
-      await options.agentRegistration.ensure({ agentId, workspace });
+      await options.agentRegistration.ensure({ agentId, workspace, identity: { name } });
       if (identity)
         await options.service.kernel.request("agents.files.set", {
           agentId,
@@ -3036,36 +3159,40 @@ export function createWorkbenchApi(options: ApiOptions) {
           content: patch.identity,
         });
       }
-      json(
-        response,
-        200,
-        store.updateBot(id, {
-          ...(typeof patch.name === "string" ? { name: patch.name } : {}),
-          ...(typeof patch.description === "string" ? { description: patch.description } : {}),
-          ...(typeof patch.identity === "string" ? { identity: patch.identity } : {}),
-          ...(typeof patch.color === "string" ? { color: patch.color } : {}),
-          ...(typeof patch.avatarSet === "string"
-            ? { avatarSet: patch.avatarSet }
-            : patch.avatarSet === null
-              ? { avatarSet: null }
-              : {}),
-          ...(typeof patch.pinned === "boolean" ? { pinned: patch.pinned } : {}),
-          ...(typeof patch.notifyOnFinish === "boolean"
-            ? { notifyOnFinish: patch.notifyOnFinish }
+      const updated = store.updateBot(id, {
+        ...(typeof patch.name === "string" ? { name: patch.name } : {}),
+        ...(typeof patch.description === "string" ? { description: patch.description } : {}),
+        ...(typeof patch.identity === "string" ? { identity: patch.identity } : {}),
+        ...(typeof patch.color === "string" ? { color: patch.color } : {}),
+        ...(typeof patch.avatarSet === "string"
+          ? { avatarSet: patch.avatarSet }
+          : patch.avatarSet === null
+            ? { avatarSet: null }
             : {}),
-          ...(typeof patch.autoSpeak === "boolean" ? { autoSpeak: patch.autoSpeak } : {}),
-          ...(typeof patch.voiceId === "string" && patch.voiceId.length <= 120
-            ? { voiceId: patch.voiceId }
-            : patch.voiceId === null
-              ? { voiceId: null }
-              : {}),
-          ...(typeof patch.sectionId === "string"
-            ? { sectionId: patch.sectionId }
-            : patch.sectionId === null
-              ? { sectionId: null }
-              : {}),
-        }),
-      );
+        ...(typeof patch.pinned === "boolean" ? { pinned: patch.pinned } : {}),
+        ...(typeof patch.notifyOnFinish === "boolean"
+          ? { notifyOnFinish: patch.notifyOnFinish }
+          : {}),
+        ...(typeof patch.autoSpeak === "boolean" ? { autoSpeak: patch.autoSpeak } : {}),
+        ...(typeof patch.voiceId === "string" && patch.voiceId.length <= 120
+          ? { voiceId: patch.voiceId }
+          : patch.voiceId === null
+            ? { voiceId: null }
+            : {}),
+        ...(typeof patch.sectionId === "string"
+          ? { sectionId: patch.sectionId }
+          : patch.sectionId === null
+            ? { sectionId: null }
+            : {}),
+      });
+      if (typeof patch.name === "string" && updated.name !== current.name) {
+        // Channel cards read the agent's kernel identity, so a rename has to follow the Bot.
+        await options.agentRegistration?.syncIdentities?.([
+          { agentId: updated.agentId, identity: { name: updated.name } },
+        ])
+          .catch((error: unknown) => console.error(`bot identity sync failed: ${String(error)}`));
+      }
+      json(response, 200, updated);
       return;
     }
     if (method === "POST" && url.pathname === "/api/bots/reorder") {
@@ -3791,6 +3918,60 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!current || current.removedAt) throw new HttpFailure(404, "To-do not found");
       store.removeScratchpad(current.botId, itemId);
       json(response, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === "/api/bot-channels" && method === "GET") {
+      const botId = url.searchParams.get("botId")?.trim() ?? "";
+      if (!botId) throw new HttpFailure(400, "缺少 botId");
+      json(response, 200, { cards: await botChannels.cards(botId) });
+      return;
+    }
+    if (url.pathname === "/api/bot-channels/login/start" && method === "POST") {
+      const input = await body(request);
+      const result = await botChannels.loginStart(
+        string(input.botId, "botId"),
+        string(input.channel, "channel"),
+      );
+      json(response, 200, result);
+      return;
+    }
+    if (url.pathname === "/api/bot-channels/login/wait" && method === "POST") {
+      const input = await body(request);
+      const sessionKey = typeof input.sessionKey === "string" ? input.sessionKey : undefined;
+      const result = await botChannels.loginWait(
+        string(input.botId, "botId"),
+        string(input.channel, "channel"),
+        sessionKey,
+      );
+      json(response, 200, result);
+      return;
+    }
+    if (url.pathname === "/api/bot-channels/connect" && method === "POST") {
+      const input = await body(request);
+      const result = await botChannels.connectManual(
+        string(input.botId, "botId"),
+        string(input.channel, "channel"),
+        input.fields,
+      );
+      json(response, 200, result);
+      return;
+    }
+    if (url.pathname === "/api/bot-channels/disconnect" && method === "POST") {
+      const input = await body(request);
+      const result = await botChannels.disconnect(
+        string(input.botId, "botId"),
+        string(input.channel, "channel"),
+      );
+      json(response, 200, result);
+      return;
+    }
+    if (url.pathname === "/api/bot-channels/retry" && method === "POST") {
+      const input = await body(request);
+      const result = await botChannels.retry(
+        string(input.botId, "botId"),
+        string(input.channel, "channel"),
+      );
+      json(response, 200, result);
       return;
     }
     if (url.pathname === "/api/model-settings/discover" && method === "POST") {
@@ -4536,13 +4717,19 @@ export function createWorkbenchApi(options: ApiOptions) {
       });
       return;
     }
-    const queueMessageAction = /^\/api\/queues\/([^/]+)\/messages\/([^/]+)\/(send|withdraw)$/.exec(url.pathname);
+    const queueMessageAction = /^\/api\/queues\/([^/]+)\/messages\/([^/]+)\/(send|withdraw)$/.exec(
+      url.pathname,
+    );
     if (method === "POST" && queueMessageAction) {
       const conversationId = decodeURIComponent(queueMessageAction[1]);
       const id = decodeURIComponent(queueMessageAction[2]);
       if (queueMessageAction[3] === "send") {
         const outcome = await options.service.sendQueuedNow(conversationId, id);
-        json(response, 202, { ok: true, sent: outcome.sent, ...(outcome.sent ? {} : { reason: outcome.reason }) });
+        json(response, 202, {
+          ok: true,
+          sent: outcome.sent,
+          ...(outcome.sent ? {} : { reason: outcome.reason }),
+        });
         return;
       }
       json(response, 200, { item: options.service.withdrawQueuedMessage(conversationId, id) });
@@ -4550,7 +4737,10 @@ export function createWorkbenchApi(options: ApiOptions) {
     }
     const queueMessage = /^\/api\/queues\/([^/]+)\/messages\/([^/]+)$/.exec(url.pathname);
     if (method === "DELETE" && queueMessage) {
-      options.service.removeQueuedMessage(decodeURIComponent(queueMessage[1]), decodeURIComponent(queueMessage[2]));
+      options.service.removeQueuedMessage(
+        decodeURIComponent(queueMessage[1]),
+        decodeURIComponent(queueMessage[2]),
+      );
       json(response, 200, { ok: true });
       return;
     }
@@ -4560,7 +4750,10 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!Array.isArray(input.ids) || !input.ids.every((id) => typeof id === "string"))
         throw new HttpFailure(400, "Invalid queue order");
       json(response, 200, {
-        items: options.service.reorderQueue(decodeURIComponent(queueReorder[1]), input.ids as string[]),
+        items: options.service.reorderQueue(
+          decodeURIComponent(queueReorder[1]),
+          input.ids as string[],
+        ),
       });
       return;
     }

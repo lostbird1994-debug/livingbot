@@ -19,7 +19,15 @@ function clamp(value: number, min: number, max: number) {
  * The enlarged picture, with the gestures a chat user expects: wheel / trackpad pinch to
  * zoom (around the pointer), pinch with two fingers, double click to toggle, drag to pan.
  */
-function ZoomableImage({ src, name }: { src: string; name: string }) {
+function ZoomableImage({
+  src,
+  name,
+  onDismiss,
+}: {
+  src: string;
+  name: string;
+  onDismiss: () => void;
+}) {
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
   const viewRef = useRef(view);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -41,6 +49,15 @@ function ZoomableImage({ src, name }: { src: string; name: string }) {
     midY: number;
   } | null>(null);
   const [dragging, setDragging] = useState(false);
+  // A press that starts and ends on the empty stage without dragging or pinching dismisses
+  // the preview: the dialog itself fills the screen, so there is no backdrop outside it.
+  const tap = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    onImage: boolean;
+    moved: boolean;
+  } | null>(null);
 
   const clampOffset = useCallback((scale: number, x: number, y: number): View => {
     const image = imgRef.current;
@@ -107,6 +124,16 @@ function ZoomableImage({ src, name }: { src: string; name: string }) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    tap.current =
+      pointers.current.size === 1
+        ? {
+            pointerId: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            onImage: event.target === imgRef.current,
+            moved: false,
+          }
+        : null;
     if (pointers.current.size === 2) {
       beginPinch();
       return;
@@ -126,6 +153,15 @@ function ZoomableImage({ src, name }: { src: string; name: string }) {
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!pointers.current.has(event.pointerId)) return;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const pendingTap = tap.current;
+    if (
+      pendingTap &&
+      pendingTap.pointerId === event.pointerId &&
+      !pendingTap.moved &&
+      Math.hypot(event.clientX - pendingTap.x, event.clientY - pendingTap.y) > 4
+    ) {
+      pendingTap.moved = true;
+    }
     const activePinch = pinch.current;
     if (activePinch && pointers.current.size >= 2) {
       const [a, b] = [...pointers.current.values()];
@@ -167,6 +203,17 @@ function ZoomableImage({ src, name }: { src: string; name: string }) {
     if (pointers.current.size === 0) {
       drag.current = null;
       setDragging(false);
+      const pendingTap = tap.current;
+      tap.current = null;
+      if (
+        event.type === "pointerup" &&
+        pendingTap &&
+        pendingTap.pointerId === event.pointerId &&
+        !pendingTap.onImage &&
+        !pendingTap.moved
+      ) {
+        onDismiss();
+      }
       return;
     }
     // One finger stays down after a pinch: it keeps panning from where it is now.
@@ -247,7 +294,9 @@ export function ImageLightbox({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="fixed inset-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 items-center justify-center rounded-none bg-transparent p-0 ring-0 sm:max-w-none"
+        // Covers the whole window, so it must opt out of the desktop window's drag strip:
+        // otherwise clicks on its top edge drag the window instead of reaching the controls.
+        className="app-no-drag fixed inset-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 items-center justify-center rounded-none bg-transparent p-0 ring-0 sm:max-w-none"
       >
         <DialogTitle className="sr-only">{name}</DialogTitle>
         <DialogClose
@@ -262,7 +311,12 @@ export function ImageLightbox({
         >
           <X />
         </DialogClose>
-        <ZoomableImage key={src} src={src} name={name} />
+        <ZoomableImage
+          key={src}
+          src={src}
+          name={name}
+          onDismiss={() => onOpenChange(false)}
+        />
       </DialogContent>
     </Dialog>
   );

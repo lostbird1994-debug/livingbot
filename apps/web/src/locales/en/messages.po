@@ -920,6 +920,9 @@ msgstr "Approval model"
 msgid "Approvals"
 msgstr "Approvals"
 
+msgid "File access fence"
+msgstr "File access fence"
+
 #: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/shell/message-cards.tsx
@@ -7858,6 +7861,35 @@ msgstr "Your voice provider key was rejected."
 msgid "模型请求耗时"
 msgstr "模型请求耗时"
 
+#: src/pages/settings-nav.ts
+msgid "渠道"
+msgstr "渠道"
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "留空使用官方地址"
 msgstr "留空使用官方地址"
+
+#. js-lingui-explicit-id
+#: src/lib/readable-error.ts
+msgid "This source couldn't be organized. Try again."
+msgstr "This source couldn't be organized. Try again."
+
+#. js-lingui-explicit-id
+#: src/lib/readable-error.ts
+msgid "Temporarily disconnected. It will retry automatically."
+msgstr "Temporarily disconnected. It will retry automatically."
+
+#. js-lingui-explicit-id
+#: src/lib/readable-error.ts
+msgid "Organizing didn't finish. Try again."
+msgstr "Organizing didn't finish. Try again."
+
+#. js-lingui-explicit-id
+#: src/lib/readable-error.ts
+msgid "Something went wrong. Try again."
+msgstr "Something went wrong. Try again."
+
+#. js-lingui-explicit-id
+#: src/lib/readable-error.ts
+msgid "The task didn't finish."
+msgstr "The task didn't finish."

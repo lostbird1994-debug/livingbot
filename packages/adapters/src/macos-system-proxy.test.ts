@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseScutilProxy } from "./macos-system-proxy.js";
+import { dropUnreachableProxyEnv, parseScutilProxy } from "./macos-system-proxy.js";
 
 const FULL_OUTPUT = `
 <dictionary> {
@@ -66,5 +66,25 @@ describe("parseScutilProxy", () => {
 
   it("returns empty object for empty string", () => {
     expect(parseScutilProxy("")).toEqual({});
+  });
+});
+
+describe("dropUnreachableProxyEnv", () => {
+  it("keeps the proxy variables and exceptions when the proxy answers", () => {
+    const checked: string[] = [];
+    const result = dropUnreachableProxyEnv(parseScutilProxy(FULL_OUTPUT), (host, port) => {
+      checked.push(`${host}:${port}`);
+      return true;
+    });
+    expect(result["HTTPS_PROXY"]).toBe("http://127.0.0.1:9567");
+    expect(result["ALL_PROXY"]).toBe("socks5://127.0.0.1:9567");
+    expect(result["NO_PROXY"]).toBe("localhost,127.0.0.1,*.local");
+    // One probe per endpoint, even when HTTP, HTTPS and SOCKS share it.
+    expect(checked).toEqual(["127.0.0.1:9567"]);
+  });
+
+  it("drops a dead proxy instead of breaking every request", () => {
+    const result = dropUnreachableProxyEnv(parseScutilProxy(FULL_OUTPUT), () => false);
+    expect(result).toEqual({});
   });
 });

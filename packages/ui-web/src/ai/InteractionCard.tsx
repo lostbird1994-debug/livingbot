@@ -142,11 +142,11 @@ export function InteractionCard({
       </>
     );
     const decisionLabel = isPlugin
-      ? { "allow-once": "允许一次", "allow-always": "本会话允许", deny: "拒绝" }
+      ? { "allow-once": "允许一次", "allow-always": "本次会话总是允许", deny: "拒绝" }
       : decisions;
     const outcome = prompt.answer?.decision
       ? isPlugin
-        ? { "allow-once": "已允许这次", "allow-always": "本会话已允许", deny: "已拒绝" }[
+        ? { "allow-once": "已允许这次", "allow-always": "本次会话已允许", deny: "已拒绝" }[
             prompt.answer.decision
           ]
         : { "allow-once": "已允许这次", "allow-always": "已始终允许", deny: "已拒绝" }[
@@ -197,7 +197,7 @@ export function InteractionCard({
         {prompt.decisions.includes("allow-always") && !pendingAnswer.current && (
           <p className="text-xs text-muted-foreground">
             {isPlugin
-              ? "“本会话允许”会记住这一类操作，本次会话结束或应用重启后失效。"
+              ? "“本次会话总是允许”会在本次会话里记住你同意的位置，应用重启后失效。"
               : "“始终允许”会保存授权，后续匹配的操作可直接运行。"}
           </p>
         )}

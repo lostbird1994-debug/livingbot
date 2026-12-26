@@ -1,0 +1,174 @@
+export type SourceKind =
+  | "local_dir"
+  | "files"
+  | "feishu_bitable"
+  | "feishu_doc"
+  | "web"
+  | "miaoda"
+  | "project";
+
+/** `idle`: added without auto-scan, waiting for a first manual refresh. */
+export type SourceStatus = "idle" | "ok" | "scanning" | "partial" | "missing";
+
+export type MapNodeKind = "folder" | "file" | "table" | "field" | "page" | "link";
+
+export type MapNode = {
+  path: string;
+  parent: string;
+  kind: MapNodeKind;
+  title: string;
+  meta?: Record<string, unknown>;
+  summary?: string;
+  updatedAt?: string;
+};
+
+export type ProjectMeta = {
+  branch?: string;
+  dirtyCount?: number;
+  startCommand?: string;
+  port?: number;
+  lastCommit?: { subject: string; at: string };
+  dirs?: string[];
+  markers?: string[];
+};
+
+export type WarehouseSource = {
+  id: string;
+  name: string;
+  kind: SourceKind;
+  locator: string;
+  /** Only for kind=files: the picked files. */
+  paths?: string[];
+  botIds: string[];
+  status: SourceStatus;
+  missed: number;
+  stats: Record<string, number>;
+  meta: ProjectMeta & Record<string, unknown>;
+  error?: string;
+  createdAt: string;
+  lastScannedAt?: string;
+};
+
+export type WarehouseMap = {
+  id: string;
+  sourceId: string;
+  scannedAt: string;
+  nodes: MapNode[];
+  truncated?: boolean;
+};
+
+export type WarehouseRoot = {
+  id: string;
+  path: string;
+  addedAt: string;
+  lastScanAt?: string;
+};
+
+export type ScanResult = {
+  nodes: MapNode[];
+  stats: Record<string, number>;
+  meta?: Record<string, unknown>;
+  missed?: number;
+  truncated?: boolean;
+  error?: string;
+  missing?: boolean;
+};
+
+export type HumanMapNode = MapNode;
+
+export type MapSlice = {
+  sourceId: string;
+  nodes: HumanMapNode[];
+  total: number;
+  truncated: boolean;
+};
+
+export type MapQuery = { path?: string; q?: string; depth?: number };
+
+export type OpenTarget = {
+  sourceId: string;
+  name: string;
+  kind: SourceKind;
+  ref: string;
+  /** Absolute path for local sources, URL for web/feishu sources. */
+  location: string;
+  /** True when the location opened is a folder. */
+  directory: boolean;
+};
+
+export type FeishuCredentials = { appId: string; appSecret: string };
+
+/** Curating is done by a Bot; the human confirms or edits its answer. */
+export type OrganizeStatus = "idle" | "organizing" | "review" | "ok" | "failed";
+
+export type OrganizeHighlight = { path: string; note: string };
+
+/** What the curator writes for one source. Also the editable active result. */
+export type OrganizeDraft = {
+  /** 卡片和列表上显示的标题；整理确认后替换原始名称，没整理时用来源原名。 */
+  title?: string;
+  /** 分类和搜索用的标签，整理时自动打好，用户可以改。 */
+  tags?: string[];
+  /** 一句话定位，显示在卡片上。 */
+  pitch: string;
+  /** Markdown 说明书：内容是什么（范围、来源和口径）、怎么组织、怎么用；只写长期成立的描述。 */
+  guide: string;
+  /** 重点目录/文件的说明，path 必须是地图里存在的路径。 */
+  highlights: OrganizeHighlight[];
+  /** 建议授权使用的 Bot id 列表。 */
+  botIds: string[];
+};
+
+export type WarehouseOrganize = {
+  id: string;
+  sourceId: string;
+  status: OrganizeStatus;
+  /** Confirmed (or human-edited) result currently in effect. */
+  active?: OrganizeDraft;
+  /** New proposal waiting for the human to confirm. */
+  proposal?: OrganizeDraft;
+  /** Structure fingerprint the in-flight proposal was made on. */
+  fingerprint?: string;
+  /** Structure fingerprint the active result was made on. */
+  activeFingerprint?: string;
+  /** Curator task that is producing the proposal; used to detect a dead turn. */
+  taskId?: string;
+  requestedAt?: string;
+  /** The human's message this run is answering, kept so the card can echo it. */
+  feedback?: string;
+  error?: string;
+  updatedAt?: string;
+};
+
+/** Compact answer of warehouse_sample: folder children + short excerpts of a few files. */
+export type SourceSample = {
+  sourceId: string;
+  name: string;
+  kind: SourceKind;
+  ref: string;
+  entries: string[];
+  total: number;
+  samples: Array<{ path: string; excerpt: string; truncated?: boolean }>;
+  note?: string;
+};
+
+export type RootCandidate = {
+  path: string;
+  name: string;
+  markers: string[];
+  branch?: string;
+  dirtyCount?: number;
+  startCommand?: string;
+};
+
+/** A domain failure whose `status` the HTTP layer copies onto the response. */
+export class WarehouseFail extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** The source's original location no longer exists; the card shows 「找不到原件」. */
+export class MissingSourceError extends Error {}

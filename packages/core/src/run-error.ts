@@ -258,6 +258,9 @@ export function normalizeRunError(
   ) {
     return { summary: translate("The task stopped. Check its results before retrying."), details };
   }
+  if (/^⚠?\s*OpenClaw couldn't finish this request\b/i.test(trimmed)) {
+    return { summary: translate("The task stopped. Check its results before retrying."), details };
+  }
   if ([MODEL_IMAGE_INPUT_ERROR, MODEL_IMAGE_INPUT_UNKNOWN].includes(trimmed)) {
     return {
       summary: translate(trimmed),
@@ -455,7 +458,7 @@ export function normalizeRunError(
     summary = translate(MODEL_CONTEXT_TOO_SMALL_ERROR);
   } else if (
     status === 413 ||
-    /context[_ -](?:length|size|window)|maximum context|exceeds the model context|prompt is too long|too many (?:tokens|images)|request too large/i.test(
+    /context[_ -](?:length|size|window)|context[_ -]?overflow|maximum context|exceeds the model context|prompt(?: is)? too long|prompt(?: is)? too large|larger-context model|too many (?:tokens|images)|request too large|auto-?compaction failed/i.test(
       signals,
     )
   ) {

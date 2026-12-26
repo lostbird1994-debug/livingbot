@@ -4,12 +4,14 @@ import { registerBotHealth } from "./bot-health.mjs";
 import { registerConnectionCredentials } from "./connection-credentials.mjs";
 import { registerConnectionSignIn } from "./connection-sign-in.mjs";
 import { registerContextHooks } from "./context-hooks.mjs";
+import { registerFileFence } from "./file-fence.mjs";
 import { registerModelUsage } from "./model-usage.mjs";
 import { registerOfficeRouting } from "./office-routing.mjs";
 import { registerShowFigure } from "./show-figure.mjs";
 import { registerSharedGroupFiles } from "./shared-group-files.mjs";
 import { registerToolUsage } from "./tool-usage.mjs";
 import { registerVisualGuidelines } from "./visual-guidelines.mjs";
+import { registerWarehouse } from "./warehouse.mjs";
 import { registerWidgetRouting } from "./widget-routing.mjs";
 
 const configSchema = {
@@ -54,6 +56,8 @@ export default definePluginEntry({
     }
     registerShowFigure(api, target, token);
     registerSharedGroupFiles(api, target, token);
+    registerFileFence(api, target, token);
+    registerWarehouse(api, target, token);
     api.registerTool(
       {
         contextVersion: 2,

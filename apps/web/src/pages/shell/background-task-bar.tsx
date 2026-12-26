@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocalJournalRefresh } from "../../lib/local-workbench";
 import type { SpaceQueries } from "../../lib/query";
 import type { RpcClient } from "../../lib/rpc";
+import { readableError } from "../../lib/readable-error";
 
 /** How long a finished-successfully helper keeps its "just finished" confirmation on screen. */
 export const SETTLED_LINGER_MS = 5_000;
@@ -187,7 +188,7 @@ export function BackgroundTaskBar({
                     <div className="text-[11px] text-muted-foreground">
                       {statusWords[task.status] ?? task.status}
                       {task.active ? ` · ${elapsed(task.createdAt, now)}` : ""}
-                      {task.error ? ` · ${task.error}` : ""}
+                      {task.error ? ` · ${readableError(task.error)}` : ""}
                     </div>
                   </div>
                   {stops ? (

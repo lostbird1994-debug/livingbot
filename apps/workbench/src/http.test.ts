@@ -19,6 +19,8 @@ import type { ServiceConnections } from "../../../packages/kernel-runtime/src/co
 import type { NativeRoutine, RoutineProvider } from "../../../packages/kernel-runtime/src/routines.ts";
 import type { NativeContextPreview } from "../../../packages/kernel-runtime/src/context-preview.ts";
 import { Marketplace } from "../../../packages/workbench/src/marketplace.ts";
+import { WarehouseService } from "../../../packages/workbench/src/warehouse/index.ts";
+import { WarehouseRuntime } from "./warehouse-runtime.ts";
 
 class TestKernel extends EventEmitter {
   generation = 1;
@@ -208,11 +210,15 @@ test("Bot creation registers the native workspace once and archive retains its p
     return {} as T;
   };
   const service = new WorkbenchService(store, kernel);
-  const registered: { agentId: string; workspace: string }[] = [];
+  const registered: { agentId: string; workspace: string; identity?: { name?: string } }[] = [];
+  const synced: { agentId: string; identity: { name?: string } }[] = [];
   const api = createWorkbenchApi({
     service, token: "synthetic-test-token-with-at-least-32-characters",
     botWorkspaces: new Workspaces(resolve(root, "workspaces")),
-    agentRegistration: { async ensure(input) { registered.push(input); } },
+    agentRegistration: {
+      async ensure(input) { registered.push(input); },
+      async syncIdentities(entries) { synced.push(...entries); },
+    },
   });
   const origin = await api.listen();
   const headers = { authorization: "Bearer synthetic-test-token-with-at-least-32-characters", "content-type": "application/json" };
@@ -224,8 +230,14 @@ test("Bot creation registers the native workspace once and archive retains its p
     assert.equal(created.status, 201);
     const bot = await created.json() as Bot;
     assert.equal(registered.length, 1);
+    assert.equal(registered[0]!.identity?.name, "Synthetic Bot");
     assert.equal(nativeWrites.length, 1);
     assert.equal(bot.identity, input.identity);
+    const renamed = await fetch(`${origin}/api/bots/${bot.id}`, {
+      method: "PATCH", headers, body: JSON.stringify({ name: "Renamed Bot" }),
+    });
+    assert.equal(renamed.status, 200);
+    assert.deepEqual(synced, [{ agentId: bot.agentId, identity: { name: "Renamed Bot" } }]);
     const retry = await (await post("/api/bots", input)).json() as Bot;
     assert.equal(retry.id, bot.id);
     assert.equal(registered.length, 1);
@@ -250,13 +262,15 @@ async function fixture(capabilityProvider?: CapabilityProvider, nativeToolToken?
   const service = new WorkbenchService(store, kernel, capabilityProvider,
     workspaceRoot ? new Files(store, new Workspaces(workspaceRoot)) : undefined, memoryProvider, routineProvider);
   const token = randomBytes(32).toString("hex");
+  const warehouse = new WarehouseService(store);
   const api = createWorkbenchApi({
     service, token, nativeToolToken, connections, nativeContextPreview,
+    warehouse: { service: warehouse, runtime: new WarehouseRuntime() },
     ...(workspaceRoot ? { botWorkspaces: new Workspaces(workspaceRoot) } : {}),
   });
   const url = await api.listen();
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
-  return { store, service, kernel, bot, conversation, api, url, headers };
+  return { store, service, kernel, bot, conversation, api, url, headers, warehouse };
 }
 
 test("interrupted reply history, search and a verdict address the displayed continuation", async () => {
@@ -664,6 +678,43 @@ test("native product guidance injects private to-dos and the scratchpad tool sta
     assert.doesNotMatch(groupContext, /Finish the report/);
     // Global means global: a group turn gets the user's rules too.
     assert.match(groupContext, /口令只从钥匙串取/);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("a private chat's composer-picked warehouse sources arrive at the end of the turn", async () => {
+  const nativeToken = randomBytes(32).toString("hex");
+  const f = await fixture(undefined, nativeToken);
+  try {
+    const source = await f.warehouse.addSource({
+      kind: "local_dir", locator: "/synthetic/notes", name: "随手记",
+    });
+    const picked = await fetch(`${f.url}/api/warehouse/conversations/${f.conversation.id}/context`, {
+      method: "PUT",
+      headers: f.headers,
+      body: JSON.stringify({ sourceIds: [source.id] }),
+    });
+    assert.equal(picked.status, 200, await picked.text());
+    const sessionKey = f.store.engineSessionKey(f.conversation.id, f.bot.id);
+    const body = await (await fetch(`${f.url}/api/kernel/product-guidance`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${nativeToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ agentId: f.bot.agentId, sessionKey, runId: "ctx-run" }),
+    })).json();
+    assert.match(body.append, /《随手记》（文件夹）：\/synthetic\/notes/);
+    assert.match(body.append, /warehouse_map/);
+    assert.doesNotMatch(body.context, /随手记/);
+    // Group turns never receive a private chat's picked context.
+    const group = f.store.createConversation("group", [f.bot.id], "Synthetic group");
+    const groupBody = await (await fetch(`${f.url}/api/kernel/product-guidance`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${nativeToken}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        agentId: f.bot.agentId,
+        sessionKey: f.store.engineSessionKey(group.id, f.bot.id),
+        runId: "ctx-group",
+      }),
+    })).json();
+    assert.doesNotMatch(groupBody.append ?? "", /随手记/);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
