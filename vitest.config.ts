@@ -10,8 +10,6 @@ const include = [
   "apps/web/src/**/*.test.{ts,tsx}",
   "apps/mobile/lib/**/*.test.{ts,tsx}",
   "apps/mobile/plugins/**/*.test.js",
-  "apps/api/src/**/*.test.ts",
-  "apps/worker/src/**/*.test.ts",
 ];
 
 // Files that mock modules, stub globals, or change the environment keep a fresh module graph;

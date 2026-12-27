@@ -45,7 +45,6 @@
     "@livingbot/adapter-kit": "workspace:*",
     "@livingbot/contracts": "workspace:*",
     "@livingbot/core": "workspace:*",
-    "@livingbot/db": "workspace:*",
     "@livingbot/logging": "workspace:*",
     "@stripe/link-sdk": "0.15.0",
     "chat": "4.43.0",
