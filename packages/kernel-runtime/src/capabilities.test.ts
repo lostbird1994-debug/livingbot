@@ -245,6 +245,38 @@ test("raw service overrides preserve other session policies and use native compa
   await assert.rejects(adapter.prepareServices("second", "agent:first:explicit:synthetic", { docs: false }), /owner/);
 });
 
+test("web search switch only touches the webSearch override and skips no-op writes", async () => {
+  let overrides: Record<string, unknown> | undefined = { skills: { synthetic: false }, mcpServers: { docs: false } };
+  const patches: Record<string, unknown>[] = [];
+  const adapter = new OpenClawCapabilities({
+    async request<T>(method: string, params: unknown): Promise<T> {
+      const input = params as Record<string, unknown>;
+      if (method === "sessions.describe") {
+        return { session: { agentId: "first", sessionId: "session-1", ...(overrides ? { toolOverrides: overrides } : {}) } } as T;
+      }
+      if (method === "sessions.patch") {
+        assert.equal(input.expectedSessionId, "session-1");
+        assert.deepEqual(input.expectedToolOverrides, overrides ?? null);
+        overrides = input.toolOverrides as Record<string, unknown>;
+        patches.push(overrides);
+        return {} as T;
+      }
+      throw new Error(`Unexpected method ${method}`);
+    },
+  });
+  // Absent override already means enabled: nothing to write.
+  await adapter.prepareWebSearch("first", "agent:first:livingbot:private:synthetic", true);
+  assert.equal(patches.length, 0);
+  await adapter.prepareWebSearch("first", "agent:first:livingbot:private:synthetic", false);
+  assert.deepEqual(overrides, { skills: { synthetic: false }, mcpServers: { docs: false }, webSearch: false });
+  await adapter.prepareWebSearch("first", "agent:first:livingbot:private:synthetic", false);
+  assert.equal(patches.length, 1);
+  await adapter.prepareWebSearch("first", "agent:first:livingbot:private:synthetic", true);
+  assert.deepEqual(overrides, { skills: { synthetic: false }, mcpServers: { docs: false }, webSearch: true });
+  assert.equal(patches.length, 2);
+  await assert.rejects(adapter.prepareWebSearch("second", "agent:first:livingbot:private:synthetic", true), /owner/);
+});
+
 test("service policy changes reject conflicting native writes and missing confirmation", async () => {
   for (const conflict of [false, true]) {
     let reads = 0;

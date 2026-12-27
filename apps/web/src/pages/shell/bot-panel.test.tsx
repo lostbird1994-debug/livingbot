@@ -371,8 +371,12 @@ it("shows one settings section on its own page", async () => {
 
   await render("Billing", {}, true, "voice");
   expect(container.querySelector('[data-testid="bot-voice-settings"]')).not.toBeNull();
-  expect(container.querySelector('[id$="-notifyOnFinish"]')).not.toBeNull();
+  expect(container.querySelector('[id$="-notifyOnFinish"]')).toBeNull();
   expect(container.querySelector('[id$="-model"]')).toBeNull();
+
+  await render("Billing", {}, true, "notifications");
+  expect(container.querySelector('[data-testid="bot-notification-settings"]')).not.toBeNull();
+  expect(container.querySelector('[id$="-notifyOnFinish"]')).not.toBeNull();
 
   await render("Billing", {}, true, "memory");
   expect(container.textContent).toContain("Memory scope");

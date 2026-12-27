@@ -10,8 +10,12 @@ import crypto from "node:crypto";
  * showed nothing until the recording ended.
  */
 const WS_URL = "wss://dashscope.aliyuncs.com/api-ws/v1/inference";
-/** The live recognizer only answers to a streaming model; a batch one fails with `url error`. */
-const MODEL = "qwen-audio-3.0-asr-flash-streaming";
+/**
+ * Fallback when dictation settings name no model. The live recognizer only answers to a
+ * streaming model; a batch one fails with `url error`, and the page falls back to the
+ * whole-recording upload. The configured model always wins so the setting stays honest.
+ */
+const DEFAULT_MODEL = "qwen-audio-3.0-asr-flash-streaming";
 
 /** The streaming endpoint for the dictation connection's Base URL, or the Beijing default. */
 export function liveSocketUrl(baseUrl?: string): string {
@@ -46,6 +50,7 @@ type Session = {
   id: string;
   owner: string;
   taskId: string;
+  model: string;
   socket: SocketLike | null;
   ready: boolean;
   queue: Uint8Array[];
@@ -75,13 +80,20 @@ async function socketConstructor(): Promise<SocketCtor> {
 export function createVoiceLive() {
   const sessions = new Map<string, Session>();
 
-  async function open(apiKey: string, owner: string, baseUrl?: string): Promise<Session> {
+  async function open(
+    apiKey: string,
+    owner: string,
+    baseUrl?: string,
+    requestedModel?: string,
+  ): Promise<Session> {
     const id = crypto.randomUUID();
     const taskId = crypto.randomUUID();
+    const model = (requestedModel ?? "").trim() || DEFAULT_MODEL;
     const session: Session = {
       id,
       owner,
       taskId,
+      model,
       socket: null,
       ready: false,
       queue: [],
@@ -122,7 +134,7 @@ export function createVoiceLive() {
           task_group: "audio",
           task: "asr",
           function: "recognition",
-          model: MODEL,
+          model,
           parameters: { format: "pcm", sample_rate: SAMPLE_RATE, language_hints: ["zh", "en"] },
           input: {},
         },
@@ -223,9 +235,14 @@ export function createVoiceLive() {
   sweeper.unref?.();
 
   return {
-    async start(apiKey: string, owner: string, baseUrl?: string): Promise<{ id: string; model: string; error: string | null }> {
-      const session = await open(apiKey, owner, baseUrl);
-      return { id: session.id, model: MODEL, error: session.error };
+    async start(
+      apiKey: string,
+      owner: string,
+      baseUrl?: string,
+      model?: string,
+    ): Promise<{ id: string; model: string; error: string | null }> {
+      const session = await open(apiKey, owner, baseUrl, model);
+      return { id: session.id, model: session.model, error: session.error };
     },
 
     async feed(id: string, pcm: Uint8Array, owner: string): Promise<LiveSnapshot | null> {

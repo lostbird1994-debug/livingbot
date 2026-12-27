@@ -2497,3 +2497,40 @@ test("group and Bot layers override the reply style and add Bot rules in product
     f.store.close();
   }
 });
+
+test("conversation web search switch is applied to the native session before it is stored", async () => {
+  const applied: { agentId: string; sessionKey: string; enabled: boolean }[] = [];
+  let refuse = false;
+  const f = await fixture({
+    async read() { return []; },
+    async setEnabled() {},
+    async prepareWebSearch(agentId, sessionKey, enabled) {
+      if (refuse) throw new Error("kernel unavailable");
+      applied.push({ agentId, sessionKey, enabled });
+    },
+  });
+  const path = `${f.url}/api/conversations/${f.conversation.id}/web-search`;
+  try {
+    assert.deepEqual(await (await fetch(path, { headers: f.headers })).json(), { enabled: true });
+    const off = await fetch(path, { method: "POST", headers: f.headers, body: JSON.stringify({ enabled: false }) });
+    assert.equal(off.status, 200);
+    assert.equal((await off.json() as Conversation).webSearch, false);
+    assert.deepEqual(applied, [{
+      agentId: f.bot.agentId,
+      sessionKey: f.store.engineSessionKey(f.conversation.id, f.bot.id),
+      enabled: false,
+    }]);
+    assert.deepEqual(await (await fetch(path, { headers: f.headers })).json(), { enabled: false });
+
+    const invalid = await fetch(path, { method: "POST", headers: f.headers, body: JSON.stringify({ enabled: "no" }) });
+    assert.equal(invalid.status, 400);
+    assert.equal(applied.length, 1);
+
+    refuse = true;
+    const failed = await fetch(path, { method: "POST", headers: f.headers, body: JSON.stringify({ enabled: true }) });
+    assert.ok(failed.status >= 400);
+    assert.deepEqual(await (await fetch(path, { headers: f.headers })).json(), { enabled: false });
+
+    assert.equal((await fetch(`${f.url}/api/conversations/missing/web-search`, { headers: f.headers })).status, 404);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});

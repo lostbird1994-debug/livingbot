@@ -164,7 +164,7 @@ test("dictation and realtime call keep independent settings without exposing key
   }));
   await assert.rejects(f.voice.rpc("saveCallConfig", { apiKey: "", baseUrl: "", model: "", voice: "" }));
   await assert.rejects(f.voice.rpc("saveCallConfig", {
-    apiKey: secret, baseUrl: "", model: "unknown-model", voice: "",
+    apiKey: secret, baseUrl: "", model: "bad model name", voice: "",
   }));
   await assert.rejects(f.voice.rpc("saveCallConfig", {
     apiKey: secret, baseUrl: "", model: "qwen-audio-3.1-realtime-plus", voice: "longanqian",

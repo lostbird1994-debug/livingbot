@@ -1425,8 +1425,13 @@ export class WorkbenchService {
         ...(submission.expectedLeafEntryId !== undefined ? { expectedLeafEntryId: submission.expectedLeafEntryId } : {}),
         ...(attachments.length ? { attachments } : {}),
       });
+      const activeTask = this.task(submission.taskId);
+      const webSearchSwitch = this.store.get<Conversation>("conversations", activeTask.conversationId)?.webSearch;
+      if (webSearchSwitch !== undefined && this.abilities) {
+        await this.abilities.prepareWebSearch(activeTask.botId, submission.sessionKey, webSearchSwitch);
+      }
       const accepted = this.abilities
-        ? await this.abilities.withAccess(this.task(submission.taskId).botId, submission.sessionKey, send)
+        ? await this.abilities.withAccess(activeTask.botId, submission.sessionKey, send)
         : await send();
       if (!accepted.runId) throw new Error("Kernel acceptance did not include a run identity");
       this.store.acceptSubmission(submission.id, accepted.runId, this.kernel.generation);

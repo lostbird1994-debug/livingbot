@@ -140,6 +140,67 @@ describe("sidebarGroupsForSpaces", () => {
       sidebarGroupsForSpaces([space("space-1", "Personal", { canRename: true })], "missing"),
     ).toEqual([]);
   });
+
+  it("orders groups by the saved manual order and leaves unknown groups last", () => {
+    const input = [space("space-1", "Personal"), space("space-2", "Support")];
+    const groups = sidebarGroupsForSpaces(input, "", undefined, ["space:space-2", "space:space-1"]);
+    expect(groups.map((group) => group.spaceId)).toEqual(["space-2", "space-1"]);
+
+    const partial = sidebarGroupsForSpaces(input, "", undefined, ["space:space-2"]);
+    expect(partial.map((group) => group.spaceId)).toEqual(["space-2", "space-1"]);
+  });
+
+  it("orders the group-chats list together with spaces", () => {
+    const withGroup = {
+      ...space("space-1", "Personal"),
+      groups: [{ ...chat("group-1", "Team"), members: [] }],
+    };
+    const groups = sidebarGroupsForSpaces([withGroup], "", undefined, ["group-chats", "space:space-1"]);
+    expect(groups.map((group) => group.key)).toEqual(["group-chats", "bots"]);
+  });
+
+  it("floats pinned chats into one top section above every space", () => {
+    const first = {
+      ...space("space-1", "Personal"),
+      bots: [
+        { ...chat("pinned-bot", "Star"), pinned: true },
+        { ...chat("plain-bot", "Alpha"), lastReplyAt: "2026-12-27T10:00:00.000Z" },
+      ],
+      groups: [{ ...chat("pinned-group", "Team"), pinned: true, members: [] }],
+    };
+    const second = space("space-2", "Work");
+    const groups = sidebarGroupsForSpaces(
+      [first, second],
+      "",
+      { pinned: "Pinned", unassigned: "Unassigned" },
+      ["space:space-2", "space:space-1", "group-chats"],
+    );
+    expect(groups.map((group) => group.key)).toEqual([
+      "pinned",
+      "space:space-2:bots",
+      "space:space-1:bots",
+    ]);
+    expect(groups[0]).toMatchObject({ key: "pinned", title: "Pinned", spaceId: "" });
+    expect(groups[0]?.bots.map((item) => `${item.kind}:${item.chat.id}`)).toEqual([
+      "bot:pinned-bot",
+      "group:pinned-group",
+    ]);
+    // The pinned Bot no longer repeats inside its own space.
+    expect(groups[2]?.bots.map((item) => item.chat.id)).toEqual(["plain-bot"]);
+  });
+
+  it("hides the pinned section during a search that matches nothing", () => {
+    const input = {
+      ...space("space-1", "Personal"),
+      bots: [{ ...chat("pinned-bot", "Star"), pinned: true }],
+    };
+    expect(sidebarGroupsForSpaces([input], "missing", { pinned: "Pinned", unassigned: "Unassigned" })).toEqual([]);
+    expect(
+      sidebarGroupsForSpaces([input], "Star", { pinned: "Pinned", unassigned: "Unassigned" }).map(
+        (group) => group.key,
+      ),
+    ).toEqual(["pinned"]);
+  });
 });
 
 describe("commitSpaceRename", () => {

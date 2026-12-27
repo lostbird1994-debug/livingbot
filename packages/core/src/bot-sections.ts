@@ -5,7 +5,17 @@ export type BotListSection<T> = {
 };
 
 type Section = { id: string; name: string };
-type SectionedBot = { pinned: boolean; sectionId: string | null };
+type SectionedBot = { pinned: boolean; sectionId: string | null; lastReplyAt?: string | null };
+
+/** Newest Bot reply first; Bots that never replied stay last in their existing order. */
+function replyTime(bot: SectionedBot): number {
+  const parsed = bot.lastReplyAt ? Date.parse(bot.lastReplyAt) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
+
+function byLastReply<T extends SectionedBot>(bots: readonly T[]): T[] {
+  return [...bots].sort((left, right) => replyTime(right) - replyTime(left));
+}
 
 export function groupBotsForSidebar<T extends SectionedBot>(
   bots: readonly T[],
@@ -31,12 +41,20 @@ export function groupBotsForSidebar<T extends SectionedBot>(
   }
 
   if (pinned.length > 0) {
-    grouped.push({ key: "pinned", title: options.labels?.pinned ?? "Pinned", bots: pinned });
+    grouped.push({
+      key: "pinned",
+      title: options.labels?.pinned ?? "Pinned",
+      bots: byLastReply(pinned),
+    });
   }
   for (const section of sections) {
     const members = sectionMembers.get(section.id) ?? [];
     if (members.length > 0 || options.includeEmptySections) {
-      grouped.push({ key: `section:${section.id}`, title: section.name, bots: members });
+      grouped.push({
+        key: `section:${section.id}`,
+        title: section.name,
+        bots: byLastReply(members),
+      });
     }
   }
   if (unassigned.length > 0) {
@@ -46,7 +64,7 @@ export function groupBotsForSidebar<T extends SectionedBot>(
         pinned.length > 0 || sections.length > 0
           ? (options.labels?.unassigned ?? "Unassigned")
           : null,
-      bots: unassigned,
+      bots: byLastReply(unassigned),
     });
   }
 

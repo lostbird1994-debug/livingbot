@@ -72,6 +72,8 @@ export type Conversation = {
   peerInboxFor?: string;
   /** 资料仓库来源 ids the user pinned in this private conversation's composer as its context. */
   contextSourceIds?: string[];
+  /** Per-conversation web search switch. Absent means the default (on once a provider is configured). */
+  webSearch?: boolean;
 };
 
 export type PeerLetterType = "question" | "handoff";
@@ -541,6 +543,8 @@ export type Snapshot = {
   lastMessageSeq: Record<string, number>;
   /** Newest message per conversation, so a sidebar row can preview it without loading the thread. */
   lastMessages: Record<string, LastMessagePreview>;
+  /** Newest assistant reply per conversation, so the sidebar can order Bots by last reply. */
+  lastReplyAt?: Record<string, number>;
   /** Bot-to-Bot letters, so peer lines and answer cards survive a refresh. */
   peerLetters?: PeerLetter[];
 };

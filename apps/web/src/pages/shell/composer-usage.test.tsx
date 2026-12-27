@@ -34,7 +34,7 @@ describe("composer usage", () => {
     };
     const usage: ConversationUsage = {
       threadId: "thread-fixture",
-      total: { ...total, tokens: 1400000, knownTokens: 1400000 },
+      total: { ...total, tokens: 1400000, knownTokens: 1400000, tokensPerSecond: 48.2 },
       latest: {
         ...total,
         runId: "run-fixture",
@@ -50,7 +50,7 @@ describe("composer usage", () => {
       // The same box whether or not numbers are in it: a row that grew when they landed would
       // resize the transcript above it on every chat switch.
       const size = footer?.className;
-      expect(size).toContain("h-9");
+      expect(size).toContain("h-7");
       expect(size).not.toContain("min-h-8");
       expect(container.textContent).toBe("");
       act(() => root.render(<ComposerUsage usage={usage} />));
@@ -58,7 +58,9 @@ describe("composer usage", () => {
       expect(footer?.className).toBe(size);
       expect(container.textContent).toContain("Latest 97.9K tok");
       expect(container.textContent).toContain("Cache hit 28%");
-      expect(container.textContent).toContain("237.6 tok/s");
+      // The footer's speed is the whole conversation's rate, not just the latest run's.
+      expect(container.textContent).toContain("48.2 tok/s");
+      expect(container.textContent).not.toContain("237.6 tok/s");
       expect(container.textContent).toContain("Conversation 1.4M tok");
       act(() => root.render(<ComposerUsage usage={usage} failed />));
       expect(container.firstElementChild).toBe(footer);

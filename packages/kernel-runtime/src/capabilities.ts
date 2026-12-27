@@ -28,6 +28,8 @@ export interface CapabilityProvider {
   read(agentId: string, sessionKey: string, known?: KernelCapability[]): Promise<KernelCapability[]>;
   setEnabled(agentId: string, capability: KernelCapability, enabled: boolean): Promise<void>;
   prepareServices?(agentId: string, sessionKey: string, services: Record<string, boolean>): Promise<void>;
+  /** Applies one conversation's web search switch to its native session. */
+  prepareWebSearch?(agentId: string, sessionKey: string, enabled: boolean): Promise<void>;
   refreshMethods?(agentId: string): Promise<void>;
   readGlobal?(known?: KernelCapability[]): Promise<KernelCapability[]>;
   refreshGlobal?(skillDirectories?: string[]): Promise<void>;
@@ -405,6 +407,29 @@ export class OpenClawCapabilities implements CapabilityProvider {
     const applied = object(object(object(confirmed.session).toolOverrides).mcpServers);
     if (!matches(applied)) {
       throw new Error("服务权限尚未确认，请重试");
+    }
+  }
+
+  /**
+   * The kernel enables web search unless the session overlay says `webSearch: false`;
+   * writing `true` re-enables it without disturbing any other override on the session.
+   */
+  async prepareWebSearch(agentId: string, sessionKey: string, enabled: boolean): Promise<void> {
+    const described = await this.gateway.request<RecordValue>("sessions.describe", { key: sessionKey, agentId });
+    const session = object(described.session);
+    if (session.agentId && session.agentId !== agentId) throw new Error("Service policy session owner differs");
+    const previous = object(session.toolOverrides);
+    const matches = (current: RecordValue) => (enabled ? current.webSearch !== false : current.webSearch === false);
+    if (matches(previous)) return;
+    await this.gateway.request("sessions.patch", {
+      key: sessionKey,
+      toolOverrides: { ...previous, webSearch: enabled },
+      expectedToolOverrides: session.toolOverrides ?? null,
+      ...(typeof session.sessionId === "string" ? { expectedSessionId: session.sessionId } : {}),
+    });
+    const confirmed = await this.gateway.request<RecordValue>("sessions.describe", { key: sessionKey, agentId });
+    if (!matches(object(object(confirmed.session).toolOverrides))) {
+      throw new Error("联网搜索开关尚未确认，请重试");
     }
   }
 

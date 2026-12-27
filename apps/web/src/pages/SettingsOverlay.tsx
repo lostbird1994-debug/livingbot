@@ -68,6 +68,7 @@ import { BotSettings } from "./shell/bot-panel";
 import type { SettingsSpace } from "./shell/dialogs";
 import type { SettingsSection } from "./shell-overlay";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
+import { WebSearchSettings } from "./WebSearchSettings";
 import "./settings-layout.css";
 
 /** Which workspace or bot a panel edits, shown above its pages so the target is never implied. */
@@ -250,6 +251,9 @@ function GlobalPages({
   if (section === "skydive" && localConnected()) {
     return <SkydiveModelSettings />;
   }
+  if (section === "web-search" && localConnected()) {
+    return <WebSearchSettings />;
+  }
   if (section === "file-fence" && localConnected()) {
     return <FileFenceSettings />;
   }
@@ -400,6 +404,7 @@ const BOT_PAGES: Partial<Record<SettingsSection, BotSettingsPage>> = {
   "bot-role": "role",
   "bot-model": "model",
   "bot-appearance": "appearance",
+  "bot-notifications": "notifications",
   "bot-memory": "memory",
   "bot-voice": "voice",
   "bot-tools": "tools",

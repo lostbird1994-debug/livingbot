@@ -11,6 +11,7 @@ import {
   Database,
   FolderLock,
   Gauge,
+  Globe,
   Keyboard,
   KeyRound,
   LayoutGrid,
@@ -49,6 +50,7 @@ const PANEL_SECTIONS: Record<SettingsPanel, readonly SettingsSection[]> = {
     "general",
     "models",
     "voice",
+    "web-search",
     "confirmations",
     "vault",
     "messaging",
@@ -73,6 +75,7 @@ const PANEL_SECTIONS: Record<SettingsPanel, readonly SettingsSection[]> = {
   bot: [
     "bot-role",
     "bot-appearance",
+    "bot-notifications",
     "bot-model",
     "bot-memory",
     "bot-review",
@@ -111,7 +114,10 @@ function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec
           label: t`Preferences`,
           sections: ["general", "chat", "notifications", "regional", "system", "rules", "shortcuts"],
         },
-        { label: t`Capabilities`, sections: ["models", "voice", "skydive", "maintenance", "memory", "administrator"] },
+        {
+          label: t`Capabilities`,
+          sections: ["models", "voice", "web-search", "skydive", "maintenance", "memory", "administrator"],
+        },
         { label: t`Security`, sections: ["confirmations", "file-fence", "advanced"] },
       ],
       workspace: [
@@ -119,7 +125,7 @@ function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec
       ],
       bot: [
         { label: t`Identity`, sections: ["bot-role"] },
-        { label: t`Appearance`, sections: ["bot-appearance"] },
+        { label: t`Preferences`, sections: ["bot-appearance", "bot-notifications"] },
         { label: t`Capabilities`, sections: CAPABILITY_SECTIONS },
         { label: t`Security`, sections: ["bot-file-fence"] },
       ],
@@ -128,7 +134,7 @@ function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec
   return {
     global: [
       { label: t`General`, sections: ["general"] },
-      { label: t`Capabilities`, sections: ["models", "voice"] },
+      { label: t`Capabilities`, sections: ["models", "voice", "web-search"] },
       { label: t`Security`, sections: ["confirmations", "file-fence", "vault"] },
       { label: t`Connections and devices`, sections: ["messaging", "computer"] },
       { label: t`Account`, sections: ["wallet", "billing", "updates"] },
@@ -140,7 +146,7 @@ function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec
     ],
     bot: [
       { label: t`Identity`, sections: ["bot-role"] },
-      { label: t`Appearance`, sections: ["bot-appearance"] },
+      { label: t`Preferences`, sections: ["bot-appearance", "bot-notifications"] },
       { label: t`Capabilities`, sections: CAPABILITY_SECTIONS },
       { label: t`Security`, sections: ["bot-file-fence"] },
     ],
@@ -176,6 +182,8 @@ export type SettingsAvailability = {
 };
 
 const NEEDS: Partial<Record<SettingsSection, keyof SettingsAvailability>> = {
+  // The provider keys live in this machine's kernel config.
+  "web-search": "native",
   messaging: "messaging",
   wallet: "wallet",
   computer: "computer",
@@ -200,6 +208,7 @@ const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   "space-rules": ScrollText,
   memory: Brain,
   voice: Volume2,
+  "web-search": Globe,
   skydive: Rocket,
   maintenance: CalendarClock,
   administrator: Sparkles,
@@ -221,6 +230,7 @@ const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   updates: CloudDownload,
   "bot-role": UserRound,
   "bot-appearance": Palette,
+  "bot-notifications": Bell,
   "bot-model": Cpu,
   "bot-memory": Brain,
   "bot-review": Sparkles,
@@ -267,6 +277,7 @@ export function useSettingsNavItems(
     "space-tools": "工具与连接",
     memory: t`Memory`,
     voice: t`Voice`,
+    "web-search": t`Web search`,
     skydive: t`Mini Skydive`,
     maintenance: t`Daily maintenance`,
     administrator: t`Super admin`,
@@ -287,7 +298,8 @@ export function useSettingsNavItems(
     "bot-model": t`Model and thinking`,
     "bot-memory": available.native ? t`Memory` : t`Memory scope`,
     "bot-review": t`Daily maintenance`,
-    "bot-voice": t`Voice and notifications`,
+    "bot-notifications": t`Notifications`,
+    "bot-voice": t`Voice`,
     "bot-tools": available.native ? t`Tools and connections` : t`Tools and permissions`,
     "bot-file-fence": t`File access fence`,
     "bot-channels": t`渠道`,
@@ -304,6 +316,7 @@ export function useSettingsNavItems(
           "shortcuts",
           "models",
           "voice",
+          "web-search",
           "skydive",
           "maintenance",
           "administrator",
@@ -350,6 +363,7 @@ export function useSettingsNavItems(
     shortcuts: "快捷键 组合键 键盘 shortcut keyboard keys",
     models: "模型 服务地址 API 密钥 上下文 输出 token 思考强度 provider context reasoning model",
     voice: "语音 听写 麦克风 识别 朗读 声音 speech voice dictation tts stt",
+    "web-search": "联网搜索 搜索 web search xai grok deepseek kimi minimax",
     skydive: "Mini Skydive 模型 语音控制 电脑 桌面胶囊 skydive model key",
     maintenance:
       "每日维护 每日整理 每日复盘 复盘 整理记忆 整理工作区 清理 工作区 maintenance tidy organize review",
@@ -372,6 +386,7 @@ export function useSettingsNavItems(
     "bot-file-fence":
       "文件访问围栏 围栏 文件权限 资料仓库 访问范围 审批 单个 Bot file fence sandbox permission",
     "bot-appearance": "外观 聊天背景 壁纸 主题 appearance background wallpaper",
+    "bot-notifications": "通知 完成后通知 系统通知 桌面通知 提醒 notify notification alert",
     "bot-channels": "渠道 连接 飞书 企业微信 微信 QQ 机器人 channel connect feishu wecom weixin qqbot",
     advanced: "高级 能力 审计 超级管理员 定期 频率 audit administrator",
   };

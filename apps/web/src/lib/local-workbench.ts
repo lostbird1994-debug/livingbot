@@ -64,6 +64,7 @@ import { handleLocalModelSettings, readLocalModelDefaults } from "./local-model-
 import { createLocalRoutinesHandler, productLocalRoutine } from "./local-routines";
 import { hydrateBotSpaces, hydrateLayeredSettings } from "./layered-settings";
 import { hydrateLocalUiPreferences, uiPreferenceRevision } from "./local-ui-preferences";
+import { applySidebarGroupOrder } from "./sidebar-group-order";
 import type { FileOpenMode, LinkOpenMode } from "./opening-prefs";
 import { setFileOpenMode, setLinkOpenMode } from "./opening-prefs";
 import { readableStatusText } from "./readable-error";
@@ -464,6 +465,8 @@ type LocalSnapshot = {
   readState?: { conversationId: string; lastReadSeq: number; unread: boolean }[];
   lastMessageSeq?: Record<string, number>;
   lastMessages?: Record<string, { role: string; text: string; createdAt: number }>;
+  /** Newest assistant reply time per conversation (epoch ms). */
+  lastReplyAt?: Record<string, number>;
   /** Waiting composer messages for one conversation, when the snapshot was asked for it. */
   queue?: QueueState;
 };
@@ -1340,6 +1343,7 @@ function botFrom(
   const stamp = new Date(bot.createdAt ?? Date.now()).toISOString();
   // The row shows the bot's newest message and when it arrived, like the 1.0 sidebar.
   const latest = snapshot ? lastMessageLine(snapshot, threadId) : undefined;
+  const replyAt = threadId ? snapshot?.lastReplyAt?.[threadId] : undefined;
   return BotSchema.parse({
     id: bot.id,
     spaceId: bot.spaceId ?? SPACE_ID,
@@ -1371,6 +1375,7 @@ function botFrom(
     webhookConfigured: false,
     spawnKey: bot.spawnKey ?? null,
     updatedAt: latest?.updatedAt ?? stamp,
+    lastReplyAt: replyAt !== undefined ? new Date(replyAt).toISOString() : null,
     createdAt: stamp,
   });
 }
@@ -1531,6 +1536,7 @@ async function bootstrap(
       if (key === "rakazo.turnTitleCount") setTurnTitleCount(Number(value));
       if (key === "rakazo.botsSidebarDensity" && ["compact", "comfortable"].includes(value))
         setBotsSidebarDensity(value as "compact" | "comfortable");
+      if (key === "rakazo.sidebarGroupOrder") applySidebarGroupOrder(value);
       if (key === "rakazo.appTextSize" && ["small", "default", "large", "largest"].includes(value))
         setAppTextSize(value as AppTextSize);
       if (key === "rakazo.chatWidth" && ["narrow", "default", "wide"].includes(value))
@@ -2493,6 +2499,29 @@ export async function localRpc(
       tasks: Task[];
       runs: NativeRun[];
       conversations: Conversation[];
+      activity?: Record<
+        string,
+        {
+          startedAt?: number;
+          completedAt?: number;
+          summary?: string;
+          error?: string;
+          origin?: "manual" | "routine" | "idle_review" | "delegation";
+          routineName?: string;
+          artifacts?: string[];
+          usage?: {
+            input: number;
+            output: number;
+            cacheRead: number;
+            cacheWrite: number;
+            reasoning: number;
+            total: number;
+            calls: number;
+            toolCalls: number;
+          };
+          retryable?: boolean;
+        }
+      >;
     }>(connection, "/api/runs?limit=200");
     const active = (input as { filter: string }).filter === "active";
     const visibleBotIds = new Set(
@@ -2527,6 +2556,15 @@ export async function localRpc(
         const group = snapshot.conversations.find(
           (chat) => chat.id === task.conversationId && chat.kind === "group",
         );
+        const meta = snapshot.activity?.[run.id];
+        const startedAt = meta?.startedAt ?? run.createdAt;
+        const completedAt =
+          meta?.completedAt ?? (terminal && finished ? (run.endedAt ?? task.updatedAt) : undefined);
+        const status =
+          finished ??
+          (run.state === "interrupted"
+            ? "waiting_input"
+            : productRun(run, task.botId, task.conversationId, task.id).status);
         return [
           {
             runId: run.id,
@@ -2535,16 +2573,21 @@ export async function localRpc(
             groupId: group?.id ?? null,
             groupName: group?.title ?? null,
             threadId: task.conversationId,
-            status:
-              finished ??
-              (run.state === "interrupted"
-                ? "waiting_input"
-                : productRun(run, task.botId, task.conversationId, task.id).status),
+            status,
             trigger: task.routine ? "routine" : "user",
             notificationsEnabled: true,
             promptSnippet: task.title,
             agentMessage: null,
             updatedAt: new Date(run.endedAt ?? task.updatedAt).toISOString(),
+            startedAt: startedAt === undefined ? null : new Date(startedAt).toISOString(),
+            completedAt: completedAt === undefined ? null : new Date(completedAt).toISOString(),
+            summary: meta?.summary ?? null,
+            error: meta?.error ?? task.error ?? null,
+            origin: meta?.origin ?? (task.idleReview ? "idle_review" : task.routine ? "routine" : "manual"),
+            routineName: meta?.routineName ?? null,
+            artifacts: meta?.artifacts ?? [],
+            usage: meta?.usage ?? null,
+            retryable: meta?.retryable === true,
           },
         ];
       })

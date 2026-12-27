@@ -225,6 +225,7 @@ export function ShellSidebar({
               files={searchResults.files}
               loading={searchLoading}
               onSelect={(hit) => jumpToSearchHit(hit)}
+              bots={bots}
             />
           ) : (
             <>

@@ -6,6 +6,8 @@ type SidebarChat = {
   preview?: string | null;
   pinned: boolean;
   sectionId: string | null;
+  /** When a Bot last replied; Bots in a group are ordered by this, newest first. */
+  lastReplyAt?: string | null;
   /** Present when this chat is a group shared across machines. */
   sharedGroupId?: string;
 };
@@ -39,22 +41,64 @@ export async function commitSpaceRename(input: {
   await input.refresh().catch(() => undefined);
 }
 
+/** The persisted identity of a top-level sidebar group: one per space, plus the group-chats list. */
+export function sidebarGroupOrderKey(group: { key: string; spaceId?: string }): string {
+  return group.spaceId ? `space:${group.spaceId}` : group.key;
+}
+
+/** Applies the saved manual group order; groups missing from it keep their default order at the end. */
+export function orderSidebarGroups<T extends { key: string; spaceId?: string }>(
+  groups: readonly T[],
+  order: readonly string[],
+): T[] {
+  if (order.length === 0) return [...groups];
+  const rank = new Map(order.map((key, index) => [key, index]));
+  return groups
+    .map((group, index) => ({
+      group,
+      index,
+      rank: rank.get(sidebarGroupOrderKey(group)) ?? Number.MAX_SAFE_INTEGER,
+    }))
+    .sort((left, right) => left.rank - right.rank || left.index - right.index)
+    .map((entry) => entry.group);
+}
+
+/** Newest reply first; Chats that never replied keep their existing order at the end. */
+function replyStamp(chat: { lastReplyAt?: string | null }): number {
+  const parsed = chat.lastReplyAt ? Date.parse(chat.lastReplyAt) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
+
 export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends SidebarChat>(
   spaces: readonly SidebarSpace<TBot, TGroup>[],
   query: string,
   labels?: { pinned: string; unassigned: string },
+  groupOrder?: readonly string[],
 ) {
   const needle = query.toLowerCase();
   const showSpaceNames = spaces.length > 1;
+  const matches = (chat: SidebarChat) =>
+    `${chat.name} ${chat.preview ?? ""}`.toLowerCase().includes(needle);
+  // Pinned Chats float to a single top section above every space, whichever space they belong to.
+  const pinnedChats = [
+    ...spaces.flatMap((space) =>
+      space.bots
+        .filter((bot) => bot.pinned && matches(bot))
+        .map((chat) => ({ kind: "bot" as const, chat })),
+    ),
+    ...spaces.flatMap((space) =>
+      space.groups
+        .filter((group) => group.pinned && matches(group))
+        .map((chat) => ({ kind: "group" as const, chat })),
+    ),
+  ].sort((left, right) => replyStamp(right.chat) - replyStamp(left.chat));
   const visibleGroupChats = spaces.flatMap((space) =>
     space.groups
-      .filter((group) => `${group.name} ${group.preview ?? ""}`.toLowerCase().includes(needle))
+      .filter((group) => !group.pinned && matches(group))
       .map((chat) => ({ kind: "group" as const, chat })),
   );
   const sections = spaces.flatMap((space) => {
-    const visibleBots = space.bots.filter((bot) =>
-      `${bot.name} ${bot.preview ?? ""}`.toLowerCase().includes(needle),
-    );
+    const visibleBots = space.bots.filter((bot) => !bot.pinned && matches(bot));
     const grouped = groupBotsForSidebar(
       visibleBots.map((chat) => ({
         kind: "bot" as const,
@@ -62,6 +106,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
         id: chat.id,
         pinned: chat.pinned,
         sectionId: chat.sectionId,
+        lastReplyAt: chat.lastReplyAt,
       })),
       space.botSections,
       { labels },
@@ -143,7 +188,10 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
         bots: [],
         sectionId: null,
         showLock: showSpaceNames,
-        emptySpaceId: showSpaceNames ? space.id : undefined,
+        emptySpaceId:
+          showSpaceNames && space.bots.length === 0 && space.groups.length === 0
+            ? space.id
+            : undefined,
         spaceId: space.id,
         spaceName: space.name,
         ...spaceHeaderMenu(space, true),
@@ -171,7 +219,30 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
           },
         ]
       : [];
-  return [...sections, ...groupChats];
+  // No space can move above the Pinned section, so it stays first regardless of saved order.
+  const pinned =
+    pinnedChats.length > 0
+      ? [
+          {
+            key: "pinned",
+            title: labels?.pinned ?? "Pinned",
+            subtitle: undefined,
+            bots: pinnedChats,
+            sectionId: null as string | null,
+            showLock: false,
+            emptySpaceId: undefined as string | undefined,
+            spaceId: "",
+            spaceName: labels?.pinned ?? "Pinned",
+            canRenameSpace: false,
+            canDeleteSpace: false,
+            canOpenSpaceSettings: false,
+          },
+        ]
+      : [];
+  return [
+    ...pinned,
+    ...orderSidebarGroups([...sections, ...groupChats], groupOrder ?? []),
+  ];
 }
 
 /** Count the unread flags the roster renders. Pass unfiltered groups for the app badge. */

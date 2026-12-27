@@ -68,6 +68,8 @@ type SyncOptions = {
   backendBase?: string;
   bundleId?: string;
   defaultsWriter?: (appPath: string | null, target: Target) => Promise<void>;
+  /** Lists model identifiers from an OpenAI-compatible endpoint (for the probe button). */
+  listModels?: (input: Record<string, unknown>) => Promise<{ models: string[] }>;
 };
 
 function messageOf(cause: unknown): string {
@@ -100,6 +102,7 @@ export class SkydiveModelSync {
   private readonly backendBase: string;
   private readonly fixedBundleId?: string;
   private readonly defaultsWriter?: (appPath: string | null, target: Target) => Promise<void>;
+  private readonly listModels?: (input: Record<string, unknown>) => Promise<{ models: string[] }>;
 
   constructor(options: SyncOptions) {
     this.store = options.store;
@@ -109,6 +112,7 @@ export class SkydiveModelSync {
     this.backendBase = (options.backendBase ?? BACKEND).replace(/\/$/, "");
     this.fixedBundleId = options.bundleId;
     this.defaultsWriter = options.defaultsWriter;
+    this.listModels = options.listModels;
   }
 
   private stored(): StoredSkydiveModel {
@@ -380,5 +384,30 @@ export class SkydiveModelSync {
     this.save({ ...record, mode, custom, updatedAt: Date.now() });
     await this.sync();
     return this.describe();
+  }
+
+  /** Lists models exposed by the endpoint the user is editing, reusing the saved key when it matches. */
+  async probeModels(input: unknown): Promise<{ models: string[] }> {
+    const body =
+      input && typeof input === "object" && !Array.isArray(input)
+        ? (input as Record<string, unknown>)
+        : {};
+    const baseUrl = clean(body.baseUrl).replace(/\/$/, "");
+    if (!validBaseUrl(baseUrl)) {
+      throw new Error("请填写有效的模型服务地址（http 或 https 开头）");
+    }
+    const typedKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+    const record = this.stored();
+    const savedMatches =
+      record.custom && record.custom.baseUrl.replace(/\/$/, "") === baseUrl
+        ? record.custom.apiKey
+        : "";
+    const apiKey = typedKey || savedMatches;
+    if (!apiKey) throw new Error("请先填写 API 密钥");
+    if (apiKey.length > 8192 || /[\u0000-\u001f\u007f]/u.test(apiKey)) {
+      throw new Error("API 密钥格式不正确");
+    }
+    if (!this.listModels) throw new Error("模型探测不可用");
+    return this.listModels({ baseUrl, api: "openai-completions", apiKey });
   }
 }

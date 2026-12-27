@@ -1,6 +1,8 @@
 import { Button, Field, FieldLabel, Input, NativeSelect, NativeSelectOption, SectionHeading } from "@livingbot/ui-web";
 import { useEffect, useId, useState } from "react";
+import type { VoiceModelEntry } from "../../../../../packages/contracts/src/voice-models";
 import { voiceRequest } from "./NativeVoiceModels";
+import { VoiceModelField } from "./VoiceModelField";
 
 type VoiceOption = { id: string; label: string; description?: string };
 
@@ -64,12 +66,13 @@ export function NativeVoiceDictation({
   const providerId = useId();
   const baseUrlId = useId();
   const apiKeyId = useId();
-  const modelId = useId();
   const [config, setConfig] = useState<DictationConfig>();
   const [provider, setProvider] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("");
+  const [models, setModels] = useState<VoiceModelEntry[]>([]);
+  const [probing, setProbing] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -177,6 +180,32 @@ export function NativeVoiceDictation({
     }
   }
 
+  async function probeModels() {
+    if (busy || probing || !provider) return;
+    setError("");
+    setNotice("");
+    setProbing(true);
+    try {
+      const result = await voiceRequest<{ models: VoiceModelEntry[]; supported: boolean }>(
+        "discoverDictationModels",
+        { provider, baseUrl: baseUrl.trim(), apiKey: apiKey.trim() },
+      );
+      const list = (result.models ?? []).filter((entry) => entry.transcription !== false);
+      setModels(list);
+      setNotice(
+        !result.supported
+          ? "上游未提供模型列表，可手填。"
+          : list.length
+            ? `已获取 ${list.length} 个上游模型；语音兼容性以识别结果为准。`
+            : "上游返回空列表，可手填。",
+      );
+    } catch (cause) {
+      setError(messageOf(cause));
+    } finally {
+      setProbing(false);
+    }
+  }
+
   const fields = (
     <div className="space-y-4">
       {error && (
@@ -240,20 +269,18 @@ export function NativeVoiceDictation({
           }
         />
       </Field>
-      <Field>
-        <FieldLabel htmlFor={modelId}>识别模型</FieldLabel>
-        <Input
-          id={modelId}
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={200}
-          value={model}
-          disabled={!loaded || busy}
-          onChange={(event) => setModel(event.target.value)}
-          placeholder={selected?.defaultModel || "留空使用默认模型"}
-        />
-      </Field>
-      <div className="flex gap-2">
+      <VoiceModelField
+        label="识别模型"
+        value={model}
+        disabled={!loaded || busy || probing}
+        models={models}
+        onChange={setModel}
+        placeholder={selected?.defaultModel || "留空使用默认模型"}
+      />
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={!loaded || busy || probing || !provider} onClick={() => void probeModels()}>
+          {probing ? "探测中…" : "探测上游模型"}
+        </Button>
         <Button disabled={!loaded || busy || !provider} onClick={() => void save()}>
           {busy ? "保存中…" : "保存转录设置"}
         </Button>
@@ -293,13 +320,14 @@ export function NativeVoiceCall({
 }) {
   const baseUrlId = useId();
   const apiKeyId = useId();
-  const modelId = useId();
   const voiceId = useId();
   const [config, setConfig] = useState<CallConfig>();
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("");
   const [voice, setVoice] = useState("");
+  const [discoveredModels, setDiscoveredModels] = useState<VoiceModelEntry[]>([]);
+  const [probing, setProbing] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -384,6 +412,32 @@ export function NativeVoiceCall({
     }
   }
 
+  async function probeModels() {
+    if (busy || probing) return;
+    setError("");
+    setNotice("");
+    setProbing(true);
+    try {
+      const result = await voiceRequest<{ models: VoiceModelEntry[]; supported: boolean }>(
+        "discoverCallModels",
+        { baseUrl: baseUrl.trim(), apiKey: apiKey.trim() },
+      );
+      const list = result.models ?? [];
+      setDiscoveredModels(list);
+      setNotice(
+        !result.supported
+          ? "上游未提供模型列表，可手填。"
+          : list.length
+            ? `已获取 ${list.length} 个上游模型；其中只有实时语音模型能用于通话，不兼容的模型保存后会失败。`
+            : "上游返回空列表，可手填。",
+      );
+    } catch (cause) {
+      setError(messageOf(cause));
+    } finally {
+      setProbing(false);
+    }
+  }
+
   async function save() {
     if (!loaded || busy || !config) return;
     setError("");
@@ -450,22 +504,17 @@ export function NativeVoiceCall({
           placeholder={config?.hasKey ? "留空即使用已保存的密钥" : "粘贴 DashScope API 密钥"}
         />
       </Field>
-      <Field>
-        <FieldLabel htmlFor={modelId}>实时模型</FieldLabel>
-        <NativeSelect
-          id={modelId}
-          className="w-full"
-          value={model}
-          disabled={!loaded || busy}
-          onChange={(event) => chooseModel(event.target.value)}
-        >
-          {config?.models.map((entry) => (
-            <NativeSelectOption key={entry.id} value={entry.id}>
-              {entry.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Field>
+      <VoiceModelField
+        label="实时模型"
+        value={model}
+        disabled={!loaded || busy || probing}
+        models={[
+          ...(config?.models ?? []),
+          ...discoveredModels.filter((entry) => !config?.models.some((preset) => preset.id === entry.id)),
+        ]}
+        onChange={chooseModel}
+        placeholder={config?.defaultModel || "输入模型名称"}
+      />
       <Field>
         <FieldLabel htmlFor={voiceId}>音色</FieldLabel>
         <NativeSelect
@@ -482,7 +531,10 @@ export function NativeVoiceCall({
           ))}
         </NativeSelect>
       </Field>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={!loaded || busy || probing} onClick={() => void probeModels()}>
+          {probing ? "探测中…" : "探测上游模型"}
+        </Button>
         <Button disabled={!loaded || busy} onClick={() => void save()}>
           {busy ? "保存中…" : "保存通话设置"}
         </Button>

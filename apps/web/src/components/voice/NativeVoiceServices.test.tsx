@@ -20,6 +20,12 @@ vi.mock("@livingbot/ui-web", () => {
       <label htmlFor={htmlFor}>{children}</label>
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    Label: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+    Popover: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+    PopoverContent: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+    PopoverTrigger: ({ render }: { render?: ReactNode }) => <>{render}</>,
     NativeSelect: (props: ComponentProps<"select">) => <select {...props} />,
     NativeSelectOption: (props: ComponentProps<"option">) => <option {...props} />,
     SectionHeading: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
@@ -79,6 +85,8 @@ it("saves and disconnects an independent dictation profile", async () => {
       return { ...empty, configured: true, provider: "dashscope", hasKey: true, providers };
     }
     if (operation === "disconnectDictation") return { ...empty, providers };
+    if (operation === "discoverDictationModels")
+      return { supported: true, models: [{ id: "qwen-audio-3.0-asr-flash", label: "qwen-audio-3.0-asr-flash" }] };
     throw new Error(`unexpected ${operation}`);
   });
   const container = document.createElement("div");
@@ -94,6 +102,15 @@ it("saves and disconnects an independent dictation profile", async () => {
     );
     expect(labelledInput(container, "识别模型").placeholder).toBe("qwen-audio-3.1-asr-flash");
     await type(labelledInput(container, "API 密钥"), "key-123");
+    const probe = buttonWithText(container, "探测上游模型");
+    expect(probe?.disabled).toBe(false);
+    await act(async () => probe?.click());
+    expect(voiceRequest).toHaveBeenCalledWith("discoverDictationModels", {
+      provider: "dashscope",
+      baseUrl: "",
+      apiKey: "key-123",
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("已获取 1 个上游模型"));
     const save = buttonWithText(container, "保存转录设置");
     expect(save?.disabled).toBe(false);
     await act(async () => save?.click());
@@ -162,15 +179,11 @@ it("switches realtime model and voice and saves the call profile", async () => {
     });
     await vi.waitFor(() => expect(container.textContent).toContain("实时通话"));
     const selects = () => [...container.querySelectorAll("select")];
-    expect(selects()[0]?.value).toBe("qwen-audio-3.1-realtime-plus");
-    expect(selects()[1]?.value).toBe("longanqian_v3.1");
+    expect(labelledInput(container, "实时模型").value).toBe("qwen-audio-3.1-realtime-plus");
+    expect(selects()[0]?.value).toBe("longanqian_v3.1");
     expect(container.textContent).toContain("龙安茜（女）");
-    await act(async () => {
-      const modelSelect = selects()[0]!;
-      modelSelect.value = "qwen-audio-3.0-realtime-plus";
-      modelSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(selects()[1]?.value).toBe("longanqian");
+    await type(labelledInput(container, "实时模型"), "qwen-audio-3.0-realtime-plus");
+    expect(selects()[0]?.value).toBe("longanqian");
     await type(labelledInput(container, "API 密钥"), "key-123");
     const save = buttonWithText(container, "保存通话设置");
     await act(async () => save?.click());

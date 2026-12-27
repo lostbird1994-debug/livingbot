@@ -1,8 +1,9 @@
 import { Trans } from "@lingui/react/macro";
-import type { SearchHit, SearchMessageGroup } from "@livingbot/contracts";
+import type { Bot, SearchHit, SearchMessageGroup } from "@livingbot/contracts";
 import { searchHitListKey } from "@livingbot/core";
+import { BotAvatar } from "@livingbot/ui-web";
 import { FileText, UserRound, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 /** Paints every occurrence of the query inside a result's text with the theme color. */
@@ -70,6 +71,41 @@ function formatHitTime(createdAt?: number): string {
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
 }
 
+function ResultAvatar({
+  bot,
+  isGroup,
+  size,
+}: {
+  bot?: Bot;
+  isGroup: boolean;
+  size: number;
+}) {
+  if (!isGroup && bot) {
+    return (
+      <BotAvatar
+        color={bot.color}
+        avatarSet={bot.avatarSet}
+        identity={bot.id}
+        size={size}
+      />
+    );
+  }
+  return (
+    <span
+      style={{ width: size, height: size }}
+      className={`grid shrink-0 place-items-center rounded-full ${
+        isGroup ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+      }`}
+    >
+      {isGroup ? (
+        <Users size={Math.round(size * 0.46)} strokeWidth={1.8} aria-hidden="true" />
+      ) : (
+        <UserRound size={Math.round(size * 0.46)} strokeWidth={1.8} aria-hidden="true" />
+      )}
+    </span>
+  );
+}
+
 const PREVIEW_COUNT = 3;
 
 export function SpaceSearchResults({
@@ -79,6 +115,7 @@ export function SpaceSearchResults({
   files,
   loading,
   onSelect,
+  bots = [],
 }: {
   query: string;
   conversations: SearchHit[];
@@ -86,7 +123,12 @@ export function SpaceSearchResults({
   files: SearchHit[];
   loading: boolean;
   onSelect: (hit: SearchHit) => void;
+  bots?: Bot[];
 }) {
+  const botById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
+  const botFor = (botId?: string, conversationId?: string) =>
+    (botId ? botById.get(botId) : undefined) ??
+    (conversationId ? botById.get(conversationId) : undefined);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     setExpanded(new Set());
@@ -128,13 +170,11 @@ export function SpaceSearchResults({
               onClick={() => onSelect(hit)}
               className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-start transition-colors hover:bg-sidebar-accent"
             >
-              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
-                {hit.groupId ? (
-                  <Users size={15} strokeWidth={1.8} aria-hidden="true" />
-                ) : (
-                  <UserRound size={15} strokeWidth={1.8} aria-hidden="true" />
-                )}
-              </span>
+              <ResultAvatar
+                bot={hit.groupId ? undefined : botFor(hit.botId, hit.conversationId)}
+                isGroup={Boolean(hit.groupId)}
+                size={32}
+              />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13.5px] font-medium text-foreground" dir="auto">
                   <HighlightedText text={hit.title} query={query} />
@@ -167,18 +207,19 @@ export function SpaceSearchResults({
                 className="rounded-xl border border-border/60 bg-card p-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
               >
                 <div className="flex items-center gap-1.5 px-1">
-                  <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
-                    {group.kind === "group" ? (
-                      <Users size={12} strokeWidth={1.9} aria-hidden="true" />
-                    ) : (
-                      <UserRound size={12} strokeWidth={1.9} aria-hidden="true" />
-                    )}
-                  </span>
+                  <ResultAvatar
+                    bot={group.kind === "group" ? undefined : botFor(group.botId, group.conversationId)}
+                    isGroup={group.kind === "group"}
+                    size={22}
+                  />
                   <span
                     className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground"
                     dir="auto"
                   >
                     <HighlightedText text={group.title} query={query} />
+                  </span>
+                  <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/80">
+                    {formatHitTime(group.latestAt || group.hits[0]?.createdAt)}
                   </span>
                 </div>
                 <div className="mt-1 flex flex-col gap-0.5">
@@ -188,16 +229,13 @@ export function SpaceSearchResults({
                       type="button"
                       title={cleanSnippet(hit.snippet)}
                       onClick={() => onSelect(hit)}
-                      className="flex w-full items-start gap-2 rounded-lg px-1 py-1.5 text-start transition-colors hover:bg-accent/70"
+                      className="flex w-full rounded-lg px-1 py-1.5 text-start transition-colors hover:bg-accent/70"
                     >
                       <span
                         className="line-clamp-2 min-w-0 flex-1 break-words text-[12.5px] leading-[1.55] text-foreground/80"
                         dir="auto"
                       >
                         <HighlightedText text={cleanSnippet(hit.snippet)} query={query} />
-                      </span>
-                      <span className="mt-px shrink-0 text-[11px] tabular-nums text-muted-foreground/80">
-                        {formatHitTime(hit.createdAt)}
                       </span>
                     </button>
                   ))}

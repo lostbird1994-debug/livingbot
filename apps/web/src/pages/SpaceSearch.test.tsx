@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { SearchHit, SearchMessageGroup } from "@livingbot/contracts";
+import type { Bot, SearchHit, SearchMessageGroup } from "@livingbot/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -40,6 +40,12 @@ let container: HTMLDivElement;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -154,4 +160,26 @@ it("strips markdown noise from snippets before they are shown", () => {
     "标题 重点 内容 code 链接",
   );
   expect(cleanSnippet("image ![图](x.png) <b>粗体</b>")).toBe("image 图 粗体");
+});
+
+it("renders the real bot avatar in chat-history headers and keeps dates in that row", async () => {
+  const group: SearchMessageGroup = {
+    conversationId: "conv-1",
+    kind: "private",
+    botId: "bot-1",
+    botName: "Scout",
+    title: "Scout",
+    total: 1,
+    latestAt: 1_700_000_000_000,
+    hits: [messageHit("m1", "关于合同的一条")],
+  };
+  const bots = [{ id: "bot-1", color: "#3366ff" } as Bot];
+  await act(async () => render({ query: "合同", messageGroups: [group], bots }));
+  const card = container.querySelector('[data-testid="search-group-conv-1"]');
+  expect(
+    card?.querySelector(".livingbot-organic-avatar, .rakazo-bot-avatar, .livingbot-logo-avatar"),
+  ).not.toBeNull();
+  const buttons = [...(card?.querySelectorAll("button") ?? [])];
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0]?.textContent).toBe("关于合同的一条");
 });

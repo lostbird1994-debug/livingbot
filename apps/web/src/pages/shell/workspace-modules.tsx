@@ -4,7 +4,7 @@ import { installedPluginParts } from "@livingbot/core";
 import { Button, Input, SectionHeading } from "@livingbot/ui-web";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, Filter, Search, Wrench } from "lucide-react";
+import { BookOpen, Wrench } from "lucide-react";
 import { useState } from "react";
 import type { NavigateFunction } from "react-router-dom";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -13,26 +13,23 @@ import type { ServiceConnection } from "../../../../../packages/kernel-runtime/s
 import { createLocalAbilitiesClient, localAbilityRequest } from "../../lib/local-abilities";
 import { localConnected, localConnection } from "../../lib/local-workbench";
 import { useSpaceQueries } from "../../lib/query";
-import { ActivityList } from "../ActivityList";
 import { ArtifactsPage } from "../Artifacts";
 import { InsightsPage } from "../Insights";
 import { readShellOverlay, searchString, withShellOverlay } from "../shell-overlay";
 import { WarehousePage } from "../WarehousePage";
 import { LocalAbilityCenter } from "./local-ability-center";
-import type { SidebarSearch } from "./use-sidebar-search";
+import { TaskBoard } from "./task-board";
 import type { WorkspaceView } from "./workspace-navigation";
 import "../local-knowledge-settings.css";
 
 export function WorkspaceModules({
   view,
-  search,
   bots,
   navigate,
   openIntegrations,
   openSkills,
 }: {
   view: WorkspaceView | null;
-  search: SidebarSearch;
   bots: Bot[];
   agentSkills: AgentSkillCatalogEntry[];
   navigate: NavigateFunction;
@@ -42,48 +39,7 @@ export function WorkspaceModules({
   if (view === "deliveries") return <ArtifactsPage embedded />;
   if (view === "warehouse") return <WarehousePage bots={bots} />;
   if (view === "insights") return <InsightsPage bots={bots} />;
-  if (view === "tasks") {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border px-5 md:px-7">
-          <h1 className="text-[15px] font-medium">任务</h1>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-pressed={search.activityFiltersExpanded}
-            onClick={() => search.setActivityFiltersExpanded(!search.activityFiltersExpanded)}
-          >
-            <Filter className="size-4" />
-            筛选
-          </Button>
-        </header>
-        <div className="rk-scroll flex-1 overflow-y-auto p-5 md:p-7">
-          <div className="relative mb-5 max-w-sm">
-            <Search className="absolute start-3 top-2.5 size-4 text-muted-foreground" />
-            <input
-              aria-label="搜索任务"
-              placeholder="搜索任务"
-              type="search"
-              value={search.activityFilters.query}
-              onChange={(event) =>
-                search.setActivityFilters({ ...search.activityFilters, query: event.target.value })
-              }
-              className="h-9 w-full rounded-lg border border-border bg-background pe-3 ps-9 text-sm outline-none focus:border-ring"
-            />
-          </div>
-          <ActivityList
-            filters={search.activityFilters}
-            onFiltersChange={search.setActivityFilters}
-            filtersExpanded={search.activityFiltersExpanded}
-            filtersId="workspace-task-filters"
-            onOpenRun={(run) =>
-              navigate(run.groupId ? `/app/g/${run.groupId}` : `/app/${run.botId}`)
-            }
-          />
-        </div>
-      </div>
-    );
-  }
+  if (view === "tasks") return <TaskBoard bots={bots} />;
   if (localConnected()) return <LocalAbilities bots={bots} />;
   return (
     <Abilities

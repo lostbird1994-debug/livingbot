@@ -26,6 +26,8 @@ import {
   routineSchedule,
 } from "../../../packages/kernel-runtime/src/routines.ts";
 import { SkillDocuments } from "../../../packages/kernel-runtime/src/skill-documents.ts";
+import { WebSearchSettings } from "./web-search-settings.ts";
+import type { WebSearchSettingsInput } from "./web-search-settings.ts";
 import { SuperAdministrator } from "../../../packages/workbench/src/admin.ts";
 import { BotHealth } from "../../../packages/workbench/src/bot-health.ts";
 import { botIntroPrompt } from "../../../packages/workbench/src/bot-intro.ts";
@@ -110,6 +112,8 @@ import {
   periodOf,
 } from "./insights.ts";
 import type { RemoteClient } from "./remote-client.ts";
+import { describeRunActivity } from "./run-activity.ts";
+import { buildRoutineOverview } from "./task-routines.ts";
 import { RemoteClientError } from "./remote-client.ts";
 import type { RemoteGroups } from "./remote-groups.ts";
 import { RemoteGroupError } from "./remote-groups.ts";
@@ -118,6 +122,7 @@ import { openTailscaleApp } from "./remote-server.ts";
 import { openSkydive, skydiveAppPath } from "./skydive.ts";
 import { SkydiveModelSync } from "./skydive-model.ts";
 import { SkydivePermissions } from "./skydive-permissions.ts";
+import { SkydiveSettings } from "./skydive-settings.ts";
 import type { AuditSettingsInput } from "./system-settings.ts";
 import { SystemSettings } from "./system-settings.ts";
 import { nameTurnTitles, readKernelConfig } from "./turn-titles.ts";
@@ -549,8 +554,12 @@ export function createWorkbenchApi(options: ApiOptions) {
     store: options.service.store,
     primaryConnection: options.modelSettings?.primaryConnection ? primaryConnection : undefined,
     readGlobal: options.modelSettings ? () => options.modelSettings!.read() : undefined,
+    listModels: options.modelSettings?.listModels
+      ? (input) => options.modelSettings!.listModels!(input)
+      : undefined,
   });
   const skydivePermissions = new SkydivePermissions({ kernelConfigPath: options.kernelConfigPath });
+  const skydiveSettings = new SkydiveSettings();
   const voice = localVoice(options.service.store);
   const voiceLive = createVoiceLive();
   const calls = localCalls(options.service);
@@ -642,6 +651,9 @@ export function createWorkbenchApi(options: ApiOptions) {
     await syncLayeredApprovals();
   };
   const memorySettings = new OpenClawMemorySettings(options.service.kernel);
+  const webSearchSettings = new WebSearchSettings(options.service, {
+    ...(options.kernelConfigPath ? { kernelConfigPath: options.kernelConfigPath } : {}),
+  });
   const systemSettings = new SystemSettings(
     options.service,
     options.botWorkspaces,
@@ -2203,6 +2215,10 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, { ok: true });
       return;
     }
+    if (method === "POST" && url.pathname === "/api/skydive/model-settings/probe") {
+      json(response, 200, await skydiveModel.probeModels(await body(request)));
+      return;
+    }
     if (url.pathname === "/api/skydive/model-settings" && (method === "GET" || method === "POST")) {
       if (method === "GET") {
         json(response, 200, await skydiveModel.view());
@@ -2212,10 +2228,24 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, await skydiveModel.update(input));
       return;
     }
+    // MiniSkydive's own settings (speech recognition, voice wake, general behaviour, control
+    // target) are duplicated in LivingBot's global settings; both entry points share one store.
+    if (method === "GET" && url.pathname === "/api/skydive/settings") {
+      json(response, 200, await skydiveSettings.view({ scanAdb: url.searchParams.has("scan") }));
+      return;
+    }
+    if (method === "POST" && url.pathname === "/api/skydive/settings") {
+      json(response, 200, await skydiveSettings.update(await body(request)));
+      return;
+    }
+    if (method === "POST" && url.pathname === "/api/skydive/settings/probe-asr") {
+      json(response, 200, await skydiveSettings.probeAsrModels(await body(request)));
+      return;
+    }
     // MiniSkydive's computer-use work runs in its own Python process, so its Accessibility
     // and Screen Recording grants are separate from LivingBot's own.
     if (method === "GET" && url.pathname === "/api/skydive/permissions") {
-      json(response, 200, await skydivePermissions.read());
+      json(response, 200, await skydivePermissions.read(url.searchParams.has("fresh")));
       return;
     }
     if (method === "POST" && url.pathname === "/api/skydive/permissions/request") {
@@ -2224,6 +2254,18 @@ export function createWorkbenchApi(options: ApiOptions) {
         input.kind === "accessibility" || input.kind === "screenRecording" ? input.kind : null;
       if (!kind) throw new HttpFailure(400, "Unknown permission");
       json(response, 200, await skydivePermissions.request(kind));
+      return;
+    }
+    if (method === "POST" && url.pathname === "/api/skydive/permissions/open") {
+      const input = await body(request);
+      const kind =
+        input.kind === "accessibility" ||
+        input.kind === "screenRecording" ||
+        input.kind === "microphone"
+          ? input.kind
+          : null;
+      if (!kind) throw new HttpFailure(400, "Unknown permission");
+      json(response, 200, await skydivePermissions.openSettings(kind));
       return;
     }
     if (method === "POST" && url.pathname === "/api/file-batches") {
@@ -2752,7 +2794,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!target) throw new HttpFailure(404, "Streaming dictation is unavailable");
       const owner = "local";
       if (action === "start") {
-        const started = await voiceLive.start(target.apiKey, owner, target.baseUrl);
+        const started = await voiceLive.start(target.apiKey, owner, target.baseUrl, target.model);
         if (started.error) throw new HttpFailure(502, started.error);
         json(response, 200, { id: started.id, model: started.model });
         return;
@@ -3009,6 +3051,57 @@ export function createWorkbenchApi(options: ApiOptions) {
       );
       return;
     }
+    if (url.pathname === "/api/web-search-settings" && (method === "GET" || method === "POST")) {
+      json(
+        response,
+        200,
+        method === "GET"
+          ? await webSearchSettings.read()
+          : await webSearchSettings.save((await body(request)) as unknown as WebSearchSettingsInput),
+      );
+      return;
+    }
+    if (url.pathname === "/api/web-search-settings/xai-login" && method === "POST") {
+      json(response, 200, await webSearchSettings.startXaiLogin());
+      return;
+    }
+    if (url.pathname === "/api/web-search-settings/xai-login/cancel" && method === "POST") {
+      await webSearchSettings.cancelXaiLogin();
+      json(response, 200, await webSearchSettings.read());
+      return;
+    }
+    if (url.pathname === "/api/web-search-settings/xai-logout" && method === "POST") {
+      json(response, 200, await webSearchSettings.logoutXai());
+      return;
+    }
+    const webSearchToggle = /^\/api\/conversations\/([^/]+)\/web-search$/.exec(url.pathname);
+    if (webSearchToggle && method === "GET") {
+      const id = decodeURIComponent(webSearchToggle[1]!);
+      const conversation = store.get<Conversation>("conversations", id);
+      if (!conversation) throw new HttpFailure(404, "Conversation not found");
+      json(response, 200, { enabled: conversation.webSearch !== false });
+      return;
+    }
+    if (webSearchToggle && method === "POST") {
+      const id = decodeURIComponent(webSearchToggle[1]!);
+      const conversation = store.get<Conversation>("conversations", id);
+      if (!conversation) throw new HttpFailure(404, "Conversation not found");
+      const input = await body(request);
+      if (typeof input.enabled !== "boolean") throw new HttpFailure(400, "Expected enabled");
+      const enabled = input.enabled;
+      // Apply to the native sessions first: the stored flag never claims a state the kernel refused.
+      if (options.service.abilities) {
+        for (const botId of conversation.botIds) {
+          await options.service.abilities.prepareWebSearch(botId, store.engineSessionKey(id, botId), enabled);
+        }
+      }
+      json(
+        response,
+        200,
+        store.put("conversations", { ...conversation, webSearch: enabled, updatedAt: Date.now() }),
+      );
+      return;
+    }
     if (url.pathname === "/api/abilities/addition" && method === "POST") {
       json(response, 200, await systemSettings.startAddition());
       return;
@@ -3100,9 +3193,51 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, await systemSettings.ensureAdmin());
       return;
     }
+    const retryRun = /^\/api\/runs\/([^/]+)\/retry$/.exec(url.pathname);
+    if (method === "POST" && retryRun) {
+      const runId = decodeURIComponent(retryRun[1]!);
+      const run = store.get<Run>("runs", runId);
+      const task = run ? store.get<Task>("tasks", run.taskId) : undefined;
+      if (!run || !task) throw new HttpFailure(404, "找不到这次运行");
+      if (task.status !== "failed") throw new HttpFailure(409, "这次运行没有失败，无需重试");
+      const conversation = store.get<Conversation>("conversations", task.conversationId);
+      if (conversation?.kind !== "private")
+        throw new HttpFailure(400, "群聊里的任务请打开会话查看");
+      const messages = store.messages(task.conversationId);
+      const source =
+        messages.findLast(
+          (message) =>
+            message.role === "assistant" &&
+            message.taskId === task.id &&
+            message.removedAt === undefined,
+        ) ??
+        messages.findLast(
+          (message) =>
+            message.role === "user" &&
+            message.taskId === task.id &&
+            message.removedAt === undefined,
+        );
+      if (!source) throw new HttpFailure(400, "这一轮没有可以重试的提问");
+      json(
+        response,
+        202,
+        await options.service.retryTurn({
+          conversationId: task.conversationId,
+          botId: task.botId,
+          messageId: source.id,
+        }),
+      );
+      return;
+    }
     if (url.pathname === "/api/system/idle-review" && (method === "GET" || method === "POST")) {
       const status = method === "GET" ? idleReview.status() : idleReview.save(await body(request));
       json(response, 200, { ...status, instructions: idleReviewInstructions() });
+      return;
+    }
+    if (method === "POST" && url.pathname === "/api/system/idle-review/run") {
+      const result = await idleReview.runNow();
+      if (result === "empty") throw new HttpFailure(400, "现在没有可复盘的新对话");
+      json(response, 200, { result, ...idleReview.status() });
       return;
     }
     if (method === "GET" && url.pathname === "/api/preferences") {
@@ -3321,7 +3456,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     const taskRead = /^\/api\/tasks\/([^/]+)$/.exec(url.pathname);
-    if (method === "GET" && taskRead) {
+    if (method === "GET" && taskRead && taskRead[1] !== "routines") {
       const id = decodeURIComponent(taskRead[1]!);
       const task = store.get<Task>("tasks", id);
       if (!task) throw new HttpFailure(404, "Task not found");
@@ -4086,15 +4221,52 @@ export function createWorkbenchApi(options: ApiOptions) {
       }
       throw new HttpFailure(404, "Unknown insights endpoint");
     }
+    if (method === "GET" && url.pathname === "/api/tasks/routines") {
+      if (!options.service.routines) throw new HttpFailure(503, "Scheduling is unavailable");
+      // Built-in routines (daily review, health check, memory/workspace organization) are
+      // adopted from the kernel on the first listing, so discover before reading them.
+      await options.service.routines.discover();
+      const bots = store.list<Bot>("bots", -1);
+      json(response, 200, {
+        routines: buildRoutineOverview({
+          store,
+          routines: options.service.routines,
+          idleReviewStatus: idleReview.status(),
+          bots,
+          managedRoutineId: systemSettings.read().routineId,
+          kernelStateRoot: options.kernelConfigPath
+            ? join(dirname(options.kernelConfigPath), "kernel-state")
+            : undefined,
+          cacheFile: options.kernelConfigPath
+            ? join(dirname(options.kernelConfigPath), "insights-kernel-cache.json")
+            : undefined,
+        }),
+      });
+      return;
+    }
     if (method === "GET" && url.pathname === "/api/runs") {
       const requested = Number(url.searchParams.get("limit") ?? 200);
       const limit = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), 1000) : 200;
       const { runs, tasks } = store.runsPage(limit);
+      const bots = store.list<Bot>("bots", -1);
+      const activity = describeRunActivity({
+        store,
+        runs,
+        tasks,
+        bots,
+        kernelStateRoot: options.kernelConfigPath
+          ? join(dirname(options.kernelConfigPath), "kernel-state")
+          : undefined,
+        cacheFile: options.kernelConfigPath
+          ? join(dirname(options.kernelConfigPath), "insights-kernel-cache.json")
+          : undefined,
+      });
       json(response, 200, {
-        bots: store.list<Bot>("bots", -1),
+        bots,
         conversations: store.list<Conversation>("conversations", -1),
         tasks,
         runs,
+        activity,
         cursor: store.cursor(),
       });
       return;

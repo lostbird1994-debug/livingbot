@@ -85,6 +85,7 @@ const allowedKinds = new Set([
   "warehouseRoots",
   "warehouseOrganizes",
   "peerLetters",
+  "webSearch",
 ]);
 
 /** What a transcript filter reads besides its own messages, loaded once per pass. */
@@ -166,7 +167,7 @@ export class WorkbenchStore extends EventEmitter {
   /** Sidebar previews, keyed by the conversation rows they were read from. */
   private readonly latestRows = new Map<
     string,
-    { key: string; row: { seq: number; message?: Message } }
+    { key: string; row: { seq: number; message?: Message; lastReplyAt?: number } }
   >();
 
   constructor(path: string) {
@@ -854,6 +855,8 @@ export class WorkbenchStore extends EventEmitter {
         kind === "skydiveModel" ||
         kind === "voiceDictation" ||
         kind === "voiceCallConfig" ||
+        // Keys switched off in the web search settings stay here while out of the kernel config.
+        kind === "webSearch" ||
         kind === "groupTokens" ||
         kind === "groupInvites" ||
         // Maps can be megabytes and the Feishu key is a secret: neither belongs in the event journal.
@@ -2605,6 +2608,7 @@ export class WorkbenchStore extends EventEmitter {
     const latest = this.latestPerConversation();
     const lastMessageSeq: Record<string, number> = {};
     const lastMessages: Record<string, LastMessagePreview> = {};
+    const lastReplyAt: Record<string, number> = {};
     for (const [conversationId, row] of Object.entries(latest)) {
       lastMessageSeq[conversationId] = row.seq;
       if (row.message) {
@@ -2614,6 +2618,7 @@ export class WorkbenchStore extends EventEmitter {
           createdAt: row.message.createdAt,
         };
       }
+      if (row.lastReplyAt !== undefined) lastReplyAt[conversationId] = row.lastReplyAt;
     }
     return {
       bots: this.list<Bot>("bots"),
@@ -2631,6 +2636,7 @@ export class WorkbenchStore extends EventEmitter {
       feedback: this.list<StoredFeedback>("feedback"),
       lastMessageSeq,
       lastMessages,
+      lastReplyAt,
       peerLetters: this.listNewest<PeerLetter>("peerLetters", 300),
     };
   }
@@ -2641,10 +2647,13 @@ export class WorkbenchStore extends EventEmitter {
    * history for a one-line preview is the snapshot's dominant cost, so a conversation whose
    * own rows are unchanged reuses its row. Every input to the row is in the key.
    */
-  private latestPerConversation(): Record<string, { seq: number; message?: Message }> {
+  private latestPerConversation(): Record<
+    string,
+    { seq: number; message?: Message; lastReplyAt?: number }
+  > {
     const context = this.transcriptContext();
     const artifacts = this.rowFingerprint("artifacts");
-    const latest: Record<string, { seq: number; message?: Message }> = {};
+    const latest: Record<string, { seq: number; message?: Message; lastReplyAt?: number }> = {};
     const seen = new Set<string>();
     for (const conversation of this.list<Conversation>("conversations", -1)) {
       seen.add(conversation.id);
@@ -2660,10 +2669,12 @@ export class WorkbenchStore extends EventEmitter {
         continue;
       }
       const visible = this.visibleMessages(conversation.id, context);
+      const lastReplyAt = visible.findLast((message) => message.role === "assistant")?.createdAt;
       const row = {
         seq: visible.length - 1,
         // Empty lifecycle/tool records must not erase the last readable message.
         message: visible.findLast((message) => Boolean(messagePreviewText(message))),
+        ...(lastReplyAt !== undefined ? { lastReplyAt } : {}),
       };
       this.latestRows.set(conversation.id, { key, row });
       latest[conversation.id] = row;

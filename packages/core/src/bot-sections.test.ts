@@ -62,6 +62,22 @@ describe("groupBotsForSidebar", () => {
     const groups = groupBotsForSidebar([{ id: "first", pinned: false, sectionId: null }], []);
     expect(groups[0]?.title).toBeNull();
   });
+
+  it("orders each group by last reply, newest first, with never-replied bots last", () => {
+    const bots = [
+      { id: "never", pinned: false, sectionId: null, lastReplyAt: null },
+      { id: "old", pinned: false, sectionId: null, lastReplyAt: "2026-12-01T08:00:00.000Z" },
+      { id: "newest", pinned: false, sectionId: null, lastReplyAt: "2026-12-03T08:00:00.000Z" },
+      { id: "pinned-old", pinned: true, sectionId: null, lastReplyAt: "2026-12-01T08:00:00.000Z" },
+      { id: "pinned-new", pinned: true, sectionId: null, lastReplyAt: "2026-12-02T08:00:00.000Z" },
+      { id: "also-never", pinned: false, sectionId: null },
+    ];
+    const groups = groupBotsForSidebar(bots, []);
+    expect(groups.map((group) => group.bots.map((bot) => bot.id))).toEqual([
+      ["pinned-new", "pinned-old"],
+      ["newest", "old", "never", "also-never"],
+    ]);
+  });
 });
 
 describe("reorderBotTo", () => {

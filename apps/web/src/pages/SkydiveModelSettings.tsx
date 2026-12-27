@@ -1,17 +1,84 @@
-import { Button, Input, Switch } from "@livingbot/ui-web";
+import { Button, Input, NativeSelect, NativeSelectOption, Switch } from "@livingbot/ui-web";
 import { useEffect, useState } from "react";
 import type { SkydiveModelView } from "../../../../apps/workbench/src/skydive-model.ts";
 import { SettingsGroup, SettingsRow } from "../components/SettingsRows";
 import { nativeModelRequest } from "./model-settings/native-model-settings-api";
+import { SkydiveAsrSettings } from "./SkydiveAsrSettings";
+import { SkydiveGeneralSettings } from "./SkydiveGeneralSettings";
+import { SkydivePermissionsSettings } from "./SkydivePermissionsSettings";
+import { SkydiveShortcutsSettings } from "./SkydiveShortcutsSettings";
+import {
+  errorText,
+  skySettingsApi,
+  type SkydiveSettingsView,
+} from "./skydive-settings-client";
+import { SkydiveWakeSettings } from "./SkydiveWakeSettings";
 
 type Mode = SkydiveModelView["mode"];
 
 /**
- * Global settings → Mini Skydive. The companion app has its own key store, which used to go stale
- * silently whenever the global model or key changed. Here it follows the global primary model by
- * default, and can be pointed at a separate model without touching the companion app.
+ * Global settings → Mini Skydive.
+ *
+ * The first two groups keep the companion app's vision model in step with the global model.
+ * Everything below mirrors Mini Skydive's own settings window (speech recognition, voice wake,
+ * general, permissions, shortcuts) so users never have to find that separate window; both
+ * entry points read and write the same store, and a running companion is updated live.
  */
 export function SkydiveModelSettings() {
+  const [settings, setSettings] = useState<SkydiveSettingsView | null>(null);
+  const [settingsError, setSettingsError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void skySettingsApi
+      .read()
+      .then((next) => {
+        if (active) setSettings(next);
+      })
+      .catch((cause: unknown) => {
+        if (active) setSettingsError(errorText(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <div className="space-y-5">
+      <ModelSyncSection />
+      {settingsError ? (
+        <p role="alert" className="text-sm text-destructive">
+          读取 Mini Skydive 设置失败：{settingsError}
+        </p>
+      ) : !settings ? (
+        <p className="text-sm text-muted-foreground">加载中…</p>
+      ) : (
+        <>
+          {!settings.available && (
+            <p className="text-sm text-muted-foreground">
+              这台 Mac 上还没有安装 Mini Skydive。设置会先保存，安装后自动生效。
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            以下设置与 Mini Skydive 自己设置窗口里的是同一份配置，在任一处修改都会生效。
+          </p>
+          <SkydiveAsrSettings view={settings} onView={setSettings} />
+          <SkydiveWakeSettings view={settings} onView={setSettings} />
+          <SkydiveGeneralSettings view={settings} onView={setSettings} />
+          <SkydivePermissionsSettings />
+          <SkydiveShortcutsSettings />
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The companion app has its own key store, which used to go stale silently whenever the global
+ * model or key changed. Here it follows the global primary model by default, and can be pointed
+ * at a separate model without touching the companion app.
+ */
+function ModelSyncSection() {
   const [view, setView] = useState<SkydiveModelView | null>(null);
   const [loadError, setLoadError] = useState("");
   const [mode, setMode] = useState<Mode>("follow");
@@ -21,6 +88,9 @@ export function SkydiveModelSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [models, setModels] = useState<string[]>([]);
+  const [probing, setProbing] = useState(false);
+  const [probeNote, setProbeNote] = useState("");
 
   function applyView(next: SkydiveModelView, resetFields: boolean) {
     setView(next);
@@ -73,6 +143,35 @@ export function SkydiveModelSettings() {
     }
   }
 
+  async function probe() {
+    if (probing) return;
+    setError("");
+    setNotice("");
+    setProbeNote("");
+    setProbing(true);
+    try {
+      const result = await nativeModelRequest<{ models: string[] }>(
+        "/api/skydive/model-settings/probe",
+        {
+          method: "POST",
+          body: {
+            baseUrl: baseUrl.trim(),
+            ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+          },
+        },
+      );
+      const list = result.models ?? [];
+      setModels(list);
+      setProbeNote(
+        list.length ? `已获取 ${list.length} 个上游模型，可在上方直接选择。` : "上游返回空列表，可手填。",
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setProbing(false);
+    }
+  }
+
   if (loadError) {
     return (
       <p role="alert" className="text-sm text-destructive">
@@ -94,12 +193,7 @@ export function SkydiveModelSettings() {
         apiKey.trim() !== ""));
 
   return (
-    <div className="space-y-5">
-      {!view.available && (
-        <p className="text-sm text-muted-foreground">
-          这台 Mac 上还没有安装 Mini Skydive。设置会先保存，安装后自动生效。
-        </p>
-      )}
+    <>
       <SettingsGroup title="模型">
         <SettingsRow
           label="跟随全局模型"
@@ -144,6 +238,27 @@ export function SkydiveModelSettings() {
                 />
               }
             />
+            {models.length > 0 && (
+              <SettingsRow
+                label="从探测结果选择"
+                control={
+                  <NativeSelect
+                    aria-label="从探测结果选择 Mini Skydive 模型"
+                    className="w-80"
+                    value={models.includes(model) ? model : ""}
+                    disabled={saving}
+                    onChange={(event) => setModel(event.target.value)}
+                  >
+                    <NativeSelectOption value="">选择上游模型…</NativeSelectOption>
+                    {models.map((entry) => (
+                      <NativeSelectOption key={entry} value={entry}>
+                        {entry}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                }
+              />
+            )}
             <SettingsRow
               label="API 密钥"
               control={
@@ -165,7 +280,21 @@ export function SkydiveModelSettings() {
           <Button disabled={!dirty || saving} onClick={() => void save()}>
             {saving ? "应用中…" : mode === "follow" ? "使用全局模型" : "保存并应用"}
           </Button>
+          {mode === "custom" && (
+            <Button
+              variant="outline"
+              disabled={saving || probing || !baseUrl.trim()}
+              onClick={() => void probe()}
+            >
+              {probing ? "探测中…" : "探测上游模型"}
+            </Button>
+          )}
           {notice && <span className="text-sm text-muted-foreground">{notice}</span>}
+          {probeNote && (
+            <span role="status" className="text-sm text-muted-foreground">
+              {probeNote}
+            </span>
+          )}
           {error && (
             <span role="alert" className="text-sm text-destructive">
               {error}
@@ -209,6 +338,6 @@ export function SkydiveModelSettings() {
             : `同步失败：${status.message ?? "请检查模型配置"}`}
         </p>
       ) : null}
-    </div>
+    </>
   );
 }

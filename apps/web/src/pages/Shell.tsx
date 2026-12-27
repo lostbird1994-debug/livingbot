@@ -69,6 +69,11 @@ import {
   subscribeBotsSidebarDensity,
 } from "../lib/bots-sidebar-density-pref";
 import { readBotsSidebarCollapsed, writeBotsSidebarCollapsed } from "../lib/bots-sidebar-pref";
+import {
+  getSidebarGroupOrder,
+  setSidebarGroupOrder,
+  subscribeSidebarGroupOrder,
+} from "../lib/sidebar-group-order";
 import { setCallMinimized, startCall, useCallSession } from "../lib/call-session";
 import { getChatAvatarVisible, subscribeChatAvatar } from "../lib/chat-avatar-preference";
 import {
@@ -128,6 +133,7 @@ import type { CommandPaletteAction } from "./shell/command-palette";
 import { BackgroundTaskBar } from "./shell/background-task-bar";
 import { Composer } from "./shell/composer";
 import { ComposerUsage } from "./shell/composer-usage";
+import { useConversationUsage } from "./shell/use-conversation-usage";
 import { ComputerOverlay } from "./shell/computer-overlay";
 import { ComputerPanel } from "./shell/computer-panel";
 import { ConversationFindPanel } from "./shell/conversation-find-panel";
@@ -142,7 +148,12 @@ import { focusSidebarSearch, ShellSidebar } from "./shell/shell-sidebar";
 import { ShellSidePanel } from "./shell/side-panel";
 import { BotsSidebarLayout } from "./shell/sidebar-layout";
 import { SidebarRoster } from "./shell/sidebar-roster";
-import { commitSpaceRename, countUnreadChats, sidebarGroupsForSpaces } from "./shell/space-sidebar";
+import {
+  commitSpaceRename,
+  countUnreadChats,
+  sidebarGroupOrderKey,
+  sidebarGroupsForSpaces,
+} from "./shell/space-sidebar";
 import { TaskConversationPanels } from "./shell/task-conversation-panels";
 import { TaskTabs, useBotTaskTabs } from "./shell/task-tabs";
 import { Transcript } from "./shell/transcript";
@@ -151,7 +162,6 @@ import { useChatRead } from "./shell/use-chat-read";
 import { useComposerActions } from "./shell/use-composer-actions";
 import { useComposerMentions } from "./shell/use-composer-mentions";
 import { useComputerControls, useComputerState } from "./shell/use-computer";
-import { useConversationUsage } from "./shell/use-conversation-usage";
 import { useMessageJump } from "./shell/use-message-jump";
 import { useMobileSidebar } from "./shell/use-mobile-sidebar";
 import { useReadAloud } from "./shell/use-read-aloud";
@@ -173,6 +183,7 @@ import type { SettingsSection } from "./shell-overlay";
 
 const NO_AGENT_SKILLS: AgentSkillCatalogEntry[] = [];
 const NO_PROVIDERS: string[] = [];
+const NO_SIDEBAR_GROUP_ORDER: readonly string[] = [];
 
 /** A file opened on the shelf gets room for a page, and leaves its list usable beside it. */
 const FILES_PANEL_WIDTH = 640;
@@ -320,6 +331,11 @@ function SpaceShell() {
     subscribeBotsSidebarDensity,
     getBotsSidebarDensity,
     () => "comfortable",
+  );
+  const sidebarGroupOrder = useSyncExternalStore(
+    subscribeSidebarGroupOrder,
+    getSidebarGroupOrder,
+    () => NO_SIDEBAR_GROUP_ORDER,
   );
   const enterToSend = useSyncExternalStore(
     subscribeComposerEnterToSend,
@@ -657,11 +673,28 @@ function SpaceShell() {
   }, [bootstrapMe, bots, groups, spaces]);
   const sidebarGroups = useMemo(
     () =>
-      sidebarGroupsForSpaces(sidebarSpaces, miniSidebar ? "" : search.query, {
-        pinned: t`Pinned`,
-        unassigned: t`Unassigned`,
-      }),
-    [sidebarSpaces, search.query, miniSidebar, t],
+      sidebarGroupsForSpaces(
+        sidebarSpaces,
+        miniSidebar ? "" : search.query,
+        { pinned: t`Pinned`, unassigned: t`Unassigned` },
+        sidebarGroupOrder,
+      ),
+    [sidebarSpaces, search.query, miniSidebar, t, sidebarGroupOrder],
+  );
+  const reorderSidebarGroup = useCallback(
+    (sourceKey: string, targetKey: string, position: "before" | "after") => {
+      if (sourceKey === targetKey || sourceKey === "pinned") return;
+      const keys = sidebarGroups
+        .map((group) => sidebarGroupOrderKey(group))
+        .filter((key) => key !== "pinned");
+      if (!keys.includes(sourceKey) || !keys.includes(targetKey)) return;
+      const next = keys.filter((key) => key !== sourceKey);
+      const targetIndex = next.indexOf(targetKey);
+      next.splice(position === "before" ? targetIndex : targetIndex + 1, 0, sourceKey);
+      const trailing = sidebarGroupOrder.filter((key) => !next.includes(key));
+      setSidebarGroupOrder([...next, ...trailing]);
+    },
+    [sidebarGroups, sidebarGroupOrder],
   );
   // The Dock badge ignores the roster search box: a filter must not hide unread chats.
   const unreadChatCount = useMemo(
@@ -1004,7 +1037,6 @@ function SpaceShell() {
   const rosterDrop = useRosterDrop({
     rpc,
     bots: allRosterBots,
-    reorderRosterBot: roster.reorderRosterBot,
     refreshBots,
     refreshGroupThread: (id) => refreshGroupThreadRef.current(id),
     activeGroupId,
@@ -1438,7 +1470,7 @@ function SpaceShell() {
             setDraggedBotId={rosterDrop.setDraggedBotId}
             botMenu={botMenu}
             setBotMenu={setBotMenu}
-            reorderRosterBot={roster.reorderRosterBot}
+            reorderSidebarGroup={search.query ? undefined : reorderSidebarGroup}
             activeSnapshot={activeSnapshot}
             botMenuContent={botMenuContent}
           />
@@ -1519,7 +1551,6 @@ function SpaceShell() {
           ) : (
             <WorkspaceModules
               view={view}
-              search={search}
               bots={bots}
               agentSkills={agentSkills}
               navigate={navigate}
@@ -1744,6 +1775,7 @@ function SpaceShell() {
               />
               <Composer
                 draftKey={inGroup ? `group:${groupId}` : `bot:${active?.id}`}
+                webSearchConversationId={activeSnapshot?.threadId}
                 contextSourceTarget={
                   !inGroup && active && activeSnapshot?.threadId
                     ? { conversationId: activeSnapshot.threadId, botId: active.id }

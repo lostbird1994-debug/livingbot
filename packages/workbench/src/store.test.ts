@@ -640,6 +640,24 @@ test("a sidebar preview follows its conversation instead of repeating an earlier
   store.close();
 });
 
+test("the snapshot reports each conversation's newest assistant reply time", () => {
+  const { store, conversation } = setup();
+  assert.equal(store.snapshot().lastReplyAt?.[conversation.id], undefined);
+  const replyAt = Date.now();
+  store.put("messages", {
+    id: "reply-1", conversationId: conversation.id, role: "assistant",
+    blocks: [{ kind: "text", text: "Answer" }], final: true, createdAt: replyAt,
+  });
+  store.put("messages", {
+    id: "follow-up", conversationId: conversation.id, role: "user",
+    blocks: [{ kind: "text", text: "Thanks" }], final: true, createdAt: replyAt + 5,
+  });
+  const snapshot = store.snapshot();
+  assert.equal(snapshot.lastReplyAt?.[conversation.id], replyAt);
+  assert.equal(snapshot.lastMessages[conversation.id]?.role, "user");
+  store.close();
+});
+
 test("a live snapshot keeps today's work and each conversation's newest task, not an old page", async () => {
   const store = new WorkbenchStore(":memory:");
   const task = (id: string, status: Task["status"], conversationId: string): Task => ({

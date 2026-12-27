@@ -14,7 +14,7 @@ import {
 } from "@livingbot/ui-web";
 import { ChevronDown, CircleAlert, Lock, MoreHorizontal, Pencil } from "lucide-react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { IconTooltip } from "../../components/IconTooltip";
 import { SharedGroupBadge } from "../../components/SharedGroupBadge";
 import type { BotsSidebarDensity } from "../../lib/bots-sidebar-density-pref";
@@ -25,6 +25,7 @@ import {
   rosterWorkStatusLabel,
 } from "../../lib/roster-status";
 import type { RosterDropAction, RosterDropTarget } from "./roster-drop";
+import { sidebarGroupOrderKey } from "./space-sidebar";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 import { useRedrawAtMidnight } from "./use-redraw-at-midnight";
 
@@ -49,7 +50,7 @@ export function SidebarRoster({
   setDraggedBotId,
   botMenu,
   setBotMenu,
-  reorderRosterBot,
+  reorderSidebarGroup,
   activeSnapshot,
   botMenuContent,
   mini = false,
@@ -76,7 +77,12 @@ export function SidebarRoster({
   setDraggedBotId: (id: string | null) => void;
   botMenu: { kind: "bot" | "group"; id: string } | null;
   setBotMenu: Dispatch<SetStateAction<{ kind: "bot" | "group"; id: string } | null>>;
-  reorderRosterBot: (sourceId: string, targetId: string, groupBotIds: string[]) => void;
+  /** Moves a sidebar group before or after another; omitted while a search filters the list. */
+  reorderSidebarGroup?: (
+    sourceKey: string,
+    targetKey: string,
+    position: "before" | "after",
+  ) => void;
   activeSnapshot: ThreadSnapshot | null;
   botMenuContent: ReactNode;
   mini?: boolean;
@@ -84,6 +90,17 @@ export function SidebarRoster({
   useRedrawAtMidnight();
   const { t } = useLingui();
   const draftMarks = useComposerDraftMarks();
+  const [draggedGroupKey, setDraggedGroupKey] = useState<string | null>(null);
+  const [groupDrop, setGroupDrop] = useState<{
+    key: string;
+    position: "before" | "after";
+  } | null>(null);
+  // A group can move only when its saved-order key is unique in the list.
+  const orderKeyCounts = new Map<string, number>();
+  for (const group of sidebarGroups) {
+    const key = sidebarGroupOrderKey(group);
+    orderKeyCounts.set(key, (orderKeyCounts.get(key) ?? 0) + 1);
+  }
   return (
     <>
       {sidebarGroups.map((group, groupIndex) => {
@@ -97,36 +114,103 @@ export function SidebarRoster({
           ? { kind: "space", spaceId: group.spaceId }
           : null;
         const headerDropKey = `header:${group.key}`;
+        const orderKey = sidebarGroupOrderKey(group);
+        const canReorder =
+          group.key !== "pinned" &&
+          Boolean(reorderSidebarGroup) &&
+          sidebarGroups.length > 1 &&
+          orderKeyCounts.get(orderKey) === 1;
+        const dropHere = groupDrop?.key === orderKey;
+        const dropPosition = dropHere ? groupDrop.position : null;
         return (
-          <Collapsible
+          <div
             key={group.key}
-            open={mini || !collapsed}
-            onOpenChange={() => {
-              if (!mini) toggleSidebarSection(group.key);
+            data-sidebar-group-wrapper={group.key}
+            className={`relative ${draggedGroupKey === orderKey ? "opacity-55" : ""}`}
+            onDragOver={(event) => {
+              if (!draggedGroupKey || !canReorder || draggedGroupKey === orderKey) return;
+              event.preventDefault();
+              if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+              const rect = event.currentTarget.getBoundingClientRect();
+              const position = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+              if (groupDrop?.key !== orderKey || groupDrop.position !== position)
+                setGroupDrop({ key: orderKey, position });
             }}
-            data-sidebar-group={group.key}
-            className={`flex flex-col gap-0.5 ${mini && groupIndex > 0 ? "mt-2 border-t border-sidebar-border pt-2" : ""}`}
+            onDragLeave={(event) => {
+              if (!draggedGroupKey) return;
+              const next = event.relatedTarget;
+              if (next && event.currentTarget.contains(next as Node)) return;
+              if (groupDrop?.key === orderKey) setGroupDrop(null);
+            }}
+            onDrop={(event) => {
+              if (!draggedGroupKey || !canReorder || draggedGroupKey === orderKey) return;
+              event.preventDefault();
+              const rect = event.currentTarget.getBoundingClientRect();
+              const position = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+              const source = draggedGroupKey;
+              setDraggedGroupKey(null);
+              setGroupDrop(null);
+              setRosterDropKey(null);
+              reorderSidebarGroup?.(source, orderKey, position);
+            }}
           >
+            {dropPosition === "before" ? (
+              <span
+                aria-hidden="true"
+                data-sidebar-group-drop="before"
+                className="pointer-events-none absolute inset-x-2 top-0 z-10 h-0.5 rounded-full bg-primary"
+              />
+            ) : null}
+            {dropPosition === "after" ? (
+              <span
+                aria-hidden="true"
+                data-sidebar-group-drop="after"
+                className="pointer-events-none absolute inset-x-2 bottom-0 z-10 h-0.5 rounded-full bg-primary"
+              />
+            ) : null}
+            <Collapsible
+              open={mini || !collapsed}
+              onOpenChange={() => {
+                if (!mini) toggleSidebarSection(group.key);
+              }}
+              data-sidebar-group={group.key}
+              className={`flex flex-col gap-0.5 ${mini && groupIndex > 0 ? "mt-2 border-t border-sidebar-border pt-2" : ""}`}
+            >
             {!mini && (group.title || hasSpaceActions) ? (
               // biome-ignore lint/a11y/useSemanticElements: groups sidebar controls, not form fields; Move to remains the keyboard alternative.
               <div
                 role="group"
+                draggable={canReorder}
+                data-sidebar-group-header={group.key}
                 data-roster-drop={rosterDropKey === headerDropKey ? "true" : undefined}
                 className={`${
                   group.title && hasSpaceActions
                     ? "grid pt-3 pb-0.5"
                     : `flex items-center pt-3 pb-0.5${group.title ? "" : " justify-end"}`
-                } rounded-lg ${rosterDropKey === headerDropKey ? "bg-sidebar-accent" : ""}`}
+                } rounded-lg ${canReorder ? "cursor-grab active:cursor-grabbing" : ""} ${rosterDropKey === headerDropKey ? "bg-sidebar-accent" : ""}`}
+                onDragStart={(event) => {
+                  if (!canReorder) return;
+                  setDraggedGroupKey(orderKey);
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("text/plain", `sidebar-group:${orderKey}`);
+                }}
+                onDragEnd={() => {
+                  setDraggedGroupKey(null);
+                  setGroupDrop(null);
+                }}
                 onDragOver={(event) => {
+                  if (draggedGroupKey) return;
                   if (!headerDropTarget || !rosterDropAction(headerDropTarget, false)) return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = "move";
                   if (rosterDropKey !== headerDropKey) setRosterDropKey(headerDropKey);
                 }}
                 onDragLeave={() => {
+                  if (draggedGroupKey) return;
                   if (rosterDropKey === headerDropKey) setRosterDropKey(null);
                 }}
                 onDrop={(event) => {
+                  if (draggedGroupKey) return;
                   if (!headerDropTarget) return;
                   event.preventDefault();
                   applyRosterDrop(headerDropTarget, false, groupBotIds);
@@ -304,9 +388,6 @@ export function SidebarRoster({
                             .join(" ") || undefined
                         : undefined
                     }
-                    aria-keyshortcuts={
-                      item.kind === "bot" ? "Alt+ArrowUp Alt+ArrowDown" : undefined
-                    }
                     onDragStart={(event) => {
                       if (item.kind !== "bot") return;
                       setDraggedBotId(item.chat.id);
@@ -314,15 +395,18 @@ export function SidebarRoster({
                       event.dataTransfer.setData("text/plain", item.chat.id);
                     }}
                     onDragOver={(event) => {
+                      if (draggedGroupKey) return;
                       if (!rowDropTarget || !rosterDropAction(rowDropTarget, rowSameList)) return;
                       event.preventDefault();
                       event.dataTransfer.dropEffect = "move";
                       if (rosterDropKey !== rowDropKey) setRosterDropKey(rowDropKey);
                     }}
                     onDragLeave={() => {
+                      if (draggedGroupKey) return;
                       if (rosterDropKey === rowDropKey) setRosterDropKey(null);
                     }}
                     onDrop={(event) => {
+                      if (draggedGroupKey) return;
                       if (!rowDropTarget) return;
                       event.preventDefault();
                       applyRosterDrop(rowDropTarget, rowSameList, groupBotIds);
@@ -332,20 +416,6 @@ export function SidebarRoster({
                       setRosterDropKey(null);
                     }}
                     data-roster-drop={rosterDropKey === rowDropKey ? "true" : undefined}
-                    onKeyDown={(event) => {
-                      if (
-                        item.kind !== "bot" ||
-                        !event.altKey ||
-                        (event.key !== "ArrowUp" && event.key !== "ArrowDown")
-                      )
-                        return;
-                      const siblings = groupBotIds;
-                      const index = siblings.indexOf(item.chat.id);
-                      const target = siblings[index + (event.key === "ArrowUp" ? -1 : 1)];
-                      if (!target) return;
-                      event.preventDefault();
-                      reorderRosterBot(item.chat.id, target, groupBotIds);
-                    }}
                     onClick={() => {
                       openSpaceChat(
                         item.chat.spaceId,
@@ -552,7 +622,8 @@ export function SidebarRoster({
                 );
               })}
             </CollapsibleContent>
-          </Collapsible>
+            </Collapsible>
+          </div>
         );
       })}
     </>

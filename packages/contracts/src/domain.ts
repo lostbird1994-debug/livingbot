@@ -107,6 +107,8 @@ export const BotSchema = z.object({
   runErrorId: Id.nullable().default(null),
   computerMode: ComputerModeSchema,
   updatedAt: z.string(),
+  /** When the Bot last replied (assistant message) in its own chat, for sidebar ordering. */
+  lastReplyAt: z.string().nullable().optional(),
   createdAt: z.string(),
   voiceId: z.string().nullable(),
   autoSpeak: z.boolean(),
@@ -250,6 +252,7 @@ export const SpaceBotSchema = BotSchema.pick({
   status: true,
   runErrorId: true,
   updatedAt: true,
+  lastReplyAt: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 

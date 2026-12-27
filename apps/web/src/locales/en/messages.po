@@ -111,6 +111,11 @@ msgstr "{0} {unitLabel}"
 msgid "{0} / {1} source characters loaded"
 msgstr "{0} / {1} source characters loaded"
 
+#. placeholder {0}: provider.name
+#: src/pages/WebSearchSettings.tsx
+msgid "{0} API key"
+msgstr "{0} API key"
+
 #. placeholder {0}: characters(data.identity)
 #. placeholder {0}: characters(data.scratchpad)
 #: src/pages/LoadedContextPanel.tsx
@@ -131,6 +136,11 @@ msgstr "{0} default"
 #: src/pages/LoadedContextPanel.tsx
 msgid "{0} documents"
 msgstr "{0} documents"
+
+#. placeholder {0}: provider.name
+#: src/pages/WebSearchSettings.tsx
+msgid "{0} endpoint"
+msgstr "{0} endpoint"
 
 #. placeholder {0}: parts.amount
 #: src/components/ArtifactFileCard.tsx
@@ -195,10 +205,6 @@ msgstr "{0} will still respond to direct mentions."
 #: src/lib/billing.ts
 msgid "{amount} / {period}"
 msgstr "{amount} / {period}"
-
-#: src/pages/shell/dialogs.tsx
-msgid "{botCount, plural, one {Delete {name} and archive its # bot?} other {Delete {name} and archive its # bots?}}"
-msgstr "{botCount, plural, one {Delete {name} and archive its # bot?} other {Delete {name} and archive its # bots?}}"
 
 #: src/pages/shell/computer-view.tsx
 msgid "{botName}’s computer"
@@ -503,7 +509,6 @@ msgstr "Account"
 msgid "Account and preferences"
 msgstr "Account and preferences"
 
-#: src/pages/SettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Account default"
 msgstr "Account default"
@@ -523,16 +528,12 @@ msgstr "Account menu for {name}"
 
 #. placeholder {0}: bot.name
 #. placeholder {0}: group.spaceName
-#. placeholder {0}: section.name
+#. placeholder {0}: server.name
 #: src/pages/BotContextMenu.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/shell/sidebar-roster.tsx
 msgid "Actions for {0}"
 msgstr "Actions for {0}"
-
-#: src/pages/shell/shell-dialogs.tsx
-msgid "Actions for space"
-msgstr "Actions for space"
 
 #: src/pages/BillingSettingsPanel.tsx
 #: src/pages/RoutineEditor.tsx
@@ -1059,6 +1060,10 @@ msgstr "Automated senders"
 msgid "Automated senders will appear after they post here."
 msgstr "Automated senders will appear after they post here."
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Automatic"
+msgstr "Automatic"
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "Automatic inputs"
 msgstr "Automatic inputs"
@@ -1066,6 +1071,10 @@ msgstr "Automatic inputs"
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Automatic memory organization"
 msgstr "Automatic memory organization"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Automatic tries each enabled provider in order and moves on when one is unavailable or unreachable."
+msgstr "Automatic tries each enabled provider in order and moves on when one is unavailable or unreachable."
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "Automatically loaded memory"
@@ -1348,6 +1357,7 @@ msgstr "Can't read images"
 #: src/pages/shell/dialogs.tsx
 #: src/pages/shell/message-view.tsx
 #: src/pages/SpaceSettingSection.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -1506,6 +1516,10 @@ msgstr "Checking the environment"
 msgid "Checking…"
 msgstr "Checking…"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "China"
+msgstr "China"
+
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Choose a bot shape, color, or upload an image"
 msgstr "Choose a bot shape, color, or upload an image"
@@ -1573,6 +1587,10 @@ msgstr "Clear duplicate documents and old scripts"
 #: src/pages/ActivityList.tsx
 msgid "Clear filter {label}"
 msgstr "Clear filter {label}"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Clear key"
+msgstr "Clear key"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Clearing…"
@@ -1674,6 +1692,11 @@ msgstr "Code formatting"
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Code opacity"
 msgstr "Code opacity"
+
+#. placeholder {0}: login.expiresInMinutes
+#: src/pages/WebSearchSettings.tsx
+msgid "Code valid for {0} minutes."
+msgstr "Code valid for {0} minutes."
 
 #. placeholder {0}: headerName(group)
 #: src/pages/shell/sidebar-roster.tsx
@@ -1936,7 +1959,6 @@ msgstr "Context limit"
 #: src/pages/Auth.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/shell/agent-import.tsx
-#: src/pages/shell/dialogs.tsx
 msgid "Continue"
 msgstr "Continue"
 
@@ -1977,6 +1999,7 @@ msgstr "Conversations"
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/shell/agent-import.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Copied"
 msgstr "Copied"
 
@@ -2010,6 +2033,7 @@ msgid "Copy .env example"
 msgstr "Copy .env example"
 
 #: src/components/markdown-copy.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Copy code"
 msgstr "Copy code"
 
@@ -2140,16 +2164,13 @@ msgid "Could not create bot"
 msgstr "Could not create bot"
 
 #: src/pages/GroupPanel.tsx
+#: src/pages/shell/dialogs.tsx
 msgid "Could not create group"
 msgstr "Could not create group"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Could not create section"
 msgstr "Could not create section"
-
-#: src/pages/shell/dialogs.tsx
-msgid "Could not create space"
-msgstr "Could not create space"
 
 #: src/pages/Onboarding.tsx
 msgid "Could not create your bot"
@@ -2178,10 +2199,6 @@ msgstr "Could not delete section"
 #: src/pages/KnowledgeSection.tsx
 msgid "Could not delete skill"
 msgstr "Could not delete skill"
-
-#: src/pages/shell/dialogs.tsx
-msgid "Could not delete space"
-msgstr "Could not delete space"
 
 #: src/pages/Artifacts.tsx
 msgid "Could not delete this artifact."
@@ -2342,6 +2359,10 @@ msgstr "Could not load versions"
 msgid "Could not load voice settings"
 msgstr "Could not load voice settings"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Could not load web search settings: "
+msgstr "Could not load web search settings: "
+
 #: src/lib/sign-out.ts
 msgid "Could not log out. Try again."
 msgstr "Could not log out. Try again."
@@ -2467,7 +2488,6 @@ msgstr "Could not run routine"
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
-#: src/pages/shell/dialogs.tsx
 #: src/pages/shell/use-space-roster.ts
 msgid "Could not save"
 msgstr "Could not save"
@@ -2682,7 +2702,6 @@ msgid "Create Routine"
 msgstr "Create Routine"
 
 #: src/components/AskCard.tsx
-#: src/pages/shell/dialogs.tsx
 msgid "Create space"
 msgstr "Create space"
 
@@ -2753,10 +2772,6 @@ msgstr "Current workspace · shared by your bots"
 #: src/components/VaultSettings.tsx
 msgid "Custom header"
 msgstr "Custom header"
-
-#: src/pages/shell/dialogs.tsx
-msgid "Customer support"
-msgstr "Customer support"
 
 #: src/pages/SpaceSettingSection.tsx
 msgid "Customize"
@@ -2911,14 +2926,6 @@ msgstr "Delete memories too"
 msgid "Delete permanently"
 msgstr "Delete permanently"
 
-#: src/pages/shell/sidebar-roster.tsx
-msgid "Delete section"
-msgstr "Delete section"
-
-#: src/pages/shell/shell-dialogs.tsx
-msgid "Delete space"
-msgstr "Delete space"
-
 #: src/pages/SpaceSettingSection.tsx
 msgid "Delete this workspace's credentials?"
 msgstr "Delete this workspace's credentials?"
@@ -3002,6 +3009,7 @@ msgid "Dim"
 msgstr "Dim"
 
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Disabled"
 msgstr "Disabled"
 
@@ -3216,10 +3224,24 @@ msgstr "Email me a code"
 msgid "Email verification required"
 msgstr "Email verification required"
 
+#. placeholder {0}: provider.name
+#: src/pages/WebSearchSettings.tsx
+msgid "Enable {0}"
+msgstr "Enable {0}"
+
 #: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/GlobalDailyMaintenanceSettings.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Enabled"
 msgstr "Enabled"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Enabling installs its component automatically; the first save can take a minute."
+msgstr "Enabling installs its component automatically; the first save can take a minute."
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Endpoint"
+msgstr "Endpoint"
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Ends {day}"
@@ -3255,6 +3277,15 @@ msgstr "Enter a whole number from 1 to 1000 for the image limit."
 #: src/lib/model-connection-preflight.ts
 msgid "Enter an API key before testing."
 msgstr "Enter an API key before testing."
+
+#. placeholder {0}: provider.name
+#: src/pages/WebSearchSettings.tsx
+msgid "Enter the {0} API key below first."
+msgstr "Enter the {0} API key below first."
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Enter the code below on that page and approve the sign-in."
+msgstr "Enter the code below on that page and approve the sign-in."
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Environment variables"
@@ -3495,6 +3526,10 @@ msgstr "Finish dictation"
 msgid "Finish setting up"
 msgstr "Finish setting up"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Finish signing in with xAI in your browser"
+msgstr "Finish signing in with xAI in your browser"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Finish subscription sign-in, then test again."
 msgstr "Finish subscription sign-in, then test again."
@@ -3511,6 +3546,10 @@ msgstr "Finished."
 #: src/pages/McpOAuthCallback.tsx
 msgid "Finishing MCP connection…"
 msgstr "Finishing MCP connection…"
+
+#: src/components/ChatBackgroundSettings.tsx
+msgid "Followed by the bots in this group unless a Bot has its own picture. Stays on this device."
+msgstr "Followed by the bots in this group unless a Bot has its own picture. Stays on this device."
 
 #: src/pages/SpaceSettingSection.tsx
 #: src/pages/SpaceSettingsPanel.tsx
@@ -3961,6 +4000,10 @@ msgstr "Integrations"
 msgid "Interface"
 msgstr "Interface"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "International"
+msgstr "International"
+
 #: src/pages/RoutineEditor.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "Interval"
@@ -3995,10 +4038,6 @@ msgstr "Isolated"
 #: src/pages/shell/shell-dialogs.tsx
 msgid "Its bots and groups are kept and leave the section."
 msgstr "Its bots and groups are kept and leave the section."
-
-#: src/pages/shell/dialogs.tsx
-msgid "Its Bots will be archived in the local space and their routines paused. Chats and files will be kept."
-msgstr "Its Bots will be archived in the local space and their routines paused. Chats and files will be kept."
 
 #: src/pages/shell/dialogs.tsx
 msgid "Its conversation, files, and routines will be permanently deleted. Bots it created stay in your list."
@@ -4081,6 +4120,10 @@ msgstr "Latest output (including reasoning)"
 #: src/pages/MessagingSettingsPanel.tsx
 msgid "Leave"
 msgstr "Leave"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Leave blank to keep the saved key"
+msgstr "Leave blank to keep the saved key"
 
 #: src/components/ComputerDeviceSettings.tsx
 msgid "Let bots use this computer"
@@ -4215,6 +4258,7 @@ msgstr "Loading voice providers…"
 #: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/RoutineRunHistory.tsx
 #: src/pages/shell/transcript.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Loading…"
 msgstr "Loading…"
 
@@ -4600,10 +4644,6 @@ msgstr "Move down"
 msgid "Move them to your shared memory."
 msgstr "Move them to your shared memory."
 
-#: src/pages/BotContextMenu.tsx
-msgid "Move to"
-msgstr "Move to"
-
 #: src/pages/ModelRoleSettings.tsx
 msgid "Move up"
 msgstr "Move up"
@@ -4700,6 +4740,7 @@ msgid "New bot"
 msgstr "New bot"
 
 #: src/pages/GroupPanel.tsx
+#: src/pages/Shell.tsx
 msgid "New group"
 msgstr "New group"
 
@@ -4717,12 +4758,6 @@ msgstr "New messages"
 msgid "New password"
 msgstr "New password"
 
-#: src/pages/Shell.tsx
-#: src/pages/shell/bot-picker.tsx
-msgid "New private space"
-msgstr "New private space"
-
-#: src/pages/BotContextMenu.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "New section"
 msgstr "New section"
@@ -4730,10 +4765,6 @@ msgstr "New section"
 #: src/pages/KnowledgeSection.tsx
 msgid "New skill"
 msgstr "New skill"
-
-#: src/pages/shell/dialogs.tsx
-msgid "New space"
-msgstr "New space"
 
 #: src/pages/Board.tsx
 msgid "New ticket"
@@ -4762,10 +4793,6 @@ msgstr "No authentication"
 #: src/components/integrations/agent-access.tsx
 msgid "No bots"
 msgstr "No bots"
-
-#: src/pages/SettingsOverlay.tsx
-msgid "No bots in this workspace yet"
-msgstr "No bots in this workspace yet"
 
 #: src/pages/GroupPanel.tsx
 #: src/pages/shell/bot-picker.tsx
@@ -4848,6 +4875,10 @@ msgstr "No organization runs yet"
 msgid "No preview for this file type. Download it to open it in another app."
 msgstr "No preview for this file type. Download it to open it in another app."
 
+#: src/pages/WebSearchSettings.tsx
+msgid "No provider is enabled yet, so web search stays off until one is turned on."
+msgstr "No provider is enabled yet, so web search stays off until one is turned on."
+
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "No remote MCP servers found"
 msgstr "No remote MCP servers found"
@@ -4894,10 +4925,6 @@ msgstr "No to-dos yet"
 #: src/pages/RoutineEditor.tsx
 msgid "No trigger"
 msgstr "No trigger"
-
-#: src/pages/SettingsOverlay.tsx
-msgid "No workspaces yet"
-msgstr "No workspaces yet"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Non-time conditions"
@@ -4973,6 +5000,10 @@ msgstr "Note"
 msgid "Nothing remembered yet"
 msgstr "Nothing remembered yet"
 
+#: src/pages/settings-nav.ts
+msgid "Notifications"
+msgstr "Notifications"
+
 #: src/pages/ActivityList.tsx
 msgid "Now"
 msgstr "Now"
@@ -5000,6 +5031,10 @@ msgstr "OAuth connection failed"
 #: src/pages/PluginsOverlay.tsx
 msgid "OAuth expired"
 msgstr "OAuth expired"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Off by default. Turning it on shows a web search toggle next to every message box; turning it off does not turn web search off."
+msgstr "Off by default. Turning it on shows a web search toggle next to every message box; turning it off does not turn web search off."
 
 #: src/components/ComputerDeviceSettings.tsx
 msgid "Offline"
@@ -5043,6 +5078,11 @@ msgstr "One-time"
 #: src/components/ModelCredits.tsx
 msgid "One-time purchase. Credits do not expire."
 msgstr "One-time purchase. Credits do not expire."
+
+#. placeholder {0}: provider.name
+#: src/pages/WebSearchSettings.tsx
+msgid "Only {0}"
+msgstr "Only {0}"
 
 #: src/pages/Artifacts.tsx
 msgid "Only a file on this Mac can show its folder."
@@ -5110,6 +5150,14 @@ msgstr "Open navigation"
 msgid "Open Settings"
 msgstr "Open Settings"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Open the xAI sign-in page"
+msgstr "Open the xAI sign-in page"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Open the xAI sign-in page — it opens in your browser automatically."
+msgstr "Open the xAI sign-in page — it opens in your browser automatically."
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "Open work"
 msgstr "Open work"
@@ -5146,6 +5194,11 @@ msgstr "Or describe it in your own words"
 #: src/pages/Onboarding.tsx
 msgid "Or paste an API key"
 msgstr "Or paste an API key"
+
+#. placeholder {0}: provider.order
+#: src/pages/WebSearchSettings.tsx
+msgid "Order {0}"
+msgstr "Order {0}"
 
 #: src/pages/memory-providers/SupermemorySettingsForm.tsx
 msgid "Organization API key"
@@ -5189,10 +5242,6 @@ msgstr "Other model…"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Output"
 msgstr "Output"
-
-#: src/pages/settings-nav.ts
-msgid "Overview"
-msgstr "Overview"
 
 #: src/lib/identity-display.ts
 #: src/pages/Board.tsx
@@ -5266,6 +5315,10 @@ msgstr "Past due"
 msgid "Paste a replacement key"
 msgstr "Paste a replacement key"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Paste an API key"
+msgstr "Paste an API key"
+
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Paste the OpenAI-compatible address from your server. LivingBot adds /v1 if needed."
 msgstr "Paste the OpenAI-compatible address from your server. LivingBot adds /v1 if needed."
@@ -5333,6 +5386,10 @@ msgstr "Pick a model from the list or enter a model id served by this endpoint."
 #: src/pages/RoutineEditor.tsx
 msgid "Pick a tool to check"
 msgstr "Pick a tool to check"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Pick the international or China endpoint."
+msgstr "Pick the international or China endpoint."
 
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Picture"
@@ -5422,10 +5479,6 @@ msgstr "Priority"
 msgid "Private"
 msgstr "Private"
 
-#: src/pages/shell/bot-picker.tsx
-msgid "Private workspace with its own bots and groups."
-msgstr "Private workspace with its own bots and groups."
-
 #: src/pages/shell/composer.tsx
 msgid "Processing"
 msgstr "Processing"
@@ -5459,6 +5512,10 @@ msgstr "Protocol"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Provider"
 msgstr "Provider"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Provider selection"
+msgstr "Provider selection"
 
 #: src/pages/model-settings/providers-section.tsx
 msgid "Providers"
@@ -5756,9 +5813,7 @@ msgstr "Removing…"
 msgid "Rename"
 msgstr "Rename"
 
-#: src/pages/BotContextMenu.tsx
 #: src/pages/shell/dialogs.tsx
-#: src/pages/shell/sidebar-roster.tsx
 msgid "Rename section"
 msgstr "Rename section"
 
@@ -6076,6 +6131,10 @@ msgstr "Save"
 msgid "Save credential"
 msgstr "Save credential"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Save key"
+msgstr "Save key"
+
 #: src/components/VaultSettings.tsx
 msgid "Save new value"
 msgstr "Save new value"
@@ -6103,6 +6162,7 @@ msgstr "Save voice diagnostics"
 #: src/components/AskCard.tsx
 #: src/components/teach/SkillDraftCard.tsx
 #: src/pages/ExternalConversationSettings.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Saved"
 msgstr "Saved"
 
@@ -6142,6 +6202,7 @@ msgstr "Saving..."
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/dialogs.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Saving…"
 msgstr "Saving…"
 
@@ -6202,6 +6263,10 @@ msgstr "Search integrations.sh"
 msgid "Search models"
 msgstr "Search models"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Search providers"
+msgstr "Search providers"
+
 #: src/pages/shell/shell-sidebar.tsx
 msgid "Search runs"
 msgstr "Search runs"
@@ -6261,6 +6326,10 @@ msgstr "Select a bot"
 #: src/pages/Artifacts.tsx
 msgid "Select all"
 msgstr "Select all"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Selection"
+msgstr "Selection"
 
 #: src/pages/memory-providers/ConnectionModeFields.tsx
 msgid "Self-hosted"
@@ -6344,7 +6413,6 @@ msgstr "Set here"
 #: src/components/call/CallCard.tsx
 #: src/components/SidebarFooter.tsx
 #: src/pages/MessagingSettingsPanel.tsx
-#: src/pages/shell/shell-dialogs.tsx
 msgid "Settings"
 msgstr "Settings"
 
@@ -6449,6 +6517,10 @@ msgstr "Show password"
 msgid "Show selected"
 msgstr "Show selected"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Show the search button in the message box"
+msgstr "Show the search button in the message box"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Show thinking and tool activity"
 msgstr "Show thinking and tool activity"
@@ -6498,6 +6570,14 @@ msgstr "Sign in to LivingBot"
 msgid "Sign in to your existing account to link SSO"
 msgstr "Sign in to your existing account to link SSO"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Sign in to your xAI (Grok) account."
+msgstr "Sign in to your xAI (Grok) account."
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Sign in with an xAI account or paste an API key."
+msgstr "Sign in with an xAI account or paste an API key."
+
 #: src/components/PasskeySignIn.tsx
 msgid "Sign in with passkey"
 msgstr "Sign in with passkey"
@@ -6505,6 +6585,14 @@ msgstr "Sign in with passkey"
 #: src/lib/model-connection-preflight.ts
 msgid "Sign in with the subscription, or test the API key instead."
 msgstr "Sign in with the subscription, or test the API key instead."
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Sign in with xAI"
+msgstr "Sign in with xAI"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Sign out"
+msgstr "Sign out"
 
 #: src/pages/Auth.tsx
 #: src/pages/Welcome.tsx
@@ -6514,6 +6602,14 @@ msgstr "Sign up"
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Sign-in cancelled. Try again."
 msgstr "Sign-in cancelled. Try again."
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Signed in to xAI"
+msgstr "Signed in to xAI"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Signed out of xAI"
+msgstr "Signed out of xAI"
 
 #: src/components/VaultSettings.tsx
 msgid "Site"
@@ -6628,7 +6724,6 @@ msgstr "Sorted by {column}, descending"
 msgid "Space"
 msgstr "Space"
 
-#: src/pages/SettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Space default"
 msgstr "Space default"
@@ -6669,6 +6764,10 @@ msgstr "Start recording"
 #: src/pages/ActivityList.tsx
 msgid "Starting"
 msgstr "Starting"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Starting xAI sign-in…"
+msgstr "Starting xAI sign-in…"
 
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/lib/roster-status.ts
@@ -7077,6 +7176,10 @@ msgstr "This model cannot read images. Choose a model that supports images."
 msgid "This model's context window is too small. Choose another model."
 msgstr "This model's context window is too small. Choose another model."
 
+#: src/pages/WebSearchSettings.tsx
+msgid "This page updates by itself once you approve."
+msgstr "This page updates by itself once you approve."
+
 #: src/components/AccountAccess.tsx
 msgid "This permanently deletes your account and data."
 msgstr "This permanently deletes your account and data."
@@ -7258,6 +7361,14 @@ msgstr "Trial"
 msgid "Trial ends {day}"
 msgstr "Trial ends {day}"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Tried first. Pick the international or China endpoint."
+msgstr "Tried first. Pick the international or China endpoint."
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Tried last when enabled."
+msgstr "Tried last when enabled."
+
 #: src/components/TrustedLinkSitesSettings.tsx
 msgid "Trusted sites"
 msgstr "Trusted sites"
@@ -7292,7 +7403,6 @@ msgstr "Type without recording"
 msgid "Type your answer"
 msgstr "Type your answer"
 
-#: src/pages/BotContextMenu.tsx
 #: src/pages/Shell.tsx
 msgid "Unassigned"
 msgstr "Unassigned"
@@ -7579,10 +7689,6 @@ msgstr "View source"
 msgid "Voice"
 msgstr "Voice"
 
-#: src/pages/settings-nav.ts
-msgid "Voice and notifications"
-msgstr "Voice and notifications"
-
 #: src/lib/call-session.ts
 msgid "Voice connection failed"
 msgstr "Voice connection failed"
@@ -7590,10 +7696,6 @@ msgstr "Voice connection failed"
 #: src/components/composer/DictationInput.tsx
 msgid "Voice input"
 msgstr "Voice input"
-
-#: src/pages/settings-nav.ts
-msgid "Voice preferences"
-msgstr "Voice preferences"
 
 #: src/lib/tts.ts
 msgid "Voice request timed out."
@@ -7634,6 +7736,19 @@ msgstr "Wake MiniSkydive to control this Mac by voice or typing"
 #: src/pages/settings-nav.ts
 msgid "Wallet"
 msgstr "Wallet"
+
+#: src/pages/settings-nav.ts
+#: src/pages/shell/composer.tsx
+msgid "Web search"
+msgstr "Web search"
+
+#: src/pages/shell/composer.tsx
+msgid "Web search is off for this conversation"
+msgstr "Web search is off for this conversation"
+
+#: src/pages/shell/composer.tsx
+msgid "Web search is on for this conversation"
+msgstr "Web search is on for this conversation"
 
 #: src/components/ModelCredits.tsx
 msgid "Web, desktop and mobile"
@@ -7676,10 +7791,6 @@ msgstr "Welcome to LivingBot"
 #: src/pages/shell/dialogs.tsx
 msgid "What about its memories?"
 msgstr "What about its memories?"
-
-#: src/pages/shell/dialogs.tsx
-msgid "What can this space use?"
-msgstr "What can this space use?"
 
 #: src/components/SignupSurvey.tsx
 msgid "What do you most want LivingBot to help with?"
@@ -7737,6 +7848,10 @@ msgstr "Where should bots run?"
 msgid "Whether each Bot runs organization is set in that Bot's Daily maintenance."
 msgstr "Whether each Bot runs organization is set in that Bot's Daily maintenance."
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Which provider answers"
+msgstr "Which provider answers"
+
 #: src/lib/ticket-status.ts
 msgid "Won't do"
 msgstr "Won't do"
@@ -7762,17 +7877,12 @@ msgstr "Works with your ChatGPT or Claude plan."
 
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 #: src/pages/settings-nav.ts
-#: src/pages/SettingsOverlay.tsx
 msgid "Workspace"
 msgstr "Workspace"
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "Workspace “{spaceName}” · shared by your bots"
 msgstr "Workspace “{spaceName}” · shared by your bots"
-
-#: src/pages/settings-nav.ts
-msgid "Workspace settings"
-msgstr "Workspace settings"
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/LoadedContextPanel.tsx

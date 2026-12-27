@@ -379,6 +379,30 @@ export function localVoice(store: WorkbenchStore) {
       if (dictationRow()) store.put("voiceDictation", { id: DICTATION_ID, provider: "", secret: "", baseUrl: "", model: "" });
       return dictationDto(lib, undefined);
     }
+    if (operation === "discoverDictationModels") {
+      const provider = typeof input.provider === "string" ? input.provider : "";
+      const entry = lib.listVoiceCatalog({ allowPrivateEndpoint: true })
+        .find((candidate: any) => candidate.id === provider);
+      if (!entry || !entry.transcribe || entry.keyless) throw new Error("请选择支持语音转录的服务");
+      const row = dictationRow();
+      const reusable = row?.provider === provider ? row : undefined;
+      const baseUrl = normalizeVoiceBaseUrl(input.baseUrl ?? reusable?.baseUrl ?? "");
+      const keyInput = typeof input.apiKey === "string" ? input.apiKey.trim() : "";
+      let secret: string;
+      if (provider === "openai-compatible") {
+        if (!baseUrl) throw new Error("自建服务需要填写 Base URL");
+        secret = lib.serializeOpenAiCompatibleVoiceSecret({
+          baseUrl,
+          apiKey: keyInput,
+          sttModel: validateModelName(input.model ?? "") || undefined,
+        }, reusable?.secret, { allowPrivate: true });
+      } else {
+        const key = keyInput || previousKey(reusable?.secret ?? "");
+        if (!key) throw new Error("请先填写 API 密钥");
+        secret = serializeVoiceConnection(key, baseUrl);
+      }
+      return lib.discoverVoiceModels(provider, secret, context().signal);
+    }
 
     // --- 实时通话 (call) settings ---
     if (operation === "callConfig") return callDto(seedCall());
@@ -390,10 +414,8 @@ export function localVoice(store: WorkbenchStore) {
       if (!apiKey) throw new Error("请填写实时通话的 API 密钥");
       const baseUrl = normalizeVoiceBaseUrl(input.baseUrl ?? "", { webSocket: true });
       const requestedModel = typeof input.model === "string" ? input.model.trim() : "";
-      if (requestedModel && !REALTIME_MODELS.some((model) => model.id === requestedModel)) {
-        throw new Error("请选择支持的实时模型");
-      }
-      const model = requestedModel;
+      // Probed upstream models are welcome too; the preset list only feeds the voice presets.
+      const model = validateModelName(requestedModel);
       const chosen = realtimeModel(model || DEFAULT_REALTIME_MODEL);
       const requestedVoice = typeof input.voice === "string" ? input.voice.trim() : "";
       if (requestedVoice && (requestedVoice.length > 100 || !/^[\w.:-]+$/.test(requestedVoice))) {
@@ -415,6 +437,17 @@ export function localVoice(store: WorkbenchStore) {
         baseUrl, model, voice: requestedVoice };
       store.put("voiceCallConfig", saved);
       return callDto(saved);
+    }
+    if (operation === "discoverCallModels") {
+      const existing = seedCall();
+      const baseUrl = normalizeVoiceBaseUrl(input.baseUrl ?? existing?.baseUrl ?? "", { webSocket: true });
+      if (/^wss?:\/\//i.test(baseUrl)) {
+        throw new Error("WebSocket 地址无法列出模型；请填写 HTTP(S) 兼容地址探测（如 https://…/compatible-mode/v1）");
+      }
+      const keyInput = typeof input.apiKey === "string" ? input.apiKey.trim() : "";
+      const key = keyInput || previousKey(existing?.secret ?? "");
+      if (!key) throw new Error("请先填写 API 密钥");
+      return lib.discoverVoiceModels("dashscope", serializeVoiceConnection(key, baseUrl), context().signal);
     }
 
     const current = selected(input);
@@ -552,7 +585,12 @@ export function localVoice(store: WorkbenchStore) {
     if (!row?.secret || row.provider !== "dashscope") return null;
     const connection = parseVoiceConnection(row.secret);
     if (!connection.apiKey) return null;
-    return { provider: row.provider, apiKey: connection.apiKey, baseUrl: connection.baseUrl ?? "" };
+    return {
+      provider: row.provider,
+      apiKey: connection.apiKey,
+      baseUrl: connection.baseUrl ?? "",
+      model: row.model || "",
+    };
   }
   /** Settings for the realtime call gateway, read each time a call starts. */
   function callTarget(): CallTarget | null {

@@ -253,6 +253,27 @@ html[data-notice] #root {
 }
 
 /*
+ * The turn rail sits before the transcript scroller and takes 40px of the pane,
+ * while percentage padding on the scroller still resolves against the pane.
+ * Pull the start padding back by the rail's width so the reading column keeps
+ * the composer's exact left and right edges and its full measure.
+ */
+@media (min-width: 768px) {
+  .rk-chat-column.rk-chat-column--rail {
+    padding-inline-start: max(1rem, calc((100% - var(--rk-chat-measure, 40rem)) / 2 - 40px));
+  }
+}
+
+/*
+ * The composer sits one step wider than the reading column on both sides, so
+ * its rounded bar frames the conversation instead of matching it edge to edge.
+ */
+.rk-chat-column.rk-chat-column--composer {
+  padding-inline-start: max(1rem, calc((100% - var(--rk-chat-measure, 40rem)) / 2 - 1rem));
+  padding-inline-end: max(1rem, calc((100% - var(--rk-chat-measure, 40rem)) / 2 - 1rem));
+}
+
+/*
  * The turn list grows out of the strip it replaces. A clip shapes the panel, each row's own
  * position carries it from the strip's tight line spacing to the list's, and the labels arrive
  * with the same move, so the whole thing reads as one form changing rather than two views

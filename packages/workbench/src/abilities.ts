@@ -174,6 +174,13 @@ export class Abilities {
     });
   }
 
+  /** Makes one conversation's web search switch take effect on this Bot's native session. */
+  prepareWebSearch(botId: string, sessionKey: string, enabled: boolean): Promise<void> {
+    if (!this.provider.prepareWebSearch) return Promise.resolve();
+    const agentId = this.bot(botId).agentId;
+    return this.exclusive(botId, () => this.provider.prepareWebSearch!(agentId, sessionKey, enabled));
+  }
+
   private async read(botId: string): Promise<Ability[]> {
     const bot = this.bot(botId);
     const conversation = this.store.privateConversation(botId);

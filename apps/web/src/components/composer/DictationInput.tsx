@@ -150,7 +150,7 @@ export function DictationStrip({ talk }: { talk: Talk }) {
   return (
     <div
       data-testid="dictation-strip"
-      className="flex min-h-6 min-w-0 flex-1 items-center gap-2.5 py-0.5 text-sm"
+      className="pointer-events-none absolute inset-0 flex min-w-0 items-center gap-2.5 text-sm"
     >
       <span className="shrink-0 tabular-nums text-foreground/80">
         {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}

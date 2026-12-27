@@ -130,12 +130,6 @@ export function BotVoiceSettings({ bot }: { bot: VoiceBot }) {
   return (
     <section className="mt-6 space-y-4" data-testid="bot-voice-settings">
       <div className="space-y-3">
-        <SectionHeading variant="label">通知 · 此 Bot</SectionHeading>
-        <div className="space-y-4 rounded-xl bg-muted/50 p-4">
-          {toggleRow("notifyOnFinish", "完成后通知", "任务跑完或需要你输入时弹系统通知提醒你。")}
-        </div>
-      </div>
-      <div className="space-y-3">
         <SectionHeading variant="label">语音 · 此设备</SectionHeading>
         <div className="space-y-4 rounded-xl bg-muted/50 p-4">
           {toggleRow("wakeEnabled", "允许语音唤醒", "喊这个 Bot 的名字就能直接和它通话。")}

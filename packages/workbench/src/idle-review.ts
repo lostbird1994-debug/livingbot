@@ -712,6 +712,74 @@ export class IdleReview {
     return this.status();
   }
 
+  /**
+   * Starts a review at the user's request from the task board, without waiting for the idle
+   * threshold or the daily gap. Refuses while a review is already running.
+   */
+  async runNow(): Promise<"triggered" | "running" | "empty"> {
+    const now = this.now();
+    let settings = readIdleReviewSettings(this.store);
+    if (settings.currentTaskId) {
+      const task = this.store.get<Task>("tasks", settings.currentTaskId);
+      if (task && activeStatuses.has(task.status)) return "running";
+      settings = this.writeSettings({
+        ...settings,
+        currentTaskId: undefined,
+        currentReviewId: undefined,
+        currentStartedAt: undefined,
+      });
+    }
+    const admin = this.store
+      .list<Bot>("bots", -1)
+      .find((bot) => bot.agentId === SUPER_ADMIN_AGENT_ID && !bot.archivedAt && !bot.removedAt);
+    if (!admin) return "empty";
+    return this.startReview(admin, settings, now);
+  }
+
+  /** Creates the review record and submits its hidden turn to the super admin's conversation. */
+  private async startReview(
+    admin: Bot,
+    settings: IdleReviewSettings,
+    now: number,
+  ): Promise<"triggered" | "empty"> {
+    const conversation = this.store.privateConversation(admin.id);
+    const evidence = buildIdleReviewEvidence(this.store, {
+      now,
+      windowMs: this.windowMs,
+      adminBotId: admin.id,
+    });
+    if (!evidence.candidates.length) return "empty";
+    const reviewId = randomUUID();
+    const record: IdleReviewRecord = {
+      id: reviewId,
+      createdAt: now,
+      windowStart: now - this.windowMs,
+      windowEnd: now,
+      candidateCount: evidence.candidates.length,
+      evidence,
+    };
+    this.store.put("idleReviews", record);
+    const task = await this.service.submit({
+      submissionId: `idle-review:${reviewId}`,
+      conversationId: conversation.id,
+      botId: admin.id,
+      message: IDLE_REVIEW_TRIGGER_MESSAGE,
+      hiddenInput: true,
+      queueMode: "followup",
+      idleReviewId: reviewId,
+    });
+    this.store.put("idleReviews", { ...record, taskId: task.id });
+    this.writeSettings({
+      ...settings,
+      lastRunAt: now,
+      currentTaskId: task.id,
+      currentReviewId: reviewId,
+      currentStartedAt: now,
+      cooldownUntil: undefined,
+    });
+    return "triggered";
+  }
+
   private writeSettings(settings: IdleReviewSettings): IdleReviewSettings {
     return this.store.put("settings", {
       ...settings,
@@ -881,46 +949,11 @@ export class IdleReview {
       .list<Bot>("bots", -1)
       .find((bot) => bot.agentId === SUPER_ADMIN_AGENT_ID && !bot.archivedAt && !bot.removedAt);
     if (!admin) return "skipped";
-    const conversation = this.store.privateConversation(admin.id);
-    const evidence = buildIdleReviewEvidence(this.store, {
-      now,
-      windowMs: this.windowMs,
-      adminBotId: admin.id,
-    });
-    if (!evidence.candidates.length) return "skipped";
-
-    const reviewId = randomUUID();
-    const record: IdleReviewRecord = {
-      id: reviewId,
-      createdAt: now,
-      windowStart: now - this.windowMs,
-      windowEnd: now,
-      candidateCount: evidence.candidates.length,
-      evidence,
-    };
-    this.store.put("idleReviews", record);
     try {
-      const task = await this.service.submit({
-        submissionId: `idle-review:${reviewId}`,
-        conversationId: conversation.id,
-        botId: admin.id,
-        message: IDLE_REVIEW_TRIGGER_MESSAGE,
-        hiddenInput: true,
-        queueMode: "followup",
-        idleReviewId: reviewId,
-      });
-      this.store.put("idleReviews", { ...record, taskId: task.id });
-      this.writeSettings({
-        ...settings,
-        lastRunAt: now,
-        currentTaskId: task.id,
-        currentReviewId: reviewId,
-        currentStartedAt: now,
-        cooldownUntil: undefined,
-      });
-      return "triggered";
+      const started = await this.startReview(admin, settings, now);
+      return started === "triggered" ? "triggered" : "skipped";
     } catch (error) {
-      this.store.recordEvent("operation.failed", reviewId, {
+      this.store.recordEvent("operation.failed", randomUUID(), {
         stage: "idle-review",
         message: error instanceof Error ? error.message : String(error),
       });

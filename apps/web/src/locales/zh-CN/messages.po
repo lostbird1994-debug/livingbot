@@ -111,6 +111,11 @@ msgstr "{0} {unitLabel}"
 msgid "{0} / {1} source characters loaded"
 msgstr "已载入原文 {0} / {1} 字符"
 
+#. placeholder {0}: provider.name
+#: src/pages/WebSearchSettings.tsx
+msgid "{0} API key"
+msgstr "{0} API Key"
+
 #. placeholder {0}: characters(data.identity)
 #. placeholder {0}: characters(data.scratchpad)
 #: src/pages/LoadedContextPanel.tsx
@@ -131,6 +136,11 @@ msgstr "{0} 的默认"
 #: src/pages/LoadedContextPanel.tsx
 msgid "{0} documents"
 msgstr "{0} 份文档"
+
+#. placeholder {0}: provider.name
+#: src/pages/WebSearchSettings.tsx
+msgid "{0} endpoint"
+msgstr "{0} 接口地址"
 
 #. placeholder {0}: parts.amount
 #: src/components/ArtifactFileCard.tsx
@@ -195,10 +205,6 @@ msgstr "{0} 被直接 @ 时仍会回复。"
 #: src/lib/billing.ts
 msgid "{amount} / {period}"
 msgstr "{amount} / {period}"
-
-#: src/pages/shell/dialogs.tsx
-msgid "{botCount, plural, one {Delete {name} and archive its # bot?} other {Delete {name} and archive its # bots?}}"
-msgstr "{botCount, plural, other {删除 {name} 并归档其中的 # 个 Bot？}}"
 
 #: src/pages/shell/computer-view.tsx
 msgid "{botName}’s computer"
@@ -503,7 +509,6 @@ msgstr "账户"
 msgid "Account and preferences"
 msgstr "账户与偏好"
 
-#: src/pages/SettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Account default"
 msgstr "账户默认"
@@ -523,16 +528,12 @@ msgstr "{name} 的账户菜单"
 
 #. placeholder {0}: bot.name
 #. placeholder {0}: group.spaceName
-#. placeholder {0}: section.name
+#. placeholder {0}: server.name
 #: src/pages/BotContextMenu.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/shell/sidebar-roster.tsx
 msgid "Actions for {0}"
 msgstr "{0} 的操作"
-
-#: src/pages/shell/shell-dialogs.tsx
-msgid "Actions for space"
-msgstr "工作区操作"
 
 #: src/pages/BillingSettingsPanel.tsx
 #: src/pages/RoutineEditor.tsx
@@ -1059,6 +1060,10 @@ msgstr "自动发送者"
 msgid "Automated senders will appear after they post here."
 msgstr "自动发送者在这里发过消息后会出现。"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Automatic"
+msgstr "自动"
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "Automatic inputs"
 msgstr "自动加载的内容"
@@ -1066,6 +1071,10 @@ msgstr "自动加载的内容"
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Automatic memory organization"
 msgstr "自动整理记忆"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Automatic tries each enabled provider in order and moves on when one is unavailable or unreachable."
+msgstr "自动模式按顺位依次尝试已启用的服务商，某一家不可用或连不上时自动换下一家。"
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "Automatically loaded memory"
@@ -1348,6 +1357,7 @@ msgstr "无法读取图像"
 #: src/pages/shell/dialogs.tsx
 #: src/pages/shell/message-view.tsx
 #: src/pages/SpaceSettingSection.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Cancel"
 msgstr "取消"
 
@@ -1506,6 +1516,10 @@ msgstr "查看环境"
 msgid "Checking…"
 msgstr "正在检查…"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "China"
+msgstr "国内版"
+
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Choose a bot shape, color, or upload an image"
 msgstr "选择机器人形状和颜色，或上传图片"
@@ -1573,6 +1587,10 @@ msgstr "清重复文档与旧脚本"
 #: src/pages/ActivityList.tsx
 msgid "Clear filter {label}"
 msgstr "清除筛选 {label}"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Clear key"
+msgstr "清除密钥"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Clearing…"
@@ -1674,6 +1692,11 @@ msgstr "代码格式问题"
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Code opacity"
 msgstr "代码块不透明度"
+
+#. placeholder {0}: login.expiresInMinutes
+#: src/pages/WebSearchSettings.tsx
+msgid "Code valid for {0} minutes."
+msgstr "验证码 {0} 分钟内有效。"
 
 #. placeholder {0}: headerName(group)
 #: src/pages/shell/sidebar-roster.tsx
@@ -1936,7 +1959,6 @@ msgstr "上下文限制"
 #: src/pages/Auth.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/shell/agent-import.tsx
-#: src/pages/shell/dialogs.tsx
 msgid "Continue"
 msgstr "继续"
 
@@ -1977,6 +1999,7 @@ msgstr "会话"
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/shell/agent-import.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Copied"
 msgstr "已复制"
 
@@ -2010,6 +2033,7 @@ msgid "Copy .env example"
 msgstr "复制 .env 示例"
 
 #: src/components/markdown-copy.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Copy code"
 msgstr "复制代码"
 
@@ -2140,16 +2164,13 @@ msgid "Could not create bot"
 msgstr "无法创建 Bot"
 
 #: src/pages/GroupPanel.tsx
+#: src/pages/shell/dialogs.tsx
 msgid "Could not create group"
 msgstr "无法创建群组"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Could not create section"
 msgstr "无法创建分组"
-
-#: src/pages/shell/dialogs.tsx
-msgid "Could not create space"
-msgstr "无法创建工作区"
 
 #: src/pages/Onboarding.tsx
 msgid "Could not create your bot"
@@ -2178,10 +2199,6 @@ msgstr "无法删除分组"
 #: src/pages/KnowledgeSection.tsx
 msgid "Could not delete skill"
 msgstr "无法删除技能"
-
-#: src/pages/shell/dialogs.tsx
-msgid "Could not delete space"
-msgstr "无法删除工作区"
 
 #: src/pages/Artifacts.tsx
 msgid "Could not delete this artifact."
@@ -2342,6 +2359,10 @@ msgstr "读取版本失败"
 msgid "Could not load voice settings"
 msgstr "无法加载语音设置"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Could not load web search settings: "
+msgstr "读取联网搜索设置失败："
+
 #: src/lib/sign-out.ts
 msgid "Could not log out. Try again."
 msgstr "无法退出登录。请重试。"
@@ -2467,7 +2488,6 @@ msgstr "无法运行例行任务"
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
-#: src/pages/shell/dialogs.tsx
 #: src/pages/shell/use-space-roster.ts
 msgid "Could not save"
 msgstr "无法保存"
@@ -2682,7 +2702,6 @@ msgid "Create Routine"
 msgstr "新建例行任务"
 
 #: src/components/AskCard.tsx
-#: src/pages/shell/dialogs.tsx
 msgid "Create space"
 msgstr "创建工作区"
 
@@ -2753,10 +2772,6 @@ msgstr "当前工作区 · 你的 Bot 共享"
 #: src/components/VaultSettings.tsx
 msgid "Custom header"
 msgstr "自定义请求头"
-
-#: src/pages/shell/dialogs.tsx
-msgid "Customer support"
-msgstr "客户支持"
 
 #: src/pages/SpaceSettingSection.tsx
 msgid "Customize"
@@ -2911,14 +2926,6 @@ msgstr "同时删除记忆"
 msgid "Delete permanently"
 msgstr "永久删除"
 
-#: src/pages/shell/sidebar-roster.tsx
-msgid "Delete section"
-msgstr "删除分组"
-
-#: src/pages/shell/shell-dialogs.tsx
-msgid "Delete space"
-msgstr "删除工作区"
-
 #: src/pages/SpaceSettingSection.tsx
 msgid "Delete this workspace's credentials?"
 msgstr "删除这个工作区的凭据？"
@@ -3002,6 +3009,7 @@ msgid "Dim"
 msgstr "明暗"
 
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Disabled"
 msgstr "已禁用"
 
@@ -3216,10 +3224,24 @@ msgstr "把验证码发到我的邮箱"
 msgid "Email verification required"
 msgstr "需要验证邮箱"
 
+#. placeholder {0}: provider.name
+#: src/pages/WebSearchSettings.tsx
+msgid "Enable {0}"
+msgstr "启用 {0}"
+
 #: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/GlobalDailyMaintenanceSettings.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Enabled"
 msgstr "已启用"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Enabling installs its component automatically; the first save can take a minute."
+msgstr "启用时会自动安装对应组件，第一次保存可能需要约一分钟。"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Endpoint"
+msgstr "接口地址"
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Ends {day}"
@@ -3255,6 +3277,15 @@ msgstr "请输入 1 到 1000 之间的整数作为图像限制。"
 #: src/lib/model-connection-preflight.ts
 msgid "Enter an API key before testing."
 msgstr "测试前请输入 API 密钥。"
+
+#. placeholder {0}: provider.name
+#: src/pages/WebSearchSettings.tsx
+msgid "Enter the {0} API key below first."
+msgstr "请先在下方填写 {0} 的 API Key。"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Enter the code below on that page and approve the sign-in."
+msgstr "在网页里输入下方验证码，并确认授权登录。"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Environment variables"
@@ -3495,6 +3526,10 @@ msgstr "结束语音输入"
 msgid "Finish setting up"
 msgstr "完成设置"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Finish signing in with xAI in your browser"
+msgstr "在浏览器中完成 xAI 登录"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Finish subscription sign-in, then test again."
 msgstr "请完成订阅登录，然后重新测试。"
@@ -3511,6 +3546,10 @@ msgstr "已完成。"
 #: src/pages/McpOAuthCallback.tsx
 msgid "Finishing MCP connection…"
 msgstr "正在完成 MCP 连接…"
+
+#: src/components/ChatBackgroundSettings.tsx
+msgid "Followed by the bots in this group unless a Bot has its own picture. Stays on this device."
+msgstr "分组内没有单独设置图片的 Bot 会跟随这张图。仅保存在本机。"
 
 #: src/pages/SpaceSettingSection.tsx
 #: src/pages/SpaceSettingsPanel.tsx
@@ -3961,6 +4000,10 @@ msgstr "集成"
 msgid "Interface"
 msgstr "界面"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "International"
+msgstr "国际版"
+
 #: src/pages/RoutineEditor.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "Interval"
@@ -3995,10 +4038,6 @@ msgstr "隔离"
 #: src/pages/shell/shell-dialogs.tsx
 msgid "Its bots and groups are kept and leave the section."
 msgstr "其中的 Bot 和群组会保留，并移出该分组。"
-
-#: src/pages/shell/dialogs.tsx
-msgid "Its Bots will be archived in the local space and their routines paused. Chats and files will be kept."
-msgstr "其中的 Bot 将归档到本机，例行任务暂停。会话和文件会保留。"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Its conversation, files, and routines will be permanently deleted. Bots it created stay in your list."
@@ -4081,6 +4120,10 @@ msgstr "本次输出（含推理）"
 #: src/pages/MessagingSettingsPanel.tsx
 msgid "Leave"
 msgstr "退出"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Leave blank to keep the saved key"
+msgstr "留空则保留已保存的密钥"
 
 #: src/components/ComputerDeviceSettings.tsx
 msgid "Let bots use this computer"
@@ -4215,6 +4258,7 @@ msgstr "正在加载语音提供方…"
 #: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/RoutineRunHistory.tsx
 #: src/pages/shell/transcript.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Loading…"
 msgstr "加载中…"
 
@@ -4600,10 +4644,6 @@ msgstr "下移"
 msgid "Move them to your shared memory."
 msgstr "把它们移到共享记忆。"
 
-#: src/pages/BotContextMenu.tsx
-msgid "Move to"
-msgstr "移动到"
-
 #: src/pages/ModelRoleSettings.tsx
 msgid "Move up"
 msgstr "上移"
@@ -4700,6 +4740,7 @@ msgid "New bot"
 msgstr "新建 Bot"
 
 #: src/pages/GroupPanel.tsx
+#: src/pages/Shell.tsx
 msgid "New group"
 msgstr "新建群组"
 
@@ -4717,12 +4758,6 @@ msgstr "新消息"
 msgid "New password"
 msgstr "新密码"
 
-#: src/pages/Shell.tsx
-#: src/pages/shell/bot-picker.tsx
-msgid "New private space"
-msgstr "新建私人空间"
-
-#: src/pages/BotContextMenu.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "New section"
 msgstr "新建分组"
@@ -4730,10 +4765,6 @@ msgstr "新建分组"
 #: src/pages/KnowledgeSection.tsx
 msgid "New skill"
 msgstr "新建技能"
-
-#: src/pages/shell/dialogs.tsx
-msgid "New space"
-msgstr "新建工作区"
 
 #: src/pages/Board.tsx
 msgid "New ticket"
@@ -4762,10 +4793,6 @@ msgstr "无认证"
 #: src/components/integrations/agent-access.tsx
 msgid "No bots"
 msgstr "没有 Bot"
-
-#: src/pages/SettingsOverlay.tsx
-msgid "No bots in this workspace yet"
-msgstr "这个工作区还没有 Bot"
 
 #: src/pages/GroupPanel.tsx
 #: src/pages/shell/bot-picker.tsx
@@ -4848,6 +4875,10 @@ msgstr "暂无整理记录"
 msgid "No preview for this file type. Download it to open it in another app."
 msgstr "这种文件无法预览，下载后用其他应用打开。"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "No provider is enabled yet, so web search stays off until one is turned on."
+msgstr "还没有启用任何服务商；启用一家之前，联网搜索保持关闭。"
+
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "No remote MCP servers found"
 msgstr "没有找到远程 MCP 服务器"
@@ -4894,10 +4925,6 @@ msgstr "暂无待办"
 #: src/pages/RoutineEditor.tsx
 msgid "No trigger"
 msgstr "无触发器"
-
-#: src/pages/SettingsOverlay.tsx
-msgid "No workspaces yet"
-msgstr "还没有工作区"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Non-time conditions"
@@ -4969,13 +4996,13 @@ msgstr "无法正常工作"
 msgid "Note"
 msgstr "说明"
 
-#: src/pages/settings-nav.ts
-msgid "Notifications"
-msgstr "通知"
-
 #: src/pages/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
 msgstr "暂无记忆"
+
+#: src/pages/settings-nav.ts
+msgid "Notifications"
+msgstr "通知"
 
 #: src/pages/ActivityList.tsx
 msgid "Now"
@@ -5004,6 +5031,10 @@ msgstr "OAuth 连接失败"
 #: src/pages/PluginsOverlay.tsx
 msgid "OAuth expired"
 msgstr "OAuth 已过期"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Off by default. Turning it on shows a web search toggle next to every message box; turning it off does not turn web search off."
+msgstr "默认关闭。打开后，每个输入框旁边会出现联网搜索开关；关掉这个开关不会关闭联网搜索功能。"
 
 #: src/components/ComputerDeviceSettings.tsx
 msgid "Offline"
@@ -5047,6 +5078,11 @@ msgstr "一次性"
 #: src/components/ModelCredits.tsx
 msgid "One-time purchase. Credits do not expire."
 msgstr "单次购买，额度不会过期。"
+
+#. placeholder {0}: provider.name
+#: src/pages/WebSearchSettings.tsx
+msgid "Only {0}"
+msgstr "仅使用 {0}"
 
 #: src/pages/Artifacts.tsx
 msgid "Only a file on this Mac can show its folder."
@@ -5114,6 +5150,14 @@ msgstr "打开导航"
 msgid "Open Settings"
 msgstr "打开系统设置"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Open the xAI sign-in page"
+msgstr "打开 xAI 登录页面"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Open the xAI sign-in page — it opens in your browser automatically."
+msgstr "打开 xAI 登录页（会自动在浏览器中打开）。"
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "Open work"
 msgstr "待办"
@@ -5150,6 +5194,11 @@ msgstr "或者用自己的话描述"
 #: src/pages/Onboarding.tsx
 msgid "Or paste an API key"
 msgstr "或粘贴 API 密钥"
+
+#. placeholder {0}: provider.order
+#: src/pages/WebSearchSettings.tsx
+msgid "Order {0}"
+msgstr "顺位 {0}"
 
 #: src/pages/memory-providers/SupermemorySettingsForm.tsx
 msgid "Organization API key"
@@ -5193,10 +5242,6 @@ msgstr "其他模型…"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Output"
 msgstr "输出"
-
-#: src/pages/settings-nav.ts
-msgid "Overview"
-msgstr "概况"
 
 #: src/lib/identity-display.ts
 #: src/pages/Board.tsx
@@ -5270,6 +5315,10 @@ msgstr "逾期未付"
 msgid "Paste a replacement key"
 msgstr "粘贴替换密钥"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Paste an API key"
+msgstr "粘贴 API Key"
+
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Paste the OpenAI-compatible address from your server. LivingBot adds /v1 if needed."
 msgstr "粘贴服务器的 OpenAI 兼容地址。需要时 LivingBot 会补上 /v1。"
@@ -5337,6 +5386,10 @@ msgstr "请从列表中选择模型，或输入此端点提供的模型 ID。"
 #: src/pages/RoutineEditor.tsx
 msgid "Pick a tool to check"
 msgstr "选择要检查的工具"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Pick the international or China endpoint."
+msgstr "选择国际版或国内版接口。"
 
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Picture"
@@ -5426,10 +5479,6 @@ msgstr "优先级"
 msgid "Private"
 msgstr "私有"
 
-#: src/pages/shell/bot-picker.tsx
-msgid "Private workspace with its own bots and groups."
-msgstr "单独的工作区，有自己的 Bot 和群组。"
-
 #: src/pages/shell/composer.tsx
 msgid "Processing"
 msgstr "处理中"
@@ -5463,6 +5512,10 @@ msgstr "协议"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Provider"
 msgstr "提供方"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Provider selection"
+msgstr "服务商选择"
 
 #: src/pages/model-settings/providers-section.tsx
 msgid "Providers"
@@ -5760,9 +5813,7 @@ msgstr "正在移除…"
 msgid "Rename"
 msgstr "重命名"
 
-#: src/pages/BotContextMenu.tsx
 #: src/pages/shell/dialogs.tsx
-#: src/pages/shell/sidebar-roster.tsx
 msgid "Rename section"
 msgstr "重命名分组"
 
@@ -6080,6 +6131,10 @@ msgstr "保存"
 msgid "Save credential"
 msgstr "保存凭据"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Save key"
+msgstr "保存密钥"
+
 #: src/components/VaultSettings.tsx
 msgid "Save new value"
 msgstr "保存新值"
@@ -6107,6 +6162,7 @@ msgstr "保存语音诊断"
 #: src/components/AskCard.tsx
 #: src/components/teach/SkillDraftCard.tsx
 #: src/pages/ExternalConversationSettings.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Saved"
 msgstr "已保存"
 
@@ -6146,6 +6202,7 @@ msgstr "正在保存…"
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/dialogs.tsx
+#: src/pages/WebSearchSettings.tsx
 msgid "Saving…"
 msgstr "正在保存…"
 
@@ -6206,6 +6263,10 @@ msgstr "搜索 integrations.sh"
 msgid "Search models"
 msgstr "搜索模型"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Search providers"
+msgstr "搜索服务商"
+
 #: src/pages/shell/shell-sidebar.tsx
 msgid "Search runs"
 msgstr "搜索运行记录"
@@ -6265,6 +6326,10 @@ msgstr "选择 Bot"
 #: src/pages/Artifacts.tsx
 msgid "Select all"
 msgstr "全选"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Selection"
+msgstr "选择方式"
 
 #: src/pages/memory-providers/ConnectionModeFields.tsx
 msgid "Self-hosted"
@@ -6348,7 +6413,6 @@ msgstr "已在此设置"
 #: src/components/call/CallCard.tsx
 #: src/components/SidebarFooter.tsx
 #: src/pages/MessagingSettingsPanel.tsx
-#: src/pages/shell/shell-dialogs.tsx
 msgid "Settings"
 msgstr "设置"
 
@@ -6453,6 +6517,10 @@ msgstr "显示密码"
 msgid "Show selected"
 msgstr "显示已选"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Show the search button in the message box"
+msgstr "在输入框中显示联网搜索按钮"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Show thinking and tool activity"
 msgstr "显示思考与执行过程"
@@ -6502,6 +6570,14 @@ msgstr "登录 LivingBot"
 msgid "Sign in to your existing account to link SSO"
 msgstr "请登录现有账户以关联 SSO"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Sign in to your xAI (Grok) account."
+msgstr "登录你的 xAI（Grok）账号。"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Sign in with an xAI account or paste an API key."
+msgstr "可用 xAI 账号登录，或粘贴 API Key。"
+
 #: src/components/PasskeySignIn.tsx
 msgid "Sign in with passkey"
 msgstr "使用通行密钥登录"
@@ -6509,6 +6585,14 @@ msgstr "使用通行密钥登录"
 #: src/lib/model-connection-preflight.ts
 msgid "Sign in with the subscription, or test the API key instead."
 msgstr "请使用订阅登录，或改为测试 API 密钥。"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Sign in with xAI"
+msgstr "使用 xAI 账号登录"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Sign out"
+msgstr "退出登录"
 
 #: src/pages/Auth.tsx
 #: src/pages/Welcome.tsx
@@ -6518,6 +6602,14 @@ msgstr "注册"
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Sign-in cancelled. Try again."
 msgstr "登录已取消。请重试。"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Signed in to xAI"
+msgstr "已登录 xAI"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Signed out of xAI"
+msgstr "已退出 xAI 账号"
 
 #: src/components/VaultSettings.tsx
 msgid "Site"
@@ -6632,7 +6724,6 @@ msgstr "按 {column} 排序，降序"
 msgid "Space"
 msgstr "工作区"
 
-#: src/pages/SettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Space default"
 msgstr "工作区默认"
@@ -6673,6 +6764,10 @@ msgstr "开始录制"
 #: src/pages/ActivityList.tsx
 msgid "Starting"
 msgstr "正在开始"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Starting xAI sign-in…"
+msgstr "正在发起 xAI 登录…"
 
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/lib/roster-status.ts
@@ -7081,6 +7176,10 @@ msgstr "此模型无法读取图片。请选择支持图片的模型。"
 msgid "This model's context window is too small. Choose another model."
 msgstr "此模型的上下文窗口太小。请选择其他模型。"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "This page updates by itself once you approve."
+msgstr "你在网页上确认后，这里会自动变为已登录。"
+
 #: src/components/AccountAccess.tsx
 msgid "This permanently deletes your account and data."
 msgstr "此操作将永久删除您的账户和数据。"
@@ -7262,6 +7361,14 @@ msgstr "试用"
 msgid "Trial ends {day}"
 msgstr "试用将于 {day} 结束"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Tried first. Pick the international or China endpoint."
+msgstr "自动模式下最先尝试。可选择国际版或国内版接口。"
+
+#: src/pages/WebSearchSettings.tsx
+msgid "Tried last when enabled."
+msgstr "启用后排在最后尝试。"
+
 #: src/components/TrustedLinkSitesSettings.tsx
 msgid "Trusted sites"
 msgstr "受信任的网站"
@@ -7296,7 +7403,6 @@ msgstr "直接输入，不录制"
 msgid "Type your answer"
 msgstr "输入你的回答"
 
-#: src/pages/BotContextMenu.tsx
 #: src/pages/Shell.tsx
 msgid "Unassigned"
 msgstr "未分配"
@@ -7583,10 +7689,6 @@ msgstr "查看源代码"
 msgid "Voice"
 msgstr "语音"
 
-#: src/pages/settings-nav.ts
-msgid "Voice and notifications"
-msgstr "语音与通知"
-
 #: src/lib/call-session.ts
 msgid "Voice connection failed"
 msgstr "语音连接失败"
@@ -7594,10 +7696,6 @@ msgstr "语音连接失败"
 #: src/components/composer/DictationInput.tsx
 msgid "Voice input"
 msgstr "语音输入"
-
-#: src/pages/settings-nav.ts
-msgid "Voice preferences"
-msgstr "语音偏好"
 
 #: src/lib/tts.ts
 msgid "Voice request timed out."
@@ -7638,6 +7736,19 @@ msgstr "唤醒 MiniSkydive，直接说话或打字操控这台电脑"
 #: src/pages/settings-nav.ts
 msgid "Wallet"
 msgstr "钱包"
+
+#: src/pages/settings-nav.ts
+#: src/pages/shell/composer.tsx
+msgid "Web search"
+msgstr "联网搜索"
+
+#: src/pages/shell/composer.tsx
+msgid "Web search is off for this conversation"
+msgstr "本会话已关闭联网搜索"
+
+#: src/pages/shell/composer.tsx
+msgid "Web search is on for this conversation"
+msgstr "本会话已开启联网搜索"
 
 #: src/components/ModelCredits.tsx
 msgid "Web, desktop and mobile"
@@ -7680,10 +7791,6 @@ msgstr "欢迎使用 LivingBot"
 #: src/pages/shell/dialogs.tsx
 msgid "What about its memories?"
 msgstr "它的记忆怎么处理？"
-
-#: src/pages/shell/dialogs.tsx
-msgid "What can this space use?"
-msgstr "这个工作区可以使用什么？"
 
 #: src/components/SignupSurvey.tsx
 msgid "What do you most want LivingBot to help with?"
@@ -7741,6 +7848,10 @@ msgstr "Bot 应在哪里运行？"
 msgid "Whether each Bot runs organization is set in that Bot's Daily maintenance."
 msgstr "每个 Bot 是否执行整理，由该 Bot 设置里的「每日整理」控制。"
 
+#: src/pages/WebSearchSettings.tsx
+msgid "Which provider answers"
+msgstr "由哪家服务商回答"
+
 #: src/lib/ticket-status.ts
 msgid "Won't do"
 msgstr "不做"
@@ -7766,17 +7877,12 @@ msgstr "可使用你的 ChatGPT 或 Claude 套餐。"
 
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 #: src/pages/settings-nav.ts
-#: src/pages/SettingsOverlay.tsx
 msgid "Workspace"
 msgstr "工作区"
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "Workspace “{spaceName}” · shared by your bots"
 msgstr "工作区「{spaceName}」· 你的 Bot 共享"
-
-#: src/pages/settings-nav.ts
-msgid "Workspace settings"
-msgstr "工作区设置"
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/LoadedContextPanel.tsx

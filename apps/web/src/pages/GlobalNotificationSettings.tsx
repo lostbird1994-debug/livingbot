@@ -8,8 +8,8 @@ import {
 } from "../lib/voice-assistant-pref";
 
 /**
- * Desktop notification defaults, shared by every Bot. A Bot that changed its own switch on the
- * Voice and notifications page keeps its choice.
+ * Desktop notification defaults, shared by every Bot. A Bot that changed its own switch on its
+ * Notifications page keeps its choice.
  */
 export function GlobalNotificationSettings() {
   const id = useId();

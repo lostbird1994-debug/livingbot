@@ -54,6 +54,15 @@ print(json.dumps(out))
 
 export type SkydivePermissionKind = "accessibility" | "screenRecording";
 
+/** System Settings privacy panes that can be opened on the user's behalf. */
+export type SkydiveSettingsPane = SkydivePermissionKind | "microphone";
+
+const PANE_URLS: Record<SkydiveSettingsPane, string> = {
+  accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+  screenRecording: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+  microphone: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+};
+
 export type SkydivePermissionsView = {
   available: boolean;
   /** Which process answered: the running desktop brain, or a probe of the MCP interpreter. */
@@ -76,6 +85,7 @@ type SkydivePermissionsOptions = {
     python: string,
     mode: SkydivePermissionKind | "check",
   ) => Promise<Record<string, unknown>>;
+  openPane?: (url: string) => Promise<void>;
 };
 
 const UNAVAILABLE: SkydivePermissionsView = {
@@ -96,6 +106,7 @@ export class SkydivePermissions {
   ) => Promise<Record<string, unknown>>;
   private readonly daemonReader: () => Promise<RuntimePermissions | null>;
   private readonly pythonResolver: () => Promise<string | null>;
+  private readonly paneOpener: (url: string) => Promise<void>;
   private cached?: { at: number; view: SkydivePermissionsView };
 
   constructor(options: SkydivePermissionsOptions) {
@@ -107,6 +118,7 @@ export class SkydivePermissions {
     this.probeRunner = options.runProbe ?? ((python, mode) => this.runProbe(python, mode));
     this.daemonReader = options.readDaemon ?? (() => this.readDaemon());
     this.pythonResolver = options.resolvePython ?? (() => this.resolvePython());
+    this.paneOpener = options.openPane ?? ((url) => run("/usr/bin/open", [url]).then(() => undefined));
   }
 
   /** The interpreter the kernel uses for the `miniskydive` MCP server, else MiniSkydive's brain. */
@@ -165,10 +177,10 @@ export class SkydivePermissions {
     return JSON.parse(lines[lines.length - 1] ?? "{}") as Record<string, unknown>;
   }
 
-  async read(): Promise<SkydivePermissionsView> {
+  async read(fresh = false): Promise<SkydivePermissionsView> {
     if (this.platform !== "darwin") return UNAVAILABLE;
     const now = this.now();
-    if (this.cached && now - this.cached.at < this.cacheMs) return this.cached.view;
+    if (!fresh && this.cached && now - this.cached.at < this.cacheMs) return this.cached.view;
     const view = await this.check();
     this.cached = { at: now, view };
     return view;
@@ -201,6 +213,17 @@ export class SkydivePermissions {
     if (!python) return { ok: false };
     try {
       await this.probeRunner(python, kind);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  /** Opens the matching System Settings privacy pane (used for grants only the app can ask for). */
+  async openSettings(pane: SkydiveSettingsPane): Promise<{ ok: boolean }> {
+    if (this.platform !== "darwin") return { ok: false };
+    try {
+      await this.paneOpener(PANE_URLS[pane]);
       return { ok: true };
     } catch {
       return { ok: false };

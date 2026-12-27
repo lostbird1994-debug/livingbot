@@ -288,6 +288,52 @@ test("idle review waits for 15 quiet minutes and triggers once per day", async (
   f.store.close();
 });
 
+test("runNow starts a review on demand even after today's round and refuses while one runs", async () => {
+  const f = fixture();
+  say(f.store, f.conversation.id, "q1", "user", "请导出月报", NOW - 40 * MINUTE);
+  const task = failedTask(f);
+  putRun(f.store, task.id);
+  const { service, calls } = fakeService(f.store);
+  const review = new IdleReview({ service, store: f.store, now: () => NOW });
+  assert.equal(await review.tick(), "triggered");
+  assert.equal(calls.submit.length, 1);
+
+  // The first round is still active: a manual run reports it instead of stacking another.
+  assert.equal(await review.runNow(), "running");
+  assert.equal(calls.submit.length, 1);
+
+  // The round finished; a second manual run the same day is allowed.
+  const first = f.store.get<Task>("tasks", "task-1")!;
+  f.store.put("tasks", { ...first, status: "completed" });
+  failedTask(f, "task-2");
+  assert.equal(await review.runNow(), "triggered");
+  assert.equal(calls.submit.length, 2);
+  const settings = readIdleReviewSettings(f.store);
+  assert.equal(settings.currentTaskId, "task-2");
+  assert.equal(settings.lastRunAt, NOW);
+  f.store.close();
+});
+
+test("runNow reports empty when there is nothing to review or no super admin", async () => {
+  const f = fixture();
+  say(f.store, f.conversation.id, "q1", "user", "你好", NOW - 60_000);
+  const { service, calls } = fakeService(f.store);
+  const review = new IdleReview({ service, store: f.store, now: () => NOW });
+  assert.equal(await review.runNow(), "empty");
+  assert.equal(calls.submit.length, 0);
+
+  const bare = new WorkbenchStore(":memory:");
+  bare.createBot({ name: "Atlas", agentId: "atlas" });
+  const withoutAdmin = new IdleReview({
+    service: fakeService(bare).service,
+    store: bare,
+    now: () => NOW,
+  });
+  assert.equal(await withoutAdmin.runNow(), "empty");
+  bare.close();
+  f.store.close();
+});
+
 test("idle review stays off while a user message is recent or the switch is off", async () => {
   const f = fixture();
   const recent = NOW - 5 * MINUTE;

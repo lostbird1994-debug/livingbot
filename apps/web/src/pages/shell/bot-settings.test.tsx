@@ -246,9 +246,11 @@ it("omits projected identity values on unrelated saves but commits explicit inli
 });
 
 it("keeps the notification and model rows accessible on their own pages", async () => {
-  await renderSettings(vi.fn(async () => undefined), bot, "voice");
+  await renderSettings(vi.fn(async () => undefined), bot, "notifications");
   const notification = container.querySelector('label[for$="-notifyOnFinish"]');
   expect(notification?.textContent?.trim()).toBe("完成后通知");
+  await renderSettings(vi.fn(async () => undefined), bot, "voice");
+  expect(container.querySelector('label[for$="-notifyOnFinish"]')).toBeNull();
   await renderSettings(vi.fn(async () => undefined), bot, "model");
   const model = container.querySelector('label[for$="-model"]');
   expect(model?.className).toBe("sr-only");

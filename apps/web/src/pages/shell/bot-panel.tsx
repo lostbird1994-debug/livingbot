@@ -40,6 +40,7 @@ import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { ChatBackgroundSection } from "../../components/ChatBackgroundSettings";
 import { ErrorBoundary, SectionLoadFailed } from "../../components/ErrorBoundary";
 import { InstructionSettings } from "../../components/InstructionSettings";
+import { BotNotificationSettings } from "../../components/voice/BotNotificationSettings";
 import { BotVoiceSettings } from "../../components/voice/BotVoiceSettings";
 import { botProfilePatch } from "../../lib/bot-profile-patch";
 import { localConnected } from "../../lib/local-workbench";
@@ -104,7 +105,15 @@ export function ComputerModePicker({
 export type BotPanelTab = "computer" | "routines" | "loaded" | "skills";
 
 /** The sections the Bot settings dialog shows one at a time. */
-export type BotSettingsPage = "role" | "model" | "appearance" | "voice" | "memory" | "tools" | "channels";
+export type BotSettingsPage =
+  | "role"
+  | "model"
+  | "appearance"
+  | "notifications"
+  | "voice"
+  | "memory"
+  | "tools"
+  | "channels";
 
 /** A bot's profile above its Computer, Routines and other tabs. */
 export function BotSettings({
@@ -675,13 +684,14 @@ export function BotSettings({
             <div className="px-4 py-2.5">{memoryRow}</div>
           </SettingsGroup>
         ) : null}
+        {page === "notifications" ? <BotNotificationSettings key={bot.id} bot={bot} /> : null}
         {page === "voice" ? (
           <div className="space-y-4">
             {voiceRows}
           </div>
         ) : null}
         {page === "tools" ? permissionsGroup : null}
-        {page === "appearance" ? null : saveButton}
+        {page === "appearance" || page === "notifications" ? null : saveButton}
         {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
       </div>
     );

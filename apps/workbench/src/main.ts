@@ -57,6 +57,7 @@ import { DEFAULT_REMOTE_PORT, loadDeviceIdentity, RemoteGroups } from "./remote-
 import type { RemoteServerHandle, RemoteStatus } from "./remote-server.ts";
 import { probeTailscale, readRemoteConfig, startRemoteServer } from "./remote-server.ts";
 import { createSkydiveTaskBridge } from "./skydive-tasks.ts";
+import { SkydiveWakeWatcher } from "./skydive-wake.ts";
 import { SystemSettings } from "./system-settings.ts";
 import { localVoice } from "./voice.ts";
 import { WarehouseOrganizer } from "./warehouse-organizer.ts";
@@ -664,6 +665,8 @@ export async function launchWorkbench(options: {
   let warmed: Awaited<ReturnType<typeof warmLocalEmbeddings>> | undefined;
   try {
     const url = await api.listen(options.port);
+    // Voice wake keeps listening while LivingBot is open, even before MiniSkydive is opened.
+    new SkydiveWakeWatcher().start();
     // Local companions (the desktop voice entry) discover this instance through one file.
     await writeFile(
       join(paths.root, "workbench-endpoint.json"),

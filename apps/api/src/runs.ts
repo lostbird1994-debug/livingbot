@@ -74,6 +74,7 @@ export async function listSpaceRuns(
     include: {
       bot: { select: { name: true, archivedAt: true, notifyOnFinish: true } },
       task: { select: { prompt: true } },
+      routine: { select: { name: true } },
       sourceMessage: { select: { blocks: true } },
       thread: {
         select: {
@@ -108,5 +109,17 @@ export async function listSpaceRuns(
       ? row.completedAt
       : row.updatedAt
     ).toISOString(),
+    startedAt: row.startedAt ? row.startedAt.toISOString() : null,
+    completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+    summary: null,
+    error: row.error,
+    origin: row.routineId
+      ? "routine"
+      : row.trigger === "spawn" || row.trigger === "bot_message"
+        ? "delegation"
+        : "manual",
+    routineName: row.routine ? row.routine.name : null,
+    artifacts: [],
+    usage: null,
   }));
 }

@@ -36,9 +36,9 @@ import { errorText } from "../../lib/user-error";
 import { BackgroundTaskBar } from "./background-task-bar";
 import { Composer } from "./composer";
 import { ComposerUsage } from "./composer-usage";
+import { useConversationUsage } from "./use-conversation-usage";
 import { ConversationFindPanel } from "./conversation-find-panel";
 import { Transcript } from "./transcript";
-import { useConversationUsage } from "./use-conversation-usage";
 import { useFindRequest } from "./use-find-request";
 
 interface DraftSelection {

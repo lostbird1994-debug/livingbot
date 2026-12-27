@@ -452,6 +452,11 @@ async function start() {
     requireOwnedFrame(event);
     if (mode === "system" || mode === "in-app") linkOpenMode = mode;
   });
+  // Sign-in pages always belong in the system browser, whatever the link preference is.
+  ipcMain.handle("desktop.links.openExternal", async (event, url) => {
+    requireOwnedFrame(event);
+    if (typeof url === "string" && isWebUrl(url)) await shell.openExternal(url);
+  });
   // A tool the app starts runs as this app, so macOS checks Accessibility against this app.
   // Asking here is what raises the system's own dialog; tools cannot raise it themselves.
   ipcMain.handle("desktop.permissions.accessibility", (event, prompt) => {

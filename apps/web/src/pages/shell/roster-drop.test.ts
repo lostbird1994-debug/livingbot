@@ -14,17 +14,14 @@ const group = (id: string, sectionId: string | null, memberIds: string[]) => ({
 });
 
 describe("resolveRosterDrop", () => {
-  it("reorders when the bot is dropped on a sibling in the same section", () => {
+  it("does not reorder when the bot is dropped on a sibling in the same list", () => {
     expect(
       resolveRosterDrop({
         dragged: bot("a", "s1"),
         target: { kind: "bot", chat: bot("b", "s1") },
         sameList: true,
       }),
-    ).toEqual({ action: "reorder", targetBotId: "b" });
-  });
-
-  it("refuses a reorder across tree levels inside one section", () => {
+    ).toBeNull();
     expect(
       resolveRosterDrop({
         dragged: bot("a", "s1"),
@@ -78,7 +75,7 @@ describe("resolveRosterDrop", () => {
     ).toBeNull();
   });
 
-  it("never moves a pinned bot into a section; pinned rows only reorder", () => {
+  it("never moves a pinned bot into a section or another row", () => {
     expect(
       resolveRosterDrop({
         dragged: bot("a", null, true),

@@ -9,7 +9,7 @@ import type {
   Space,
   ThreadSnapshot,
 } from "@livingbot/contracts";
-import { isRetryableError, reorderBotTo } from "@livingbot/core";
+import { isRetryableError } from "@livingbot/core";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -49,9 +49,6 @@ export function useSpaceRoster({
   const [bots, setBots] = useState<Bot[]>(seed?.bots ?? []);
   const botsRef = useRef(bots);
   botsRef.current = bots;
-  const botOrderEpochRef = useRef(0);
-  const pendingBotOrderRef = useRef<string[] | null>(null);
-  const savingBotOrderRef = useRef(false);
   const [botSections, setBotSections] = useState<BotSection[]>(seed?.botSections ?? []);
   const [spaces, setSpaces] = useState<Space[]>(seed?.spaces ?? []);
   const [archivedBots, setArchivedBots] = useState<Bot[]>(seed?.archivedBots ?? []);
@@ -74,11 +71,9 @@ export function useSpaceRoster({
   routeGroupId.current = groupId;
 
   const refreshBots = useCallback(
-    async (includeArchived = false, replaceBotOrder = false) => {
+    async (includeArchived = false) => {
       markOnce("rk:renderer:bots-request-start");
       const request = ++botsRefreshEpoch.current;
-      const botOrderEpoch = botOrderEpochRef.current;
-      const preserveBotOrder = savingBotOrderRef.current || pendingBotOrderRef.current !== null;
       const archivedRequest = includeArchived ? ++archivedBotsRefreshEpoch.current : null;
       botsRefreshInFlight.current += 1;
       try {
@@ -102,12 +97,7 @@ export function useSpaceRoster({
         if (archivedFresh && archivedGroupList)
           setArchivedGroups((previous) => replaceEqualDeep(previous, archivedGroupList));
         if (!botsFresh) return;
-        if (
-          botOrderEpoch === botOrderEpochRef.current &&
-          (replaceBotOrder || (!preserveBotOrder && !savingBotOrderRef.current))
-        ) {
-          setBots((previous) => replaceEqualDeep(previous, list));
-        }
+        setBots((previous) => replaceEqualDeep(previous, list));
         setBotSections((previous) => replaceEqualDeep(previous, sections));
         setGroups((previous) => replaceEqualDeep(previous, groupList));
         setSpaces((previous) => replaceEqualDeep(previous, navigation.spaces));
@@ -146,47 +136,6 @@ export function useSpaceRoster({
     [navigate],
   );
 
-  const flushBotOrder = useCallback(async () => {
-    if (savingBotOrderRef.current) return;
-    savingBotOrderRef.current = true;
-    try {
-      while (pendingBotOrderRef.current) {
-        const botIds = pendingBotOrderRef.current;
-        pendingBotOrderRef.current = null;
-        try {
-          await rpc.bots.reorder({ botIds });
-        } catch {
-          // Keep a newer order queued during this failed save; only roll back
-          // when nothing else is pending.
-          if (pendingBotOrderRef.current === null) {
-            await refreshBots(false, true).catch(() => undefined);
-          }
-        }
-      }
-    } finally {
-      savingBotOrderRef.current = false;
-      // A reorder may have arrived while saving=true and returned early.
-      if (pendingBotOrderRef.current) {
-        void flushBotOrder();
-      }
-    }
-  }, [refreshBots]);
-  const reorderRosterBot = useCallback(
-    (sourceId: string, targetId: string, groupBotIds: string[]) => {
-      if (!groupBotIds.includes(sourceId) || !groupBotIds.includes(targetId)) return;
-      const current = botsRef.current;
-      const reordered = reorderBotTo(current, sourceId, targetId);
-      if (reordered === current) return;
-      const next = [...reordered];
-      botOrderEpochRef.current += 1;
-      botsRef.current = next;
-      setBots(next);
-      pendingBotOrderRef.current = next.map((bot) => bot.id);
-      void flushBotOrder();
-    },
-    [flushBotOrder],
-  );
-
   /** Shows a bot created here at once: a roster requested before creation may omit it. */
   function addCreatedBot(bot: Bot) {
     botsRefreshEpoch.current += 1;
@@ -221,7 +170,6 @@ export function useSpaceRoster({
     routeBotId,
     routeGroupId,
     refreshBots,
-    reorderRosterBot,
     addCreatedBot,
   };
 }
@@ -467,7 +415,6 @@ export function useSpaceBootstrap({
 export function useRosterDrop({
   rpc,
   bots,
-  reorderRosterBot,
   refreshBots,
   refreshGroupThread,
   activeGroupId,
@@ -475,7 +422,6 @@ export function useRosterDrop({
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   bots: readonly Pick<Bot, "id" | "sectionId" | "pinned" | "spaceId">[];
-  reorderRosterBot: SpaceRoster["reorderRosterBot"];
   refreshBots: () => Promise<void>;
   refreshGroupThread: (groupId: string) => Promise<ThreadSnapshot>;
   activeGroupId: RefObject<string | undefined>;
@@ -499,16 +445,12 @@ export function useRosterDrop({
     [draggedBot],
   );
   const applyRosterDrop = useCallback(
-    (target: RosterDropTarget, sameList: boolean, groupBotIds: string[]) => {
+    (target: RosterDropTarget, sameList: boolean, _groupBotIds: string[]) => {
       const action = rosterDropAction(target, sameList);
       setDraggedBotId(null);
       setRosterDropKey(null);
       if (!action || !draggedBot) return;
       setSendError(null);
-      if (action.action === "reorder") {
-        reorderRosterBot(draggedBot.id, action.targetBotId, groupBotIds);
-        return;
-      }
       const request =
         action.action === "move"
           ? rpc.bots.update({ botId: draggedBot.id, sectionId: action.sectionId })
@@ -531,7 +473,7 @@ export function useRosterDrop({
           void refreshBots().catch(() => undefined);
         });
     },
-    [draggedBot, refreshBots, reorderRosterBot, rosterDropAction, t],
+    [draggedBot, refreshBots, rosterDropAction, t],
   );
   return {
     draggedBotId,

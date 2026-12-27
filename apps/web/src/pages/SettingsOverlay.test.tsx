@@ -398,7 +398,7 @@ it("opens the bot panel with a bot picker and that bot's pages", async () => {
     expect(container.querySelector(".settings-page-heading")?.textContent).toContain(
       "Role and instructions",
     );
-    for (const id of ["bot-role", "bot-model", "bot-memory", "bot-voice", "bot-tools"]) {
+    for (const id of ["bot-role", "bot-model", "bot-memory", "bot-notifications", "bot-voice", "bot-tools"]) {
       expect(nav(container, id)).not.toBeNull();
     }
     const options = [...container.querySelectorAll('[data-testid="settings-scope"] option')].map(

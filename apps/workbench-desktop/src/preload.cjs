@@ -76,6 +76,7 @@ const bridge = Object.freeze({
   /** Where a link the page hands over goes, and whether the app starts with the computer. */
   links: {
     setMode: (mode) => ipcRenderer.invoke("desktop.links.setMode", mode),
+    openExternal: (url) => ipcRenderer.invoke("desktop.links.openExternal", url),
   },
   /**
    * macOS permissions tools inherit from this app. Only the app can raise the system's own

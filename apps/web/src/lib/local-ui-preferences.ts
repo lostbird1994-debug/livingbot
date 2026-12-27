@@ -6,6 +6,7 @@ export const LOCAL_UI_KEYS = [
   "rakazo.loadRemoteImages",
   "rakazo.composerEnterToSend",
   "rakazo.botsSidebarDensity",
+  "rakazo.sidebarGroupOrder",
   "rakazo.uiLocale",
   "rakazo.chatAvatar",
   "rakazo.showTurnTitles",

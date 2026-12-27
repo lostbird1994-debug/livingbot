@@ -20,7 +20,7 @@ import {
   validateComposerMentionBindings,
 } from "@livingbot/core";
 import { Button } from "@livingbot/ui-web";
-import { ArrowUp, Box, Loader2, Paperclip, Plus, Settings, Square, X } from "lucide-react";
+import { ArrowUp, Box, Globe, Loader2, Paperclip, Plus, Settings, Square, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent, RefObject } from "react";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -70,6 +70,7 @@ import {
 import { PendingQueue } from "./pending-queue";
 import type { QueueStripItem } from "./pending-queue";
 import { useComposerLayout } from "./use-composer-layout";
+import { useComposerWebSearch } from "./use-composer-web-search";
 
 const ATTACHMENT_ACCEPT = attachmentPickerAccept(navigator.userAgent);
 const COMPOSER_TEXT = "rk-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body1";
@@ -109,6 +110,7 @@ export const Composer = memo(function Composer({
   onSlashOpen,
   onSlashAction,
   contextSourceTarget,
+  webSearchConversationId,
   draftKey,
   enterToSend,
   queuedMessages,
@@ -164,6 +166,8 @@ export const Composer = memo(function Composer({
   onSlashAction?: (action: SlashActionId) => void;
   /** Private chat only: lets the composer pin 资料仓库 sources as the conversation's context. */
   contextSourceTarget?: ContextSourceTarget;
+  /** The open conversation whose web search switch the composer pill flips. */
+  webSearchConversationId?: string;
   draftKey: string;
   enterToSend: boolean;
   /** Messages waiting for the current turn to end, shown above the input. */
@@ -261,6 +265,7 @@ export const Composer = memo(function Composer({
   });
   const [selectedSkill, setSelectedSkill] = useState<AgentSkillCatalogEntry | null>(null);
   const contextSources = useComposerContextSources(contextSourceTarget);
+  const webSearch = useComposerWebSearch(webSearchConversationId);
   const editRevision = useRef(0);
   useEffect(
     () =>
@@ -292,8 +297,8 @@ export const Composer = memo(function Composer({
     composerActionsRef,
     composerBarRef,
     composerFieldRef,
-    expanded,
-  } = useComposerLayout(draft, selectedSkill !== null);
+    composerLeftRef,
+  } = useComposerLayout(draft);
   const pendingCaret = useRef<ComposerMentionRange | null>(null);
   const completedSelection = useRef<number | null>(null);
   // A waiting message taken back with the pencil lands in the composer as an editable draft.
@@ -824,7 +829,7 @@ export const Composer = memo(function Composer({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`relative z-30 m-0 min-w-0 border-0 pb-0 pt-0 ${CHAT_COLUMN_PADDING} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"} ${
+      className={`relative z-30 m-0 min-w-0 border-0 pb-0 pt-0 ${CHAT_COLUMN_PADDING} rk-chat-column--composer [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"} ${
         draggingFiles ? "rounded-[14px] ring-2 ring-inset ring-ring" : ""
       }`}
     >
@@ -871,62 +876,6 @@ export const Composer = memo(function Composer({
       {attachmentNotice ? (
         <div className="mb-3 rounded-[14px] border border-warning/40 bg-warning/10 px-4 py-2 text-[13px] text-warning">
           {attachmentNotice}
-        </div>
-      ) : null}
-      {incoming.length || pendingAttachments.length ? (
-        <div className="mb-3 flex flex-wrap gap-2">
-          {pendingAttachments.map((attachment) => (
-            <div
-              key={attachment.id}
-              className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-[13px] text-foreground/75"
-            >
-              {attachment.previewUrl ? (
-                <button
-                  type="button"
-                  aria-label={t`Preview ${attachment.file.name}`}
-                  onClick={() => setPreviewing(attachment)}
-                  className="shrink-0 cursor-zoom-in rounded focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  <img
-                    src={attachment.previewUrl}
-                    alt={attachment.file.name}
-                    className="h-8 w-8 rounded bg-white object-cover"
-                  />
-                </button>
-              ) : (
-                <Paperclip size={14} strokeWidth={1.8} />
-              )}
-              <span className="max-w-[180px] truncate" dir="auto">
-                {attachment.file.name}
-              </span>
-              <button
-                type="button"
-                aria-label={t`Remove ${attachment.file.name}`}
-                onClick={() => {
-                  markEdited();
-                  onRemoveAttachment(attachment);
-                }}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X size={13} strokeWidth={2} />
-              </button>
-            </div>
-          ))}
-          {/* The same pill the file is about to get, so nothing moves when it arrives. */}
-          {incoming.map((file) => (
-            <div
-              key={file.key}
-              data-testid="composer-incoming"
-              aria-busy="true"
-              className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-[13px] text-muted-foreground"
-            >
-              <Loader2 size={14} strokeWidth={1.8} className="animate-spin" />
-              <span className="max-w-[180px] truncate" dir="auto">
-                {file.name}
-              </span>
-              <span className="sr-only">{t`Processing`}</span>
-            </div>
-          ))}
         </div>
       ) : null}
       <ImageLightbox
@@ -1033,10 +982,7 @@ export const Composer = memo(function Composer({
       <div
         ref={composerBarRef}
         data-testid="composer-bar"
-        data-expanded={expanded}
-        className={`relative grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border bg-background pe-2.5 ps-3 transition-colors focus-within:border-input ${
-          expanded ? "gap-x-2 gap-y-2 pb-[9px] pt-3" : "gap-x-3.5 py-[9px]"
-        }`}
+        className="relative flex flex-col rounded-[22px] border border-border bg-background px-3 pb-2.5 pt-3 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_28px_-18px_rgba(15,23,42,0.18)] transition-colors focus-within:border-input"
       >
         <input
           ref={fileInputRef}
@@ -1046,25 +992,66 @@ export const Composer = memo(function Composer({
           className="hidden"
           onChange={(event) => void pickAttachments(event.target.files)}
         />
-        <Button
-          ref={attachButtonRef}
-          variant="ghost"
-          size="icon"
-          aria-label={t`Attach file`}
-          disabled={disabled}
-          onClick={() => fileInputRef.current?.click()}
-          className={`col-start-1 size-8 shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground ${
-            expanded ? "row-start-2" : ""
-          }`}
-        >
-          <Plus size={16} strokeWidth={2} />
-        </Button>
+        {incoming.length || pendingAttachments.length ? (
+          <div className="mb-2.5 flex flex-wrap gap-2">
+            {pendingAttachments.map((attachment) => (
+              <div
+                key={attachment.id}
+                className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-[13px] text-foreground/75"
+              >
+                {attachment.previewUrl ? (
+                  <button
+                    type="button"
+                    aria-label={t`Preview ${attachment.file.name}`}
+                    onClick={() => setPreviewing(attachment)}
+                    className="shrink-0 cursor-zoom-in rounded focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <img
+                      src={attachment.previewUrl}
+                      alt={attachment.file.name}
+                      className="h-8 w-8 rounded bg-white object-cover"
+                    />
+                  </button>
+                ) : (
+                  <Paperclip size={14} strokeWidth={1.8} />
+                )}
+                <span className="max-w-[180px] truncate" dir="auto">
+                  {attachment.file.name}
+                </span>
+                <button
+                  type="button"
+                  aria-label={t`Remove ${attachment.file.name}`}
+                  onClick={() => {
+                    markEdited();
+                    onRemoveAttachment(attachment);
+                  }}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <X size={13} strokeWidth={2} />
+                </button>
+              </div>
+            ))}
+            {/* The same pill the file is about to get, so nothing moves when it arrives. */}
+            {incoming.map((file) => (
+              <div
+                key={file.key}
+                data-testid="composer-incoming"
+                aria-busy="true"
+                className="flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-[13px] text-muted-foreground"
+              >
+                <Loader2 size={14} strokeWidth={1.8} className="animate-spin" />
+                <span className="max-w-[180px] truncate" dir="auto">
+                  {file.name}
+                </span>
+                <span className="sr-only">{t`Processing`}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
         <div
           ref={composerFieldRef}
           data-testid="composer-field"
-          className={`flex min-w-0 flex-wrap items-end gap-1.5 ${
-            expanded ? "col-span-3 row-start-1 px-1.5" : "col-start-2"
-          }`}
+          className="flex min-w-0 flex-wrap items-end gap-1.5 px-1.5"
         >
           <ContextSourceChips controller={contextSources} />
           {selectedSkill ? (
@@ -1078,8 +1065,7 @@ export const Composer = memo(function Composer({
               onRemove={removeSkill}
             />
           ) : null}
-          <DictationStrip talk={talk} />
-          <div className="relative min-w-[8rem] flex-1" hidden={talk.recording !== null}>
+          <div className="relative min-w-[8rem] flex-1">
             <textarea
               ref={textareaRef}
               value={draft}
@@ -1134,6 +1120,7 @@ export const Composer = memo(function Composer({
               onPaste={handlePaste}
               onKeyDown={(event) => {
                 rememberSelection(event.currentTarget);
+                if (talk.recording !== null) return;
                 const key = event.key.toLowerCase();
                 if (
                   (event.metaKey || event.ctrlKey) &&
@@ -1204,7 +1191,7 @@ export const Composer = memo(function Composer({
                   setSlashQuery(null);
                   return;
                 }
-                if (running && !sending && !talk.recording?.locked) {
+                if (running && !sending) {
                   event.preventDefault();
                   void onStop();
                 }
@@ -1226,56 +1213,103 @@ export const Composer = memo(function Composer({
               autoComplete="off"
               dir="auto"
               rows={1}
-              className={`${COMPOSER_TEXT} block max-h-25 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent text-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 selection:text-transparent disabled:opacity-40 forced-colors:text-[CanvasText]`}
+              inert={talk.recording !== null}
+              className={`${COMPOSER_TEXT} block max-h-40 min-h-[52px] w-full resize-none overflow-y-auto bg-transparent text-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 selection:text-transparent disabled:opacity-40 forced-colors:text-[CanvasText] ${talk.recording !== null ? "invisible" : ""}`}
             />
             <ComposerMentionHighlights
               ref={mirrorRef}
               text={draft}
               bindings={mentionBindings}
               targets={mentionTargets ?? []}
-              className={`${COMPOSER_TEXT} pointer-events-none absolute inset-0 overflow-y-hidden text-foreground [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""}`}
+              className={`${COMPOSER_TEXT} pointer-events-none absolute inset-0 overflow-y-hidden text-foreground [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""} ${talk.recording !== null ? "invisible" : ""}`}
             />
+            {talk.recording !== null ? <DictationStrip talk={talk} /> : null}
           </div>
         </div>
-        <div
-          ref={composerActionsRef}
-          className={`col-start-3 flex shrink-0 items-center gap-2 justify-self-end ${
-            expanded ? "row-start-2" : ""
-          }`}
-        >
-          {talk.recording?.locked ? (
-            <DictationControls talk={talk} />
-          ) : (
-            <>
-              <ContextSourceTrigger controller={contextSources} />
-              <DictationControls talk={talk} disabled={disabled || onCall} />
-              {/* A run in progress leaves only Stop until the draft can be sent, so an idle
-                  Send never sits greyed next to it. */}
-              {running ? (
-                <Button
-                  variant="outline"
-                  size="icon"
-                  aria-label={t`Stop`}
-                  disabled={sending}
-                  onClick={() => void onStop()}
-                  className="size-8 rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
-                >
-                  <Square size={11} strokeWidth={0} fill="currentColor" />
-                </Button>
-              ) : null}
-              {!running || canSend ? (
-                <Button
-                  size="icon"
-                  aria-label={t`Send`}
-                  disabled={sending || !canSend || disabled}
-                  onClick={() => void send()}
-                  className="size-8 shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100"
-                >
-                  <ArrowUp size={16} strokeWidth={2.2} />
-                </Button>
-              ) : null}
-            </>
-          )}
+        <div className="mt-1 flex min-w-0 items-center justify-between gap-2">
+          <div
+            ref={composerLeftRef}
+            className="flex min-w-0 shrink items-center gap-1.5"
+          >
+            <Button
+              ref={attachButtonRef}
+              variant="ghost"
+              size="icon"
+              aria-label={t`Attach file`}
+              disabled={disabled}
+              onClick={() => fileInputRef.current?.click()}
+              className="size-8 shrink-0 rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <Plus size={18} strokeWidth={1.9} />
+            </Button>
+            {webSearch.visible ? (
+              <button
+                type="button"
+                data-testid="composer-web-search"
+                aria-pressed={webSearch.enabled}
+                aria-label={t`Web search`}
+                title={
+                  webSearch.error ??
+                  (webSearch.enabled
+                    ? t`Web search is on for this conversation`
+                    : t`Web search is off for this conversation`)
+                }
+                disabled={disabled || webSearch.pending}
+                onClick={() => void webSearch.toggle()}
+                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors disabled:opacity-50 ${
+                  webSearch.enabled
+                    ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
+                    : "border-border bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground"
+                }`}
+              >
+                <Globe size={14} strokeWidth={1.8} aria-hidden="true" />
+                {t`Web search`}
+              </button>
+            ) : null}
+            {webSearch.error ? (
+              <span role="alert" className="max-w-40 truncate text-[11px] text-destructive">
+                {webSearch.error}
+              </span>
+            ) : null}
+            <ContextSourceTrigger controller={contextSources} />
+          </div>
+          <div
+            ref={composerActionsRef}
+            className="flex shrink-0 items-center gap-1.5 justify-self-end"
+          >
+            {talk.recording?.locked ? (
+              <DictationControls talk={talk} />
+            ) : (
+              <>
+                <DictationControls talk={talk} disabled={disabled || onCall} />
+                {/* A run in progress leaves only Stop until the draft can be sent, so an idle
+                    Send never sits greyed next to it. */}
+                {running ? (
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label={t`Stop`}
+                    disabled={sending}
+                    onClick={() => void onStop()}
+                    className="size-8 rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <Square size={11} strokeWidth={0} fill="currentColor" />
+                  </Button>
+                ) : null}
+                {!running || canSend ? (
+                  <Button
+                    size="icon"
+                    aria-label={t`Send`}
+                    disabled={sending || !canSend || disabled}
+                    onClick={() => void send()}
+                    className="size-8 shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100"
+                  >
+                    <ArrowUp size={16} strokeWidth={2.2} />
+                  </Button>
+                ) : null}
+              </>
+            )}
+          </div>
         </div>
       </div>
     </fieldset>

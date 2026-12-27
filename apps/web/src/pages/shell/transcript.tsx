@@ -921,9 +921,11 @@ export const Transcript = memo(function Transcript({
     [],
   );
 
+  const showTurnRail = turnRail.enabled && turns.length > 0;
+
   return (
     <div className="relative flex min-h-0 flex-1">
-      {turnRail.enabled && turns.length > 0 ? (
+      {showTurnRail ? (
         <TurnRail
           turns={turns}
           activeId={activeTurnId}
@@ -995,7 +997,7 @@ export const Transcript = memo(function Transcript({
             spots.set(threadKey, transcriptSpotAt(event.currentTarget, following.current, anchor));
           }
         }}
-        className={`rk-scroll isolate flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto scroll-pt-4 scroll-pb-7 pt-6 pb-12 md:pt-7 md:pb-13 ${CHAT_COLUMN_PADDING}`}
+        className={`rk-scroll isolate flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto scroll-pt-4 scroll-pb-7 pt-6 pb-12 md:pt-7 md:pb-13 ${CHAT_COLUMN_PADDING} ${showTurnRail ? "rk-chat-column--rail" : ""}`}
         style={
           {
             overflowAnchor: "none",

@@ -156,3 +156,35 @@ test("reports when the global model cannot drive MiniSkydive", async (t) => {
   assert.match(view.status?.message ?? "", /Chat Completions/);
   assert.equal(view.active, null);
 });
+
+test("probe lists upstream models with the saved key only when the address matches", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "livingbot-skydive-probe-"));
+  const store = new WorkbenchStore(":memory:");
+  t.after(() => store.close());
+  const seen: Record<string, unknown>[] = [];
+  const sync = new SkydiveModelSync({
+    store,
+    home,
+    listModels: async (input) => {
+      seen.push(input);
+      return { models: ["vision-a", "vision-b"] };
+    },
+  });
+  await sync.update({
+    mode: "custom",
+    baseUrl: "https://upstream.test/v1/",
+    model: "vision-a",
+    apiKey: "upstream-secret",
+  });
+  const result = await sync.probeModels({ baseUrl: "https://upstream.test/v1" });
+  assert.deepEqual(result, { models: ["vision-a", "vision-b"] });
+  assert.deepEqual(seen[0], {
+    baseUrl: "https://upstream.test/v1",
+    api: "openai-completions",
+    apiKey: "upstream-secret",
+  });
+  await assert.rejects(() => sync.probeModels({ baseUrl: "https://other.test/v1" }), /API 密钥/);
+  await assert.rejects(() => sync.probeModels({ baseUrl: "not-a-url" }), /模型服务地址/);
+  await sync.probeModels({ baseUrl: "https://other.test/v1", apiKey: "typed-key" });
+  assert.equal(seen[1]?.apiKey, "typed-key");
+});

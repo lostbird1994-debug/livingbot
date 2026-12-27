@@ -120,3 +120,31 @@ test("asks the same interpreter for a missing grant and drops the cached answer"
   assert.equal((await permissions.read()).accessibility, false);
   assert.equal(calls.length, 3);
 });
+
+test("a fresh read skips the cache, and openSettings opens the matching privacy pane", async () => {
+  const home = await tempHome();
+  let granted = false;
+  const opened: string[] = [];
+  const permissions = new SkydivePermissions({
+    kernelConfigPath: join(home, "kernel-config.json"),
+    home,
+    platform: "darwin",
+    cacheMs: 60_000,
+    readDaemon: async () => null,
+    resolvePython: async () => "/MiniSkydive/python",
+    runProbe: async () => ({ accessibility: granted, screenRecording: false }),
+    openPane: async (url) => {
+      opened.push(url);
+    },
+  });
+  assert.equal((await permissions.read()).accessibility, false);
+  granted = true;
+  assert.equal((await permissions.read()).accessibility, false);
+  assert.equal((await permissions.read(true)).accessibility, true);
+  assert.deepEqual(await permissions.openSettings("microphone"), { ok: true });
+  assert.deepEqual(await permissions.openSettings("screenRecording"), { ok: true });
+  assert.deepEqual(opened, [
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+  ]);
+});

@@ -20,7 +20,8 @@ export function ComposerUsage({
     value === null || value === undefined ? unavailable : `${compactTokens(value)} tok`;
   const latest = usage?.latest;
   const rate = latest?.cacheHitRate;
-  const speed = latest?.tokensPerSecond;
+  // Whole-conversation rate: all reported output tokens over generation time.
+  const speed = usage?.total.tokensPerSecond;
   const context = usage?.context;
   const hasLatest = Boolean(latest && (latest.tokens !== null || latest.reportedCalls > 0));
   const hasTotal = Boolean(usage && (usage.total.tokens !== null || usage.total.reportedCalls > 0));
@@ -32,16 +33,16 @@ export function ComposerUsage({
   return (
     // A fixed height: the footer's numbers arrive a moment after the chat they describe, and a
     // row that grows when they land would resize the transcript above it on every switch.
-    <div className="pointer-events-auto flex h-9 items-center justify-center overflow-hidden bg-background px-4">
+    <div className="pointer-events-auto flex h-7 items-center justify-center overflow-hidden bg-background px-4">
       {visible && usage ? (
         <Popover>
           <PopoverTrigger
-            className="flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-md px-2 py-1 text-xs text-muted-foreground tabular-nums transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex max-w-full flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 rounded-md px-2 py-0.5 text-[11px] leading-none text-muted-foreground/60 tabular-nums transition-colors hover:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
             aria-label={t`Conversation usage details`}
           >
             {hasLatest ? (
               <span className="inline-flex items-center gap-1">
-                <Activity className="size-3" aria-hidden />
+                <Activity className="size-3 opacity-70" aria-hidden />
                 <Trans>Latest</Trans>{" "}
                 {latest && latest.calls > 0
                   ? latest.tokens !== null
@@ -59,13 +60,13 @@ export function ComposerUsage({
             ) : null}
             {speed != null ? (
               <span className="inline-flex items-center gap-1">
-                <Gauge className="size-3" aria-hidden />
+                <Gauge className="size-3 opacity-70" aria-hidden />
                 {speed.toFixed(1)} tok/s
               </span>
             ) : null}
             {hasTotal ? (
               <span className="inline-flex items-center gap-1">
-                <Database className="size-3" aria-hidden />
+                <Database className="size-3 opacity-70" aria-hidden />
                 <Trans>Conversation</Trans>{" "}
                 {usage.total.tokens !== null
                   ? tokens(usage.total.tokens)

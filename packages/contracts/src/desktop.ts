@@ -184,6 +184,11 @@ export interface LivingBotDesktop {
   links?: {
     /** Applies to http(s) links opened from the page: the system browser, or a shell window. */
     setMode: (mode: "system" | "in-app") => Promise<void>;
+    /**
+     * Opens an http(s) URL in the system browser, regardless of the link preference. Used for
+     * sign-in pages that must be outside the app. Absent on older desktop releases.
+     */
+    openExternal?: (url: string) => Promise<void>;
   };
   platform: string;
   /** Absent on older frameless releases, which still need in-app controls. */
