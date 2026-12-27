@@ -4969,6 +4969,10 @@ msgstr "无法正常工作"
 msgid "Note"
 msgstr "说明"
 
+#: src/pages/settings-nav.ts
+msgid "Notifications"
+msgstr "通知"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
 msgstr "暂无记忆"

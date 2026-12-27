@@ -1,6 +1,7 @@
 const SETTINGS_SECTIONS = [
   "general",
   "chat",
+  "notifications",
   "regional",
   "system",
   "rules",

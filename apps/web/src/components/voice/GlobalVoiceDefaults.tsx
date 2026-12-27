@@ -12,11 +12,6 @@ import {
 
 const ROWS: Array<{ key: VoiceToggleKey; label: string; description: string }> = [
   {
-    key: "notifyOnFinish",
-    label: "完成后通知",
-    description: "任务跑完或需要你输入时弹系统通知提醒你；只在你不是正看着该会话时提醒。",
-  },
-  {
     key: "wakeEnabled",
     label: "允许语音唤醒",
     description: "默认喊 Bot 的名字就能直接和它通话；单个 Bot 可以单独关掉或另外设置唤醒别名。",
@@ -34,7 +29,7 @@ const ROWS: Array<{ key: VoiceToggleKey; label: string; description: string }> =
 ];
 
 /**
- * The four voice/notification switches. Without `spaceId` they are the account-wide defaults;
+ * The three voice switches. Without `spaceId` they are the account-wide defaults;
  * with one they are that group's own choices, each following the account until changed.
  */
 export function GlobalVoiceDefaults({ spaceId }: { spaceId?: string }) {

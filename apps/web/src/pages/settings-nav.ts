@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
+  Bell,
   Brain,
   CalendarClock,
   Cable,
@@ -108,7 +109,7 @@ function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec
       global: [
         {
           label: t`Preferences`,
-          sections: ["general", "chat", "regional", "system", "rules", "shortcuts"],
+          sections: ["general", "chat", "notifications", "regional", "system", "rules", "shortcuts"],
         },
         { label: t`Capabilities`, sections: ["models", "voice", "skydive", "maintenance", "memory", "administrator"] },
         { label: t`Security`, sections: ["confirmations", "file-fence", "advanced"] },
@@ -185,6 +186,7 @@ const NEEDS: Partial<Record<SettingsSection, keyof SettingsAvailability>> = {
 const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   general: Settings,
   chat: MessageCircle,
+  notifications: Bell,
   regional: Settings,
   system: Monitor,
   rules: ScrollText,
@@ -247,6 +249,7 @@ export function useSettingsNavItems(
   const labels: Record<SettingsSection, string> = {
     general: available.native ? t`Appearance` : t`Account and preferences`,
     chat: t`Chat`,
+    notifications: t`Notifications`,
     regional: t`Language and region`,
     system: t`System`,
     rules: t`Shared rules`,
@@ -294,6 +297,7 @@ export function useSettingsNavItems(
       ? [
           "general",
           "chat",
+          "notifications",
           "regional",
           "system",
           "rules",
@@ -339,6 +343,7 @@ export function useSettingsNavItems(
   const keywords: Partial<Record<SettingsSection, string>> = {
     general: "外观 主题 深色 浅色 侧栏 密度 appearance theme density",
     chat: "聊天 回车 流式 思考 执行过程 图片 streaming thinking",
+    notifications: "通知 完成后通知 系统通知 桌面通知 提醒 完成 notify notification notifications alert",
     regional: "语言 时区 地区 language timezone locale",
     system: "系统 链接 打开方式 文件 开机 启动 登录 system link open file login start",
     rules: "共享规则 全局规则 提示词 每个 Bot 都遵守 rules shared global prompt",

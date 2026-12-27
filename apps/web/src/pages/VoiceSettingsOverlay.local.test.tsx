@@ -133,7 +133,7 @@ it("groups local voice settings into collapsed sections with summaries", async (
       '[data-testid="voice-section-dictation"]',
     ) as HTMLElement;
     const call = container.querySelector('[data-testid="voice-section-call"]') as HTMLElement;
-    expect(defaults.textContent).toContain("唤醒与通知");
+    expect(defaults.textContent).toContain("语音开关");
     expect(speak.textContent).toContain("朗读与播报");
     expect(dictation.textContent).toContain("输入框语音输入（听写）");
     expect(call.textContent).toContain("实时通话");

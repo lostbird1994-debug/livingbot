@@ -37,6 +37,7 @@ import { BillingSettingsPanel } from "./BillingSettingsPanel";
 import { BotChannelsSection } from "./BotChannelsSection";
 import { DailyMaintenanceSettings } from "./DailyMaintenanceSettings";
 import { GlobalDailyMaintenanceSettings } from "./GlobalDailyMaintenanceSettings";
+import { GlobalNotificationSettings } from "./GlobalNotificationSettings";
 import { LocalKnowledgeSettings } from "./LocalKnowledgeSettings";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
 import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
@@ -198,6 +199,7 @@ function GlobalPages({
     return <NativeAdvancedSettings onBusyChange={onVoiceBusy} />;
   if (localConnected() && section === "administrator") return <NativeAdministratorSettings />;
   if (localConnected() && section === "maintenance") return <GlobalDailyMaintenanceSettings />;
+  if (localConnected() && section === "notifications") return <GlobalNotificationSettings />;
   if (section === "system") return <SystemSettings />;
   if (localConnected() && section === "rules") return <SharedRulesSettings />;
   if (section === "shortcuts") return <ShortcutSettings />;

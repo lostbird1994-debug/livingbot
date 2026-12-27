@@ -666,11 +666,11 @@ export function VoiceSettingsOverlay({
       {statusMessages}
       <p className="mb-2 text-xs text-muted-foreground">
         按 ⌥ Space 开启或退出持续语音模式。桌面版支持在其他软件中使用。
-        唤醒、通知与朗读的开关在下面统一设置，每个 Bot 也可以单独改。
+        唤醒与朗读的开关在下面统一设置，每个 Bot 也可以单独改；完成后通知在「通知」页设置。
       </p>
       <VoiceSection
-        title="唤醒与通知"
-        summary="完成后通知 · 语音唤醒 · 语音通知 · 朗读回复"
+        title="语音开关"
+        summary="语音唤醒 · 语音通知 · 朗读回复"
         testId="voice-section-defaults"
       >
         <GlobalVoiceDefaults spaceId={scope === "space" ? (spaceId ?? undefined) : undefined} />
