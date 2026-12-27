@@ -1,5 +1,5 @@
-import type { Artifact, FileBatchInput, FileBatchReceipt, GroupInput, GroupReceipt, Interaction, Message, ProductEvent, Snapshot, Task } from "../../../packages/workbench/src/contracts.ts";
-import type { InteractionAnswer } from "../../../packages/workbench/src/interactions.ts";
+import type { Artifact, FileBatchInput, FileBatchReceipt, GroupInput, GroupReceipt, Interaction, Message, ProductEvent, Snapshot, Task } from "../../../../../packages/workbench/src/contracts.ts";
+import type { InteractionAnswer } from "../../../../../packages/workbench/src/interactions.ts";
 
 export type WorkbenchSnapshot = Snapshot & { kernel: { phase: string } };
 

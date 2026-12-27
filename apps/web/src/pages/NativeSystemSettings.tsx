@@ -16,7 +16,7 @@ import type {
   AuditSettingsInput,
   CapabilityAuditSettingsView,
 } from "../../../../packages/workbench/src/system-policy";
-import { WorkbenchClient } from "../../../workbench-web/src/client";
+import { WorkbenchClient } from "../components/local-workbench/client";
 import { LoadingState } from "../components/ai/primitives";
 import { SettingsGroup, SettingsRow } from "../components/SettingsRows";
 import { localConnection } from "../lib/local-workbench";

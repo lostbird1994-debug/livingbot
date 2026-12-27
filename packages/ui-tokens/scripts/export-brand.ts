@@ -40,41 +40,18 @@ async function ico(input: Buffer, name: string, sizes: number[]) {
   await writeFile(path(name), Buffer.concat([header, ...frames]));
 }
 
-for (const app of ["web", "workbench-web"]) {
-  const publicDir = `apps/${app}/public`;
-  await mkdir(path(publicDir), { recursive: true });
-  await png(rounded, `${publicDir}/favicon-16x16.png`, 16);
-  await png(rounded, `${publicDir}/favicon-32x32.png`, 32);
-  await png(rounded, `${publicDir}/favicon.png`, 128);
-  await png(square, `${publicDir}/apple-touch-icon.png`, 180);
-  await png(square, `${publicDir}/icon-192.png`, 192);
-  await png(square, `${publicDir}/icon-512.png`, 512);
-  await ico(rounded, `${publicDir}/favicon.ico`, [16, 32, 48]);
-}
-await png(rounded, "apps/mobile/assets/favicon.png", 128);
-await png(square, "apps/mobile/assets/icon.png", 1024);
-await png(square, "apps/mobile/assets/adaptive-icon.png", 1024);
-await png(square, "apps/desktop/assets/icon.png", 1024);
-await ico(rounded, "apps/desktop/assets/icon.ico", [16, 32, 48, 64, 128, 256]);
+const publicDir = "apps/web/public";
+await mkdir(path(publicDir), { recursive: true });
+await png(rounded, `${publicDir}/favicon-16x16.png`, 16);
+await png(rounded, `${publicDir}/favicon-32x32.png`, 32);
+await png(rounded, `${publicDir}/favicon.png`, 128);
+await png(square, `${publicDir}/apple-touch-icon.png`, 180);
+await png(square, `${publicDir}/icon-192.png`, 192);
+await png(square, `${publicDir}/icon-512.png`, 512);
+await ico(rounded, `${publicDir}/favicon.ico`, [16, 32, 48]);
+await mkdir(path("apps/workbench-desktop/assets"), { recursive: true });
 await sharp(rounded)
   .resize(824, 824)
   .extend({ top: 100, bottom: 100, left: 100, right: 100, background: "transparent" })
   .png()
-  .toFile(path("apps/desktop/assets/icon-macos.png"));
-
-// Keep splash padding stable while using the same approved artwork.
-await sharp(rounded)
-  .resize(620, 620)
-  .extend({ top: 202, bottom: 202, left: 202, right: 202, background: "transparent" })
-  .png()
-  .toFile(path("apps/mobile/assets/splash-icon.png"));
-
-// Android notification icons must be white alpha silhouettes, with transparent eyes.
-const silhouette = await sharp(path("apps/mobile/assets/monochrome-icon.png"))
-  .resize(72, 72)
-  .extractChannel("alpha")
-  .toBuffer();
-await sharp({ create: { width: 72, height: 72, channels: 3, background: "white" } })
-  .joinChannel(silhouette)
-  .png()
-  .toFile(path("apps/mobile/assets/notification-icon.png"));
+  .toFile(path("apps/workbench-desktop/assets/icon-macos.png"));

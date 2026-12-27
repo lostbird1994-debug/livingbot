@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Snapshot } from "../../../../packages/workbench/src/contracts";
-import { ConnectionSettings } from "../../../workbench-web/src/ConnectionSettings";
-import { WorkbenchClient } from "../../../workbench-web/src/client";
-import { MemoryCenter } from "../../../workbench-web/src/MemoryCenter";
+import { ConnectionSettings } from "../components/local-workbench/ConnectionSettings";
+import { WorkbenchClient } from "../components/local-workbench/client";
+import { MemoryCenter } from "../components/local-workbench/MemoryCenter";
 import { localConnection } from "../lib/local-workbench";
 import "./local-knowledge-settings.css";
 

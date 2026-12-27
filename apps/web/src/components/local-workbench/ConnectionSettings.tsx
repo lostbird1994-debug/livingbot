@@ -12,13 +12,13 @@ import { NativeSelect, NativeSelectOption } from "@livingbot/ui-web/components/u
 import { Textarea } from "@livingbot/ui-web/components/ui/textarea";
 import { Pencil, Plug, Plus, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import type { AuthorizationAttempt } from "../../../packages/kernel-runtime/src/authorizations.ts";
+import type { AuthorizationAttempt } from "../../../../../packages/kernel-runtime/src/authorizations.ts";
 import type {
   ServiceConnection,
   ServiceConnectionInput,
   ServiceConnectionUpdate,
-} from "../../../packages/kernel-runtime/src/connections.ts";
-import type { ServiceAuthorizationView } from "../../../packages/workbench/src/service-authorizations.ts";
+} from "../../../../../packages/kernel-runtime/src/connections.ts";
+import type { ServiceAuthorizationView } from "../../../../../packages/workbench/src/service-authorizations.ts";
 import type { WorkbenchClient } from "./client.ts";
 
 export function ConnectionSettings({

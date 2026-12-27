@@ -268,7 +268,7 @@ for (const size of [16, 32, 128, 256, 512]) {
         "-z",
         String(size * scale),
         String(size * scale),
-        join(root, "apps/desktop/assets/icon-macos.png"),
+        join(root, "apps/workbench-desktop/assets/icon-macos.png"),
         "--out",
         join(iconset, `icon_${size}x${size}${scale === 2 ? "@2x" : ""}.png`),
       ],

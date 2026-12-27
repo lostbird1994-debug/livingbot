@@ -272,7 +272,7 @@ try {
     await writeFile(paths.config, JSON.stringify(config, null, 2) + "\n", { mode: 0o600, flag: "wx" });
     app = await launchWorkbench({
       root: paths.root, kernelEntry: resolve(kernelEntry), nodeExecutable: process.execPath,
-      webRoot: resolve("apps/workbench-web/dist"),
+      webRoot: resolve("apps/web/dist"),
       connection: {
         id: "synthetic", baseUrl: origin + "/v1", api: "openai-completions",
         apiKey: "synthetic", model: "synthetic", contextWindow: 32_000, maxTokens: 1000,

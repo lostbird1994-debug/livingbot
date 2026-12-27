@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { BookOpen, Search, X } from "lucide-react";
 import { Button } from "@livingbot/ui-web/components/ui/button";
 import { Input } from "@livingbot/ui-web/components/ui/input";
-import type { Bot, Conversation } from "../../../packages/workbench/src/contracts.ts";
-import type { MemoryForgetOutcome, MemoryForgetPreview } from "../../../packages/kernel-runtime/src/memory-forget.ts";
-import { memoryForgetScopeSummary } from "../../../packages/kernel-runtime/src/memory-scopes.ts";
-import type { MemoryForgetScopeId } from "../../../packages/kernel-runtime/src/memory-forget.ts";
-import type { MemoryForgetRecovery } from "../../../packages/kernel-runtime/src/memory-forget.ts";
-import type { MemoryDocument, MemoryHealth, MemoryHit, MemoryPage } from "../../../packages/kernel-runtime/src/memory.ts";
+import type { Bot, Conversation } from "../../../../../packages/workbench/src/contracts.ts";
+import type { MemoryForgetOutcome, MemoryForgetPreview } from "../../../../../packages/kernel-runtime/src/memory-forget.ts";
+import { memoryForgetScopeSummary } from "../../../../../packages/kernel-runtime/src/memory-scopes.ts";
+import type { MemoryForgetScopeId } from "../../../../../packages/kernel-runtime/src/memory-forget.ts";
+import type { MemoryForgetRecovery } from "../../../../../packages/kernel-runtime/src/memory-forget.ts";
+import type { MemoryDocument, MemoryHealth, MemoryHit, MemoryPage } from "../../../../../packages/kernel-runtime/src/memory.ts";
 import type { WorkbenchClient } from "./client.ts";
 
 const scopeLabels: Record<MemoryForgetScopeId, string> = {

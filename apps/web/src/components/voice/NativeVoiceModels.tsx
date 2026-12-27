@@ -3,7 +3,7 @@ import { Button, Label, SectionHeading, Textarea } from "@livingbot/ui-web";
 import { useEffect, useId, useState } from "react";
 import type { VoiceModelEntry } from "../../../../../packages/contracts/src/voice-models";
 import { DEFAULT_NOTIFICATION_TEMPLATE } from "../../../../../packages/workbench/src/voice-notification";
-import { WorkbenchClient } from "../../../../workbench-web/src/client";
+import { WorkbenchClient } from "../local-workbench/client";
 import { localConnection } from "../../lib/local-workbench";
 import { selectedSpaceId } from "../../lib/rpc";
 import { VoiceModelField } from "./VoiceModelField";

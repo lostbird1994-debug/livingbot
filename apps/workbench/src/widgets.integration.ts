@@ -80,7 +80,7 @@ let failure: string | undefined;
 async function launch() {
   return launchWorkbench({
     root: application, nodeExecutable: process.execPath, kernelEntry: resolve(values["kernel-entry"]!),
-    ...(values.serve ? { webRoot: resolve("apps/workbench-web/dist") } : {}),
+    ...(values.serve ? { webRoot: resolve("apps/web/dist") } : {}),
     connection: {
       id: "synthetic", api: "openai-completions", apiKey: "synthetic",
       baseUrl: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1`,
