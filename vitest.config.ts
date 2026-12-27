@@ -4,11 +4,7 @@ import { defineConfig } from "vitest/config";
 
 const include = [
   "packages/*/src/**/*.test.{ts,tsx}",
-  "infra/sandboxes/supervisor/src/**/*.test.ts",
-  "infra/compose/*.test.ts",
   "apps/web/src/**/*.test.{ts,tsx}",
-  "apps/mobile/lib/**/*.test.{ts,tsx}",
-  "apps/mobile/plugins/**/*.test.js",
 ];
 
 // Files that mock modules, stub globals, or change the environment keep a fresh module graph;
@@ -39,7 +35,7 @@ export default defineConfig({
       {
         find: /^@lingui\/core\/macro$/,
         replacement: fileURLToPath(
-          new URL("./packages/testkit/src/lingui-core-macro.ts", import.meta.url),
+          new URL("./config/test/lingui-core-macro.ts", import.meta.url),
         ),
       },
       // Native-only transitive deps of the renderer contain uncompiled Flow
@@ -59,7 +55,7 @@ export default defineConfig({
     // react-native can be mocked in node tests.
     server: { deps: { inline: [/react-native-markdown-display/] } },
     environment: "node",
-    setupFiles: ["./packages/testkit/src/pin-test-env.ts"],
+    setupFiles: ["./config/test/pin-test-env.ts"],
     testTimeout: 30_000,
     hookTimeout: 60_000,
     projects: [

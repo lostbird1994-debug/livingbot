@@ -19,9 +19,6 @@ apps/**/data
 .tmp
 .DS_Store
 apps/web/dist
-apps/mobile/ios
-packages/db/src/generated
-infra/sandboxes/supervisor/dist
 *.log
 .vercel
 .cache
@@ -43,7 +40,6 @@ playwright-report-www
 apps/web/public/wuying/WuyingWebSDK.js
 apps/web/public/wuying/sdk/
 
-# Alternate server build output (scripts/build-server.mjs --outdir ...); never source.
 apps/*/dist-native-candidate/
 
 # Personal plans, review evidence and isolated validation builds

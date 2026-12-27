@@ -13,7 +13,6 @@
       "!**/build",
       "!**/coverage",
       "!**/design",
-      "!**/apps/mobile/.expo",
       "!**/playwright-report",
       "!**/test-results",
       "!**/test-report",
@@ -81,11 +80,7 @@
     },
     {
       "includes": [
-        "apps/api/**",
-        "apps/worker/**",
-        "infra/sandboxes/supervisor/**",
         "packages/adapters/**",
-        "packages/db/**",
         "packages/logging/**"
       ],
       "linter": {
