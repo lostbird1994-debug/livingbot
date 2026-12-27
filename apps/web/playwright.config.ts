@@ -10,7 +10,6 @@ const boatSandbox = process.env.SANDBOX_PROVIDER === "boat";
 const skipNightly = Boolean(process.env.E2E_SKIP_NIGHTLY);
 const nightlySpecs = [
   "activity-list",
-  "agent-connection-approval",
   "app-connect-card",
   "app-marks",
   "artifacts-tab",
@@ -51,7 +50,6 @@ const nightlySpecs = [
   "nav-links",
   "new-bot-ux",
   "page-browser",
-  "readable-names",
   "resizable-side-panel",
   "run-failure",
   "settings-shell",

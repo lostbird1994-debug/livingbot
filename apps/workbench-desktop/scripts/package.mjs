@@ -107,7 +107,7 @@ for (const name of [
 }
 // Voice connection secret helpers are shared by the local voice RPC and the bundled adapters.
 await mkdir(join(runtime, "packages/adapters/src"), { recursive: true });
-for (const name of ["dashscope-voice.ts", "voice-secret.ts"]) {
+for (const name of ["voice-secret.ts"]) {
   await cp(
     join(root, "packages/adapters/src", name),
     join(runtime, "packages/adapters/src", name),

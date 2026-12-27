@@ -11,11 +11,11 @@
   "scripts": {
     "gallery": "pnpm --filter @livingbot/web dev --open /e2e/fixtures/gallery.html",
     "build": "turbo build",
-    "extension:build": "node scripts/build-openclaw-extension.mjs",
     "check": "turbo check",
     "lint": "biome check .",
     "format": "biome check --write .",
     "openclaw:patch": "node scripts/patch-openclaw-exec-description.mjs && node scripts/patch-openclaw-deepseek-thinking.mjs && node scripts/patch-openclaw-reasoning-stream.mjs && node scripts/patch-openclaw-reasoning-compat.mjs",
+    "voice:build": "node scripts/build-voice-adapters.mjs",
     "test": "node --test scripts/pnpm.test.mjs scripts/openclaw-reasoning-patches.test.mjs scripts/openclaw-runtime.test.mjs && vitest run"
   },
   "devDependencies": {
