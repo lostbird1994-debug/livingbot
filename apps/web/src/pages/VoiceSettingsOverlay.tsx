@@ -1,3 +1,4 @@
+import { GlobalVoiceDefaults } from "../components/voice/GlobalVoiceDefaults";
 import { NativeVoiceModels, NativeVoiceNotification } from "../components/voice/NativeVoiceModels";
 import { VoiceSection } from "../components/voice/VoiceSection";
 import { NativeVoiceCall, NativeVoiceDictation } from "../components/voice/NativeVoiceServices";
@@ -665,8 +666,15 @@ export function VoiceSettingsOverlay({
       {statusMessages}
       <p className="mb-2 text-xs text-muted-foreground">
         按 ⌥ Space 开启或退出持续语音模式。桌面版支持在其他软件中使用。
-        唤醒别名与语音通知开关请在每个机器人的“高级”页设置，默认关闭。
+        唤醒、通知与朗读的开关在下面统一设置，每个 Bot 也可以单独改。
       </p>
+      <VoiceSection
+        title="唤醒与通知"
+        summary="完成后通知 · 语音唤醒 · 语音通知 · 朗读回复"
+        testId="voice-section-defaults"
+      >
+        <GlobalVoiceDefaults spaceId={scope === "space" ? (spaceId ?? undefined) : undefined} />
+      </VoiceSection>
       <VoiceSection title="朗读与播报" summary={speakSummary} testId="voice-section-speak">
         {speakSettings}
         <NativeVoiceNotification
@@ -699,7 +707,7 @@ export function VoiceSettingsOverlay({
       {statusMessages}
       <p className="mb-6 text-xs text-muted-foreground">
         按 ⌥ Space 开启或退出持续语音模式。桌面版支持在其他软件中使用。
-        唤醒别名与语音通知请在每个机器人的“高级”页设置，默认关闭。
+        唤醒、通知与朗读的开关可在每个 Bot 的语音设置里单独修改。
       </p>
       {speakSettings}
     </>

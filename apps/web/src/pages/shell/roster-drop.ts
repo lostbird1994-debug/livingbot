@@ -5,19 +5,21 @@ type DraggedBot = { id: string; sectionId: string | null; pinned: boolean };
 export type RosterDropTarget =
   | { kind: "bot"; chat: { id: string; sectionId: string | null; pinned: boolean } }
   | { kind: "group"; chat: { id: string; memberIds: readonly string[] } }
-  | { kind: "section"; sectionId: string | null };
+  | { kind: "section"; sectionId: string | null }
+  | { kind: "space"; spaceId: string };
 
 export type RosterDropAction =
   | { action: "reorder"; targetBotId: string }
   | { action: "move"; sectionId: string | null }
+  | { action: "move-space"; spaceId: string }
   | { action: "join"; groupId: string; botIds: string[] };
 
 /**
  * Decide what dropping a dragged bot on a sidebar target does. Dropping on a
- * sibling row reorders; dropping on another section (its header or one of its
- * rows) moves the bot there; dropping on a group chat adds the bot as a member.
- * Pinned bots live in the Pinned list, so they only reorder. Returns null when
- * the drop should be refused.
+ * sibling row reorders; dropping on another group's header moves the bot into
+ * that group; dropping on a group chat adds the bot as a member. Pinned bots
+ * live in the Pinned list, so they only reorder. Returns null when the drop
+ * should be refused.
  */
 export function resolveRosterDrop(input: {
   dragged: DraggedBot;
@@ -38,6 +40,9 @@ export function resolveRosterDrop(input: {
     case "section": {
       if (dragged.pinned || target.sectionId === dragged.sectionId) return null;
       return { action: "move", sectionId: target.sectionId };
+    }
+    case "space": {
+      return { action: "move-space", spaceId: target.spaceId };
     }
     case "group": {
       const members = target.chat.memberIds;

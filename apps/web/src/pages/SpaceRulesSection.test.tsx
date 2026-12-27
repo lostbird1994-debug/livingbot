@@ -75,13 +75,13 @@ describe("workspace rules", () => {
     await type("只读客户资料");
     await blur();
     expect(getSpaceRules()).toEqual({ "space-1": "只读客户资料" });
-    expect(badge().textContent).toContain("本工作区有补充");
+    expect(badge().textContent).toContain("本分组有补充");
   });
 
   it("clearing the field goes back to following instead of leaving an empty copy", async () => {
     hydrateSpaceRules({ "space-1": "只读客户资料", "space-2": "另一个工作区" });
     render({ id: "space-1", name: "客户项目" });
-    expect(badge().textContent).toContain("本工作区有补充");
+    expect(badge().textContent).toContain("本分组有补充");
     await type("");
     await blur();
     expect(getSpaceRules()).toEqual({ "space-2": "另一个工作区" });

@@ -56,8 +56,8 @@ describe("bots sidebar width preference", () => {
       expect(readBotsSidebarWidth("second")).toBe(480);
       store.set(botsSidebarWidthStorageKey("first")!, "NaN");
       expect(readBotsSidebarWidth("first")).toBe(316);
-      expect(maximumBotsSidebarWidth(768)).toBe(448);
-      expect(clampBotsSidebarWidth(480, 768)).toBe(448);
+      expect(maximumBotsSidebarWidth(768)).toBe(392);
+      expect(clampBotsSidebarWidth(480, 768)).toBe(392);
     } finally {
       vi.unstubAllGlobals();
     }

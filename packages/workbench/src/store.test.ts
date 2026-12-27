@@ -227,10 +227,29 @@ test("spaces persist with Bot and group ownership; removing one preserves its co
   store.removeSpace(space.id);
   assert.equal(store.get("spaces", space.id), undefined);
   assert.equal(store.spaceIdForBot(first.id), "local");
-  assert.ok(store.get<typeof first>("bots", first.id)?.archivedAt);
-  assert.ok(store.get<typeof second>("bots", second.id)?.archivedAt);
+  // A group is only a grouping: removing it keeps its Bots active in the ungrouped list.
+  assert.equal(store.get<typeof first>("bots", first.id)?.archivedAt, undefined);
+  assert.equal(store.get<typeof second>("bots", second.id)?.archivedAt, undefined);
   assert.equal(store.get<typeof defaultBot>("bots", defaultBot.id)?.archivedAt, undefined);
   assert.equal(store.get<typeof group>("conversations", group.id)?.spaceId, "local");
+  store.close();
+});
+
+test("moving a Bot to another group clears its old section and carries its private chats", () => {
+  const store = new WorkbenchStore(":memory:");
+  const space = store.createSpace("角色扮演");
+  const bot = store.createBot({ name: "Actor", agentId: "actor" });
+  const chat = store.privateConversation(bot.id);
+  const session = store.createConversation("private", [bot.id], "会话");
+  const section = store.createSpaceBotSection("local", "旧分组");
+  store.updateBot(bot.id, { sectionId: section.id });
+  store.updateBot(bot.id, { spaceId: space.id });
+  const moved = store.get<typeof bot>("bots", bot.id)!;
+  assert.equal(moved.spaceId, space.id);
+  assert.equal(moved.sectionId, undefined);
+  assert.equal(store.get<{ spaceId?: string }>("conversations", chat.id)?.spaceId, space.id);
+  assert.equal(store.get<{ spaceId?: string }>("conversations", session.id)?.spaceId, space.id);
+  assert.throws(() => store.updateBot(bot.id, { spaceId: "missing" }), /分组不存在/);
   store.close();
 });
 

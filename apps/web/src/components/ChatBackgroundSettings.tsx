@@ -96,10 +96,21 @@ function SliderGroup({ title, children }: { title: string; children: React.React
 }
 
 /**
- * This bot's private-chat backdrop. Lives in the bot panel's Advanced tab
- * because the picture belongs to the bot, not to the app's global appearance.
+ * A chat backdrop. With `global` it is the default for single chats and ordinary groups;
+ * without it the picture belongs to one Bot and overrides the global one there.
  */
-export function ChatBackgroundSection({ botId, botName }: { botId: string; botName: string }) {
+export function ChatBackgroundSection({
+  botId,
+  botName,
+  global = false,
+  group = false,
+}: {
+  botId: string;
+  botName: string;
+  global?: boolean;
+  /** The target is a group's own backdrop rather than one Bot's. */
+  group?: boolean;
+}) {
   const { t } = useLingui();
   const revision = useSyncExternalStore(
     subscribeChatBackground,
@@ -210,12 +221,30 @@ export function ChatBackgroundSection({ botId, botName }: { botId: string; botNa
         {preview ? (
           <img
             src={preview}
-            alt={t`Background preview for ${botName}`}
+            alt={
+              global
+                ? t`Global chat background preview`
+                : group
+                  ? t`Background preview for ${botName}`
+                  : t`Background preview for ${botName}`
+            }
             className="h-28 w-full rounded-lg object-cover"
           />
         ) : (
           <p className="text-xs leading-relaxed text-muted-foreground">
-            <Trans>Only this bot's chat shows the picture. It stays on this device.</Trans>
+            {global ? (
+              <Trans>
+                Used by single chats and ordinary groups. A Bot can replace it with its own
+                picture; shared groups never use it. It stays on this device.
+              </Trans>
+            ) : group ? (
+              <Trans>
+                Followed by the bots in this group unless a Bot has its own picture. Stays on
+                this device.
+              </Trans>
+            ) : (
+              <Trans>Only this bot's chat shows the picture. It stays on this device.</Trans>
+            )}
           </p>
         )}
         {error ? <p className="text-xs text-destructive">{error}</p> : null}

@@ -1,3 +1,4 @@
+import { scopedOverride, subscribeLayeredSettings } from "./layered-settings";
 import { persistLocalUiPreference } from "./local-ui-preferences";
 export const COMPOSER_ENTER_TO_SEND_STORAGE_KEY = "rakazo.composerEnterToSend";
 
@@ -56,10 +57,20 @@ function readStoredComposerEnterToSend(
   return normalizeComposerEnterToSend(raw, coarsePointer);
 }
 
+export function getGlobalComposerEnterToSend(
+  storage: EnterToSendStorage | null = getLocalStorage(),
+  coarsePointer?: boolean,
+): boolean {
+  if (memoryPreference !== null) return memoryPreference;
+  return readStoredComposerEnterToSend(storage, coarsePointer);
+}
+
 export function getComposerEnterToSend(
   storage: EnterToSendStorage | null = getLocalStorage(),
   coarsePointer?: boolean,
 ): boolean {
+  const override = scopedOverride<boolean>("composerEnterToSend");
+  if (override !== undefined) return override;
   if (memoryPreference !== null) return memoryPreference;
   memoryPreference = readStoredComposerEnterToSend(storage, coarsePointer);
   return memoryPreference;
@@ -87,7 +98,9 @@ export function setComposerEnterToSend(
 
 export function subscribeComposerEnterToSend(listener: () => void): () => void {
   listeners.add(listener);
+  const unsubscribeLayered = subscribeLayeredSettings(listener);
   return () => {
     listeners.delete(listener);
+    unsubscribeLayered();
   };
 }

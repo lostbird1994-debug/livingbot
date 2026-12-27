@@ -8,6 +8,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "../../lib/query";
 import { useComposerMentions } from "./use-composer-mentions";
 
+vi.mock("@lingui/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@lingui/react")>()),
+  useLingui: () => ({ i18n: { locale: "en" } }),
+}));
 vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ i18n: { locale: "en" } }) }));
 vi.mock("../../lib/cron", () => ({ cronLabels: () => undefined }));
 vi.mock("../../lib/query", async () => {
@@ -136,4 +140,44 @@ it("keeps per-bot cache data and one-bot invalidation while batching the cold ro
   expect(queryClient.getQueryData(key("space-a", "bot-99"))).toEqual(rows("bot-99", "space-a"));
   expect(other.batch).toHaveBeenCalledTimes(1);
   act(() => root.unmount());
+});
+
+it("private chats do not offer the Bot you are already talking to as a peer mention", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const f = fixture("space-a");
+  const roster = bots.slice(0, 3);
+  const root = createRoot(document.createElement("div"));
+  const render = (props: Parameters<typeof useComposerMentions>[0]) =>
+    act(async () =>
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(Probe, { props }),
+        ),
+      ),
+    );
+  await render({ ...f.props, bots: roster, activeBotId: "bot-1" });
+  expect(
+    latest.composerMentionTargets.filter((target) => target.kind === "bot").map((t) => t.id),
+  ).toEqual(["bot-0", "bot-2"]);
+  // In a group only its own members are offered; a Bot outside the group never appears.
+  await render({
+    ...f.props,
+    bots: roster,
+    inGroup: true,
+    groupId: "group-1",
+    groups: [
+      { id: "group-1", name: "Project", members: [{ botId: "bot-0", name: "Bot 0", color: "teal" }, { botId: "bot-2", name: "Bot 2", color: "teal" }] },
+      { id: "group-2", name: "Other", members: [{ botId: "bot-1", name: "Bot 1", color: "teal" }] },
+    ] as unknown as Parameters<typeof useComposerMentions>[0]["groups"],
+    activeBotId: undefined,
+  });
+  expect(
+    latest.composerMentionTargets.filter((target) => target.kind === "bot").map((t) => t.id),
+  ).toEqual(["bot-0", "bot-2"]);
+  // Group @ offers no other group to reroute to and no routine to run.
+  expect(latest.composerMentionTargets.filter((target) => target.kind === "group")).toEqual([]);
+  expect(latest.composerMentionTargets.filter((target) => target.kind === "routine")).toEqual([]);
+  await act(async () => root.unmount());
 });

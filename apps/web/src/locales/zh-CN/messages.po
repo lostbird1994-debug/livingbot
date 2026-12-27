@@ -162,6 +162,11 @@ msgstr "{0} 正在运行"
 msgid "{0} KB"
 msgstr "{0} KB"
 
+#. placeholder {0}: group.total
+#: src/pages/SpaceSearch.tsx
+msgid "{0} matching messages"
+msgstr "共 {0} 条相关聊天记录"
+
 #. placeholder {0}: parts.amount
 #: src/components/ArtifactFileCard.tsx
 msgid "{0} MB"
@@ -466,6 +471,10 @@ msgstr "什么都做一点"
 #: src/pages/RoutineEditor.tsx
 msgid "A command's output"
 msgstr "命令的输出"
+
+#: src/pages/shell/use-composer-actions.ts
+msgid "A scheduled task is using this bot right now. This message stays first in line and will send as soon as it finishes."
+msgstr "有定时任务正在使用这个 Bot，这条消息会排在第一位，任务结束后立即发送。"
 
 #. placeholder {0}: oauth.verificationUri.replace(/^https:\/\//, "")
 #: src/pages/model-settings/connection-controls.tsx
@@ -920,9 +929,6 @@ msgstr "审批模型"
 msgid "Approvals"
 msgstr "审批"
 
-msgid "File access fence"
-msgstr "文件访问围栏"
-
 #: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/shell/message-cards.tsx
@@ -1112,7 +1118,7 @@ msgstr "Base URL"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Base URL（可选）"
-msgstr ""
+msgstr "Base URL（可选）"
 
 #: src/components/VaultSettings.tsx
 msgid "Basic auth"
@@ -1423,6 +1429,10 @@ msgstr "聊天背景"
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Chat Completions"
 msgstr "Chat Completions"
+
+#: src/pages/SpaceSearch.tsx
+msgid "Chat history"
+msgstr "聊天记录"
 
 #: src/pages/shell/composer-mentions.tsx
 msgid "Chat Settings"
@@ -1956,8 +1966,9 @@ msgid "Conversation usage details"
 msgstr "查看会话用量明细"
 
 #: src/pages/MessagingSettingsPanel.tsx
+#: src/pages/SpaceSearch.tsx
 msgid "Conversations"
-msgstr "对话"
+msgstr "会话"
 
 #: src/components/ComputersUnavailableHint.tsx
 #: src/components/InviteDialog.tsx
@@ -2466,6 +2477,7 @@ msgid "Could not save Auto Review"
 msgstr "无法保存自动审核"
 
 #: src/pages/DailyMaintenanceSettings.tsx
+#: src/pages/GlobalDailyMaintenanceSettings.tsx
 msgid "Could not save daily maintenance settings"
 msgstr "无法保存每日整理设置"
 
@@ -2774,6 +2786,7 @@ msgid "Daily check, or earlier after 30 messages or a large summary. At least 6 
 msgstr "每天检查；累计 30 条用户消息或摘要过长时提前检查，两次检查至少间隔 6 小时。"
 
 #: src/pages/DailyMaintenanceSettings.tsx
+#: src/pages/GlobalDailyMaintenanceSettings.tsx
 #: src/pages/settings-nav.ts
 msgid "Daily maintenance"
 msgstr "每日整理"
@@ -3204,6 +3217,7 @@ msgid "Email verification required"
 msgstr "需要验证邮箱"
 
 #: src/pages/DailyMaintenanceSettings.tsx
+#: src/pages/GlobalDailyMaintenanceSettings.tsx
 msgid "Enabled"
 msgstr "已启用"
 
@@ -3296,6 +3310,7 @@ msgstr "每{n}小时{minute}分"
 
 #: src/lib/cron.ts
 #: src/pages/DailyMaintenanceSettings.tsx
+#: src/pages/GlobalDailyMaintenanceSettings.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "Every day"
@@ -3430,11 +3445,15 @@ msgstr "要比较的字段，例如 id, modifiedTime（可选）"
 #: src/pages/Artifacts.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/shell/pending-queue.tsx
-#: src/pages/SpaceSearch.tsx
 msgid "File"
 msgstr "文件"
 
+#: src/pages/settings-nav.ts
+msgid "File access fence"
+msgstr "文件访问围栏"
+
 #: src/components/call/VoiceTaskCard.tsx
+#: src/pages/SpaceSearch.tsx
 msgid "Files"
 msgstr "文件"
 
@@ -3582,6 +3601,10 @@ msgstr "Git 事件"
 msgid "Glass blur"
 msgstr "毛玻璃强度"
 
+#: src/components/ChatBackgroundSettings.tsx
+msgid "Global chat background preview"
+msgstr "全局聊天背景预览"
+
 #: src/pages/settings-nav.ts
 msgid "Global settings"
 msgstr "全局设置"
@@ -3602,9 +3625,12 @@ msgstr "正在授予…"
 #: src/pages/GroupPanel.tsx
 #: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/shell/chat-header.tsx
-#: src/pages/SpaceSearch.tsx
 msgid "Group"
 msgstr "群组"
+
+#: src/pages/SpaceSearch.tsx
+msgid "Group chat"
+msgstr "群聊"
 
 #: src/pages/GroupPanel.tsx
 msgid "Group settings"
@@ -3826,8 +3852,10 @@ msgstr "收件箱和邮件"
 msgid "Include API keys"
 msgstr "包含 API 密钥"
 
+#. placeholder {0}: ITEMS.length
 #. placeholder {0}: present.length
 #: src/pages/DailyMaintenanceSettings.tsx
+#: src/pages/GlobalDailyMaintenanceSettings.tsx
 msgid "Includes {0} items"
 msgstr "包含 {0} 项"
 
@@ -4071,10 +4099,6 @@ msgstr "浅色"
 msgid "Linear issue"
 msgstr "Linear 工单"
 
-#: src/pages/SpaceSearch.tsx
-msgid "Link"
-msgstr "链接"
-
 #: src/pages/MessagingSettingsPanel.tsx
 msgid "Link DMs"
 msgstr "关联私信"
@@ -4184,6 +4208,7 @@ msgstr "正在加载语音提供方…"
 #: src/pages/AdminAccessPage.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/DailyMaintenanceSettings.tsx
+#: src/pages/GlobalDailyMaintenanceSettings.tsx
 #: src/pages/IntegrationSetup.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/PeerMessagesOverlay.tsx
@@ -4395,7 +4420,6 @@ msgstr "合并重复、压缩摘要"
 
 #: src/pages/shell/chat-shared.ts
 #: src/pages/shell/composer.tsx
-#: src/pages/SpaceSearch.tsx
 msgid "Message"
 msgstr "消息"
 
@@ -4459,10 +4483,6 @@ msgstr "最低"
 #: src/pages/WindowChrome.tsx
 msgid "Minimize"
 msgstr "最小化"
-
-#: src/pages/shell/sidebar-header.tsx
-msgid "Minimize bots"
-msgstr "最小化 Bot"
 
 #: src/components/call/CallCard.tsx
 msgid "Minimize call"
@@ -5465,10 +5485,6 @@ msgstr "运行"
 msgid "Read"
 msgstr "读取"
 
-#: src/pages/shell/bot-panel.tsx
-msgid "Read replies aloud"
-msgstr "朗读回复"
-
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Reading a file"
 msgstr "查看文件"
@@ -5530,7 +5546,7 @@ msgstr "正在重新连接"
 
 #: src/lib/call-session.ts
 msgid "Reconnecting…"
-msgstr ""
+msgstr "正在重新连接…"
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording may have started, but the view could not refresh"
@@ -5966,7 +5982,6 @@ msgstr "轮换密钥"
 #: src/lib/identity-display.ts
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/use-routine-editor.ts
-#: src/pages/SpaceSearch.tsx
 msgid "Routine"
 msgstr "例行任务"
 
@@ -6083,7 +6098,7 @@ msgstr "保存到保管库"
 
 #: src/components/call/CallCard.tsx
 msgid "Save voice diagnostics"
-msgstr ""
+msgstr "保存语音诊断"
 
 #: src/components/AskCard.tsx
 #: src/components/teach/SkillDraftCard.tsx
@@ -6156,7 +6171,6 @@ msgstr "屏幕未连接"
 #: src/pages/shell/chat-model-picker.tsx
 #: src/pages/shell/command-palette.tsx
 #: src/pages/shell/shell-sidebar.tsx
-#: src/pages/shell/sidebar-header.tsx
 msgid "Search"
 msgstr "搜索"
 
@@ -6413,6 +6427,7 @@ msgid "Show in folder"
 msgstr "在文件夹中显示"
 
 #: src/pages/ScratchpadSection.tsx
+#: src/pages/SpaceSearch.tsx
 msgid "Show less"
 msgstr "收起"
 
@@ -6577,6 +6592,11 @@ msgstr "其他原因"
 
 #: src/App.tsx
 #: src/lib/user-error.ts
+msgid "Something went wrong. Try again."
+msgstr "出了点问题。请重试。"
+
+#. js-lingui-explicit-id
+#: src/lib/readable-error.ts
 msgid "Something went wrong. Try again."
 msgstr "出了点问题。请重试。"
 
@@ -6854,6 +6874,7 @@ msgid "The file goes to the macOS Trash and can be recovered."
 msgstr "文件会移到 macOS 废纸篓，可以恢复。"
 
 #: src/pages/DailyMaintenanceSettings.tsx
+#: src/pages/GlobalDailyMaintenanceSettings.tsx
 msgid "The items run about ten minutes apart, starting at this time."
 msgstr "各项依次错开约 10 分钟，从上面的时间开始。"
 
@@ -6905,6 +6926,11 @@ msgstr "屏幕链接已过期。"
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "The selected memory provider is not available in this build."
 msgstr "所选记忆提供方在此构建中不可用。"
+
+#. js-lingui-explicit-id
+#: src/lib/readable-error.ts
+msgid "The task didn't finish."
+msgstr "工作未完成。"
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -7117,6 +7143,7 @@ msgid "Tidy workspace"
 msgstr "整理工作区"
 
 #: src/pages/DailyMaintenanceSettings.tsx
+#: src/pages/GlobalDailyMaintenanceSettings.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "Time of day"
 msgstr "时间"
@@ -7445,6 +7472,10 @@ msgstr "操作"
 msgid "Used {0}"
 msgstr "已用 {0}"
 
+#: src/components/ChatBackgroundSettings.tsx
+msgid "Used by single chats and ordinary groups. A Bot can replace it with its own picture; shared groups never use it. It stays on this device."
+msgstr "用于单聊和普通群聊。Bot 可以换成自己的图片；共享群不会使用它。该设置仅保存在本机。"
+
 #: src/pages/BotRoleCardEditor.tsx
 msgid "User identity"
 msgstr "用户身份"
@@ -7518,6 +7549,11 @@ msgstr "视频"
 msgid "View all"
 msgstr "查看全部"
 
+#. placeholder {0}: group.hits.length
+#: src/pages/SpaceSearch.tsx
+msgid "View all ({0})"
+msgstr "查看全部({0})"
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "View and edit all private memory"
 msgstr "查看与编辑全部私有记忆"
@@ -7549,7 +7585,7 @@ msgstr "语音与通知"
 
 #: src/lib/call-session.ts
 msgid "Voice connection failed"
-msgstr ""
+msgstr "语音连接失败"
 
 #: src/components/composer/DictationInput.tsx
 msgid "Voice input"
@@ -7680,10 +7716,6 @@ msgstr "哪里不满意？"
 #: src/pages/RoutineEditor.tsx
 msgid "When a webhook fires"
 msgstr "当 Webhook 触发时"
-
-#: src/pages/shell/bot-panel.tsx
-msgid "When it finishes or needs input"
-msgstr "完成任务或需要输入时"
 
 #: src/pages/RoutineEditor.tsx
 msgid "When something changes"
@@ -7867,29 +7899,4 @@ msgstr "渠道"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "留空使用官方地址"
-msgstr ""
-
-#. js-lingui-explicit-id
-#: src/lib/readable-error.ts
-msgid "This source couldn't be organized. Try again."
-msgstr "这次没整理成，可以再试一次"
-
-#. js-lingui-explicit-id
-#: src/lib/readable-error.ts
-msgid "Temporarily disconnected. It will retry automatically."
-msgstr "暂时没连上，稍后会自动再试"
-
-#. js-lingui-explicit-id
-#: src/lib/readable-error.ts
-msgid "Organizing didn't finish. Try again."
-msgstr "整理没有完成，可以再试一次"
-
-#. js-lingui-explicit-id
-#: src/lib/readable-error.ts
-msgid "Something went wrong. Try again."
-msgstr "出了点问题。请重试。"
-
-#. js-lingui-explicit-id
-#: src/lib/readable-error.ts
-msgid "The task didn't finish."
-msgstr "工作未完成。"
+msgstr "留空使用官方地址"

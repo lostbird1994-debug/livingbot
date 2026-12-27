@@ -26,7 +26,7 @@ function fixture(fail = false, modelInput?: ("text" | "image")[], fetcher?: type
       if (fail) throw new Error("invalid synthetic-secret");
       const patch = JSON.parse(params.raw as string);
       // Native replacePaths replaces objects too, including an explicitly empty header set.
-      for (const path of params.replacePaths as string[]) {
+      for (const path of (params.replacePaths as string[] | undefined) ?? []) {
         const keys = path.split(".");
         let target = config;
         let source = patch;
@@ -557,4 +557,44 @@ test("promoting a fallback declares the fallback array replacement for native co
     primary: "beta/example",
     fallbacks: ["alpha/example"],
   });
+});
+
+test("layered model overrides point a Bot at its group model and restore the global default", async () => {
+  const { settings, patches, config } = fixture();
+  const root = config as any;
+  root.agents.entries = {
+    "bot-a": { identity: { name: "A" } },
+    "bot-b": { model: "local/legacy" },
+  };
+  root.models.providers.local.models.push({ id: "other/model" });
+  await settings.syncAgentModels([
+    { agentId: "bot-a", ref: "local/other/model", thinking: "high" },
+    { agentId: "bot-b", ref: null },
+    { agentId: "missing", ref: "local/other/model" },
+  ]);
+  assert.equal(patches.length, 1);
+  assert.equal(patches[0]!.baseHash, "revision");
+  const patch = JSON.parse(patches[0]!.raw as string);
+  assert.deepEqual(patch, {
+    agents: {
+      entries: {
+        "bot-a": {
+          model: "local/other/model",
+          models: { "local/other/model": { params: { thinking: "high" } } },
+        },
+        "bot-b": { model: "local/example/model" },
+      },
+    },
+  });
+  assert.equal(root.agents.entries.missing, undefined);
+  // Re-applying the same choices is a no-op.
+  await settings.syncAgentModels([
+    { agentId: "bot-a", ref: "local/other/model", thinking: "high" },
+    { agentId: "bot-b", ref: null },
+  ]);
+  assert.equal(patches.length, 1);
+  // Removing the override follows the global default again.
+  await settings.syncAgentModels([{ agentId: "bot-a", ref: null }]);
+  assert.equal(patches.length, 2);
+  assert.equal(JSON.parse(patches[1]!.raw as string).agents.entries["bot-a"].model, "local/example/model");
 });

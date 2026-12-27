@@ -2,8 +2,12 @@
   "id": "livingbot",
   "name": "LivingBot",
   "description": "Audience-scoped access to LivingBot conversation records.",
-  "categories": ["other"],
-  "skills": ["./skills"],
+  "categories": [
+    "other"
+  ],
+  "skills": [
+    "./skills"
+  ],
   "contracts": {
     "tools": [
       "livingbot_conversations",
@@ -11,6 +15,7 @@
       "livingbot_revise_document",
       "livingbot_report_privately",
       "livingbot_assign_group",
+      "livingbot_message_bot",
       "livingbot_admin",
       "livingbot_configure_credentials",
       "livingbot_sign_in_connection",
@@ -36,7 +41,10 @@
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["endpoint", "token"],
+    "required": [
+      "endpoint",
+      "token"
+    ],
     "properties": {
       "endpoint": {
         "type": "string"

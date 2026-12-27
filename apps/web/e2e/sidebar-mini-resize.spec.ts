@@ -126,7 +126,7 @@ test("sidebar resize follows RTL and reduced motion", async ({ page }, testInfo)
   await handle.press("ArrowLeft");
   await expect(sidebar).toHaveCSS("width", "240px");
   const box = (await sidebar.boundingBox())!;
-  expect(Math.round(box.x + box.width)).toBe(1300);
+  expect(Math.round(box.x + box.width)).toBe(1300 - 56);
 });
 
 test("narrow desktop keeps the chat width when both panels are open", async ({
@@ -139,7 +139,7 @@ test("narrow desktop keeps the chat width when both panels are open", async ({
   const handle = page.getByRole("separator", { name: "Resize bots sidebar" });
   await handle.focus();
   await handle.press("End");
-  await expect(sidebar).toHaveCSS("width", "480px");
+  await expect(sidebar).toHaveCSS("width", "424px");
   await openBotPanelTab(page, "Computer");
   const panel = page.getByTestId("side-panel");
   await expect(panel).toHaveCSS("position", "absolute");

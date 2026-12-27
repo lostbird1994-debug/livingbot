@@ -3,6 +3,7 @@ import { SidebarProvider } from "@livingbot/ui-web";
 import type { ComponentProps, CSSProperties } from "react";
 import { createContext, useContext } from "react";
 import { BOTS_SIDEBAR_DEFAULT_WIDTH } from "../../lib/bots-sidebar-pref";
+import { WORKSPACE_RAIL_WIDTH } from "../../lib/workspace-rail";
 import { useSidebarResize } from "./use-sidebar-resize";
 
 const SidebarWidthContext = createContext(BOTS_SIDEBAR_DEFAULT_WIDTH);
@@ -17,6 +18,7 @@ export function BotsSidebarLayout({
   onCollapsedChange,
   onPreviewCollapsedChange,
   computerOpen,
+  sidebarVisible = true,
   children,
   ...props
 }: ComponentProps<typeof SidebarProvider> & {
@@ -25,6 +27,7 @@ export function BotsSidebarLayout({
   onCollapsedChange: (collapsed: boolean) => void;
   onPreviewCollapsedChange: (collapsed: boolean) => void;
   computerOpen: boolean;
+  sidebarVisible?: boolean;
 }) {
   const { t } = useLingui();
   const { width, resizing, handleProps } = useSidebarResize({
@@ -46,12 +49,12 @@ export function BotsSidebarLayout({
       >
         {children}
         {/* The full-screen computer covers the sidebar, so its edge must not catch clicks there. */}
-        {computerOpen ? null : (
+        {computerOpen || !sidebarVisible ? null : (
           <hr
             {...handleProps}
             data-testid="bots-sidebar-edge"
             aria-label={t`Resize bots sidebar`}
-            style={{ insetInlineStart: width - 4 }}
+            style={{ insetInlineStart: WORKSPACE_RAIL_WIDTH + width - 4 }}
             className={`absolute inset-y-0 z-50 m-0 hidden h-full w-2 border-0 cursor-col-resize touch-none select-none hover:bg-sidebar-border focus-visible:bg-sidebar-border focus-visible:outline-none md:block ${resizing ? "" : "transition-[inset-inline-start] duration-200 ease-out motion-reduce:transition-none"}`}
           />
         )}

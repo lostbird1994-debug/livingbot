@@ -68,8 +68,46 @@ export type Conversation = {
   updatedAt?: number;
   /** Present when this group is a cross-machine shared group hosted on this install. */
   sharedGroupId?: string;
+  /** The hidden inbox a Bot wakes in when a peer Bot writes to it; never shown in navigation. */
+  peerInboxFor?: string;
   /** 资料仓库来源 ids the user pinned in this private conversation's composer as its context. */
   contextSourceIds?: string[];
+};
+
+export type PeerLetterType = "question" | "handoff";
+export type PeerLetterStatus = "sent" | "answered" | "failed" | "cancelled";
+/** Why a Bot wrote to another Bot: a @ in a group reply, or the explicit tool in any chat. */
+export type PeerLetterSource = "tool" | "group-mention";
+
+/**
+ * A letter one Bot sends another: it wakes the receiver for one turn and the reply comes back
+ * as `answer`. Letters are product records, not conversations: the room shows a line, the
+ * receiver runs in its own hidden inbox (or the group it shares with the sender).
+ */
+export type PeerLetter = {
+  id: string;
+  fromBotId: string;
+  fromBotName: string;
+  toBotId: string;
+  toBotName: string;
+  type: PeerLetterType;
+  subject: string;
+  body: string;
+  /** The conversation whose reader sees the line and the answer card. */
+  roomId: string;
+  /** The human message that started the chain (submission id); stops and limits follow it. */
+  rootRequestId: string;
+  source: PeerLetterSource;
+  /** Group replies: the message whose text contained the @ that made this letter. */
+  anchorMessageId?: string;
+  parentLetterId?: string;
+  hop: number;
+  answer?: { text: string; byBotId: string; answeredAt: number };
+  wakeTaskId?: string;
+  operationId: string;
+  status: PeerLetterStatus;
+  createdAt: number;
+  updatedAt: number;
 };
 
 export type ProductSpace = {
@@ -370,6 +408,11 @@ export type SubmissionRecord = {
   groupSubmissionId?: string;
   initialReportConversationId?: string;
   originBotId?: string;
+  /** The peer letter this turn carries: `request` answers the sender, `answer` is the sender reading it back. */
+  peerLetterId?: string;
+  peerReply?: "request" | "answer";
+  /** The human request the chain belongs to; a stop recorded for it cuts every later link. */
+  rootRequestId?: string;
   queueMode?: "followup" | "steer";
   continuationOf?: string;
   sessionId?: string;
@@ -498,6 +541,8 @@ export type Snapshot = {
   lastMessageSeq: Record<string, number>;
   /** Newest message per conversation, so a sidebar row can preview it without loading the thread. */
   lastMessages: Record<string, LastMessagePreview>;
+  /** Bot-to-Bot letters, so peer lines and answer cards survive a refresh. */
+  peerLetters?: PeerLetter[];
 };
 
 /** A conversation's newest visible message, reduced to what a sidebar row shows. */

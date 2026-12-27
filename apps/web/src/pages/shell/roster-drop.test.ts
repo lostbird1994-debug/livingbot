@@ -129,6 +129,16 @@ describe("resolveRosterDrop", () => {
     ).toBeNull();
   });
 
+  it("moves the bot into another group when dropped on that group's header", () => {
+    expect(
+      resolveRosterDrop({
+        dragged: bot("a", null),
+        target: { kind: "space", spaceId: "g2" },
+        sameList: false,
+      }),
+    ).toEqual({ action: "move-space", spaceId: "g2" });
+  });
+
   it("ignores a drop on itself", () => {
     expect(
       resolveRosterDrop({

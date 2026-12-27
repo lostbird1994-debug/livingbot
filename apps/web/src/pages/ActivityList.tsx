@@ -14,6 +14,7 @@ import {
 } from "@livingbot/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
+import { peerStatusLabel, peerTypeLabel, usePeerLetters } from "../components/peer-letters";
 import type { ActivityListFilters } from "../lib/activity-list-filters";
 import {
   activityFiltersActive,
@@ -63,6 +64,11 @@ export function ActivityList({
   const recent = useQuery(queries.runs.list.queryOptions({ input: { filter: "recent" }, ...poll }));
   const activeRuns = active.data?.runs ?? NO_RUNS;
   const recentRuns = recent.data?.runs ?? NO_RUNS;
+  const peerLetters = usePeerLetters();
+  const recentLetters = useMemo(
+    () => [...peerLetters].sort((a, b) => b.createdAt - a.createdAt).slice(0, 20),
+    [peerLetters],
+  );
   // "Try again" shows its progress in place of the error it answers.
   const [retrying, setRetrying] = useState(false);
   const loading = active.isPending || recent.isPending || retrying;
@@ -93,7 +99,9 @@ export function ActivityList({
   return (
     <div
       className={
-        hasAnyRuns || filtersOn || filtersExpanded ? "mb-2 border-b border-border pb-2" : undefined
+        hasAnyRuns || recentLetters.length > 0 || filtersOn || filtersExpanded
+          ? "mb-2 border-b border-border pb-2"
+          : undefined
       }
       data-testid="activity-list"
     >
@@ -120,6 +128,40 @@ export function ActivityList({
         </p>
       ) : null}
 
+      {recentLetters.length > 0 ? (
+        <section aria-labelledby="activity-peer-heading">
+          <div
+            id="activity-peer-heading"
+            className="px-2.5 pb-1 pt-1 text-[12.5px] font-medium text-muted-foreground/80"
+          >
+            Bot 往来
+          </div>
+          {recentLetters.map((letter) => (
+            <div
+              key={letter.id}
+              data-testid="activity-peer-row"
+              className="flex items-baseline gap-2 rounded-xl px-2.5 py-[7px] text-sm"
+            >
+              <span className="min-w-0 flex-1 truncate">
+                <span className="font-medium text-foreground">{letter.fromBotName}</span>
+                <span className="text-muted-foreground"> → </span>
+                <span className="font-medium text-foreground">{letter.toBotName}</span>
+                <span className="text-muted-foreground">
+                  {" · "}
+                  {peerTypeLabel(letter.type)}
+                  {" · "}
+                  {letter.subject || "（无主题）"}
+                  {" · "}
+                  {peerStatusLabel(letter)}
+                </span>
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground/80">
+                {formatRelativeTime(new Date(letter.createdAt).toISOString())}
+              </span>
+            </div>
+          ))}
+        </section>
+      ) : null}
       {filteredActive.length > 0 ? (
         <section aria-labelledby="activity-now-heading">
           <div

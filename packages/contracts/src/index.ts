@@ -51,4 +51,5 @@ export * from "./shared-rules.js";
 export * from "./task-sessions.js";
 export * from "./terminal.js";
 export * from "./user-devices.js";
+export * from "./user-profile.js";
 export * from "./voice-errors.js";

@@ -1,3 +1,4 @@
+import { scopedOverride, subscribeLayeredSettings } from "./layered-settings";
 import { persistLocalUiPreference } from "./local-ui-preferences";
 export type ToolActivityPreference = "on" | "off";
 
@@ -65,7 +66,13 @@ export function persistToolActivityPreference(
   }
 }
 
+export function getGlobalToolActivityPreference(): ToolActivityPreference {
+  return memoryPreference ?? resolveToolActivityPreference();
+}
+
 export function getToolActivityPreference(): ToolActivityPreference {
+  const override = scopedOverride<boolean>("showToolActivity");
+  if (override !== undefined) return override ? "on" : "off";
   return memoryPreference ?? resolveToolActivityPreference();
 }
 
@@ -85,7 +92,9 @@ export function setToolActivityPreference(
 
 export function subscribeToolActivity(listener: () => void): () => void {
   listeners.add(listener);
+  const off = subscribeLayeredSettings(listener);
   return () => {
     listeners.delete(listener);
+    off();
   };
 }

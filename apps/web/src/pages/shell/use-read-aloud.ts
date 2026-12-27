@@ -2,8 +2,13 @@ import type { Bot, ThreadMessage, ThreadSnapshot } from "@livingbot/contracts";
 import { speechFromBlocks } from "@livingbot/core";
 import { toast } from "@livingbot/ui-web";
 import type { RefObject } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { speaker } from "../../lib/tts";
+import {
+  resolveBotVoicePreferences,
+  subscribeVoiceAssistantPrefs,
+  voicePreferencesRevision,
+} from "../../lib/voice-assistant-pref";
 
 const READ_ALOUD_TOAST = "read-aloud-error";
 
@@ -29,6 +34,12 @@ export function useReadAloud({
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const autoSpoken = useRef<string | null>(null);
   const autoSpokenBotId = useRef<string | null>(null);
+  const voiceRevision = useSyncExternalStore(
+    subscribeVoiceAssistantPrefs,
+    voicePreferencesRevision,
+    () => 0,
+  );
+  const autoSpeak = active ? resolveBotVoicePreferences(active).autoSpeak : false;
 
   useEffect(() => {
     const unsubSpeech = speaker.subscribe((state) => {
@@ -47,7 +58,7 @@ export function useReadAloud({
       autoSpoken.current = lastBot?.id ?? null;
       return;
     }
-    if (callBotId === active.id || !active.autoSpeak) {
+    if (callBotId === active.id || !autoSpeak) {
       autoSpoken.current = lastBot?.id ?? null;
       return;
     }
@@ -61,7 +72,8 @@ export function useReadAloud({
     snapshot?.messages,
     snapshot?.run?.status,
     snapshot?.botId,
-    active?.autoSpeak,
+    autoSpeak,
+    voiceRevision,
     active?.id,
     callBotId,
   ]);

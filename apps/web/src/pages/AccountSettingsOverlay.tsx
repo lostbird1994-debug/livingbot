@@ -40,6 +40,7 @@ import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { AccountAccess, LinkSsoRow } from "../components/AccountAccess";
 import { AccountDataSettings } from "../components/AccountDataSettings";
 import { SuccessPop } from "../components/ai/primitives";
+import { ChatBackgroundSection } from "../components/ChatBackgroundSettings";
 import { ComputerDeviceSettings } from "../components/ComputerDeviceSettings";
 import { ComputersUnavailableHint } from "../components/ComputersUnavailableHint";
 import { DesktopUpdateSection } from "../components/DesktopUpdates";
@@ -54,6 +55,7 @@ import {
   subscribeBotsSidebarDensity,
 } from "../lib/bots-sidebar-density-pref";
 import { getChatAvatarVisible, setChatAvatarVisible } from "../lib/chat-avatar-preference";
+import { GLOBAL_CHAT_BACKGROUND_ID } from "../lib/chat-background";
 import type { AppTextSize, ChatWidth } from "../lib/reading-prefs";
 import {
   getAppTextSize,
@@ -497,6 +499,15 @@ export function GeneralSettingsPanels({
 
       {(!section || section === "chat") && (
         <>
+          {localConnected() ? (
+            <SettingsGroup title="聊天背景">
+              <ChatBackgroundSection
+                botId={GLOBAL_CHAT_BACKGROUND_ID}
+                botName="全部会话"
+                global
+              />
+            </SettingsGroup>
+          ) : null}
           <SettingsGroup title={section ? undefined : <Trans>Chat</Trans>}>
             <SettingsRow
               label={

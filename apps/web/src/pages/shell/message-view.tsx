@@ -36,6 +36,7 @@ import type { ArtifactTarget } from "../../lib/artifact-open";
 import { localConnected, localInteraction, localInteractionClient } from "../../lib/local-workbench";
 import type { MessageFeedbackHandler } from "../../lib/message-feedback";
 import { messageProviderLabel } from "../../lib/messaging";
+import { foldPeerSendBlocks } from "../../lib/peer-send-view";
 import { readableMessageBlocks } from "../../lib/readable-error";
 import {
   isToolOnlyNarration,
@@ -212,7 +213,8 @@ export const MessageView = memo(function MessageView({
     // The locale is a dependency because the status line is rendered in the active language.
     [message.blocks, mentions, locale],
   );
-  const visibleNarrationBlocks = renderableMessageBlocks(blocks, showToolActivity);
+  const displayBlocks = useMemo(() => foldPeerSendBlocks(blocks), [blocks]);
+  const visibleNarrationBlocks = renderableMessageBlocks(displayBlocks, showToolActivity);
   const fileChanges = visibleNarrationBlocks.flatMap((block) =>
     block.kind === "file_change" ? [block] : [],
   );

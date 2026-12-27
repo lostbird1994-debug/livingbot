@@ -138,7 +138,7 @@ it("narrows the chat rather than floating over it", () => {
   expect(slotWidth()).toBe("384px");
 
   // Still docked when the window narrows: the panel gives up width to keep the chat readable.
-  layoutWidth = 1000;
+  layoutWidth = 1056;
   act(() => resize());
   expect(aside.dataset.overlay).toBeUndefined();
   expect(slotWidth()).toBe("364px");

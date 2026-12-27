@@ -3,6 +3,7 @@ import { ExternalLinkOpenProvider } from "@livingbot/chat-ui/web";
 import type {
   AgentSkillCatalogEntry,
   Bot,
+  Group,
   SpaceMemoryConfig,
   ThreadMessage,
   VoiceStatus,
@@ -25,7 +26,7 @@ import { useIsMobile } from "@livingbot/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
 import {
   Camera,
-  Lock,
+  FolderPlus,
   Monitor,
   Moon,
   Palette,
@@ -50,6 +51,8 @@ import {
 } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { ChatBackgroundLayer } from "../components/ChatBackgroundLayer";
+import { GLOBAL_CHAT_BACKGROUND_ID } from "../lib/chat-background";
+import { groupBackgroundTarget, setSettingsScope } from "../lib/layered-settings";
 import { ComputerUpdateProgress } from "../components/ComputerUpdateProgress";
 import { DesktopPermissionsBanner } from "../components/DesktopPermissionsBanner";
 import { CallCard, CallReturnBar } from "../components/call/CallCard";
@@ -117,7 +120,7 @@ import { ArchivedChats } from "./shell/archived-chats";
 import type { AvatarDockAction } from "./shell/avatar-dock";
 import { AvatarDock } from "./shell/avatar-dock";
 import { AvatarStudioPopover } from "./shell/avatar-studio-popover";
-import { BotPanorama, GroupDirectory } from "./shell/bot-panorama";
+import { BotPanorama } from "./shell/bot-panorama";
 import { ChatContextMenu } from "./shell/chat-context-menu";
 import { ChatHeader } from "./shell/chat-header";
 import { FALLBACK_BOT_COLOR } from "./shell/chat-shared";
@@ -163,7 +166,9 @@ import { useThreadState } from "./shell/use-thread-state";
 import { useThreadSync } from "./shell/use-thread-sync";
 import { WorkspaceModules } from "./shell/workspace-modules";
 import type { WorkspaceView } from "./shell/workspace-navigation";
-import { workspaceView } from "./shell/workspace-navigation";
+import { WorkspaceRail, workspaceView } from "./shell/workspace-navigation";
+import { UserProfileDialog } from "../components/UserProfileDialog";
+import { useUserProfile } from "../lib/user-profile";
 import type { SettingsSection } from "./shell-overlay";
 
 const NO_AGENT_SKILLS: AgentSkillCatalogEntry[] = [];
@@ -221,6 +226,11 @@ function SpaceShell() {
         : (workspaceView(searchParams.get("view")) ?? (!botId && !groupId ? "bots" : null));
   const settingsOpen = overlay?.kind === "settings";
   const workspaceOpen = view !== null;
+  // Remembers the chat the rail's "会话" entry goes back to after a workspace page took the area.
+  const lastChatPath = useRef<string | null>(null);
+  if (view === null && (botId || groupId)) {
+    lastChatPath.current = groupId ? `/app/g/${groupId}` : `/app/${botId}`;
+  }
   function openWorkspace(next: WorkspaceView) {
     if (settingsBusy) return;
     setOverlay(null);
@@ -255,6 +265,25 @@ function SpaceShell() {
     setBootstrapMe,
     refreshBots,
   } = roster;
+  function openChat() {
+    if (settingsBusy) return;
+    setOverlay(null);
+    const last = lastChatPath.current;
+    if (last) {
+      navigate(last);
+      return;
+    }
+    const cached = lastChatOf(
+      queryClient.getQueryData(spaceSeedKey(userId ?? null, shellSpaceId)),
+      queryClient.getQueryData(lastChatKey(userId ?? null, shellSpaceId)),
+    );
+    if (cached) {
+      navigate(cached.groupId ? `/app/g/${cached.groupId}` : `/app/${cached.botId}`);
+      return;
+    }
+    if (bots[0]) navigate(`/app/${bots[0].id}`);
+    else if (groups[0]) navigate(`/app/g/${groups[0].id}`);
+  }
   useLocalInventoryUpdates(async (types) => {
     const reset = types.has("journal.reset");
     const reads: Promise<unknown>[] = [];
@@ -339,6 +368,9 @@ function SpaceShell() {
         : undefined;
   const call = useCallSession();
   const [avatarStudioOpen, setAvatarStudioOpen] = useState(false);
+  const userProfile = useUserProfile();
+  const [userProfileOpen, setUserProfileOpen] = useState(false);
+  const localUser = localConnected();
   /** Calls a bot: the LivingBot call card on the full-duplex engine (qwen-audio
    *  realtime model behind it). Without a usable voice setup it opens settings. */
   const callBot = (bot: Bot) => {
@@ -360,6 +392,8 @@ function SpaceShell() {
   const { mobileSidebarOpen, setMobileSidebarOpen, swipeHandlers } = useMobileSidebar();
   const isMobileSidebar = useIsMobile();
   const miniSidebar = botsSidebarCollapsed && !isMobileSidebar;
+  // Desktop workspace pages take the whole area beside the rail; the mobile drawer still opens for navigation.
+  const sidebarVisible = !(workspaceOpen && !isMobileSidebar);
   const [botMenu, setBotMenu] = useState<{ kind: "bot" | "group"; id: string } | null>(null);
   const closeBotMenu = useCallback(() => setBotMenu(null), []);
   const currentSpaceId = selectedSpaceId() ?? bootstrapMe?.spaceId ?? null;
@@ -438,6 +472,14 @@ function SpaceShell() {
     })();
   }, [activeBotForDesktop, fallbackBotForDesktop]);
   const activeGroup = groups.find((group) => group.id === groupId);
+  // The chat on screen decides which Bot and group layer applies to layered chat settings.
+  useEffect(() => {
+    if (inGroup || view !== null || remoteGroupId) {
+      setSettingsScope({});
+      return;
+    }
+    setSettingsScope({ botId: active?.id, spaceId: active?.spaceId });
+  }, [inGroup, view, remoteGroupId, active?.id, active?.spaceId]);
   const activeBotId = useRef<string | undefined>(inGroup ? undefined : active?.id);
   activeBotId.current = inGroup ? undefined : active?.id;
   const activeGroupId = useRef<string | undefined>(groupId);
@@ -474,7 +516,6 @@ function SpaceShell() {
       if (shortcut.type === "search") {
         if (isMobileSidebar) setMobileSidebarOpen(true);
         else if (botsSidebarCollapsed) setBotsSidebarCollapsedPref(false);
-        if (!search.activityMode) search.setSearchOpen(true);
         focusSidebarSearch();
         return true;
       }
@@ -585,29 +626,35 @@ function SpaceShell() {
         []);
   const recordingSkill = activeTaughtSkills.find((skill) => skill.status === "recording") ?? null;
 
-  const sidebarSpaces = useMemo(
-    () =>
+  const sidebarSpaces = useMemo(() => {
+    const withLive = (space: (typeof spaces)[number]) =>
+      space.id === bootstrapMe?.spaceId
+        ? { ...space, bots, groups, botSections: [] }
+        : { ...space, botSections: [] };
+    const list =
       spaces.length > 0
-        ? spaces.map((space) =>
-            space.id === bootstrapMe?.spaceId ? { ...space, bots, groups, botSections } : space,
-          )
+        ? spaces.map(withLive)
         : bootstrapMe
           ? [
               {
                 id: bootstrapMe.spaceId,
-                name: "Personal",
+                name: "未分组",
                 isDefault: true,
                 hasContent: true,
                 canRename: false,
                 canDelete: false,
                 bots,
                 groups,
-                botSections,
+                botSections: [],
               },
             ]
-          : [],
-    [bootstrapMe, botSections, bots, groups, spaces],
-  );
+          : [];
+    // The built-in space is the ungrouped bucket, not a named group.
+    return list.map((space) => ({
+      ...space,
+      name: space.id === "local" ? "未分组" : space.name,
+    }));
+  }, [bootstrapMe, bots, groups, spaces]);
   const sidebarGroups = useMemo(
     () =>
       sidebarGroupsForSpaces(sidebarSpaces, miniSidebar ? "" : search.query, {
@@ -801,6 +848,7 @@ function SpaceShell() {
     groups,
     inGroup,
     groupId,
+    activeBotId: inGroup ? undefined : active?.id,
     integrationsOpen: overlay?.kind === "integrations",
     initialBotsLoaded,
   });
@@ -949,9 +997,13 @@ function SpaceShell() {
     restoreRoutine,
     leaveRoutine,
   });
+  const allRosterBots = useMemo(
+    () => sidebarSpaces.flatMap((space) => space.bots),
+    [sidebarSpaces],
+  );
   const rosterDrop = useRosterDrop({
     rpc,
-    bots,
+    bots: allRosterBots,
     reorderRosterBot: roster.reorderRosterBot,
     refreshBots,
     refreshGroupThread: (id) => refreshGroupThreadRef.current(id),
@@ -1135,8 +1187,8 @@ function SpaceShell() {
     },
     {
       id: "new-space",
-      label: t`New private space`,
-      icon: Lock,
+      label: t`New group`,
+      icon: FolderPlus,
       onSelect: () => dialogs.setNewSpaceOpen(true),
     },
     {
@@ -1210,18 +1262,28 @@ function SpaceShell() {
     await refreshBots().catch(() => undefined);
   }
 
-  const contextBot =
-    botMenu?.kind === "bot" ? bots.find((bot) => bot.id === botMenu.id) : undefined;
-  const contextGroup =
-    botMenu?.kind === "group" ? groups.find((group) => group.id === botMenu.id) : undefined;
+  // Menus open from the whole sidebar roster, including Bots and groups in other spaces.
+  // Other spaces arrive as list projections; the menu only reads their identity and state.
+  const contextBot = (
+    botMenu?.kind === "bot" ? allRosterBots.find((bot) => bot.id === botMenu.id) : undefined
+  ) as unknown as Bot | undefined;
+  const contextGroup = (
+    botMenu?.kind === "group"
+      ? (groups.find((group) => group.id === botMenu.id) ??
+        spaces.flatMap((space) => space.groups).find((group) => group.id === botMenu.id))
+      : undefined
+  ) as unknown as Group | undefined;
   const botMenuContent =
     contextBot || contextGroup ? (
       <ChatContextMenu
         rpc={rpc}
         bot={contextBot}
         group={contextGroup}
-        sections={botSections}
-        spaceId={bootstrapMe?.spaceId}
+        spaces={spaces.map((space) => ({
+          id: space.id,
+          name: space.id === "local" ? "未分组" : space.name,
+        }))}
+        currentSpaceId={contextBot ? (contextBot.spaceId ?? "local") : undefined}
         onClose={closeBotMenu}
         refreshBots={refreshBots}
         read={read}
@@ -1305,6 +1367,7 @@ function SpaceShell() {
       onCollapsedChange={setBotsSidebarCollapsedPref}
       onPreviewCollapsedChange={setBotsSidebarCollapsed}
       computerOpen={computerOpen}
+      sidebarVisible={sidebarVisible}
       data-testid="shell-root"
       data-ready={shellReady}
       className="relative flex h-full min-h-0 min-w-0 overflow-clip bg-background text-foreground/90 [&[data-resizing-sidebar]_*[data-slot=sidebar-gap]]:transition-none [&[data-resizing-sidebar]_*[data-slot=sidebar-container]]:transition-none"
@@ -1319,7 +1382,20 @@ function SpaceShell() {
       {bootstrapMe !== undefined ? (
         <HostComputerPrompt initialMe={bootstrapMe ?? undefined} onMeUpdated={setBootstrapMe} />
       ) : null}
-      <ShellSidebar
+      <WorkspaceRail
+        view={view}
+        settingsOpen={settingsOpen}
+        onOpenChat={openChat}
+        onNavigate={openWorkspace}
+        profile={localUser ? userProfile : undefined}
+        onOpenProfile={localUser ? () => setUserProfileOpen(true) : undefined}
+        onOpenSettings={localUser ? () => openSettings("general") : undefined}
+      />
+      {localUser ? (
+        <UserProfileDialog open={userProfileOpen} onOpenChange={setUserProfileOpen} />
+      ) : null}
+      {sidebarVisible ? (
+        <ShellSidebar
         workspaceView={view}
         settingsOpen={settingsOpen}
         onWorkspaceNavigate={openWorkspace}
@@ -1344,9 +1420,6 @@ function SpaceShell() {
             mini={miniSidebar}
             sidebarGroups={sidebarGroups}
             collapsedSidebarSections={collapsedSidebarSections}
-            bootstrapMe={bootstrapMe}
-            botSections={botSections}
-            spaces={spaces}
             rosterDropKey={rosterDrop.rosterDropKey}
             setRosterDropKey={rosterDrop.setRosterDropKey}
             rosterDropAction={rosterDrop.rosterDropAction}
@@ -1354,8 +1427,6 @@ function SpaceShell() {
             openSpaceChat={openSpaceChat}
             spaceMenuAnchor={dialogs.spaceMenuAnchor}
             setSpaceMenu={dialogs.setSpaceMenu}
-            setRenameSectionTarget={dialogs.setRenameSectionTarget}
-            setDeleteSectionTarget={dialogs.setDeleteSectionTarget}
             toggleSidebarSection={toggleSidebarSection}
             inGroup={inGroup}
             active={active}
@@ -1395,6 +1466,7 @@ function SpaceShell() {
         openSettings={openSettings}
         openSkills={() => setOverlay({ kind: "skills" })}
       />
+      ) : null}
 
       {/* Keep the composer's z-index inside the chat so phone overlays like the side panel cover it. */}
       {workspaceOpen ? (
@@ -1417,7 +1489,7 @@ function SpaceShell() {
           )}
           {view === "bots" ? (
             <BotPanorama
-              bots={sidebarSpaces.flatMap((space) => space.bots)}
+              bots={allRosterBots}
               loading={!initialBotsLoaded}
               loadFailed={initialLoadFailed}
               onOpen={(id) => {
@@ -1444,12 +1516,6 @@ function SpaceShell() {
                 await refreshBots();
               }}
             />
-          ) : view === "groups" ? (
-            <GroupDirectory
-              groups={groups}
-              onOpen={(id) => navigate(`/app/g/${id}`)}
-              onCreate={() => setPanel("create-group")}
-            />
           ) : (
             <WorkspaceModules
               view={view}
@@ -1472,7 +1538,19 @@ function SpaceShell() {
         inert={mobileSidebarOpen || workspaceOpen}
       >
         {/* The picture spans the whole chat column, header and composer included. */}
-        <ChatBackgroundLayer botId={inGroup ? null : (active?.id ?? null)} />
+        <ChatBackgroundLayer
+          botId={
+            inGroup
+              ? activeGroup?.sharedGroupId
+                ? null
+                : GLOBAL_CHAT_BACKGROUND_ID
+              : (active?.id ?? null)
+          }
+          allowGlobalFallback={!inGroup}
+          groupTarget={
+            !inGroup && active?.spaceId ? groupBackgroundTarget(active.spaceId) : null
+          }
+        />
         {/* Inside main so the composer and its menus stay above it. */}
         {!mobileSidebarOpen ? (
           <div

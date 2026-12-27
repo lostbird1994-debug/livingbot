@@ -1,3 +1,4 @@
+import { scopedOverride, subscribeLayeredSettings } from "./layered-settings";
 import { persistLocalUiPreference } from "./local-ui-preferences";
 
 const STORAGE_KEY = "rakazo.chatAvatar";
@@ -13,8 +14,19 @@ function getLocalStorage(): Pick<Storage, "getItem" | "setItem"> | null {
   }
 }
 
+export function getGlobalChatAvatarVisible(): boolean {
+  if (memoryChoice !== null) return memoryChoice;
+  try {
+    return getLocalStorage()?.getItem(STORAGE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
 /** The chat's own avatar shows unless it was switched off in appearance settings. */
 export function getChatAvatarVisible(): boolean {
+  const override = scopedOverride<boolean>("chatAvatar");
+  if (override !== undefined) return override;
   if (memoryChoice !== null) return memoryChoice;
   try {
     return getLocalStorage()?.getItem(STORAGE_KEY) !== "off";
@@ -36,7 +48,9 @@ export function setChatAvatarVisible(visible: boolean): void {
 
 export function subscribeChatAvatar(listener: () => void): () => void {
   listeners.add(listener);
+  const unsubscribeLayered = subscribeLayeredSettings(listener);
   return () => {
     listeners.delete(listener);
+    unsubscribeLayered();
   };
 }

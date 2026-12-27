@@ -197,10 +197,10 @@ async function renderSettings(
 describe("BotSettings help", () => {
   it("keeps the read-aloud row labelled by its switch", async () => {
     await renderSettings(vi.fn(async () => undefined), bot, "voice");
-    const speechToggle = container.querySelector<HTMLButtonElement>('[id$="-auto-speak"]');
+    const speechToggle = container.querySelector<HTMLButtonElement>('[id$="-autoSpeak"]');
     const speechRow = speechToggle?.closest("label");
     expect(speechRow?.htmlFor).toBe(speechToggle?.id);
-    expect(speechRow?.firstElementChild?.textContent).toBe("Read replies aloud");
+    expect(speechRow?.textContent).toContain("朗读回复");
     expect(speechRow?.lastElementChild).toBe(speechToggle);
   });
 
@@ -221,11 +221,18 @@ describe("BotSettings help", () => {
 
 it("omits projected identity values on unrelated saves but commits explicit inline edits", async () => {
   const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
-  await renderSettings(onSave, { ...bot, name: "Бот" }, "voice");
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('[id$="-notify-finish"]')!.click(),
-  );
+  await renderSettings(onSave, { ...bot, name: "Бот" }, "role");
+  const textarea = container.querySelector<HTMLTextAreaElement>('textarea[id$="-description"]')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    setter?.call(textarea, "Updated description");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    textarea.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
   expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("name");
+  expect(onSave.mock.calls[0]?.[0]).toHaveProperty("description", "Updated description");
   await renderSettings(onSave, { ...bot, name: "Бот" }, "role");
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[aria-label="Edit name"]')!.click(),
@@ -240,8 +247,8 @@ it("omits projected identity values on unrelated saves but commits explicit inli
 
 it("keeps the notification and model rows accessible on their own pages", async () => {
   await renderSettings(vi.fn(async () => undefined), bot, "voice");
-  const notification = container.querySelector('label[id$="-notify-finish-label"]');
-  expect(notification?.textContent?.trim()).toBe("When it finishes or needs input");
+  const notification = container.querySelector('label[for$="-notifyOnFinish"]');
+  expect(notification?.textContent?.trim()).toBe("完成后通知");
   await renderSettings(vi.fn(async () => undefined), bot, "model");
   const model = container.querySelector('label[for$="-model"]');
   expect(model?.className).toBe("sr-only");

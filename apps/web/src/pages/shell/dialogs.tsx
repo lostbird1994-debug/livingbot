@@ -1,5 +1,5 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { AccountItem, Bot, BotSection } from "@livingbot/contracts";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { Bot, BotSection } from "@livingbot/contracts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,7 +10,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
-  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -21,7 +20,6 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from "@livingbot/ui-web";
-import { Lock } from "lucide-react";
 import { useId, useState } from "react";
 import { errorText } from "../../lib/user-error";
 
@@ -37,15 +35,10 @@ function closeUnlessBusy(busy: boolean, onCancel: () => void) {
 export function NewSpaceDialog({
   onCancel,
   onCreate,
-  loadItems,
-  chooseItems,
   onDone,
 }: {
   onCancel: () => void;
   onCreate: (name: string) => Promise<string>;
-  /** The user's own skills, servers, plugins and tool sources, across their spaces. */
-  loadItems: () => Promise<AccountItem[]>;
-  chooseItems: (spaceId: string, items: AccountItem[]) => Promise<void>;
   onDone: (spaceId: string) => void;
 }) {
   const { t } = useLingui();
@@ -53,9 +46,6 @@ export function NewSpaceDialog({
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ id: string; items: AccountItem[] } | null>(null);
-  const [chosen, setChosen] = useState<Set<string>>(new Set());
-  const key = (item: AccountItem) => `${item.kind}:${item.id}`;
 
   const create = () => {
     const trimmed = name.trim();
@@ -63,97 +53,24 @@ export function NewSpaceDialog({
     setSaving(true);
     setError(null);
     void (async () => {
-      let spaceId: string;
       try {
-        spaceId = await onCreate(trimmed);
+        const spaceId = await onCreate(trimmed);
+        onDone(spaceId);
       } catch (reason) {
-        setError(errorText(reason, t`Could not create space`));
+        setError(errorText(reason, t`Could not create group`));
         setSaving(false);
-        return;
       }
-      // Without items of their own there is nothing to choose, so the space is ready.
-      const items = await loadItems().catch(() => []);
-      if (!items.length) return onDone(spaceId);
-      setChosen(new Set(items.filter((item) => item.availability.allSpaces).map(key)));
-      setCreated({ id: spaceId, items });
-      setSaving(false);
     })();
   };
-
-  const finish = () => {
-    if (!created || saving) return;
-    setSaving(true);
-    setError(null);
-    void chooseItems(
-      created.id,
-      created.items.filter((item) => chosen.has(key(item))),
-    )
-      .then(() => onDone(created.id))
-      .catch((reason: unknown) => {
-        setError(errorText(reason, t`Could not save`));
-        setSaving(false);
-      });
-  };
-
-  if (created)
-    return (
-      <Dialog open onOpenChange={closeUnlessBusy(true, onCancel)}>
-        <DialogContent showCloseButton={false}>
-          <DialogHeader>
-            <DialogTitle>
-              <Trans>What can this space use?</Trans>
-            </DialogTitle>
-          </DialogHeader>
-          <div data-testid="new-space-items" className="max-h-80 space-y-1 overflow-y-auto">
-            {created.items.map((item) => (
-              <div
-                key={key(item)}
-                className="flex items-center gap-3 rounded-lg px-1 py-1.5 text-[14px] text-foreground"
-              >
-                <Checkbox
-                  id={`new-space-item-${key(item)}`}
-                  checked={chosen.has(key(item))}
-                  onCheckedChange={(checked) =>
-                    setChosen((current) => {
-                      const next = new Set(current);
-                      if (checked) next.add(key(item));
-                      else next.delete(key(item));
-                      return next;
-                    })
-                  }
-                />
-                <label htmlFor={`new-space-item-${key(item)}`} className="min-w-0 flex-1 truncate">
-                  {item.name}
-                </label>
-              </div>
-            ))}
-          </div>
-          {error ? <p className="text-[13.5px] text-destructive">{error}</p> : null}
-          <DialogFooter>
-            <Button disabled={saving} onClick={finish}>
-              {saving ? <Trans>Saving…</Trans> : <Trans>Continue</Trans>}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    );
 
   return (
     <Dialog open onOpenChange={closeUnlessBusy(saving, onCancel)}>
       <DialogContent showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2.5">
-            <Lock
-              size={17}
-              strokeWidth={1.8}
-              className="text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Trans>New space</Trans>
-          </DialogTitle>
+          <DialogTitle>新建分组</DialogTitle>
         </DialogHeader>
         <label htmlFor={nameId} className="block text-[13.5px] text-foreground/75">
-          <Trans>Name</Trans>
+          分组名称
           <Input
             id={nameId}
             maxLength={60}
@@ -166,17 +83,17 @@ export function NewSpaceDialog({
               }
               if (event.key === "Enter") create();
             }}
-            placeholder={t`Customer support`}
+            placeholder="例如：角色扮演"
             className="mt-2"
           />
         </label>
         {error ? <p className="text-[13.5px] text-destructive">{error}</p> : null}
         <DialogFooter>
           <Button variant="outline" disabled={saving} onClick={onCancel}>
-            <Trans>Cancel</Trans>
+            取消
           </Button>
           <Button disabled={saving || !name.trim()} onClick={create}>
-            {saving ? <Trans>Creating…</Trans> : <Trans>Create space</Trans>}
+            {saving ? "创建中…" : "创建分组"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -482,16 +399,16 @@ export function DeleteBotDialog({
   );
 }
 
-/** The space the Space settings section acts on. */
+/** The group the group settings section acts on. */
 export type SettingsSpace = {
   id: string;
   name: string;
   canRename?: boolean;
   canDelete?: boolean;
-  /** Bots that will be archived when the space is removed. */
+  /** Bots that return to the ungrouped list when the group is removed. */
   botCount?: number;
 };
-/** Removing a space retains its data and archives its Bots in the local space. */
+/** Removing a group returns its Bots to the ungrouped list; nothing is deleted. */
 export function DeleteSpaceDialog({
   space,
   onCancel,
@@ -507,21 +424,13 @@ export function DeleteSpaceDialog({
     <DeleteItemDialog
       item={space}
       noun="space"
-      title={
-        botCount > 0 ? (
-          <Plural
-            value={botCount}
-            one={`Delete ${name} and archive its # bot?`}
-            other={`Delete ${name} and archive its # bots?`}
-          />
-        ) : undefined
-      }
+      title={`删除分组「${name}」？`}
       description={
-        <Trans>
-          Its Bots will be archived in the local space and their routines paused. Chats and files
-          will be kept.
-        </Trans>
+        botCount > 0
+          ? `分组里的 ${botCount} 个 Bot 会回到「未分组」，不会被删除，聊天记录和文件都会保留。`
+          : "这个分组里还没有 Bot，删除后无法恢复。"
       }
+      confirmLabel="删除分组"
       onCancel={onCancel}
       onConfirm={onConfirm}
     />
@@ -576,7 +485,7 @@ export function DeleteItemDialog({
                     noun === "group"
                       ? t`Could not delete group`
                       : noun === "space"
-                        ? t`Could not delete space`
+                        ? "删除分组失败"
                         : noun === "section"
                           ? t`Could not delete section`
                           : t`Could not delete routine`,

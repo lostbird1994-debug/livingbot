@@ -216,6 +216,116 @@ export class OpenClawApprovalSettings {
     return confirmed;
   }
 
+  /**
+   * Apply per-group approval modes. `null` puts an agent back on the account-wide mode.
+   * Existing allow-lists and grants are preserved; only the policy switches change.
+   */
+  async syncAgentModes(
+    entries: Array<{ agentId: string; mode: ApprovalMode | null }>,
+  ): Promise<void> {
+    if (entries.length === 0) return;
+    const { config, approvals } = await this.snapshots();
+    if (!config.hash || !approvals.hash || !approvals.file) return;
+    const root = object(config.config);
+    const exec = object(object(root.tools).exec);
+    const requestedSecurity =
+      exec.mode === "deny"
+        ? "deny"
+        : ["ask", "auto", "allowlist"].includes(String(exec.mode))
+          ? "allowlist"
+          : exec.mode === "full"
+            ? "full"
+            : (exec.security ?? "full");
+    const requestedAsk =
+      exec.mode === "ask" || exec.mode === "auto"
+        ? "on-miss"
+        : exec.mode
+          ? "off"
+          : (exec.ask ?? "off");
+    const hostDefaults = object(approvals.file.defaults);
+    const hostSecurity = hostDefaults.security ?? requestedSecurity;
+    const hostAsk = hostDefaults.ask ?? requestedAsk;
+    const file = structuredClone(approvals.file);
+    const fileAgents = { ...object(file.agents) } as Record<string, RecordValue>;
+    const configEntries = object(object(root.agents).entries);
+    const entriesPatch: Record<string, RecordValue> = {};
+    const replacePaths: string[] = [];
+    let fileChanged = false;
+    for (const item of entries) {
+      const existing = object(fileAgents[item.agentId]);
+      if (item.mode === null) {
+        if (Object.hasOwn(fileAgents, item.agentId)) {
+          const next = { ...existing };
+          let changed = false;
+          if (Object.hasOwn(next, "security") && next.security !== hostSecurity) {
+            next.security = hostSecurity;
+            changed = true;
+          }
+          if (Object.hasOwn(next, "ask") && next.ask !== hostAsk) {
+            next.ask = hostAsk;
+            changed = true;
+          }
+          if (changed) {
+            fileAgents[item.agentId] = next;
+            fileChanged = true;
+          }
+        }
+        const entry = object(configEntries[item.agentId]);
+        const entryExec = object(object(entry.tools).exec);
+        const patch: RecordValue = {};
+        for (const key of ["mode", "security", "ask"] as const) {
+          if (Object.hasOwn(entryExec, key)) {
+            patch[key] = null;
+            replacePaths.push(`agents.entries.${item.agentId}.tools.exec.${key}`);
+          }
+        }
+        if (Object.keys(patch).length) {
+          entriesPatch[item.agentId] = { tools: { exec: patch } };
+        }
+      } else {
+        const security = item.mode === "never" ? "full" : "allowlist";
+        const ask = item.mode === "never" ? "off" : "on-miss";
+        if (existing.security !== security || existing.ask !== ask) {
+          fileAgents[item.agentId] = { ...existing, security, ask };
+          fileChanged = true;
+        }
+        if (Object.hasOwn(configEntries, item.agentId)) {
+          const entryExec = object(object(object(configEntries[item.agentId]).tools).exec);
+          const mode = item.mode === "never" ? "full" : item.mode;
+          if (entryExec.mode !== mode) {
+            entriesPatch[item.agentId] = { tools: { exec: { mode } } };
+          }
+        }
+      }
+    }
+    let writtenHash: string | undefined;
+    if (fileChanged) {
+      file.agents = fileAgents;
+      const written = await this.gateway.request<Snapshot>("exec.approvals.set", {
+        baseHash: approvals.hash,
+        file,
+      });
+      writtenHash = written.hash;
+    }
+    if (Object.keys(entriesPatch).length || replacePaths.length) {
+      try {
+        await this.gateway.request("config.patch", {
+          baseHash: config.hash,
+          response: "summary",
+          ...(replacePaths.length ? { replacePaths } : {}),
+          raw: JSON.stringify({ agents: { entries: entriesPatch } }),
+        });
+      } catch (error) {
+        if (writtenHash) {
+          await this.gateway
+            .request("exec.approvals.set", { baseHash: writtenHash, file: approvals.file })
+            .catch(() => undefined);
+        }
+        throw error;
+      }
+    }
+  }
+
   private grants(file: RecordValue): { rule: Rule; agent: string; kind: string; index: number }[] {
     return Object.entries(object(file.agents)).flatMap(([agent, value]) => {
       const policy = object(value);

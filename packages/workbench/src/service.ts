@@ -3,7 +3,21 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { Acceptance, GatewayRequests, HistoryPage, RuntimeObservation, Submission } from "../../kernel-runtime/src/contracts.ts";
 import { fileLimits } from "./contracts.ts";
-import type { Artifact, Bot, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, QueuedAttachment, QueuedMessage, QueueState, Run, SharedGroup, SubmissionRecord, Task } from "./contracts.ts";
+import type { Artifact, Bot, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, PeerLetter, PeerLetterStatus, PeerLetterType, QueuedAttachment, QueuedMessage, QueueState, Run, SharedGroup, SubmissionRecord, Task } from "./contracts.ts";
+import { replyMentions } from "../../core/src/group-mentions.ts";
+import {
+  PEER_HANDOFF_LIMIT,
+  PEER_LETTER_LIMIT,
+  excerptForHandoff,
+  mentionedBotIds,
+  pauseLineText,
+  peerLetterAnswerMessage,
+  peerLetterRequestMessage,
+  peerLineText,
+  peerScopeError,
+  peerSentLineText,
+  readsAsQuestion,
+} from "./peer-letters.ts";
 import { nativeTask } from "./authority.ts";
 import type { NativeAuthority } from "./authority.ts";
 import { EngineProjector } from "./projector.ts";
@@ -56,6 +70,9 @@ type SubmissionInput = {
   attachmentIds?: string[];
   groupSubmissionId?: string;
   originBotId?: string;
+  peerLetterId?: string;
+  peerReply?: "request" | "answer";
+  rootRequestId?: string;
   queueMode?: "followup" | "steer";
   idleReviewId?: string;
 };
@@ -135,6 +152,10 @@ export class WorkbenchService {
         // A finished turn hands the floor to the next message waiting in this chat's queue.
         if (task) void this.drainQueue(task.conversationId)
           .catch((error: unknown) => this.diagnostic("queue-drain", error, task.conversationId));
+        // A Bot reply that @-mentions a peer in its group hands the work over; a letter
+        // wake answers the letter and hands the reply back to its sender.
+        if (task && run) void this.afterTurn(task, run)
+          .catch((error: unknown) => this.diagnostic("peer-letter", error, task.id));
         if (run) {
           this.scheduleReplyMedia(`engine:${run.id}`);
           this.scheduleNativeMedia(`engine:${run.id}`, nativeMediaPaths(asObject(observation.frame.payload?.message).content));
@@ -336,6 +357,11 @@ export class WorkbenchService {
     if (this.kernel.maintenance) throw new Error("Kernel memory maintenance is in progress");
     const conversation = this.store.get<Conversation>("conversations", input.conversationId);
     if (conversation?.sharedGroupId) return { queued: false, receipt: await this.submitGroup(input) };
+    // A plain group message that names no Bot stays in the room as chat; nobody is woken.
+    if (conversation?.kind === "group" && !input.botIds.length) {
+      this.store.recordGroupOnly(input);
+      return { queued: false, receipt: { outcomes: [] } };
+    }
     const existing = this.store.get<QueuedMessage>("queuedMessages", input.submissionId);
     if (existing) {
       if (existing.conversationId !== input.conversationId || existing.text !== input.message)
@@ -366,6 +392,16 @@ export class WorkbenchService {
   private async dispatchQueuedItem(item: QueuedMessage, queueMode: "steer" | "followup"): Promise<void> {
     const conversation = this.store.get<Conversation>("conversations", item.conversationId);
     if (conversation?.kind === "group") {
+      if (!item.botIds.length && !conversation.sharedGroupId) {
+        this.store.recordGroupOnly({
+          submissionId: item.id,
+          conversationId: item.conversationId,
+          message: item.text,
+          ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
+          ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
+        });
+        return;
+      }
       await this.submitGroup({
         submissionId: item.id,
         conversationId: item.conversationId,
@@ -983,6 +1019,255 @@ export class WorkbenchService {
     return this.submitBatch(started);
   }
 
+  /**
+   * An explicit letter from one Bot to another: the receiver wakes for one turn in its own
+   * hidden inbox and its reply comes back to the sender, who then answers the owner.
+   */
+  async sendPeerLetter(input: NativeAuthority & {
+    toolCallId: string;
+    to: string;
+    type: PeerLetterType;
+    subject: string;
+    body: string;
+  }): Promise<{ letterId: string; toBotId: string; toBotName: string; type: PeerLetterType; status: PeerLetterStatus }> {
+    if (input.type !== "question" && input.type !== "handoff") throw new Error("Invalid letter type");
+    if (!input.toolCallId || input.toolCallId.length > 512) throw new Error("Invalid native invocation identity");
+    const subject = input.subject.trim().slice(0, 200);
+    const body = input.body.trim().slice(0, 20_000);
+    if (!subject || !body) throw new Error("A letter needs a subject and a body");
+    const { bot, task } = nativeTask(this.store, input);
+    const bots = this.store.list<Bot>("bots", -1);
+    const token = /\(bot:([A-Za-z0-9_-]+)\)/.exec(input.to);
+    const wanted = (token ? token[1]! : input.to.trim().replace(/^@/, "")).trim();
+    if (!wanted) throw new Error("Specify which Bot to write to");
+    let target = bots.find((candidate) => candidate.id === wanted);
+    if (!target) {
+      const matches = bots.filter((candidate) => candidate.name.trim().toLowerCase() === wanted.toLowerCase());
+      if (matches.length !== 1) throw new Error(matches.length ? "目标 Bot 名称不唯一，请用 id 指定" : "找不到这个 Bot");
+      target = matches[0];
+    }
+    const toBot = target;
+    if (!toBot) throw new Error("找不到这个 Bot");
+    const submission = this.submissionForRun(task, input.runId);
+    const rootRequestId = submission ? this.rootRequestOf(submission) : `task:${task.id}`;
+    if (this.peerStopped(rootRequestId)) throw new Error("主人已经停止了这件事，不能再联系伙伴");
+    const sharedGroup = this.store.list<Conversation>("conversations", -1).some(
+      (conversation) => conversation.kind === "group" &&
+        conversation.botIds.includes(bot.id) && conversation.botIds.includes(toBot.id),
+    );
+    const mentionedIds = submission ? mentionedBotIds({ text: submission.message, bots }) : [];
+    const scope = peerScopeError({ fromBotId: bot.id, toBotId: toBot.id, sharedGroup, mentionedIds });
+    if (scope) throw new Error(scope);
+    const operationId = `tool:${createHash("sha256").update(JSON.stringify([input.runId, input.toolCallId])).digest("hex")}`;
+    const id = `letter:${operationId.slice(6, 30)}`;
+    const existing = this.store.get<PeerLetter>("peerLetters", id);
+    if (existing) {
+      return { letterId: existing.id, toBotId: existing.toBotId, toBotName: existing.toBotName, type: existing.type, status: existing.status };
+    }
+    const letters = this.store.list<PeerLetter>("peerLetters", -1).filter((letter) => letter.rootRequestId === rootRequestId);
+    if (letters.length >= PEER_LETTER_LIMIT) throw new Error("这次请求已经联系过伙伴太多次了，请直接告诉主人结果");
+    // The room where the line and the answer card show: the current chat, unless the sender
+    // is itself answering in its hidden inbox — then the letter that woke it names the room.
+    const current = this.store.get<Conversation>("conversations", task.conversationId);
+    const parent = submission?.peerLetterId ? this.store.get<PeerLetter>("peerLetters", submission.peerLetterId) : undefined;
+    const preferred = current?.peerInboxFor ? parent?.roomId : task.conversationId;
+    const preferredRoom = preferred ? this.store.get<Conversation>("conversations", preferred) : undefined;
+    const roomId = preferredRoom?.botIds.includes(bot.id) ? preferredRoom.id : this.store.privateConversation(bot.id).id;
+    const now = Date.now();
+    const letter: PeerLetter = {
+      id, fromBotId: bot.id, fromBotName: bot.name, toBotId: toBot.id, toBotName: toBot.name,
+      type: input.type, subject, body, roomId, rootRequestId, source: "tool",
+      hop: 0, operationId, status: "sent", createdAt: now, updatedAt: now,
+    };
+    this.store.put("peerLetters", letter);
+    this.insertPeerLine(roomId, `peer-line:${id}:sent`, peerSentLineText({
+      fromName: bot.name, toName: toBot.name, type: input.type, subject,
+    }));
+    const message = peerLetterRequestMessage({
+      fromBotName: bot.name, type: input.type, subject, body, source: "tool",
+    });
+    const inbox = this.store.peerInboxConversation(toBot.id);
+    const started = this.store.beginSubmission({
+      submissionId: `peer-letter:${id}`, conversationId: inbox.id, botId: toBot.id,
+      message, hiddenInput: true, peerLetterId: id, peerReply: "request", rootRequestId,
+    });
+    this.store.put("peerLetters", { ...letter, wakeTaskId: started.task.id, updatedAt: Date.now() });
+    await this.submit({
+      submissionId: started.submission.id, conversationId: inbox.id, botId: toBot.id,
+      message, hiddenInput: true, peerLetterId: id, peerReply: "request", rootRequestId,
+    });
+    return { letterId: id, toBotId: toBot.id, toBotName: toBot.name, type: input.type, status: "sent" };
+  }
+
+  /** Runs after a turn reaches a terminal state: answers letters, or hands a group reply on. */
+  private async afterTurn(task: Task, run: Run): Promise<void> {
+    const fresh = this.store.get<Task>("tasks", task.id);
+    if (!fresh || !["completed", "failed", "cancelled"].includes(fresh.status)) return;
+    const message = this.store.get<Message>("messages", `engine:${run.id}`);
+    const text = message ? this.turnFinalText(message) : "";
+    const submission = this.submissionForRun(fresh, run.id);
+    if (submission?.peerReply === "request" && submission.peerLetterId) {
+      const letter = this.store.get<PeerLetter>("peerLetters", submission.peerLetterId);
+      if (letter) await this.completePeerLetter(letter, fresh, text);
+      if (fresh.status === "completed" && text.trim()) {
+        await this.handoffGroupReply(fresh, run, submission, text);
+      }
+      return;
+    }
+    if (submission?.peerReply === "answer") return;
+    if (fresh.status === "completed" && text.trim()) {
+      await this.handoffGroupReply(fresh, run, submission, text);
+    }
+  }
+
+  private turnFinalText(message: Message): string {
+    const final = message.blocks.find((block) => block.id === "final" && block.kind === "text");
+    if (final?.kind === "text") return final.text;
+    return message.blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n");
+  }
+
+  private submissionForRun(task: Task, runId: string): SubmissionRecord | undefined {
+    const list = this.store.find<SubmissionRecord>("submissions", "taskId", task.id);
+    return list.find((submission) => submission.engineRunId === runId) ??
+      [...list].sort((a, b) => b.createdAt - a.createdAt)[0];
+  }
+
+  /** The human request a chain belongs to; stops and letter limits are keyed by it. */
+  private rootRequestOf(submission: SubmissionRecord): string {
+    return submission.rootRequestId ?? submission.groupSubmissionId ?? submission.id;
+  }
+
+  private peerStopped(rootRequestId: string): boolean {
+    return this.store.get<{ stoppedAt?: number }>("settings", `peer-stop:${rootRequestId}`) !== undefined;
+  }
+
+  private insertPeerLine(conversationId: string, id: string, text: string): void {
+    if (this.store.get<Message>("messages", id)) return;
+    const history = this.store.find<Message>("messages", "conversationId", conversationId);
+    const now = Math.max(Date.now(), ...history.map((message) => message.createdAt + 1));
+    this.store.put<Message>("messages", {
+      id, conversationId, role: "system",
+      blocks: [{ id: "text", kind: "text", text }],
+      final: true, createdAt: now, updatedAt: now,
+    });
+  }
+
+  private insertPeerAnswer(letter: PeerLetter): void {
+    const id = `peer-answer:${letter.id}`;
+    if (this.store.get<Message>("messages", id)) return;
+    const history = this.store.find<Message>("messages", "conversationId", letter.roomId);
+    const now = Math.max(Date.now(), ...history.map((message) => message.createdAt + 1));
+    this.store.put<Message>("messages", {
+      id, conversationId: letter.roomId, botId: letter.toBotId, role: "assistant",
+      blocks: [{ id: "text", kind: "text", text: letter.answer?.text ?? "" }],
+      final: true, createdAt: now, updatedAt: now,
+    });
+  }
+
+  /** The receiver's turn ended: record its answer and hand the result back to the sender. */
+  private async completePeerLetter(letter: PeerLetter, task: Task, text: string): Promise<void> {
+    if (letter.status !== "sent") return;
+    const answered = task.status === "completed" && text.trim().length > 0;
+    const status: PeerLetterStatus = answered ? "answered" : task.status === "cancelled" ? "cancelled" : "failed";
+    const updated: PeerLetter = {
+      ...letter, status, updatedAt: Date.now(),
+      ...(answered ? { answer: { text: text.trim(), byBotId: task.botId, answeredAt: Date.now() } } : {}),
+    };
+    this.store.put("peerLetters", updated);
+    if (letter.source === "group-mention") {
+      this.insertPeerLine(
+        letter.roomId, `peer-line:${letter.id}:answered`,
+        answered
+          ? peerLineText({ fromName: letter.fromBotName, toName: letter.toBotName, type: letter.type, phase: "answered", answerBy: letter.toBotName })
+          : `${letter.toBotName} 没有给出答复`,
+      );
+      return;
+    }
+    if (answered) this.insertPeerAnswer(updated);
+    else this.insertPeerLine(letter.roomId, `peer-line:${letter.id}:failed`, `${letter.toBotName} 没有给出答复`);
+    const message = peerLetterAnswerMessage({
+      fromBotName: letter.toBotName, letter: updated,
+      ...(updated.answer ? { answer: updated.answer.text } : {}),
+    });
+    try {
+      const started = this.store.beginSubmission({
+        submissionId: `peer-answer:${letter.id}`, conversationId: letter.roomId, botId: letter.fromBotId,
+        message, hiddenInput: true, peerLetterId: letter.id, peerReply: "answer", rootRequestId: letter.rootRequestId,
+      });
+      await this.submit({
+        submissionId: started.submission.id, conversationId: letter.roomId, botId: letter.fromBotId,
+        message, hiddenInput: true, peerLetterId: letter.id, peerReply: "answer", rootRequestId: letter.rootRequestId,
+      });
+    } catch (error) {
+      this.diagnostic("peer-answer", error, letter.id);
+    }
+  }
+
+  /** A group reply that @-mentions peers: hand the work over, within the hop and letter limits. */
+  private async handoffGroupReply(
+    task: Task, run: Run, submission: SubmissionRecord | undefined, text: string,
+  ): Promise<void> {
+    const group = this.store.get<Conversation>("conversations", task.conversationId);
+    if (!group || group.kind !== "group" || group.sharedGroupId || !submission) return;
+    const bots = this.store.list<Bot>("bots", -1);
+    const members = group.botIds
+      .map((id) => bots.find((bot) => bot.id === id))
+      .filter((bot): bot is Bot => Boolean(bot))
+      .map((bot) => ({ id: bot.id, name: bot.name }));
+    const targets = replyMentions({ text, members, fromBotId: task.botId });
+    if (!targets.length) return;
+    const from = bots.find((bot) => bot.id === task.botId);
+    if (!from) return;
+    const rootRequestId = this.rootRequestOf(submission);
+    if (this.peerStopped(rootRequestId)) return;
+    const anchor = `engine:${run.id}`;
+    const parent = submission.peerLetterId
+      ? this.store.get<PeerLetter>("peerLetters", submission.peerLetterId)
+      : undefined;
+    const hop = (parent?.hop ?? 0) + 1;
+    const letters = this.store.list<PeerLetter>("peerLetters", -1)
+      .filter((letter) => letter.rootRequestId === rootRequestId);
+    for (const toBotId of targets) {
+      const to = bots.find((bot) => bot.id === toBotId);
+      if (!to) continue;
+      const operationId = `mention:${anchor}:${toBotId}`;
+      if (letters.some((letter) => letter.operationId === operationId)) continue;
+      // A peer this request already wrote to directly is not woken a second time by an @.
+      if (letters.some((letter) => letter.fromBotId === from.id && letter.toBotId === toBotId && letter.source === "tool")) continue;
+      if (letters.length >= PEER_LETTER_LIMIT) break;
+      if (hop > PEER_HANDOFF_LIMIT) {
+        this.insertPeerLine(group.id, `peer-line:${rootRequestId}:paused`, pauseLineText());
+        break;
+      }
+      const type: PeerLetterType = readsAsQuestion(text, to.name) ? "question" : "handoff";
+      const id = `letter:${createHash("sha256").update(operationId).digest("hex").slice(0, 24)}`;
+      const now = Date.now();
+      const letter: PeerLetter = {
+        id, fromBotId: from.id, fromBotName: from.name, toBotId: to.id, toBotName: to.name,
+        type, subject: "", body: "", roomId: group.id, rootRequestId, source: "group-mention",
+        anchorMessageId: anchor, ...(parent ? { parentLetterId: parent.id } : {}),
+        hop, operationId, status: "sent", createdAt: now, updatedAt: now,
+      };
+      this.store.put("peerLetters", letter);
+      this.insertPeerLine(group.id, `peer-line:${id}:sent`, peerLineText({
+        fromName: from.name, toName: to.name, type, phase: "sent",
+      }));
+      const message = peerLetterRequestMessage({
+        fromBotName: from.name, type, subject: "", body: text,
+        source: "group-mention", excerpt: excerptForHandoff(text, to.name),
+      });
+      const started = this.store.beginSubmission({
+        submissionId: `peer-letter:${id}`, conversationId: group.id, botId: to.id,
+        message, hiddenInput: true, peerLetterId: id, peerReply: "request", rootRequestId,
+      });
+      this.store.put("peerLetters", { ...letter, wakeTaskId: started.task.id, updatedAt: Date.now() });
+      await this.submit({
+        submissionId: started.submission.id, conversationId: group.id, botId: to.id,
+        message, hiddenInput: true, peerLetterId: id, peerReply: "request", rootRequestId,
+      });
+    }
+  }
+
   private async submitBatch(started: { task: Task; submission: SubmissionRecord }[]): Promise<GroupReceipt> {
     const results = await Promise.allSettled(started.map(({ task, submission }) => this.submit({
       submissionId: submission.id, conversationId: task.conversationId, botId: task.botId,
@@ -1087,6 +1372,14 @@ export class WorkbenchService {
       if (submission.id.startsWith("call:")) {
         // Donor: packages/adapters/src/run-instructions.ts, VOICE_CALL_INSTRUCTION.
         message = "You are on a live voice call. Reply in one to three short spoken sentences. No markdown, lists, links, or option cards; do not use ask_user unless you truly cannot proceed. Answer directly from what you already know when you can; use tools or subagents only when the answer requires them. If the user asks to end the call or hang up, or the conversation is finished, call end_call with a short title and a one-sentence farewell instead of saying goodbye in text, then do any remaining work as a normal chat reply.\n\n" + message;
+      } else {
+        const groupConversation = this.store.get<Conversation>("conversations", this.task(submission.taskId).conversationId);
+        if (groupConversation?.kind === "group" && !groupConversation.sharedGroupId) {
+          const names = groupConversation.botIds
+            .map((id) => this.store.get<Bot>("bots", id)?.name)
+            .filter((name): name is string => Boolean(name));
+          message += `\n\n（这是多 Bot 群聊，成员：${names.join("、")}。你的回复正文里写 @成员名 就是把这件事交给对方接力；@everyone 不会触发接力。）`;
+        }
       }
       if (submission.voicePlayback) {
         // Donor: core/attachments.ts blocksToAgentHistoryText.
@@ -1205,6 +1498,13 @@ export class WorkbenchService {
       // A late native child receipt must retain the user's stop intent even
       // when the coordinator has already finished its own turn.
       this.store.put("tasks", { ...root, stopRequestedAt: Date.now(), updatedAt: Date.now() });
+    }
+    // Stop cuts the whole Bot-to-Bot chain this request started: no later @ or reply wakes anyone.
+    for (const submission of this.store.find<SubmissionRecord>("submissions", "taskId", root.id)) {
+      const rootRequestId = this.rootRequestOf(submission);
+      if (!this.peerStopped(rootRequestId)) {
+        this.store.put("settings", { id: `peer-stop:${rootRequestId}`, stoppedAt: Date.now() }, "settings.changed");
+      }
     }
     const selected = new Map<string, Task>();
     for (let index = 0; index < pending.length; index++) {

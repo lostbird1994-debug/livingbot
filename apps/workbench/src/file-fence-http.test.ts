@@ -226,6 +226,7 @@ test("signal: fence settings default on and persist patches", async () => {
       autoAddToWarehouse: false,
       askedAutoScan: false,
       botOverrides: {},
+      groupOverrides: {},
     });
 
     const saved = await (
@@ -240,6 +241,7 @@ test("signal: fence settings default on and persist patches", async () => {
       autoAddToWarehouse: false,
       askedAutoScan: false,
       botOverrides: {},
+      groupOverrides: {},
     });
 
     const withExtras = await (
@@ -254,6 +256,7 @@ test("signal: fence settings default on and persist patches", async () => {
       autoAddToWarehouse: true,
       askedAutoScan: true,
       botOverrides: {},
+      groupOverrides: {},
     });
 
     // A disabled fence reports no granted paths even when the warehouse has some.
@@ -394,6 +397,70 @@ test("signal: shared-group sessions and unknown bots are refused by the fence po
     });
     assert.equal(missingPath.status, 400);
     assert.equal(((await missingPath.json()) as { error: string }).error, "找不到这个路径");
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("signal: group fence overrides sit between a Bot's own switch and the global switch", async () => {
+  const f = await fixture();
+  try {
+    const group = f.store.createSpace("角色扮演");
+    f.store.updateBot(f.bot.id, { spaceId: group.id });
+    const policyOf = async (bot: { agentId: string; id: string }) =>
+      (
+        await fetch(`${f.url}/api/kernel/file-fence-policy`, {
+          method: "POST",
+          headers: f.nativeHeaders,
+          body: JSON.stringify({
+            agentId: bot.agentId,
+            sessionKey: f.store.engineSessionKey(f.store.privateConversation(bot.id).id, bot.id),
+          }),
+        })
+      ).json();
+    const setBot = (botId: string, enabled: boolean | null) =>
+      fetch(`${f.url}/api/file-fence/bots`, {
+        method: "POST",
+        headers: f.headers,
+        body: JSON.stringify({ botId, enabled }),
+      });
+    const setGroup = (spaceId: string, enabled: boolean | null) =>
+      fetch(`${f.url}/api/file-fence/groups`, {
+        method: "POST",
+        headers: f.headers,
+        body: JSON.stringify({ spaceId, enabled }),
+      });
+
+    // Global off; the group turns its fence on.
+    await fetch(`${f.url}/api/file-fence/settings`, {
+      method: "POST",
+      headers: f.headers,
+      body: JSON.stringify({ enabled: false }),
+    });
+    const turnedOn = await (await setGroup(group.id, true)).json();
+    assert.deepEqual(turnedOn.groupOverrides, { [group.id]: true });
+    assert.equal(turnedOn.enabled, false);
+    assert.equal((await policyOf(f.bot)).enabled, true);
+    assert.equal((await policyOf(f.other)).enabled, false);
+
+    // A Bot's own switch outranks its group.
+    await setBot(f.bot.id, false);
+    assert.equal((await policyOf(f.bot)).enabled, false);
+    await setBot(f.bot.id, null);
+    assert.equal((await policyOf(f.bot)).enabled, true);
+
+    // Clearing the group override returns to the global switch.
+    const cleared = await (await setGroup(group.id, null)).json();
+    assert.deepEqual(cleared.groupOverrides, {});
+    assert.equal((await policyOf(f.bot)).enabled, false);
+
+    assert.equal((await setGroup("missing", true)).status, 404);
+    const bad = await fetch(`${f.url}/api/file-fence/groups`, {
+      method: "POST",
+      headers: f.headers,
+      body: JSON.stringify({ spaceId: group.id, enabled: "yes" }),
+    });
+    assert.equal(bad.status, 400);
   } finally {
     await f.cleanup();
   }

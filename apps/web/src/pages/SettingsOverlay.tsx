@@ -18,14 +18,13 @@ import { createPortal } from "react-dom";
 import { ApprovalRulesSettings } from "../components/ApprovalRulesSettings";
 import { computersAreUnavailable } from "../components/ComputersUnavailableHint";
 import { InheritanceBadge } from "../components/InheritanceBadge";
-import { SETTINGS_CONTENT_WIDTH, SettingsGroup, SettingsRow } from "../components/SettingsRows";
+import { SETTINGS_CONTENT_WIDTH } from "../components/SettingsRows";
 import { SharedRulesSettings } from "../components/SharedRulesSettings";
 import { ShortcutSettings } from "../components/ShortcutSettings";
 import { SystemSettings } from "../components/SystemSettings";
 import { VaultSettings } from "../components/VaultSettings";
 import { desktopBridge } from "../lib/desktop";
 import { localConnected } from "../lib/local-workbench";
-import { thinkingLevelLabel } from "../lib/model-catalog";
 import { useSpaceQueries } from "../lib/query";
 import { SpaceRpcProvider, useSpaceRpc } from "../lib/space-rpc";
 import {
@@ -37,6 +36,7 @@ import {
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
 import { BotChannelsSection } from "./BotChannelsSection";
 import { DailyMaintenanceSettings } from "./DailyMaintenanceSettings";
+import { GlobalDailyMaintenanceSettings } from "./GlobalDailyMaintenanceSettings";
 import { LocalKnowledgeSettings } from "./LocalKnowledgeSettings";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
 import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
@@ -49,7 +49,10 @@ import {
 import { PaymentWalletSettingsPanel } from "./PaymentWalletSettingsPanel";
 import { SpaceRulesSection } from "./SpaceRulesSection";
 import { SkydiveModelSettings } from "./SkydiveModelSettings";
-import { BotFileFenceSettings, FileFenceSettings } from "./FileFenceSettings";
+import { BotFileFenceSettings, FileFenceSettings, GroupFileFenceSettings } from "./FileFenceSettings";
+import { GroupApprovalSettings } from "./GroupApprovalSettings";
+import { GroupChatSettings } from "./GroupChatSettings";
+import { BotModelSettings, GroupModelSettings } from "./ModelInheritanceSettings";
 import { SpaceSettingSection } from "./SpaceSettingSection";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 import type { SettingsPanel } from "./settings-nav";
@@ -91,7 +94,7 @@ function WorkspaceScope({
   return (
     <ScopeBar label={t`Editing`}>
       <NativeSelect
-        aria-label={t`Workspace`}
+        aria-label="分组"
         className="max-w-64"
         value={space?.id ?? ""}
         disabled={disabled || spaces.length < 2}
@@ -99,12 +102,10 @@ function WorkspaceScope({
           if (event.target.value) onSpaceChange(event.target.value);
         }}
       >
-        {spaces.length ? null : (
-          <NativeSelectOption value="">{t`No workspaces yet`}</NativeSelectOption>
-        )}
+        {spaces.length ? null : <NativeSelectOption value="">还没有分组</NativeSelectOption>}
         {spaces.map((option) => (
           <NativeSelectOption key={option.id} value={option.id}>
-            {option.name}
+            {option.id === "local" ? "未分组" : option.name}
           </NativeSelectOption>
         ))}
       </NativeSelect>
@@ -137,7 +138,7 @@ function BotScope({
         }}
       >
         {bots.length ? null : (
-          <NativeSelectOption value="">{t`No bots in this workspace yet`}</NativeSelectOption>
+          <NativeSelectOption value="">这个分组还没有 Bot</NativeSelectOption>
         )}
         {bots.map((bot) => (
           <NativeSelectOption key={bot.id} value={bot.id}>
@@ -196,6 +197,7 @@ function GlobalPages({
   if (localConnected() && section === "advanced")
     return <NativeAdvancedSettings onBusyChange={onVoiceBusy} />;
   if (localConnected() && section === "administrator") return <NativeAdministratorSettings />;
+  if (localConnected() && section === "maintenance") return <GlobalDailyMaintenanceSettings />;
   if (section === "system") return <SystemSettings />;
   if (localConnected() && section === "rules") return <SharedRulesSettings />;
   if (section === "shortcuts") return <ShortcutSettings />;
@@ -337,9 +339,13 @@ function WorkspacePages({
   if (section === "space-rules") {
     return space ? <SpaceRulesSection space={space} /> : null;
   }
+  if (section === "space-chat") {
+    return space ? <GroupChatSettings spaceId={space.id} spaceName={space.name} /> : null;
+  }
   if (section === "space-models") {
-    if (localConnected())
-      return <ModelSettingsOverlay embedded scope="account" onClose={onClose} />;
+    if (localConnected()) {
+      return space ? <GroupModelSettings spaceId={space.id} spaceName={space.name} /> : null;
+    }
     return <SpaceSettingSection setting="models" onClose={onClose} />;
   }
   if (section === "space-voice") {
@@ -356,7 +362,27 @@ function WorkspacePages({
     return <SpaceSettingSection setting="voice" onClose={onClose} onBusyChange={onBusyChange} />;
   }
   if (section === "space-confirmations") {
+    if (localConnected()) {
+      return space ? <GroupApprovalSettings spaceId={space.id} /> : null;
+    }
     return <SpaceSettingSection setting="confirmations" onClose={onClose} />;
+  }
+  if (section === "space-maintenance") {
+    if (!localConnected() || !space) return null;
+    return <GlobalDailyMaintenanceSettings spaceId={space.id} />;
+  }
+  if (section === "space-file-fence") {
+    if (!localConnected() || !space) return null;
+    return <GroupFileFenceSettings spaceId={space.id} />;
+  }
+  if (section === "space-tools") {
+    return (
+      <div className="space-y-4" data-testid="group-tools-settings">
+        <p className="text-sm text-muted-foreground">
+          工具与连接由所有 Bot 共用，分组不单独设置。某个 Bot 的权限在「Bot → 工具与连接」里查看。
+        </p>
+      </div>
+    );
   }
   if (section === "space-vault") {
     if (localConnected()) return <VaultPage scope="space" />;
@@ -385,7 +411,7 @@ function BotPageStatus({ bot, page }: { bot: Bot; page: BotSettingsPage }) {
     return (
       <InheritanceBadge
         own={Boolean(bot.modelProvider && bot.modelId)}
-        inheritedLabel={t`Space default`}
+        inheritedLabel="跟随分组"
       />
     );
   }
@@ -393,70 +419,17 @@ function BotPageStatus({ bot, page }: { bot: Bot; page: BotSettingsPage }) {
     return <InheritanceBadge own={bot.memoryScope != null} inheritedLabel={t`Inherit default`} />;
   }
   if (page === "voice") {
-    return <InheritanceBadge own={Boolean(bot.voiceId)} inheritedLabel={t`Account default`} />;
+    return <InheritanceBadge own={Boolean(bot.voiceId)} inheritedLabel="跟随分组 / 全局" />;
   }
   return null;
-}
-
-function NativeModelInheritance({ onEdit }: { onEdit: () => void }) {
-  const queries = useSpaceQueries();
-  const modelQuery = useQuery(queries.models.credentials.queryOptions());
-  const model = modelQuery.data?.find((item) => item.isDefault) ?? modelQuery.data?.[0];
-  return (
-    <div className="space-y-4" data-testid="local-model-inheritance">
-      <p className="text-sm text-muted-foreground">此 Bot 使用全局模型与思考设置。</p>
-      {modelQuery.error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {modelQuery.error.message}
-        </p>
-      ) : (
-        model && (
-          <SettingsGroup>
-            <SettingsRow
-              label="模型"
-              control={<span className="break-all text-sm">{model.modelId}</span>}
-            />
-            <SettingsRow
-              label="思考强度"
-              control={
-                <span className="text-sm">
-                  {model.reasoning
-                    ? model.thinkingLevel
-                      ? thinkingLevelLabel(model.thinkingLevel)
-                      : "自动"
-                    : "关闭"}
-                </span>
-              }
-            />
-            <SettingsRow
-              label="上下文限制"
-              control={<span className="text-sm tabular-nums">{model.contextWindow}</span>}
-            />
-            <SettingsRow
-              label="最大输出 token 数"
-              control={<span className="text-sm tabular-nums">{model.maxTokens}</span>}
-            />
-          </SettingsGroup>
-        )
-      )}
-      {!modelQuery.isPending && !modelQuery.error && !model && (
-        <p className="text-sm text-muted-foreground">尚未配置模型</p>
-      )}
-      <Button variant="outline" onClick={onEdit}>
-        修改全局模型
-      </Button>
-    </div>
-  );
 }
 
 /** One bot's own settings; the shared header selects its target. */
 function BotPages({
   section,
   botId,
-  onSectionChange,
   onBusyChange,
 }: {
-  onSectionChange: (section: SettingsSection) => void;
   section: SettingsSection;
   botId: string | null;
   onBusyChange: (busy: boolean) => void;
@@ -488,19 +461,21 @@ function BotPages({
               <DailyMaintenanceSettings key={bot.id} botId={bot.id} />
             ) : section === "bot-file-fence" ? (
               localConnected() ? (
-                <BotFileFenceSettings key={bot.id} botId={bot.id} />
+                <BotFileFenceSettings
+                  key={bot.id}
+                  botId={bot.id}
+                  spaceId={bot.spaceId ?? "local"}
+                />
               ) : (
                 <p className="text-sm text-muted-foreground">文件访问围栏仅本机模式可用。</p>
               )
             ) : localConnected() && page === "model" ? (
-              <SpaceRpcProvider spaceId={null}>
-                <NativeModelInheritance onEdit={() => onSectionChange("models")} />
-              </SpaceRpcProvider>
+              <BotModelSettings key={bot.id} botId={bot.id} botName={bot.name} />
             ) : localConnected() && page === "memory" ? (
               <LocalKnowledgeSettings key={bot.id} botId={bot.id} onBusyChange={onBusyChange} />
             ) : localConnected() && page === "tools" ? (
               <div className="space-y-4">
-                <p className="text-sm text-muted-foreground">工具与连接由所有 Bot 共用。</p>
+                <p className="text-sm text-muted-foreground">工具与连接由所有 Bot 共用，不按 Bot 分开设置。</p>
                 <div className="flex flex-wrap gap-3">
                   <a
                     href="/app?view=abilities"
@@ -535,7 +510,7 @@ function BotPages({
           </>
         ) : (
           <div className="space-y-1">
-            <p className="text-sm text-foreground">{t`No bots in this workspace yet`}</p>
+            <p className="text-sm text-foreground">这个分组还没有 Bot</p>
             <p className="text-[13px] text-muted-foreground">
               {t`Create a bot in the sidebar to configure it here.`}
             </p>
@@ -635,8 +610,6 @@ export function SettingsOverlay({
   const oldSection: Partial<Record<SettingsSection, SettingsSection>> = native
     ? {
         data: "advanced",
-        "space-models": "models",
-        "space-confirmations": "confirmations",
         vault: "general",
         "space-vault": "general",
       }
@@ -743,7 +716,7 @@ export function SettingsOverlay({
                   );
                 }}
               >
-                {target === "global" ? "全局" : target === "workspace" ? "工作区" : "Bot"}
+                {target === "global" ? "全局" : target === "workspace" ? "分组" : "Bot"}
               </button>
             ))}
           </fieldset>
@@ -836,12 +809,7 @@ export function SettingsOverlay({
           </div>
           <SpaceRpcProvider spaceId={boundSpaceId}>
             {panel === "bot" ? (
-              <BotPages
-                section={section}
-                botId={botId}
-                onBusyChange={setBusy}
-                onSectionChange={onSectionChange}
-              />
+              <BotPages section={section} botId={botId} onBusyChange={setBusy} />
             ) : (
               <div
                 key={boundSpaceId ?? panel}

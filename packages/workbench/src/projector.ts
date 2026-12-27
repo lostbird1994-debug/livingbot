@@ -296,11 +296,14 @@ export class EngineProjector {
       }
       this.store.put("runs", current);
       if (changed) this.store.put("messages", { ...message, updatedAt: now });
+      const room = this.store.get<Conversation>("conversations", task.conversationId);
       if (
         visibleTerminal &&
         !unconfirmedResult &&
         ["completed", "failed"].includes(current.state) &&
-        !this.store.get<Conversation>("conversations", task.conversationId)?.sharedGroupId
+        !room?.sharedGroupId &&
+        // A letter wake in a Bot's hidden inbox answers its sender itself; no toast.
+        !room?.peerInboxFor
       ) {
         this.store.notifyResult(task.id, run.id, task.reportConversationId === task.conversationId ? message.id : `report:${task.id}`);
       }

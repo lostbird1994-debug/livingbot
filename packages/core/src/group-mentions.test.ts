@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  excerptAroundMention,
   hasMentionToken,
   inferHandoffTargetBotId,
   inferHandoffTargetName,
   memberName,
+  replyMentions,
   resolveGroupTargetBotIds,
+  resolveGroupTargets,
 } from "./group-mentions.js";
 
 const members = [
@@ -263,5 +266,94 @@ describe("memberName", () => {
     expect(memberName(members, "b2")).toBeUndefined();
     expect(memberName(members, undefined)).toBeUndefined();
     expect(memberName(undefined, "b1")).toBeUndefined();
+  });
+});
+
+
+describe("resolveGroupTargets", () => {
+  it("wakes only the members the message names, and nobody when none is named", () => {
+    expect(resolveGroupTargets({ text: "@BotB 看一下", members })).toEqual({ botIds: ["b"], everyone: false });
+    expect(resolveGroupTargets({ text: "大家好", members }).botIds).toEqual([]);
+    expect(resolveGroupTargets({ text: "", members }).botIds).toEqual([]);
+  });
+
+  it("reads Bot tokens so a renamed Bot still resolves by id", () => {
+    expect(
+      resolveGroupTargets({
+        text: "请 [Bot: 旧名字](bot:c) 看一下",
+        members,
+      }),
+    ).toEqual({ botIds: ["c"], everyone: false });
+  });
+
+  it("expands @everyone from text or a picker chip", () => {
+    expect(resolveGroupTargets({ text: "@everyone 开会", members })).toEqual({
+      botIds: ["a", "b", "c"],
+      everyone: true,
+    });
+    expect(
+      resolveGroupTargets({ text: "开会", members, mentions: [{ kind: "everyone" }] }),
+    ).toEqual({ botIds: ["a", "b", "c"], everyone: true });
+  });
+
+  it("merges picker chips, text mentions and ignores non-members", () => {
+    expect(
+      resolveGroupTargets({
+        text: "@BotA 和 @BotB",
+        members,
+        mentions: [
+          { kind: "bot", id: "a" },
+          { kind: "bot", id: "outsider" },
+          "c",
+        ],
+      }).botIds.sort(),
+    ).toEqual(["a", "b", "c"]);
+  });
+
+  it("ignores @ mentions inside fenced code, inline code, quotes and file paths", () => {
+    const text = [
+      "```",
+      "@BotA in fenced code",
+      "```",
+      "`@BotB` inline",
+      "> @Writer quoted",
+      "@src/app.ts path",
+      "@BotA please",
+    ].join("\n");
+    expect(resolveGroupTargets({ text, members }).botIds).toEqual(["a"]);
+  });
+});
+
+describe("replyMentions", () => {
+  it("hands off only to other members named in prose, never to self or @everyone", () => {
+    expect(
+      replyMentions({ text: "@BotA @BotB take this, @everyone see notes", members, fromBotId: "a" }),
+    ).toEqual(["b"]);
+    expect(replyMentions({ text: "Done, nothing to hand over.", members, fromBotId: "a" })).toEqual([]);
+    expect(replyMentions({ text: "```\n@Writer\n```", members, fromBotId: "a" })).toEqual([]);
+  });
+
+  it("matches multi-word and Unicode names with token boundaries", () => {
+    expect(
+      replyMentions({
+        text: "@Design Review 请看一下，转给 @Éditeur。",
+        members: [
+          { id: "design", name: "Design" },
+          { id: "review", name: "Design Review" },
+          { id: "edit", name: "Éditeur" },
+        ],
+        fromBotId: "design",
+      }),
+    ).toEqual(["review", "edit"]);
+  });
+});
+
+describe("excerptAroundMention", () => {
+  it("keeps short replies whole and keeps the long one around the mentioned sentence", () => {
+    expect(excerptAroundMention("  hello  ", "Web", 1200)).toBe("hello");
+    const long = `${"甲".repeat(600)}\n\n给 @Web 的重点：看这里。\n\n${"乙".repeat(600)}`;
+    const excerpt = excerptAroundMention(long, "Web", 300);
+    expect(excerpt).toContain("@Web 的重点");
+    expect(excerpt.length).toBeLessThanOrEqual(300);
   });
 });

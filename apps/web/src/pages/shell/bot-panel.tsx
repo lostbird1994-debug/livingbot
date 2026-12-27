@@ -578,47 +578,17 @@ export function BotSettings({
     </div>
   ) : null;
 
-  const notifyRow = (
-    <label
-      htmlFor={`${ids}-notify-finish`}
-      id={`${ids}-notify-finish-label`}
-      className="flex min-h-11 items-center justify-between gap-3 rounded-xl bg-muted/50 p-4 text-sm"
-    >
-      <Trans>When it finishes or needs input</Trans>
-      <Switch
-        id={`${ids}-notify-finish`}
-        checked={notifyOnFinish}
-        onCheckedChange={(checked) => {
-          setNotifyOnFinish(checked);
-          void enqueueSave({ notifyOnFinish: checked });
-        }}
-      />
-    </label>
-  );
-
   const voiceRows = (
     <>
       <BotVoiceSettings key={bot.id} bot={bot} />
-      <SettingsGroup label={t`Voice`}>
-        <label
-          htmlFor={`${ids}-auto-speak`}
-          className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm text-foreground"
-        >
-          <span className={rowLabelClass}>
-            <Trans>Read replies aloud</Trans>
-          </span>
-          <Switch
-            id={`${ids}-auto-speak`}
-            checked={autoSpeak}
-            onCheckedChange={(checked) => setAutoSpeak(checked)}
-          />
-        </label>
-        {voices?.length ? (
+      {voices?.length ? (
+        <SettingsGroup label={t`Voice`}>
           <label
             htmlFor={`${ids}-voice`}
             className="flex min-h-11 items-center justify-between gap-3 text-sm text-foreground"
           >
             <Trans>Voice</Trans>
+            <span className="text-xs text-muted-foreground">只覆盖这个 Bot 的音色</span>
             <NativeSelect
               id={`${ids}-voice`}
               className="max-w-2/3"
@@ -633,8 +603,8 @@ export function BotSettings({
               ))}
             </NativeSelect>
           </label>
-        ) : null}
-      </SettingsGroup>
+        </SettingsGroup>
+      ) : null}
     </>
   );
 
@@ -707,7 +677,6 @@ export function BotSettings({
         ) : null}
         {page === "voice" ? (
           <div className="space-y-4">
-            {notifyRow}
             {voiceRows}
           </div>
         ) : null}

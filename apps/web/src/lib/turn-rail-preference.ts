@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { scopedOverride, subscribeLayeredSettings } from "./layered-settings";
 import { persistLocalUiPreference } from "./local-ui-preferences";
 
 const ENABLED_KEY = "rakazo.showTurnTitles";
@@ -19,11 +20,24 @@ function normalizeCount(value: number): number {
   return Number.isInteger(value) ? Math.max(5, Math.min(25, value)) : 25;
 }
 
+export function getGlobalTurnTitlesEnabled(): boolean {
+  return enabledChoice ?? read(ENABLED_KEY) !== "off";
+}
+
+export function getGlobalTurnTitleCount(): number {
+  const cached = read(COUNT_KEY);
+  return countChoice ?? (cached === null ? 25 : normalizeCount(Number(cached)));
+}
+
 export function getTurnTitlesEnabled(): boolean {
+  const override = scopedOverride<boolean>("showTurnTitles");
+  if (override !== undefined) return override;
   return enabledChoice ?? read(ENABLED_KEY) !== "off";
 }
 
 export function getTurnTitleCount(): number {
+  const override = scopedOverride<number>("turnTitleCount");
+  if (override !== undefined) return normalizeCount(override);
   const cached = read(COUNT_KEY);
   return countChoice ?? (cached === null ? 25 : normalizeCount(Number(cached)));
 }
@@ -50,8 +64,10 @@ export function setTurnTitleCount(count: number): void {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
+  const unsubscribeLayered = subscribeLayeredSettings(listener);
   return () => {
     listeners.delete(listener);
+    unsubscribeLayered();
   };
 }
 

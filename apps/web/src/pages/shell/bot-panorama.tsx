@@ -1,4 +1,4 @@
-import type { Bot, Group } from "@livingbot/contracts";
+import type { Bot } from "@livingbot/contracts";
 import {
   Button,
   BotAvatar,
@@ -6,7 +6,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  GroupAvatar,
 } from "@livingbot/ui-web";
 import { CircleAlert, MessageCircle, MoreHorizontal, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -157,51 +156,6 @@ export function BotPanorama({
               </article>
             );
           })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function GroupDirectory({
-  groups,
-  onOpen,
-  onCreate,
-}: {
-  groups: Group[];
-  onOpen: (id: string) => void;
-  onCreate: () => void;
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-border px-5 md:px-7">
-        <h1 className="text-[15px] font-medium">群聊</h1>
-        <Button size="sm" onClick={onCreate}>
-          <Plus className="size-4" />
-          新建群聊
-        </Button>
-      </header>
-      <div className="rk-scroll flex-1 overflow-y-auto p-5 md:p-7">
-        {groups.length === 0 ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">暂无群聊</p>
-        ) : null}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-          {groups.map((group) => (
-            <button
-              key={group.id}
-              type="button"
-              onClick={() => onOpen(group.id)}
-              className="flex items-center gap-4 rounded-xl border border-border bg-card p-5 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <GroupAvatar members={group.members} size={40} />
-              <span className="min-w-0">
-                <span className="block truncate font-medium">{group.name}</span>
-                <span className="mt-1 block truncate text-sm text-muted-foreground">
-                  {group.preview || `${group.members.length} 个成员`}
-                </span>
-              </span>
-            </button>
-          ))}
         </div>
       </div>
     </div>

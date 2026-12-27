@@ -35,6 +35,36 @@ export function conversationContextSources(
   });
 }
 
+/** How many granted sources the per-turn list names before falling back to warehouse_list. */
+const MAX_LISTED_SOURCES = 12;
+
+/**
+ * Per-turn list of the 资料仓库 sources already granted to this Bot. It rides in the resident
+ * context so the model knows what it may look in before choosing a first step, instead of
+ * spending a warehouse_list call just to find out. Empty when nothing is granted: the static
+ * prompt then says the Bot has a warehouse but needs the user to grant a source first.
+ */
+export function authorizedSourcesGuidance(
+  warehouse: WarehouseService | undefined,
+  botId: string | undefined,
+): string {
+  if (!warehouse || !botId) return "";
+  const sources = warehouse.visibleSourcesForBot(botId);
+  if (!sources.length) return "";
+  const listed = sources.slice(0, MAX_LISTED_SOURCES).map((source) => {
+    const title = String(source.title ?? "").trim() || String(source.name ?? "");
+    const kind = KIND_LABEL[String(source.kind)] ?? String(source.kind ?? "");
+    return `- 《${title}》（${kind}）`;
+  });
+  const rest = sources.length - listed.length;
+  return [
+    `当前授权给你的资料仓库来源（共 ${sources.length} 个）：`,
+    ...listed,
+    ...(rest > 0 ? [`另外 ${rest} 个未列出，用 warehouse_list 看完整清单。`] : []),
+    "需要里面的资料时，直接用上面的标题调 warehouse_map 定位目录、文件或表，再用 warehouse_open 拿原件位置细读。",
+  ].join("\n");
+}
+
 /**
  * Per-turn guidance for the 资料仓库 sources the user picked in the composer. It rides at the end
  * of the turn so the model sees which context the user is speaking from, and knows the source is

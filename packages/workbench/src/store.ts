@@ -11,6 +11,7 @@ import type {
   Interaction,
   LastMessagePreview,
   Message,
+  PeerLetter,
   ProductEvent,
   ProductSpace,
   QueuedMessage,
@@ -32,6 +33,8 @@ import { sharedSessionKey } from "./shared-group-keys.ts";
 
 const terminal = new Set<TaskStatus>(["completed", "failed", "cancelled"]);
 const DEFAULT_SPACE_ID = "local";
+/** Bumped when the extraction rules below change, so existing indexes rebuild once. */
+const SEARCH_INDEX_VERSION = "1";
 export const eventRetention = {
   maxAgeMs: 7 * 24 * 60 * 60_000,
   maxEntries: 20_000,
@@ -81,6 +84,7 @@ const allowedKinds = new Set([
   "warehouseMaps",
   "warehouseRoots",
   "warehouseOrganizes",
+  "peerLetters",
 ]);
 
 /** What a transcript filter reads besides its own messages, loaded once per pass. */
@@ -88,6 +92,50 @@ type TranscriptContext = {
   artifacts: Artifact[];
   task: (id: string) => Task | undefined;
 };
+
+/** One indexed message match, with a short window of its text around the hit. */
+export type SearchMessageMatch = {
+  messageId: string;
+  conversationId: string;
+  role: string;
+  createdAt: number;
+  snippet: string;
+};
+
+/** One indexed file sent in a message. */
+export type SearchFileMatch = {
+  messageId: string;
+  conversationId: string;
+  name: string;
+  artifactId?: string;
+  mimeType?: string;
+  size?: number;
+  createdAt: number;
+};
+
+export type SearchMessageGroup = {
+  conversationId: string;
+  total: number;
+  latestAt: number;
+  matches: SearchMessageMatch[];
+};
+
+export type SearchStoreResult = {
+  groups: SearchMessageGroup[];
+  files: SearchFileMatch[];
+};
+
+/** A short readable window of `text` around the first hit, never longer than the match itself. */
+function searchSnippet(window: unknown, matchPos: number, textLength: number): string {
+  const cleaned = String(window ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+  const start = Math.max(1, matchPos - 40);
+  const prefix = start > 1 ? "…" : "";
+  const suffix = start + 259 < textLength ? "…" : "";
+  return `${prefix}${cleaned}${suffix}`;
+}
 
 /** The question's own words change in place; its files and cards stay attached to it. */
 function editedBlocks(blocks: Message["blocks"], text: string): Message["blocks"] {
@@ -185,6 +233,28 @@ export class WorkbenchStore extends EventEmitter {
     this.db.exec(
       "CREATE INDEX IF NOT EXISTS events_record ON events(record_kind,entity_id,cursor)",
     );
+    this.db.exec(`
+      CREATE VIRTUAL TABLE IF NOT EXISTS search_messages USING fts5(
+        message_id UNINDEXED,
+        conversation_id UNINDEXED,
+        role UNINDEXED,
+        created_at UNINDEXED,
+        text,
+        tokenize='trigram'
+      );
+      CREATE TABLE IF NOT EXISTS search_files (
+        message_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        artifact_id TEXT,
+        mime_type TEXT,
+        size INTEGER,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS search_files_message ON search_files(message_id);
+      CREATE INDEX IF NOT EXISTS search_files_conversation ON search_files(conversation_id);
+      CREATE TABLE IF NOT EXISTS search_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    `);
     // Sessions deleted under the old "move to deleted" rule were never really gone. Deletion
     // is permanent now, so those strays go too instead of reappearing without a list.
     const strays = this.db
@@ -198,10 +268,209 @@ export class WorkbenchStore extends EventEmitter {
           !conversation.main,
       );
     for (const conversation of strays) this.deleteConversation(conversation.id);
+    this.ensureSearchIndex();
   }
 
   close(): void {
     this.db.close();
+  }
+
+  /** Rebuilds the search index once per extraction version; later writes keep it in step. */
+  private ensureSearchIndex(): void {
+    const row = this.db.prepare("SELECT value FROM search_state WHERE key='version'").get();
+    if (row && String(row.value) === SEARCH_INDEX_VERSION) return;
+    this.transaction(() => {
+      this.db.exec("DELETE FROM search_messages; DELETE FROM search_files;");
+      const rows = this.db.prepare("SELECT data FROM records WHERE kind='messages'").all();
+      for (const row of rows) this.indexMessage(JSON.parse(String(row.data)) as Message, true);
+      this.db
+        .prepare(
+          `INSERT INTO search_state(key,value) VALUES('version',?)
+           ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+        )
+        .run(SEARCH_INDEX_VERSION);
+    });
+  }
+
+  /** Keeps the full-text and file indexes in step with one stored message. */
+  private indexMessage(message: Message, fresh = false): void {
+    if (!fresh) this.removeMessageFromSearch(message.id);
+    if (message.removedAt !== undefined) return;
+    const blocks = message.blocks ?? [];
+    const text = blocks
+      .flatMap((block) => (block.kind === "text" && block.text ? [block.text] : []))
+      .join("\n")
+      .trim();
+    if (text) {
+      this.db
+        .prepare(
+          `INSERT INTO search_messages(message_id,conversation_id,role,created_at,text)
+           VALUES(?,?,?,?,?)`,
+        )
+        .run(message.id, message.conversationId, message.role, message.createdAt, text);
+    }
+    const insertFile = this.db.prepare(
+      `INSERT INTO search_files(message_id,conversation_id,name,artifact_id,mime_type,size,created_at)
+       VALUES(?,?,?,?,?,?,?)`,
+    );
+    for (const block of blocks) {
+      if (block.kind !== "file") continue;
+      const name = block.name?.trim();
+      if (!name) continue;
+      insertFile.run(
+        message.id,
+        message.conversationId,
+        name,
+        block.artifactId ?? null,
+        block.mediaType ?? null,
+        null,
+        message.createdAt,
+      );
+    }
+  }
+
+  private removeMessageFromSearch(messageId: string): void {
+    this.db.prepare("DELETE FROM search_messages WHERE message_id=?").run(messageId);
+    this.db.prepare("DELETE FROM search_files WHERE message_id=?").run(messageId);
+  }
+
+  /**
+   * Full-text search over indexed messages of the given conversations. Chinese substrings work
+   * through the trigram tokenizer; one- and two-character queries fall back to a SQL scan.
+   * Each conversation returns its newest matches and its full match count.
+   */
+  searchMessages(input: {
+    query: string;
+    conversationIds: string[];
+    perConversation?: number;
+    maxGroups?: number;
+    maxFiles?: number;
+  }): SearchStoreResult {
+    const query = input.query.trim();
+    const conversationIds = [...new Set(input.conversationIds)];
+    if (!query || conversationIds.length === 0) return { groups: [], files: [] };
+    const perConversation = input.perConversation ?? 200;
+    const maxGroups = input.maxGroups ?? 30;
+    const placeholders = conversationIds.map(() => "?").join(",");
+    const like = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
+    const useFts = [...query].length >= 3;
+    const matchExpr = useFts ? "search_messages MATCH ?" : "text LIKE ? ESCAPE '\\'";
+    const matchParam = useFts ? `"${query.replace(/"/g, '""')}"` : like;
+
+    const counts = this.db
+      .prepare(
+        `SELECT conversation_id AS id, count(*) AS total, max(created_at) AS latest
+         FROM search_messages WHERE ${matchExpr} AND conversation_id IN (${placeholders})
+         GROUP BY conversation_id ORDER BY latest DESC LIMIT ?`,
+      )
+      .all(matchParam, ...conversationIds, maxGroups) as {
+      id: string;
+      total: number;
+      latest: number;
+    }[];
+
+    type MatchRow = {
+      messageId: string;
+      conversationId?: string;
+      role: string;
+      createdAt: number;
+      pos: number;
+      len: number;
+      window: string;
+    };
+    const windowColumns = `message_id AS messageId, role, created_at AS createdAt,
+        instr(lower(text), lower(?)) AS pos, length(text) AS len,
+        substr(text, max(1, instr(lower(text), lower(?)) - 40), 260) AS window`;
+    const toMatch = (row: MatchRow, conversationId: string): SearchMessageMatch => ({
+      messageId: String(row.messageId),
+      conversationId,
+      role: String(row.role),
+      createdAt: Number(row.createdAt),
+      snippet: searchSnippet(row.window, Number(row.pos), Number(row.len)),
+    });
+
+    const groups: SearchMessageGroup[] = [];
+    if (useFts) {
+      const byConversation = this.db.prepare(
+        `SELECT ${windowColumns} FROM search_messages
+         WHERE search_messages MATCH ? AND conversation_id = ?
+         ORDER BY created_at DESC, message_id DESC LIMIT ?`,
+      );
+      for (const count of counts) {
+        const rows = byConversation.all(
+          query,
+          query,
+          matchParam,
+          count.id,
+          perConversation,
+        ) as unknown as MatchRow[];
+        groups.push({
+          conversationId: count.id,
+          total: Number(count.total),
+          latestAt: Number(count.latest),
+          matches: rows.map((row) => toMatch(row, count.id)),
+        });
+      }
+    } else {
+      const rows = this.db
+        .prepare(
+          `SELECT ${windowColumns}, conversation_id AS conversationId FROM search_messages
+           WHERE text LIKE ? ESCAPE '\\' AND conversation_id IN (${placeholders})
+           ORDER BY created_at DESC, message_id DESC LIMIT ?`,
+        )
+        .all(
+          query,
+          query,
+          like,
+          ...conversationIds,
+          Math.min(conversationIds.length, maxGroups) * perConversation,
+        ) as unknown as MatchRow[];
+      const byConversation = new Map<string, SearchMessageMatch[]>();
+      for (const row of rows) {
+        const id = String(row.conversationId);
+        const list = byConversation.get(id) ?? [];
+        if (list.length < perConversation) list.push(toMatch(row, id));
+        byConversation.set(id, list);
+      }
+      for (const count of counts) {
+        groups.push({
+          conversationId: count.id,
+          total: Number(count.total),
+          latestAt: Number(count.latest),
+          matches: byConversation.get(count.id) ?? [],
+        });
+      }
+    }
+
+    const files = this.db
+      .prepare(
+        `SELECT message_id AS messageId, conversation_id AS conversationId, name,
+                artifact_id AS artifactId, mime_type AS mimeType, size, created_at AS createdAt
+         FROM search_files
+         WHERE name LIKE ? ESCAPE '\\' AND conversation_id IN (${placeholders})
+         ORDER BY created_at DESC, message_id DESC LIMIT ?`,
+      )
+      .all(like, ...conversationIds, input.maxFiles ?? 50) as {
+      messageId: string;
+      conversationId: string;
+      name: string;
+      artifactId?: string | null;
+      mimeType?: string | null;
+      size?: number | null;
+      createdAt: number;
+    }[];
+    return {
+      groups,
+      files: files.map((file) => ({
+        messageId: String(file.messageId),
+        conversationId: String(file.conversationId),
+        name: String(file.name),
+        ...(file.artifactId ? { artifactId: String(file.artifactId) } : {}),
+        ...(file.mimeType ? { mimeType: String(file.mimeType) } : {}),
+        ...(file.size !== null && file.size !== undefined ? { size: Number(file.size) } : {}),
+        createdAt: Number(file.createdAt),
+      })),
+    };
   }
 
   listSpaces(): ProductSpace[] {
@@ -215,34 +484,35 @@ export class WorkbenchStore extends EventEmitter {
 
   createSpace(name: string): ProductSpace {
     const normalized = name.trim();
-    if (!normalized || normalized.length > 60) throw new Error("空间名称需要为 1–60 个字符");
+    if (!normalized || normalized.length > 60) throw new Error("分组名称需要为 1–60 个字符");
     if (this.listSpaces().some((space) => space.name === normalized))
-      throw new Error("已存在同名空间");
+      throw new Error("已存在同名分组");
     return this.put("spaces", { id: randomUUID(), name: normalized, createdAt: Date.now() });
   }
 
   renameSpace(id: string, name: string): ProductSpace {
-    if (id === DEFAULT_SPACE_ID) throw new Error("默认空间不能重命名");
+    if (id === DEFAULT_SPACE_ID) throw new Error("默认分组不能重命名");
     const current = this.get<ProductSpace>("spaces", id);
-    if (!current) throw new Error("空间不存在");
+    if (!current) throw new Error("分组不存在");
     const normalized = name.trim();
-    if (!normalized || normalized.length > 60) throw new Error("空间名称需要为 1–60 个字符");
+    if (!normalized || normalized.length > 60) throw new Error("分组名称需要为 1–60 个字符");
     if (this.listSpaces().some((space) => space.id !== id && space.name === normalized))
-      throw new Error("已存在同名空间");
+      throw new Error("已存在同名分组");
     return this.put("spaces", { ...current, name: normalized });
   }
 
   removeSpace(id: string): void {
-    if (id === DEFAULT_SPACE_ID) throw new Error("默认空间不能删除");
-    if (!this.get<ProductSpace>("spaces", id)) throw new Error("空间不存在");
+    if (id === DEFAULT_SPACE_ID) throw new Error("默认分组不能删除");
+    if (!this.get<ProductSpace>("spaces", id)) throw new Error("分组不存在");
     this.transaction(() => {
+      // A group is only a grouping: its Bots return to the ungrouped list untouched.
       for (const bot of this.list<Bot>("bots", -1).filter(
         (entry) => (entry.spaceId ?? DEFAULT_SPACE_ID) === id,
       )) {
         this.put("bots", {
           ...bot,
           spaceId: DEFAULT_SPACE_ID,
-          archivedAt: bot.archivedAt ?? Date.now(),
+          sectionId: undefined,
         });
       }
       for (const conversation of this.list<Conversation>("conversations", -1).filter(
@@ -575,6 +845,7 @@ export class WorkbenchStore extends EventEmitter {
         WHERE records.data<>excluded.data`)
         .run(kind, record.id, JSON.stringify(record), now, now);
       if (!result.changes) return record;
+      if (kind === "messages") this.indexMessage(record as unknown as Message);
       // Voice credentials and invite/token hashes share the local database's protection,
       // never its public event journal. As with native model settings, clients receive
       // metadata only.
@@ -645,6 +916,7 @@ export class WorkbenchStore extends EventEmitter {
     return this.transaction(() => {
       const result = this.db.prepare("DELETE FROM records WHERE kind=? AND id=?").run(kind, id);
       if (!result.changes) return false;
+      if (kind === "messages") this.removeMessageFromSearch(id);
       this.recordEvent(`${kind}.removed`, id, { id, ...details }, kind);
       return true;
     });
@@ -880,6 +1152,7 @@ export class WorkbenchStore extends EventEmitter {
       avatarSet?: string | null;
       pinned?: boolean;
       sectionId?: string | null;
+      spaceId?: string;
       archivedAt?: number | null;
       notifyOnFinish?: boolean;
       autoSpeak?: boolean;
@@ -891,34 +1164,58 @@ export class WorkbenchStore extends EventEmitter {
     if (patch.name !== undefined && (!patch.name.trim() || patch.name.length > 80)) {
       throw new Error("A Bot name must contain 1–80 characters");
     }
+    if (patch.spaceId !== undefined) {
+      if (!this.listSpaces().some((space) => space.id === patch.spaceId))
+        throw new Error("分组不存在");
+    }
     if (patch.sectionId) {
       const section = this.get<BotSection>("botSections", patch.sectionId);
       if (!section || (section.spaceId ?? DEFAULT_SPACE_ID) !== this.spaceIdForBot(id))
         throw new Error("Unknown Bot section");
     }
-    const { avatarSet, sectionId, ...rest } = patch;
-    return this.put("bots", {
-      ...bot,
-      ...(rest.name !== undefined ? { name: rest.name.trim() } : {}),
-      ...(rest.description !== undefined ? { description: rest.description } : {}),
-      ...(rest.voiceId !== undefined ? { voiceId: rest.voiceId ?? undefined } : {}),
-      ...(rest.identity !== undefined ? { identity: rest.identity } : {}),
-      ...(rest.color !== undefined ? { color: rest.color } : {}),
-      ...(rest.pinned !== undefined ? { pinned: rest.pinned } : {}),
-      ...(rest.notifyOnFinish !== undefined ? { notifyOnFinish: rest.notifyOnFinish } : {}),
-      ...(rest.autoSpeak !== undefined ? { autoSpeak: rest.autoSpeak } : {}),
-      ...(rest.archivedAt !== undefined ? { archivedAt: rest.archivedAt ?? undefined } : {}),
-      // An explicit null clears the value; undefined leaves the record untouched.
-      ...(avatarSet === null
-        ? { avatarSet: undefined }
-        : avatarSet === undefined
-          ? {}
-          : { avatarSet }),
-      ...(sectionId === null
-        ? { sectionId: undefined }
-        : sectionId === undefined
-          ? {}
-          : { sectionId }),
+    const { avatarSet, sectionId, spaceId, ...rest } = patch;
+    const previousSpace = bot.spaceId ?? DEFAULT_SPACE_ID;
+    const update = () =>
+      this.put("bots", {
+        ...bot,
+        ...(rest.name !== undefined ? { name: rest.name.trim() } : {}),
+        ...(rest.description !== undefined ? { description: rest.description } : {}),
+        ...(rest.voiceId !== undefined ? { voiceId: rest.voiceId ?? undefined } : {}),
+        ...(rest.identity !== undefined ? { identity: rest.identity } : {}),
+        ...(rest.color !== undefined ? { color: rest.color } : {}),
+        ...(rest.pinned !== undefined ? { pinned: rest.pinned } : {}),
+        ...(rest.notifyOnFinish !== undefined ? { notifyOnFinish: rest.notifyOnFinish } : {}),
+        ...(rest.autoSpeak !== undefined ? { autoSpeak: rest.autoSpeak } : {}),
+        ...(rest.archivedAt !== undefined ? { archivedAt: rest.archivedAt ?? undefined } : {}),
+        // An explicit null clears the value; undefined leaves the record untouched.
+        ...(avatarSet === null
+          ? { avatarSet: undefined }
+          : avatarSet === undefined
+            ? {}
+            : { avatarSet }),
+        ...(sectionId === null
+          ? { sectionId: undefined }
+          : sectionId === undefined
+            ? {}
+            : { sectionId }),
+        // Sections belong to one group, so moving a Bot to another group drops its old section.
+        ...(spaceId !== undefined ? { spaceId, sectionId: undefined } : {}),
+      });
+    if (spaceId === undefined || spaceId === previousSpace) return update();
+    // A Bot's private chats travel with it so its history stays inside its new group.
+    return this.transaction(() => {
+      const saved = update();
+      for (const conversation of this.list<Conversation>("conversations", -1)) {
+        if (
+          conversation.kind !== "private" ||
+          !(conversation.botIds ?? []).includes(id) ||
+          (conversation.spaceId ?? DEFAULT_SPACE_ID) !== previousSpace
+        ) {
+          continue;
+        }
+        this.put("conversations", { ...conversation, spaceId });
+      }
+      return saved;
     });
   }
 
@@ -987,9 +1284,14 @@ export class WorkbenchStore extends EventEmitter {
       let events = 0;
       for (const row of selected) {
         this.db.prepare("DELETE FROM records WHERE kind=? AND id=?").run(row.kind, row.id);
+        if (row.kind === "messages") this.removeMessageFromSearch(row.id);
         events += Number(
           this.db.prepare("DELETE FROM events WHERE entity_id=?").run(row.id).changes,
         );
+      }
+      for (const chat of chats) {
+        this.db.prepare("DELETE FROM search_messages WHERE conversation_id=?").run(chat);
+        this.db.prepare("DELETE FROM search_files WHERE conversation_id=?").run(chat);
       }
       for (const id of runs)
         this.db.prepare("DELETE FROM pending_engine_frames WHERE run_id=?").run(id);
@@ -1034,8 +1336,11 @@ export class WorkbenchStore extends EventEmitter {
       this.db.exec("PRAGMA secure_delete=ON");
       for (const row of selected) {
         this.db.prepare("DELETE FROM records WHERE kind=? AND id=?").run(row.kind, row.id);
+        if (row.kind === "messages") this.removeMessageFromSearch(row.id);
         this.db.prepare("DELETE FROM events WHERE entity_id=?").run(row.id);
       }
+      this.db.prepare("DELETE FROM search_messages WHERE conversation_id=?").run(id);
+      this.db.prepare("DELETE FROM search_files WHERE conversation_id=?").run(id);
       for (const runId of runs)
         this.db.prepare("DELETE FROM pending_engine_frames WHERE run_id=?").run(runId);
       this.recordEvent("conversations.removed", id, { id }, "conversations");
@@ -1475,6 +1780,53 @@ export class WorkbenchStore extends EventEmitter {
     });
   }
 
+  /**
+   * A group message that names nobody: it stays in the room as chat and wakes no Bot.
+   * The id and nonce match the regular group input, so a resend is the same row.
+   */
+  recordGroupOnly(input: Pick<GroupInput, "submissionId" | "conversationId" | "message" | "replyToMessageId" | "replyQuote">): Message {
+    return this.transaction(() => {
+      const conversation = this.get<Conversation>("conversations", input.conversationId);
+      if (conversation?.kind !== "group" || conversation.archivedAt !== undefined)
+        throw new Error("Invalid group recipients");
+      const id = `group-input:${input.submissionId}`;
+      const existing = this.get<Message>("messages", id);
+      if (existing) return existing;
+      const history = this.find<Message>("messages", "conversationId", input.conversationId);
+      const now = Math.max(Date.now(), ...history.map((message) => message.createdAt + 1));
+      return this.put<Message>("messages", {
+        id,
+        conversationId: input.conversationId,
+        role: "user",
+        blocks: [{ id: "text", kind: "text", text: input.message }],
+        clientNonce: input.submissionId,
+        ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+        ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
+        turnSeq: this.nextTurnSeq(input.conversationId),
+        final: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+  }
+
+  /** The hidden conversation where a Bot wakes on letters that peer Bots wrote to it. */
+  peerInboxConversation(botId: string): Conversation {
+    const existing = this.list<Conversation>("conversations", -1).find(
+      (conversation) =>
+        conversation.kind === "private" &&
+        conversation.botIds[0] === botId &&
+        conversation.peerInboxFor === botId,
+    );
+    if (existing) return existing;
+    if (!this.get<Bot>("bots", botId)) throw new Error("Unknown Bot");
+    const main = this.privateConversation(botId);
+    const id = `${main.id}-peers`;
+    const created = this.get<Conversation>("conversations", id) ??
+      this.createConversation("private", [botId], "伙伴来信", id);
+    return this.put("conversations", { ...created, peerInboxFor: botId }, "conversations.main");
+  }
+
   beginSubmission(input: {
     submissionId: string;
     conversationId: string;
@@ -1490,6 +1842,9 @@ export class WorkbenchStore extends EventEmitter {
     attachmentIds?: string[];
     groupSubmissionId?: string;
     originBotId?: string;
+    peerLetterId?: string;
+    peerReply?: "request" | "answer";
+    rootRequestId?: string;
     queueMode?: "followup" | "steer";
     idleReviewId?: string;
     /** Set by a group batch so every recipient answers inside the same turn. */
@@ -1550,6 +1905,8 @@ export class WorkbenchStore extends EventEmitter {
             (input.reportConversationId ?? input.conversationId) ||
           existing.groupSubmissionId !== input.groupSubmissionId ||
           existing.originBotId !== input.originBotId ||
+          existing.peerLetterId !== input.peerLetterId ||
+          existing.peerReply !== input.peerReply ||
           task.parentTaskId !== input.parentTaskId ||
           task.fileBatchId !== input.fileBatchId
         )
@@ -1603,7 +1960,11 @@ export class WorkbenchStore extends EventEmitter {
                 ? "空闲复盘"
                 : input.submissionId.startsWith("warehouse-organize:")
                   ? "整理资料仓库"
-                  : "开场引导"
+                  : input.submissionId.startsWith("peer-letter:")
+                    ? "伙伴来信"
+                    : input.submissionId.startsWith("peer-answer:")
+                      ? "伙伴回信"
+                      : "开场引导"
           : input.message.slice(0, 100),
         status: "queued",
         ...(turnSeq !== undefined ? { turnSeq } : {}),
@@ -1628,6 +1989,9 @@ export class WorkbenchStore extends EventEmitter {
         ...(input.queueMode ? { queueMode: input.queueMode } : {}),
         ...(input.groupSubmissionId ? { groupSubmissionId: input.groupSubmissionId } : {}),
         ...(input.originBotId ? { originBotId: input.originBotId } : {}),
+        ...(input.peerLetterId ? { peerLetterId: input.peerLetterId } : {}),
+        ...(input.peerReply ? { peerReply: input.peerReply } : {}),
+        ...(input.rootRequestId ? { rootRequestId: input.rootRequestId } : {}),
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
       };
       this.put("tasks", task);
@@ -2267,6 +2631,7 @@ export class WorkbenchStore extends EventEmitter {
       feedback: this.list<StoredFeedback>("feedback"),
       lastMessageSeq,
       lastMessages,
+      peerLetters: this.listNewest<PeerLetter>("peerLetters", 300),
     };
   }
 

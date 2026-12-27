@@ -474,7 +474,7 @@ export function useRosterDrop({
   setSendError,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
-  bots: Bot[];
+  bots: readonly Pick<Bot, "id" | "sectionId" | "pinned" | "spaceId">[];
   reorderRosterBot: SpaceRoster["reorderRosterBot"];
   refreshBots: () => Promise<void>;
   refreshGroupThread: (groupId: string) => Promise<ThreadSnapshot>;
@@ -487,8 +487,15 @@ export function useRosterDrop({
   // Drags only act on bots of the active space; other spaces are read-only here.
   const draggedBot = draggedBotId ? bots.find((bot) => bot.id === draggedBotId) : undefined;
   const rosterDropAction = useCallback(
-    (target: RosterDropTarget, sameList: boolean) =>
-      draggedBot ? resolveRosterDrop({ dragged: draggedBot, target, sameList }) : null,
+    (target: RosterDropTarget, sameList: boolean) => {
+      if (!draggedBot) return null;
+      if (
+        target.kind === "space" &&
+        target.spaceId === (draggedBot.spaceId ?? "local")
+      )
+        return null;
+      return resolveRosterDrop({ dragged: draggedBot, target, sameList });
+    },
     [draggedBot],
   );
   const applyRosterDrop = useCallback(
@@ -505,11 +512,13 @@ export function useRosterDrop({
       const request =
         action.action === "move"
           ? rpc.bots.update({ botId: draggedBot.id, sectionId: action.sectionId })
-          : rpc.groups.update({
-              groupId: action.groupId,
-              botIds: action.botIds,
-              expectedBotIds: action.botIds.filter((id) => id !== draggedBot.id),
-            });
+          : action.action === "move-space"
+            ? rpc.bots.update({ botId: draggedBot.id, spaceId: action.spaceId })
+            : rpc.groups.update({
+                groupId: action.groupId,
+                botIds: action.botIds,
+                expectedBotIds: action.botIds.filter((id) => id !== draggedBot.id),
+              });
       void request
         .then(async () => {
           await refreshBots();

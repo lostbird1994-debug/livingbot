@@ -45,6 +45,7 @@ import {
   reduceComputerStatus,
   reduceThreadSnapshot,
 } from "../../lib/thread-events";
+import { resolveBotVoicePreferences } from "../../lib/voice-assistant-pref";
 import { transcriptCanSnapAfterFrame, transcriptIsNearEnd } from "../../lib/transcript-scroll";
 import type { useBrowserNotifications } from "./use-browser-notifications";
 import type { ComputerState } from "./use-computer";
@@ -564,7 +565,7 @@ export function useThreadSync({
           initial.cursor,
           true,
           currentBot?.name ?? active.name,
-          currentBot?.notifyOnFinish ?? false,
+          currentBot ? resolveBotVoicePreferences(currentBot).notifyOnFinish : false,
           false,
         );
         if (event.type === "thread.cleared") resetHistory();

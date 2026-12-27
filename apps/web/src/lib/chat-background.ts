@@ -9,6 +9,9 @@
 
 export const CHAT_BACKGROUND_SETTINGS_KEY = "rakazo.chatBackground.settings";
 
+/** Storage key for the global default backdrop shared by single chats and ordinary groups. */
+export const GLOBAL_CHAT_BACKGROUND_ID = "__global__";
+
 const DB_NAME = "rakazo.chatBackground";
 const DB_VERSION = 1;
 const IMAGE_STORE = "images";
@@ -181,6 +184,11 @@ function writeAllSettings(next: Record<string, ChatBackgroundSettings>) {
 
 export function getChatBackgroundSettings(botId: string): ChatBackgroundSettings {
   return readAllSettings()[botId] ?? DEFAULT_CHAT_BACKGROUND_SETTINGS;
+}
+
+/** Whether this target has ever had its own backdrop settings saved. */
+export function hasChatBackgroundSettings(target: string): boolean {
+  return readAllSettings()[target] !== undefined;
 }
 
 export function setChatBackgroundSettings(

@@ -48,6 +48,7 @@ import type {
   Interaction,
   InteractionAnswer,
   Message,
+  PeerLetter,
   Run as NativeRun,
   Task,
 } from "../../../../packages/workbench/src/contracts";
@@ -61,6 +62,7 @@ import { setUiLocale } from "./i18n";
 import { localAbilitiesRpc } from "./local-abilities";
 import { handleLocalModelSettings, readLocalModelDefaults } from "./local-model-settings";
 import { createLocalRoutinesHandler, productLocalRoutine } from "./local-routines";
+import { hydrateBotSpaces, hydrateLayeredSettings } from "./layered-settings";
 import { hydrateLocalUiPreferences, uiPreferenceRevision } from "./local-ui-preferences";
 import type { FileOpenMode, LinkOpenMode } from "./opening-prefs";
 import { setFileOpenMode, setLinkOpenMode } from "./opening-prefs";
@@ -393,6 +395,20 @@ export async function localInsights<T>(path: string): Promise<T> {
   return request<T>(connection, path);
 }
 
+/** Bot-to-Bot letters, optionally narrowed to one conversation room. */
+export async function localPeerLetters(roomId?: string): Promise<PeerLetter[]> {
+  const connection = await localConnection();
+  if (!connection) return [];
+  const query = roomId ? `?roomId=${encodeURIComponent(roomId)}` : "";
+  const result = await request<{ letters?: PeerLetter[] }>(connection, `/api/peer-letters${query}`);
+  return result.letters ?? [];
+}
+
+/** `[Bot: name](bot:<id>)` is how a selected peer is stored; readers see `@name`. */
+export function readableBotMentions(text: string): string {
+  return text.replace(/\[Bot:\s*([^\]\n]+)\]\(bot:[A-Za-z0-9_-]+\)/g, "@$1");
+}
+
 /** A file's bytes as base64, chunked so a large document never overflows the argument stack. */
 function base64FromBuffer(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -460,7 +476,9 @@ function lastMessageLine(
   const latest = conversationId ? snapshot.lastMessages?.[conversationId] : undefined;
   if (!latest) return undefined;
   return {
-    preview: truncatedPlainText(readableStatusText(latest.text), 160).replace(/\s+/g, " ").trim(),
+    preview: truncatedPlainText(readableBotMentions(readableStatusText(latest.text)), 160)
+      .replace(/\s+/g, " ")
+      .trim(),
     updatedAt: new Date(latest.createdAt).toISOString(),
   };
 }
@@ -513,7 +531,7 @@ export function toProductBlocks(
       if (block.text)
         output.push({
           kind: "text",
-          text: block.text,
+          text: readableBotMentions(block.text),
           ...(block.voicePlayback ? { voicePlayback: block.voicePlayback } : {}),
         });
       continue;
@@ -594,7 +612,7 @@ async function privateSessions(connection: Connection, botId: string): Promise<T
     .filter((entry) => entry.id !== main)
     // The Bot's built-in sub-agent helpers live in a hidden conversation; they belong in
     // the background-task list (livingbot_background), never in the user's session list.
-    .filter((entry) => entry.helperFor === undefined)
+    .filter((entry) => entry.helperFor === undefined && entry.peerInboxFor === undefined)
     .sort(
       (a, b) =>
         Number(Boolean(a.archivedAt)) - Number(Boolean(b.archivedAt)) ||
@@ -1528,6 +1546,14 @@ async function bootstrap(
   hydrateBotVoicePreferences(preferences, (patch) =>
     request(connection, "/api/preferences", { method: "POST", body: JSON.stringify(patch) }),
   );
+  hydrateLayeredSettings(preferences, (patch) =>
+    request(connection, "/api/preferences", { method: "POST", body: JSON.stringify(patch) }),
+  );
+  hydrateBotSpaces(
+    Object.fromEntries(
+      (allSnapshot.bots ?? []).map((entry) => [entry.id, entry.spaceId ?? "local"]),
+    ),
+  );
   const bots = (snapshot.bots ?? [])
     .filter((bot) => bot.archivedAt === undefined)
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
@@ -1687,24 +1713,49 @@ function matchMessageFile(
   };
 }
 
-/** One raw search row from the local service. */
+/** One raw search row from the local service, in either the legacy or the grouped shape. */
 type LocalSearchHit = {
-  messageId: string;
+  kind?: string;
+  messageId?: string;
+  conversationId?: string;
+  role?: string;
+  createdAt?: number;
+  seq?: number;
+  botId?: string;
+  botName?: string;
+  groupId?: string;
+  groupName?: string;
+  title?: string;
+  snippet?: string;
+  text?: string;
+  artifactId?: string;
+};
+type LocalSearchGroup = {
   conversationId: string;
   kind: "private" | "group";
-  role: string;
-  createdAt: number;
-  seq: number;
   botId?: string;
   botName?: string;
   groupId?: string;
   groupName?: string;
   title: string;
-  text: string;
+  total: number;
+  latestAt: number;
+  hits: LocalSearchHit[];
+};
+type LocalSearchResponse = {
+  hits?: LocalSearchHit[];
+  conversations?: LocalSearchHit[];
+  messageGroups?: LocalSearchGroup[];
+  files?: LocalSearchHit[];
 };
 
+/** Private hits reopen their exact session; group hits just open the group. */
+function withTaskSession<T extends LocalSearchHit>(hit: T) {
+  return hit.botId && hit.conversationId ? { ...hit, taskSessionId: hit.conversationId } : hit;
+}
+
 /** The shell's search hit: it always names the exact conversation the message lives in. */
-function searchHit(hit: LocalSearchHit, snapshot?: LocalSnapshot) {
+function searchHit(hit: LocalSearchHit & { conversationId: string }, snapshot?: LocalSnapshot) {
   // The service returns conversation ids; the sidebar needs the Bot or group name and
   // must be able to reopen the exact session, not the Bot's main thread.
   const conversation = snapshot?.conversations.find((entry) => entry.id === hit.conversationId);
@@ -1720,9 +1771,12 @@ function searchHit(hit: LocalSearchHit, snapshot?: LocalSnapshot) {
     ...(botId ? { botId } : {}),
     ...(botName ? { botName } : {}),
     title: hit.title || botName || groupName || "消息",
-    snippet: hit.text,
+    snippet: hit.text ?? "",
     messageId: hit.messageId,
     seq: hit.seq,
+    conversationId: hit.conversationId,
+    createdAt: hit.createdAt,
+    role: hit.role,
     // Not part of the original hit, but the sidebar needs it to reopen the session
     // the message belongs to instead of the Bot's main thread.
     taskSessionId: conversation?.kind === "private" ? hit.conversationId : undefined,
@@ -1886,26 +1940,45 @@ export async function localRpc(
   if (path === "search.query") {
     const body = (input ?? {}) as { q?: string };
     const query = String(body.q ?? "").trim();
-    if (!query) return { hits: [] };
-    const [result, snapshot] = await Promise.all([
-      request<{ hits: LocalSearchHit[] }>(connection, `/api/search?q=${encodeURIComponent(query)}`),
-      request<LocalSnapshot>(connection, "/api/snapshot"),
-    ]);
+    if (!query) return { hits: [], conversations: [], messageGroups: [], files: [] };
+    const spaceId = selectedLocalSpaceId(connection);
+    const result = await request<LocalSearchResponse>(
+      connection,
+      `/api/search?q=${encodeURIComponent(query)}&spaceId=${encodeURIComponent(spaceId)}`,
+    );
+    if (Array.isArray(result.messageGroups)) {
+      const supplement = (hit: LocalSearchHit) =>
+        withTaskSession({ ...hit, title: hit.title ?? "", snippet: hit.snippet ?? "" });
+      return {
+        hits: (result.hits ?? []).slice(0, 25).map(supplement),
+        conversations: (result.conversations ?? []).map(supplement),
+        messageGroups: result.messageGroups.map((group) => ({
+          ...group,
+          hits: group.hits.map(supplement),
+        })),
+        files: (result.files ?? []).map(supplement),
+      };
+    }
+    // Older local services answer with flat hits only; enrich them from the snapshot.
+    const snapshot = await request<LocalSnapshot>(connection, "/api/snapshot");
     const visible = new Set(
       snapshot.conversations
         .filter(
           (conversation) =>
-            (conversation.spaceId ?? "local") === selectedLocalSpaceId(connection) &&
-            // A Bot's hidden background-task conversation is not a sidebar session.
-            conversation.helperFor === undefined,
+            (conversation.spaceId ?? "local") === spaceId &&
+            // A Bot's hidden background-task or peer-inbox conversation is not a sidebar session.
+            conversation.helperFor === undefined && conversation.peerInboxFor === undefined,
         )
         .map((conversation) => conversation.id),
     );
     return {
-      hits: result.hits
-        .filter((hit) => visible.has(hit.conversationId))
+      hits: (result.hits ?? [])
+        .filter((hit) => hit.conversationId && visible.has(hit.conversationId))
         .slice(0, 25)
-        .map((hit) => searchHit(hit, snapshot)),
+        .map((hit) => searchHit(hit as LocalSearchHit & { conversationId: string }, snapshot)),
+      conversations: [],
+      messageGroups: [],
+      files: [],
     };
   }
   if (path === "threads.find") {
@@ -2775,7 +2848,8 @@ export async function localRpc(
         body: JSON.stringify({
           submissionId,
           conversationId: groupId,
-          botIds: group.botIds,
+          // The workbench decides who this message wakes: only the members it names with @.
+          botIds: [],
           message: body.text ?? "",
           attachmentIds: body.artifactIds,
           queueMode: path === "threads.followUp" ? "steer" : body.queueMode,
@@ -2787,7 +2861,9 @@ export async function localRpc(
       if (receipt.queued && receipt.queueItem) return queuedResult(receipt.queueItem);
       const accepted = (receipt.outcomes ?? []).filter((outcome) => outcome.accepted);
       const first = accepted[0];
-      if (!first && !group.sharedGroupId) throw new Error("群内没有 Bot 接收这条消息");
+      // A message that names no Bot is chat only: it stays in the room and wakes nobody.
+      if (!first && !Array.isArray(receipt.outcomes) && !group.sharedGroupId)
+        throw new Error("群内没有 Bot 接收这条消息");
       // The receipt already names the run, the message and its place; nothing else is needed.
       const seq = receipt.seq ?? -1;
       const groupSend = first

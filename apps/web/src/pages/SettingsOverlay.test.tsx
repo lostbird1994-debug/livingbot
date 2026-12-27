@@ -265,27 +265,20 @@ it("searches actual settings across scopes without changing the open page", asyn
   }
 });
 
-it("routes the native Bot model page to global settings instead of offering ignored overrides", async () => {
+it("offers a Bot its own model choice on the native Bot model page", async () => {
   adoptConnection({ origin: "http://127.0.0.1:1234", token: "synthetic" });
-  const onSectionChange = vi.fn();
   const { container, cleanup } = await render({
     requestedSection: "bot-model",
     space: acme,
     botId: "bot-1",
-    onSectionChange,
   });
   try {
     await flush();
     await flush();
-    expect(container.querySelector('[data-testid="local-model-inheritance"]')).not.toBeNull();
-    expect(
-      container.querySelector('[data-testid="local-model-inheritance"]')?.textContent,
-    ).toContain("synthetic-model");
-    const button = [...container.querySelectorAll("button")].find(
-      (item) => item.textContent === "修改全局模型",
-    )!;
-    await act(async () => button.click());
-    expect(onSectionChange).toHaveBeenCalledWith("models");
+    const settings = container.querySelector('[data-testid="bot-model-settings"]');
+    expect(settings).not.toBeNull();
+    expect(settings?.textContent).toContain("synthetic-model");
+    expect(settings?.textContent).toContain("跟随全局");
   } finally {
     await cleanup();
     forgetConnection();
@@ -336,11 +329,24 @@ it("shows the current scope categories and keeps scope switching available", asy
 });
 
 it("opens the workspace panel with that workspace's pages", async () => {
+  adoptConnection({ origin: "http://127.0.0.1:1234", token: "synthetic" });
   const { container, cleanup } = await render({ requestedSection: "space", space: acme, spaces });
   try {
     expect(panelOf(container)).toBe("workspace");
-    expect(container.querySelector(".settings-page-heading")?.textContent).toContain("Overview");
-    for (const id of ["space", "space-models", "memory", "usage"]) {
+    expect(container.querySelector(".settings-page-heading")?.textContent).toContain("概览");
+    for (const id of [
+      "space",
+      "space-rules",
+      "space-chat",
+      "space-models",
+      "space-voice",
+      "space-maintenance",
+      "space-confirmations",
+      "space-file-fence",
+      "space-tools",
+      "memory",
+      "usage",
+    ]) {
       expect(nav(container, id)).not.toBeNull();
     }
     // Account pages stay out of the workspace panel.
@@ -351,6 +357,7 @@ it("opens the workspace panel with that workspace's pages", async () => {
     );
   } finally {
     await cleanup();
+    forgetConnection();
   }
 });
 
@@ -417,7 +424,7 @@ it("gives each bot page its own fields and says what the bot inherits", async ()
     // A bot without its own model follows the workspace default.
     const badge = container.querySelector('[data-testid="inheritance-badge"]');
     expect(badge?.getAttribute("data-own")).toBe("false");
-    expect(badge?.textContent).toContain("Space default");
+    expect(badge?.textContent).toContain("跟随分组");
     await rerender({ requestedSection: "bot-tools", space: acme, spaces, botId: "bot-1" });
     expect(container.querySelector('[data-testid="bot-page-tools"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="bot-page-model"]')).toBeNull();

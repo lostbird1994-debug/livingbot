@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   DEFAULT_CHAT_BACKGROUND_SETTINGS,
+  GLOBAL_CHAT_BACKGROUND_ID,
   getChatBackgroundRevision,
   getChatBackgroundSettings,
+  hasChatBackgroundSettings,
   readChatBackgroundImage,
   subscribeChatBackground,
 } from "../lib/chat-background";
@@ -21,23 +23,18 @@ const SURFACE_VARIABLES = [
   "--rk-glass-blur",
 ] as const;
 
-/** The object URL for this bot's picture, or null when it has none. */
-function useChatBackdrop(botId: string | null): string | null {
-  const revision = useSyncExternalStore(
-    subscribeChatBackground,
-    getChatBackgroundRevision,
-    () => 0,
-  );
+/** The object URL for a target's picture, or null when it has none. */
+function useChatBackdrop(target: string | null, revision: number): string | null {
   const [url, setUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!botId) {
+    if (!target) {
       setUrl(null);
       return;
     }
     let cancelled = false;
     let objectUrl: string | null = null;
-    void readChatBackgroundImage(botId).then((blob) => {
+    void readChatBackgroundImage(target).then((blob) => {
       if (cancelled) return;
       if (!blob) {
         // Removing the picture must clear it in place, not wait for a reload.
@@ -51,24 +48,97 @@ function useChatBackdrop(botId: string | null): string | null {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [botId, revision]);
+  }, [target, revision]);
 
   return url;
 }
 
 /**
- * Paints the backdrop behind the whole window and publishes this bot's surface
+ * Decides which backdrop this view paints: a Bot's own picture wins over the global default,
+ * ordinary groups use the global default, and shared groups never show a global backdrop.
+ */
+function useBackgroundTarget(
+  botId: string | null,
+  allowGlobalFallback: boolean,
+  revision: number,
+  groupTarget: string | null,
+): string | null {
+  const [target, setTarget] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    async function ownedBy(id: string): Promise<boolean> {
+      const image = await readChatBackgroundImage(id);
+      return Boolean(image) || hasChatBackgroundSettings(id);
+    }
+    async function resolve() {
+      if (!botId) {
+        setTarget(null);
+        return;
+      }
+      if (botId === GLOBAL_CHAT_BACKGROUND_ID) {
+        setTarget(GLOBAL_CHAT_BACKGROUND_ID);
+        return;
+      }
+      const botOwned = await ownedBy(botId);
+      if (cancelled) return;
+      if (botOwned) {
+        setTarget(botId);
+        return;
+      }
+      if (!allowGlobalFallback) {
+        setTarget(null);
+        return;
+      }
+      // A Bot without its own backdrop follows its group's picture, then the global one.
+      if (groupTarget && groupTarget !== botId) {
+        const groupOwned = await ownedBy(groupTarget);
+        if (cancelled) return;
+        if (groupOwned) {
+          setTarget(groupTarget);
+          return;
+        }
+      }
+      const globalOwned = await ownedBy(GLOBAL_CHAT_BACKGROUND_ID);
+      if (cancelled) return;
+      setTarget(globalOwned ? GLOBAL_CHAT_BACKGROUND_ID : null);
+    }
+    void resolve();
+    return () => {
+      cancelled = true;
+    };
+  }, [botId, allowGlobalFallback, groupTarget, revision]);
+  return target;
+}
+
+/**
+ * Paints the backdrop behind the whole window and publishes this chat's surface
  * opacities as CSS variables.
  *
  * The picture is fixed rather than scrolled, so every translucent surface the
  * shell paints sits on the same image. Surfaces stay opaque at the default
  * values, which is what someone who never opens these settings keeps seeing.
  */
-export function ChatBackgroundLayer({ botId }: { botId: string | null }) {
-  const url = useChatBackdrop(botId);
+export function ChatBackgroundLayer({
+  botId,
+  allowGlobalFallback = false,
+  groupTarget = null,
+}: {
+  botId: string | null;
+  /** Single chats fall back to their group's backdrop, then the global one, when this Bot has none. */
+  allowGlobalFallback?: boolean;
+  /** The backdrop target of the Bot's group (`group:<spaceId>`); sits between the Bot and global. */
+  groupTarget?: string | null;
+}) {
+  const revision = useSyncExternalStore(
+    subscribeChatBackground,
+    getChatBackgroundRevision,
+    () => 0,
+  );
+  const target = useBackgroundTarget(botId, allowGlobalFallback, revision, groupTarget);
+  const url = useChatBackdrop(target, revision);
   const readSettings = useCallback(
-    () => (botId ? getChatBackgroundSettings(botId) : DEFAULT_CHAT_BACKGROUND_SETTINGS),
-    [botId],
+    () => (target ? getChatBackgroundSettings(target) : DEFAULT_CHAT_BACKGROUND_SETTINGS),
+    [target],
   );
   const settings = useSyncExternalStore(
     subscribeChatBackground,

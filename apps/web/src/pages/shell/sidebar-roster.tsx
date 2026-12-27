@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, BotSection, Group, Me, Space, ThreadSnapshot } from "@livingbot/contracts";
+import type { Bot, Group, Space, ThreadSnapshot } from "@livingbot/contracts";
 import {
   BotAvatar,
   Button,
@@ -9,12 +9,10 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
   ContextMenuTrigger,
   GroupAvatar,
 } from "@livingbot/ui-web";
-import { ChevronDown, CircleAlert, Lock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, CircleAlert, Lock, MoreHorizontal, Pencil } from "lucide-react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { Suspense } from "react";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -33,9 +31,6 @@ import { useRedrawAtMidnight } from "./use-redraw-at-midnight";
 export function SidebarRoster({
   sidebarGroups,
   collapsedSidebarSections,
-  bootstrapMe,
-  botSections,
-  spaces,
   rosterDropKey,
   setRosterDropKey,
   rosterDropAction,
@@ -43,8 +38,6 @@ export function SidebarRoster({
   openSpaceChat,
   spaceMenuAnchor,
   setSpaceMenu,
-  setRenameSectionTarget,
-  setDeleteSectionTarget,
   toggleSidebarSection,
   inGroup,
   active,
@@ -65,9 +58,6 @@ export function SidebarRoster({
     typeof sidebarGroupsForSpaces<Space["bots"][number], Space["groups"][number]>
   >;
   collapsedSidebarSections: ReadonlySet<string>;
-  bootstrapMe: Pick<Me, "spaceId"> | null | undefined;
-  botSections: BotSection[];
-  spaces: Space[];
   rosterDropKey: string | null;
   setRosterDropKey: (key: string | null) => void;
   rosterDropAction: (target: RosterDropTarget, sameList: boolean) => RosterDropAction | null;
@@ -75,8 +65,6 @@ export function SidebarRoster({
   openSpaceChat: (spaceId: string, path: string) => void;
   spaceMenuAnchor: RefObject<HTMLElement | null>;
   setSpaceMenu: (menu: { id: string; position: { x: number; y: number } }) => void;
-  setRenameSectionTarget: (target: { section: BotSection; spaceId: string }) => void;
-  setDeleteSectionTarget: (target: { section: BotSection; spaceId: string }) => void;
   toggleSidebarSection: (key: string) => void;
   inGroup: boolean;
   active: Pick<Bot, "id"> | undefined;
@@ -104,19 +92,11 @@ export function SidebarRoster({
           item.kind === "bot" ? [item.chat.id] : [],
         );
         const hasSpaceActions = group.canOpenSpaceSettings;
-        const headerDropTarget: RosterDropTarget | null =
-          group.spaceId === bootstrapMe?.spaceId &&
-          !group.emptySpaceId &&
-          (group.sectionId || group.key.endsWith("unassigned"))
-            ? { kind: "section", sectionId: group.sectionId }
-            : null;
+        // Dropping a Bot on a group's header moves it into that group.
+        const headerDropTarget: RosterDropTarget | null = group.spaceId
+          ? { kind: "space", spaceId: group.spaceId }
+          : null;
         const headerDropKey = `header:${group.key}`;
-        const section = group.sectionId
-          ? (group.spaceId === bootstrapMe?.spaceId
-              ? botSections
-              : (spaces.find((space) => space.id === group.spaceId)?.botSections ?? [])
-            ).find((item) => item.id === group.sectionId)
-          : undefined;
         return (
           <Collapsible
             key={group.key}
@@ -153,89 +133,61 @@ export function SidebarRoster({
                 }}
               >
                 {group.title ? (
-                  // Prefer the section menu over the space menu when both apply;
-                  // the dedicated space-actions button still opens the space menu.
-                  <ContextMenu disabled={!section}>
+                  // ContextMenuTrigger needs a ContextMenu root; the header's own menu
+                  // is the shared space dropdown opened from onContextMenu below.
+                  <ContextMenu>
                     <ContextMenuTrigger
-                      render={
-                        group.emptySpaceId ? <button type="button" /> : <CollapsibleTrigger />
+                    render={group.emptySpaceId ? <button type="button" /> : <CollapsibleTrigger />}
+                    className={`flex min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-caption font-semibold tracking-wider uppercase text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring ${hasSpaceActions ? "col-start-1 row-start-1 w-full" : "flex-1"}`}
+                    onClick={() => {
+                      if (group.emptySpaceId) {
+                        openSpaceChat(group.emptySpaceId, "/onboarding");
                       }
-                      className={`flex min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-caption font-semibold tracking-wider uppercase text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring ${hasSpaceActions ? "col-start-1 row-start-1 w-full" : "flex-1"}`}
-                      onClick={() => {
-                        if (group.emptySpaceId) {
-                          openSpaceChat(group.emptySpaceId, "/onboarding");
-                        }
-                      }}
-                      onContextMenu={
-                        section
-                          ? (event) => event.currentTarget.focus()
-                          : hasSpaceActions
-                            ? (event) => {
-                                event.preventDefault();
-                                spaceMenuAnchor.current = event.currentTarget;
-                                setSpaceMenu({
-                                  id: group.spaceId,
-                                  position: { x: event.clientX, y: event.clientY },
-                                });
-                              }
-                            : undefined
-                      }
-                      aria-label={
-                        group.emptySpaceId
-                          ? t`Open ${headerName(group)}`
-                          : collapsed
-                            ? t`Expand ${headerName(group)}`
-                            : t`Collapse ${headerName(group)}`
-                      }
+                    }}
+                    onContextMenu={
+                      hasSpaceActions
+                        ? (event) => {
+                            event.preventDefault();
+                            spaceMenuAnchor.current = event.currentTarget;
+                            setSpaceMenu({
+                              id: group.spaceId,
+                              position: { x: event.clientX, y: event.clientY },
+                            });
+                          }
+                        : undefined
+                    }
+                    aria-label={
+                      group.emptySpaceId
+                        ? t`Open ${headerName(group)}`
+                        : collapsed
+                          ? t`Expand ${headerName(group)}`
+                          : t`Collapse ${headerName(group)}`
+                    }
+                  >
+                    <span
+                      className={`flex min-w-0 items-center gap-1.5 truncate ${hasSpaceActions ? "pe-7" : ""}`}
                     >
-                      <span
-                        className={`flex min-w-0 items-center gap-1.5 truncate ${hasSpaceActions ? "pe-7" : ""}`}
-                      >
-                        {group.showLock ? (
-                          <Lock size={11} strokeWidth={2} aria-hidden="true" />
-                        ) : null}
-                        <span className="truncate">{group.title}</span>
-                        {group.subtitle ? (
-                          <span className="ms-0.5 truncate text-muted-foreground">
-                            {group.subtitle}
-                          </span>
-                        ) : null}
-                      </span>
-                      {group.emptySpaceId ? null : (
-                        <ChevronDown
-                          size={14}
-                          strokeWidth={1.8}
-                          className={
-                            collapsed ? "-rotate-90 transition-transform" : "transition-transform"
-                          }
-                          aria-hidden="true"
-                        />
-                      )}
+                      {group.showLock ? (
+                        <Lock size={11} strokeWidth={2} aria-hidden="true" />
+                      ) : null}
+                      <span className="truncate">{group.title}</span>
+                      {group.subtitle ? (
+                        <span className="ms-0.5 truncate text-muted-foreground">
+                          {group.subtitle}
+                        </span>
+                      ) : null}
+                    </span>
+                    {group.emptySpaceId ? null : (
+                      <ChevronDown
+                        size={14}
+                        strokeWidth={1.8}
+                        className={
+                          collapsed ? "-rotate-90 transition-transform" : "transition-transform"
+                        }
+                        aria-hidden="true"
+                      />
+                    )}
                     </ContextMenuTrigger>
-                    {section ? (
-                      <ContextMenuContent
-                        aria-label={t`Actions for ${section.name}`}
-                        className="w-[220px]"
-                      >
-                        <ContextMenuItem
-                          onClick={() =>
-                            setRenameSectionTarget({ section, spaceId: group.spaceId })
-                          }
-                        >
-                          <Pencil />
-                          {t`Rename section`}
-                        </ContextMenuItem>
-                        <ContextMenuItem
-                          variant="destructive"
-                          onClick={() =>
-                            setDeleteSectionTarget({ section, spaceId: group.spaceId })
-                          }
-                        >
-                          <Trash2 />
-                          {t`Delete section`}
-                        </ContextMenuItem>
-                      </ContextMenuContent>
-                    ) : null}
                   </ContextMenu>
                 ) : null}
                 {hasSpaceActions ? (
@@ -280,16 +232,21 @@ export function SidebarRoster({
                       ? t`Error`
                       : compactRosterStatusLabel(item.chat.status)
                     : null;
+                const workingLine = workStatusLabel;
                 const rosterLine = compact
                   ? compactStatusLabel
-                  : (workStatusLabel ??
+                  : (workingLine ??
                     (item.kind === "bot"
                       ? item.chat.preview || (item.chat.status !== "idle" ? item.chat.status : "")
                       : item.chat.preview ||
                         item.chat.members.map((member) => member.name).join(", ")));
+                // Dropping on a row in another group moves the Bot into that group.
+                const rowSpaceTarget: RosterDropTarget | null = group.spaceId
+                  ? { kind: "space", spaceId: group.spaceId }
+                  : null;
                 const rowDropTarget: RosterDropTarget | null =
-                  item.chat.spaceId !== bootstrapMe?.spaceId
-                    ? null
+                  Boolean(draggedBotId) && !groupBotIds.includes(draggedBotId ?? "")
+                    ? rowSpaceTarget
                     : item.kind === "bot"
                       ? { kind: "bot", chat: item.chat }
                       : {
@@ -395,8 +352,7 @@ export function SidebarRoster({
                         item.kind === "bot" ? `/app/${item.chat.id}` : `/app/g/${item.chat.id}`,
                       );
                     }}
-                    // Focus the row so closing the menu returns focus here.
-                    onContextMenu={(event) => event.currentTarget.focus()}
+                    // Let Base UI's trigger handle onContextMenu; an own handler would replace its open logic.
                     className={`flex items-center ${
                       mini
                         ? "mx-auto size-12 justify-center rounded-xl"
@@ -525,7 +481,7 @@ export function SidebarRoster({
                               className={`mt-0.5 flex items-center gap-1 text-caption ${
                                 rowError
                                   ? "font-medium text-destructive"
-                                  : workStatusLabel
+                                  : workingLine
                                     ? "font-semibold text-status-working"
                                     : "font-medium text-foreground/75"
                               }`}
@@ -537,9 +493,9 @@ export function SidebarRoster({
                         ) : (
                           <div
                             dir="auto"
-                            data-roster-preview={!workStatusLabel ? "true" : undefined}
+                            data-roster-preview={!workingLine ? "true" : undefined}
                             className={`mt-1 min-h-[1lh] truncate text-label ${
-                              workStatusLabel
+                              workingLine
                                 ? "font-semibold text-status-working"
                                 : item.chat.unread
                                   ? "font-medium text-foreground/75"
@@ -562,7 +518,6 @@ export function SidebarRoster({
                     }}
                   >
                     <ContextMenu
-                      disabled={item.chat.spaceId !== bootstrapMe?.spaceId}
                       open={botMenu?.kind === item.kind && botMenu.id === item.chat.id}
                       // A sibling row's menu may already own the state; only clear our own.
                       onOpenChange={(open) =>

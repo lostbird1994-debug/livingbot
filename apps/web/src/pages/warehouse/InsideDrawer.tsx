@@ -4,7 +4,15 @@ import { Check, ChevronRight, PencilLine, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { readableError } from "../../lib/readable-error";
 import { editOrganize, sourceAction } from "./api";
-import { displayTitle, errorText, formatUpdated, nodeNote, statsLine } from "./format";
+import {
+  displayTitle,
+  errorText,
+  FACT_ICONS,
+  formatUpdated,
+  nodeNote,
+  projectFacts,
+  statsLine,
+} from "./format";
 import { NodeIcon, SourceIcon } from "./icons";
 import { GuideMarkdown, type OrganizePatch } from "./OrganizeReview";
 import { OrganizeEditorDialog } from "./OrganizeEditor";
@@ -372,6 +380,35 @@ export function InsideDrawer({
                   </button>
                 </div>
               ) : null}
+            </section>
+          ) : null}
+
+          {source.kind === "project" ? (
+            <section className="mb-4 px-2">
+              <div className="mb-1.5 px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                项目状态
+              </div>
+              <div className="rounded-xl bg-accent/45 px-3 py-1">
+                {projectFacts(source).map((row) => {
+                  const Icon = FACT_ICONS[row.icon] ?? FACT_ICONS.folder!;
+                  return (
+                    <div key={row.icon} className="flex min-h-[30px] min-w-0 items-center gap-2">
+                      <Icon
+                        aria-hidden="true"
+                        className="size-[14px] shrink-0 text-muted-foreground"
+                      />
+                      <span className="max-w-[58%] shrink-0 truncate text-[13px] text-foreground">
+                        {row.name}
+                      </span>
+                      {row.sum ? (
+                        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                          {row.sum}
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
             </section>
           ) : null}
 

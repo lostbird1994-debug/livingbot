@@ -1,14 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, NavLink } from "@livingbot/contracts";
 import { accountDisplay } from "@livingbot/core";
-import {
-  Button,
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-  Sidebar,
-} from "@livingbot/ui-web";
+import { Button, Sidebar } from "@livingbot/ui-web";
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -18,8 +11,10 @@ import { SidebarFooter } from "../../components/SidebarFooter";
 import { useBilling } from "../../components/SubscriptionGate";
 import { formatBillingDate } from "../../lib/billing";
 import type { BotsSidebarDensity } from "../../lib/bots-sidebar-density-pref";
+import { localConnected } from "../../lib/local-workbench";
 import type { Panel } from "../../lib/right-panel-state";
 import { useSignOut } from "../../lib/sign-out";
+import { WORKSPACE_RAIL_WIDTH } from "../../lib/workspace-rail";
 import { ActivityList } from "../ActivityList";
 import { SpaceSearchResults } from "../SpaceSearch";
 import { SETTINGS_PANEL_DEFAULT } from "../settings-nav";
@@ -95,12 +90,11 @@ export function ShellSidebar({
   onWorkspaceNavigate: (view: WorkspaceView) => void;
 }) {
   const { t } = useLingui();
+  const local = localConnected();
   const {
     query,
     setQuery,
-    searchOpen,
-    setSearchOpen,
-    searchHits,
+    searchResults,
     searchLoading,
     showSpaceSearch,
     jumpToSearchHit,
@@ -113,6 +107,58 @@ export function ShellSidebar({
     activityFiltersId,
     activityFilterCount,
   } = search;
+  const searchSlot = mini ? null : (
+    <div
+      data-testid="sidebar-search"
+      className="app-no-drag flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 text-muted-foreground focus-within:border-ring"
+    >
+      <Search size={14} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
+      <input
+        value={activityMode ? activityFilters.query : query}
+        onChange={(e) => {
+          if (activityMode) setActivityFilters({ ...activityFilters, query: e.target.value });
+          else setQuery(e.target.value);
+        }}
+        onKeyDown={(event) => {
+          if (
+            event.key !== "Escape" ||
+            event.nativeEvent.isComposing ||
+            event.keyCode === 229
+          )
+            return;
+          if (activityMode) {
+            setActivityFilters({ ...activityFilters, query: "" });
+            return;
+          }
+          setQuery("");
+        }}
+        placeholder={activityMode ? t`Search runs` : t`Search`}
+        aria-label={activityMode ? t`Search runs` : t`Search`}
+        autoComplete="off"
+        name="sidebar-search"
+        className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/80"
+      />
+      {activityMode ? (
+        <button
+          type="button"
+          aria-label={t`Filters`}
+          aria-expanded={activityFiltersExpanded}
+          aria-controls={activityFiltersId}
+          onClick={() => setActivityFiltersExpanded((expanded) => !expanded)}
+          className="relative grid size-5 shrink-0 place-items-center rounded-md hover:bg-accent hover:text-foreground"
+        >
+          <SlidersHorizontal size={14} aria-hidden="true" />
+          {activityFilterCount > 0 ? (
+            <span
+              data-testid="activity-filter-indicator"
+              aria-hidden="true"
+              className="absolute end-0 top-0 size-1.5 rounded-full bg-primary"
+            />
+          ) : null}
+        </button>
+      ) : null}
+    </div>
+  );
   return (
     <>
       <button
@@ -129,6 +175,7 @@ export function ShellSidebar({
       <Sidebar
         collapsible={isMobile ? "none" : "icon"}
         side={document.documentElement.dir === "rtl" ? "right" : "left"}
+        style={isMobile ? undefined : { insetInlineStart: WORKSPACE_RAIL_WIDTH }}
         data-testid="bots-sidebar"
         data-space-switch="sidebar"
         inert={isMobile && !mobileOpen ? true : undefined}
@@ -150,17 +197,7 @@ export function ShellSidebar({
             if (mini) setCollapsedPref(false);
             toggleActivityMode();
           }}
-          searchOpen={searchOpen && !mini}
-          onSearch={() => {
-            if (searchOpen && !mini) {
-              setQuery("");
-              setSearchOpen(false);
-              return;
-            }
-            if (mini) setCollapsedPref(false);
-            setSearchOpen(true);
-            focusSidebarSearch();
-          }}
+          searchSlot={searchSlot}
           setBotsSidebarCollapsedPref={setCollapsedPref}
           bots={bots}
           setMobileSidebarOpen={setMobileOpen}
@@ -169,88 +206,23 @@ export function ShellSidebar({
           setNewSpaceOpen={setNewSpaceOpen}
           setCreateBotOpen={setCreateBotOpen}
         />
-        <WorkspaceNavigation
-          mini={mini}
-          view={workspaceView}
-          settingsOpen={settingsOpen}
-          onNavigate={(view) => {
-            setMobileOpen(false);
-            onWorkspaceNavigate(view);
-          }}
-        />
-        {mini || !(activityMode || searchOpen || query) ? null : (
-          <InputGroup
-            data-testid="sidebar-search"
-            className="mx-2.5 mb-3 w-auto rounded-xl bg-card dark:bg-input border border-border text-muted-foreground focus-within:border-ring"
-          >
-            <InputGroupAddon>
-              <Search size={16} strokeWidth={1.8} aria-hidden="true" />
-            </InputGroupAddon>
-            <InputGroupInput
-              value={activityMode ? activityFilters.query : query}
-              onChange={(e) => {
-                if (activityMode) setActivityFilters({ ...activityFilters, query: e.target.value });
-                else setQuery(e.target.value);
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.key !== "Escape" ||
-                  event.nativeEvent.isComposing ||
-                  event.keyCode === 229
-                )
-                  return;
-                if (activityMode) {
-                  setActivityFilters({ ...activityFilters, query: "" });
-                  return;
-                }
-                setQuery("");
-                setSearchOpen(false);
-              }}
-              placeholder={activityMode ? t`Search runs` : t`Search`}
-              aria-label={activityMode ? t`Search runs` : t`Search`}
-              autoComplete="off"
-              name="sidebar-search"
-            />
-            {activityMode ? (
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton
-                  size="icon-sm"
-                  aria-label={t`Filters`}
-                  aria-expanded={activityFiltersExpanded}
-                  aria-controls={activityFiltersId}
-                  onClick={() => setActivityFiltersExpanded((expanded) => !expanded)}
-                  className="relative rounded-lg"
-                >
-                  <SlidersHorizontal size={16} aria-hidden="true" />
-                  {activityFilterCount > 0 ? (
-                    <span
-                      data-testid="activity-filter-indicator"
-                      aria-hidden="true"
-                      className="absolute end-1 top-1 size-1.5 rounded-full bg-primary"
-                    />
-                  ) : null}
-                </InputGroupButton>
-              </InputGroupAddon>
-            ) : null}
-          </InputGroup>
-        )}
+        {isMobile ? (
+          <WorkspaceNavigation
+            view={workspaceView}
+            settingsOpen={settingsOpen}
+            onNavigate={(view) => {
+              setMobileOpen(false);
+              onWorkspaceNavigate(view);
+            }}
+          />
+        ) : null}
         <div className="rk-scroll scroll-fade-y scroll-fade-12 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2.5">
-          {!mini ? (
-            <div className="flex items-center justify-between px-2.5 pb-1 text-xs text-muted-foreground">
-              <span>我的 Bot</span>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="新建 Bot"
-                onClick={() => setCreateBotOpen(true)}
-              >
-                +
-              </Button>
-            </div>
-          ) : null}
           {showSpaceSearch && !mini ? (
             <SpaceSearchResults
-              hits={searchHits}
+              query={searchResults.query || query.trim()}
+              conversations={searchResults.conversations}
+              messageGroups={searchResults.messageGroups}
+              files={searchResults.files}
               loading={searchLoading}
               onSelect={(hit) => jumpToSearchHit(hit)}
             />
@@ -274,9 +246,11 @@ export function ShellSidebar({
           )}
           <div className={mini ? "hidden" : "contents"}>{archived}</div>
         </div>
-        <div className={mini ? "hidden" : "contents"}>
-          <PasskeyOffer />
-        </div>
+        {local ? null : (
+          <div className={mini ? "hidden" : "contents"}>
+            <PasskeyOffer />
+          </div>
+        )}
         <ShellSidebarFooter
           mini={mini}
           user={user}
@@ -293,6 +267,41 @@ export function ShellSidebar({
 }
 
 function ShellSidebarFooter({
+  mini,
+  user,
+  ticketBoardEnabled,
+  navLinks,
+  closeMobileSidebar,
+  navigate,
+  openSettings,
+  openSkills,
+}: {
+  mini: boolean;
+  user: User | undefined;
+  ticketBoardEnabled: boolean;
+  navLinks: NavLink[];
+  closeMobileSidebar: () => void;
+  navigate: (path: string) => void;
+  openSettings: (section: SettingsSection) => void;
+  openSkills: () => void;
+}) {
+  // A local install has no account to manage: the footer keeps only the companion button.
+  if (localConnected()) return <SidebarFooter mini={mini} local />;
+  return (
+    <HostedSidebarFooter
+      mini={mini}
+      user={user}
+      ticketBoardEnabled={ticketBoardEnabled}
+      navLinks={navLinks}
+      closeMobileSidebar={closeMobileSidebar}
+      navigate={navigate}
+      openSettings={openSettings}
+      openSkills={openSkills}
+    />
+  );
+}
+
+function HostedSidebarFooter({
   mini,
   user,
   ticketBoardEnabled,

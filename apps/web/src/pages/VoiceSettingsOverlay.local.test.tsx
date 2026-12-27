@@ -68,6 +68,19 @@ vi.mock("@livingbot/ui-web", () => {
       <label htmlFor={htmlFor}>{children}</label>
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    Switch: ({
+      checked,
+      onCheckedChange,
+      ...props
+    }: ComponentProps<"button"> & { checked?: boolean; onCheckedChange?: (value: boolean) => void }) => (
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onCheckedChange?.(!checked)}
+        {...props}
+      />
+    ),
     NativeSelect: (props: ComponentProps<"select">) => <select {...props} />,
     NativeSelectOption: (props: ComponentProps<"option">) => <option {...props} />,
     SectionHeading: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
@@ -76,7 +89,7 @@ vi.mock("@livingbot/ui-web", () => {
 
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
 
-it("groups local voice settings into three collapsed sections with summaries", async () => {
+it("groups local voice settings into collapsed sections with summaries", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   voice.catalog.mockResolvedValue([
     { id: "dashscope", name: "阿里百炼", description: "", transcribe: true },
@@ -114,11 +127,13 @@ it("groups local voice settings into three collapsed sections with summaries", a
         "已配置 · 阿里百炼",
       ),
     );
+    const defaults = container.querySelector('[data-testid="voice-section-defaults"]') as HTMLElement;
     const speak = container.querySelector('[data-testid="voice-section-speak"]') as HTMLElement;
     const dictation = container.querySelector(
       '[data-testid="voice-section-dictation"]',
     ) as HTMLElement;
     const call = container.querySelector('[data-testid="voice-section-call"]') as HTMLElement;
+    expect(defaults.textContent).toContain("唤醒与通知");
     expect(speak.textContent).toContain("朗读与播报");
     expect(dictation.textContent).toContain("输入框语音输入（听写）");
     expect(call.textContent).toContain("实时通话");

@@ -406,6 +406,8 @@ export const UpdateBotInput = z
     color: BotAvatarValueSchema.optional(),
     avatarSet: BotAvatarSetSchema.optional(),
     pinned: z.boolean().optional(),
+    /** The group this Bot belongs to; omitting it leaves the Bot where it is. */
+    spaceId: Id.optional(),
     memoryScope: MemoryScopeSchema.nullable().optional(),
     sectionId: Id.nullable().optional(),
     voiceId: z.string().max(120).nullable().optional(),

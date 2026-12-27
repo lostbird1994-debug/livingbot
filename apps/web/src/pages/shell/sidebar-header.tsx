@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@livingbot/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@livingbot/ui-web";
-import { Bell, PanelLeftClose, PanelLeftOpen, Plus, Search } from "lucide-react";
+import { Bell, PanelLeftOpen, Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { IconTooltip } from "../../components/IconTooltip";
-import { desktopBridge } from "../../lib/desktop";
+import { desktopBridge, windowChromeKind } from "../../lib/desktop";
 import type { Panel } from "../../lib/right-panel-state";
 import { WindowChrome } from "../WindowChrome";
 import { BotCreatePicker } from "./bot-picker";
@@ -14,8 +15,7 @@ export function SidebarHeader({
   setCreateMenuOpen,
   activityMode,
   toggleActivityMode,
-  searchOpen = false,
-  onSearch,
+  searchSlot,
   setBotsSidebarCollapsedPref,
   bots,
   setMobileSidebarOpen,
@@ -29,8 +29,8 @@ export function SidebarHeader({
   setCreateMenuOpen: (open: boolean) => void;
   activityMode: boolean;
   toggleActivityMode: () => void;
-  searchOpen?: boolean;
-  onSearch?: () => void;
+  /** The always-present search field that shares this row on wide sidebars. */
+  searchSlot?: ReactNode;
   setBotsSidebarCollapsedPref: (collapsed: boolean) => void;
   bots: Bot[];
   setMobileSidebarOpen: (open: boolean) => void;
@@ -41,39 +41,28 @@ export function SidebarHeader({
 }) {
   const { t } = useLingui();
   const hasWindowChrome = Boolean(desktopBridge());
-  const toggleLabel = mini ? t`Show bots` : t`Minimize bots`;
+  // The rail already clears the macOS traffic lights, so the sidebar header needs
+  // no extra spacer on the left; only Windows/Linux custom window buttons remain.
+  const showsWindowControls = windowChromeKind(desktopBridge()) === "controls";
+  const toggleLabel = t`Show bots`;
   return (
     <div
-      className={`app-drag flex items-center ${mini ? `flex-col gap-2 px-0 pb-2 ${hasWindowChrome ? "pt-4" : "pt-2"}` : "justify-between px-3 pb-3 pt-4"}`}
+      className={`app-drag flex items-center ${mini ? `flex-col gap-2 px-0 pb-2 ${hasWindowChrome ? "pt-4" : "pt-2"}` : "gap-2 px-3 pb-3 pt-4"}`}
     >
-      {hasWindowChrome ? <WindowChrome /> : null}
+      {showsWindowControls ? <WindowChrome /> : null}
       {!mini && !hasWindowChrome ? (
         <button
           type="button"
           onClick={() => navigate("/app?view=bots")}
           aria-label="LivingBot 首页"
-          className="app-no-drag flex items-center gap-2 text-base font-semibold tracking-tight"
+          className="app-no-drag flex shrink-0 items-center gap-2 text-base font-semibold tracking-tight"
         >
           <img src="/favicon.png" alt="" className="size-7 object-contain" />
           LivingBot
         </button>
       ) : null}
-      <div className={`relative flex items-center gap-0.5 ${mini ? "flex-col" : ""}`}>
-        {onSearch ? (
-          <IconTooltip label={t`Search`}>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t`Search`}
-              aria-pressed={searchOpen}
-              data-testid="sidebar-search-trigger"
-              onClick={onSearch}
-              className="app-no-drag flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground/70 hover:text-foreground/75"
-            >
-              <Search size={15} strokeWidth={1.8} aria-hidden="true" />
-            </Button>
-          </IconTooltip>
-        ) : null}
+      {!mini && searchSlot ? <div className="min-w-0 flex-1">{searchSlot}</div> : null}
+      <div className={`relative flex shrink-0 items-center gap-0.5 ${mini ? "flex-col" : ""}`}>
         <IconTooltip label={t`Activity`}>
           <Button
             variant="ghost"
@@ -96,22 +85,20 @@ export function SidebarHeader({
             />
           </Button>
         </IconTooltip>
-        <IconTooltip label={toggleLabel}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="app-no-drag hidden h-7 w-7 items-center justify-center rounded-full text-muted-foreground/70 hover:text-foreground/75 md:inline-flex"
-            aria-label={toggleLabel}
-            data-testid={mini ? "restore-bots-sidebar" : "minimize-bots-sidebar"}
-            onClick={() => setBotsSidebarCollapsedPref(!mini)}
-          >
-            {mini ? (
+        {mini ? (
+          <IconTooltip label={toggleLabel}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="app-no-drag hidden h-7 w-7 items-center justify-center rounded-full text-muted-foreground/70 hover:text-foreground/75 md:inline-flex"
+              aria-label={toggleLabel}
+              data-testid="restore-bots-sidebar"
+              onClick={() => setBotsSidebarCollapsedPref(false)}
+            >
               <PanelLeftOpen size={15} strokeWidth={1.8} aria-hidden="true" />
-            ) : (
-              <PanelLeftClose size={15} strokeWidth={1.8} aria-hidden="true" />
-            )}
-          </Button>
-        </IconTooltip>
+            </Button>
+          </IconTooltip>
+        ) : null}
         <Popover open={createMenuOpen} onOpenChange={setCreateMenuOpen}>
           <IconTooltip label={t`Create`}>
             <PopoverTrigger

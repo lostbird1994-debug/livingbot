@@ -23,9 +23,7 @@ import { readableError } from "../../lib/readable-error";
 import {
   cardStatus,
   displayTitle,
-  FACT_ICONS,
   organizeErrorText,
-  projectFacts,
   SOURCE_KINDS,
   statsLine,
 } from "./format";
@@ -248,30 +246,6 @@ function OrganizeArea({
   );
 }
 
-function ProjectFacts({ source }: { source: WarehouseSource }) {
-  const rows = projectFacts(source);
-  return (
-    <div className="mt-3 flex flex-col border-t border-border/60 pt-1.5">
-      {rows.map((row) => {
-        const Icon = FACT_ICONS[row.icon] ?? FACT_ICONS.folder!;
-        return (
-          <div key={row.icon} className="flex h-[25px] min-w-0 items-center gap-[7px]">
-            <Icon aria-hidden="true" className="size-[13px] shrink-0 text-muted-foreground" />
-            <span className="max-w-[62%] shrink-0 truncate text-xs text-foreground/85">
-              {row.name}
-            </span>
-            {row.sum ? (
-              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                {row.sum}
-              </span>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 function FailedNotice({ source }: { source: WarehouseSource }) {
   const runtime = source.runtime;
   if (cardStatus(source) !== "failed" || !runtime) return null;
@@ -452,7 +426,6 @@ export function SourceCard({
           ) : (
             <OrganizeArea source={source} bots={bots} curatorName={curatorName} actions={actions} />
           )}
-          {source.status !== "scanning" && isProject ? <ProjectFacts source={source} /> : null}
         </div>
       </div>
       <footer className="flex min-h-10 items-center justify-between gap-2 pb-2.5 pl-4 pr-2 pt-0.5">

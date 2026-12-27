@@ -315,15 +315,23 @@ describe("Bot settings dialog pages", () => {
   });
 
   it("keeps a voice edit and its Save action when saving fails", async () => {
+    vi.mocked(rpc.voice.voices).mockResolvedValueOnce([
+      { id: "fixture-voice", label: "Fixture voice" },
+    ]);
     await render("Billing", {}, true, "voice");
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[id$="-auto-speak"]')!.click(),
-    );
+    const select = container.querySelector<HTMLSelectElement>('[id$="-voice"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(
+        select,
+        "fixture-voice",
+      );
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     onSave.mockRejectedValueOnce(new Error("Fixture save failed"));
     await clickSave();
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ autoSpeak: true }));
-    expect(container.querySelector('[id$="-auto-speak"]')?.getAttribute("aria-checked")).toBe(
-      "true",
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ voiceId: "fixture-voice" }));
+    expect(container.querySelector<HTMLSelectElement>('[id$="-voice"]')?.value).toBe(
+      "fixture-voice",
     );
     expect(container.textContent).toContain("Fixture save failed");
     expect(
@@ -362,18 +370,18 @@ it("shows one settings section on its own page", async () => {
   expect(container.querySelector('[data-testid="bot-profile-header"]')).toBeNull();
 
   await render("Billing", {}, true, "voice");
-  expect(container.querySelector('[id$="-auto-speak"]')).not.toBeNull();
-  expect(container.querySelector('[id$="-notify-finish"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="bot-voice-settings"]')).not.toBeNull();
+  expect(container.querySelector('[id$="-notifyOnFinish"]')).not.toBeNull();
   expect(container.querySelector('[id$="-model"]')).toBeNull();
 
   await render("Billing", {}, true, "memory");
   expect(container.textContent).toContain("Memory scope");
-  expect(container.querySelector('[id$="-auto-speak"]')).toBeNull();
+  expect(container.querySelector('[data-testid="bot-voice-settings"]')).toBeNull();
 
   await render("Billing", {}, true, "tools");
   expect(container.querySelector('[id$="-cross-space"]')).not.toBeNull();
   expect(container.querySelector('[id$="-fleet-management"]')).not.toBeNull();
-  expect(container.querySelector('[id$="-auto-speak"]')).toBeNull();
+  expect(container.querySelector('[data-testid="bot-voice-settings"]')).toBeNull();
 
   await render("Billing", {}, true, "appearance");
   expect(container.querySelector('[data-testid="bot-chat-background"]')).not.toBeNull();
@@ -769,27 +777,21 @@ it.each([{ isComposing: true }, { keyCode: 229 }])(
   },
 );
 
-it.each(["color", "notifyOnFinish"])(
-  "restores the last accepted %s after an automatic save fails",
-  async (field) => {
-    // The colour control sits on the identity page; notifications are on their own page.
-    await render("Billing", {}, false, field === "color" ? "role" : "voice");
-    const control = () =>
-      container.querySelector<HTMLButtonElement>(
-        field === "color" ? '[aria-label="Avatar color"]' : 'button[id$="-notify-finish"]',
-      )!;
-    const value = () => control().getAttribute(field === "color" ? "data-color" : "aria-checked");
-    await act(async () => control().click());
-    expect(value()).toBe(field === "color" ? "blue" : "false");
-    onSave.mockRejectedValueOnce(new Error("offline"));
-    await act(async () => control().click());
-    expect(value()).toBe(field === "color" ? "blue" : "false");
-    expect(container.textContent).toContain("offline");
-    expect(
-      [...container.querySelectorAll("button")].some((node) => node.textContent === "Save"),
-    ).toBe(false);
-  },
-);
+it("restores the last accepted color after an automatic save fails", async () => {
+  await render("Billing", {}, false, "role");
+  const control = () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Avatar color"]')!;
+  const value = () => control().getAttribute("data-color");
+  await act(async () => control().click());
+  expect(value()).toBe("blue");
+  onSave.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => control().click());
+  expect(value()).toBe("blue");
+  expect(container.textContent).toContain("offline");
+  expect(
+    [...container.querySelectorAll("button")].some((node) => node.textContent === "Save"),
+  ).toBe(false);
+});
 
 it("saves a color change back to the initial value after a successful automatic save", async () => {
   await render();

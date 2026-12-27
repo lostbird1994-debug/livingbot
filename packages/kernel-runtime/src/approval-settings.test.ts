@@ -198,3 +198,39 @@ test("choosing native Auto clears old stricter overrides in one config patch and
   assert.equal(f.file().defaults.security, "allowlist");
   assert.equal(f.file().defaults.ask, "on-miss");
 });
+
+test("per-group approval modes override one agent and return to the account policy", async () => {
+  const f = fixture();
+  f.config.agents.entries.second = { identity: { name: "Second" } };
+  await f.adapter.syncAgentModes([
+    { agentId: "example", mode: "never" },
+    { agentId: "second", mode: "auto" },
+  ]);
+  // example already ran with mode full; second gets its group's auto mode.
+  assert.equal(f.config.agents.entries.example.tools.exec.mode, "full");
+  assert.equal(f.config.agents.entries.second.tools.exec.mode, "auto");
+  assert.equal(f.file().agents.example.security, "full");
+  assert.equal(f.file().agents.example.ask, "off");
+  assert.equal(f.file().agents.example.allowlist.length, 1);
+  assert.equal(f.file().agents.second.security, "allowlist");
+  assert.equal(f.file().agents.second.ask, "on-miss");
+  // Returning to the account default clears the per-agent override without losing grants.
+  await f.adapter.syncAgentModes([
+    { agentId: "example", mode: null },
+    { agentId: "second", mode: null },
+  ]);
+  assert.equal("mode" in f.config.agents.entries.example.tools.exec, false);
+  assert.equal("mode" in f.config.agents.entries.second.tools.exec, false);
+  assert.equal(f.file().agents.example.security, "full");
+  assert.equal(f.file().agents.example.ask, "off");
+  assert.equal(f.file().agents.example.allowlist.length, 1);
+  assert.equal(f.file().agents.second.security, "full");
+  assert.equal(f.file().agents.second.ask, "off");
+  const patch = f.calls.filter((call) => call.method === "config.patch").at(-1)!;
+  assert.ok(
+    patch.params.replacePaths.includes("agents.entries.example.tools.exec.mode"),
+  );
+  assert.ok(
+    patch.params.replacePaths.includes("agents.entries.second.tools.exec.mode"),
+  );
+});

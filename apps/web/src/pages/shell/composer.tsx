@@ -811,6 +811,11 @@ export const Composer = memo(function Composer({
     }
   }, [replyTarget, replyName, t]);
 
+  const groupNoMentionHint =
+    "groupId" in artifactTarget &&
+    draft.trim().length > 0 &&
+    !/@\S/.test(draft) &&
+    !selectedMentions.some((mention) => mention.kind === "bot" || mention.kind === "everyone");
   return (
     <fieldset
       aria-label={t`Message composer`}
@@ -1017,6 +1022,14 @@ export const Composer = memo(function Composer({
         </div>
       ) : null}
       <ContextSourcePicker controller={contextSources} />
+      {groupNoMentionHint ? (
+        <div
+          data-testid="composer-no-mention-hint"
+          className="pointer-events-none mb-1.5 text-center text-xs text-muted-foreground"
+        >
+          未 @ 任何 Bot，本条只发送不唤醒
+        </div>
+      ) : null}
       <div
         ref={composerBarRef}
         data-testid="composer-bar"

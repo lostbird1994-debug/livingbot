@@ -1,10 +1,25 @@
-import type { SearchHit } from "@livingbot/contracts";
+import type { SearchHit, SearchMessageGroup } from "@livingbot/contracts";
 import { useCallback, useEffect, useId, useState } from "react";
 import type { ActivityListFilters } from "../../lib/activity-list-filters";
 import { emptyActivityFilters } from "../../lib/activity-list-filters";
 import { readActivityMode, writeActivityMode } from "../../lib/activity-mode";
 import type { createSpaceRpc } from "../../lib/rpc";
 import type { useShellNavigation } from "./use-shell-navigation";
+
+export type SpaceSearchData = {
+  /** The trimmed query these results answer, so highlighting matches the shown snippets. */
+  query: string;
+  conversations: SearchHit[];
+  messageGroups: SearchMessageGroup[];
+  files: SearchHit[];
+};
+
+const EMPTY_RESULTS: SpaceSearchData = {
+  query: "",
+  conversations: [],
+  messageGroups: [],
+  files: [],
+};
 
 /** The sidebar's search box: it filters the roster, searches the space, or filters runs in Activity. */
 export function useSidebarSearch({
@@ -15,8 +30,7 @@ export function useSidebarSearch({
   navigate: ReturnType<typeof useShellNavigation>["navigate"];
 }) {
   const [query, setQuery] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
+  const [searchResults, setSearchResults] = useState<SpaceSearchData>(EMPTY_RESULTS);
   const [searchLoading, setSearchLoading] = useState(false);
   const [activityMode, setActivityMode] = useState(readActivityMode);
   const [activityFilters, setActivityFilters] = useState<ActivityListFilters>(emptyActivityFilters);
@@ -41,25 +55,32 @@ export function useSidebarSearch({
 
   useEffect(() => {
     if (!showSpaceSearch) {
-      setSearchHits([]);
+      setSearchResults(EMPTY_RESULTS);
       setSearchLoading(false);
       return;
     }
     const abort = new AbortController();
+    setSearchLoading(true);
+    // Short pause so fast typing issues one request; old results stay on screen until the new ones arrive.
     const timer = window.setTimeout(() => {
-      setSearchLoading(true);
       void rpc.search
         .query({ q: spaceQuery })
         .then((result) => {
-          if (!abort.signal.aborted) setSearchHits(result.hits);
+          if (abort.signal.aborted) return;
+          setSearchResults({
+            query: spaceQuery,
+            conversations: result.conversations ?? [],
+            messageGroups: result.messageGroups ?? [],
+            files: result.files ?? [],
+          });
         })
         .catch(() => {
-          if (!abort.signal.aborted) setSearchHits([]);
+          if (!abort.signal.aborted) setSearchResults({ ...EMPTY_RESULTS, query: spaceQuery });
         })
         .finally(() => {
           if (!abort.signal.aborted) setSearchLoading(false);
         });
-    }, 200);
+    }, 140);
     return () => {
       abort.abort();
       window.clearTimeout(timer);
@@ -68,8 +89,7 @@ export function useSidebarSearch({
 
   function jumpToSearchHit(hit: SearchHit) {
     setQuery("");
-    setSearchOpen(false);
-    setSearchHits([]);
+    setSearchResults(EMPTY_RESULTS);
     const params = new URLSearchParams();
     if (hit.messageId) params.set("m", hit.messageId);
     if (hit.routineId) params.set("routine", hit.routineId);
@@ -86,9 +106,7 @@ export function useSidebarSearch({
   return {
     query,
     setQuery,
-    searchOpen,
-    setSearchOpen,
-    searchHits,
+    searchResults,
     searchLoading,
     showSpaceSearch,
     jumpToSearchHit,

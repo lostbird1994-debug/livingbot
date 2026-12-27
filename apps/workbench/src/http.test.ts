@@ -6,12 +6,13 @@ import { request } from "node:http";
 import type { HistoryPage, Submission } from "../../../packages/kernel-runtime/src/contracts.ts";
 import { WorkbenchService } from "../../../packages/workbench/src/service.ts";
 import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
-import { createWorkbenchApi } from "./http.ts";
+import { createWorkbenchApi, withBotMentionTokens } from "./http.ts";
 import type { CapabilityProvider } from "../../../packages/kernel-runtime/src/capabilities.ts";
 import { OpenClawMemory } from "../../../packages/kernel-runtime/src/memory.ts";
 import type { MemoryProvider } from "../../../packages/kernel-runtime/src/memory.ts";
 import type { Artifact, Bot, Conversation, Message, Run, ScratchpadItem, StoredFeedback, SubmissionRecord } from "../../../packages/workbench/src/contracts.ts";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { Files } from "../../../packages/workbench/src/files.ts";
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
@@ -254,7 +255,7 @@ test("Bot creation registers the native workspace once and archive retains its p
   } finally { await api.close(); service.detach(); store.close(); }
 });
 
-async function fixture(capabilityProvider?: CapabilityProvider, nativeToolToken?: string, workspaceRoot?: string, memoryProvider?: MemoryProvider, connections?: ServiceConnections, routineProvider?: RoutineProvider, nativeContextPreview?: (agentId: string, sessionKey?: string) => Promise<NativeContextPreview>) {
+async function fixture(capabilityProvider?: CapabilityProvider, nativeToolToken?: string, workspaceRoot?: string, memoryProvider?: MemoryProvider, connections?: ServiceConnections, routineProvider?: RoutineProvider, nativeContextPreview?: (agentId: string, sessionKey?: string) => Promise<NativeContextPreview>, sharedSceneGuidance?: (sessionKey: string) => string | undefined) {
   const store = new WorkbenchStore(":memory:");
   const bot = store.createBot({ name: "Example Bot" });
   const conversation = store.privateConversation(bot.id);
@@ -263,10 +264,15 @@ async function fixture(capabilityProvider?: CapabilityProvider, nativeToolToken?
     workspaceRoot ? new Files(store, new Workspaces(workspaceRoot)) : undefined, memoryProvider, routineProvider);
   const token = randomBytes(32).toString("hex");
   const warehouse = new WarehouseService(store);
+  const configRoot = await mkdtemp(`${tmpdir()}/livingbot-http-`);
   const api = createWorkbenchApi({
     service, token, nativeToolToken, connections, nativeContextPreview,
+    kernelConfigPath: resolve(configRoot, "kernel-config.json"),
     warehouse: { service: warehouse, runtime: new WarehouseRuntime() },
     ...(workspaceRoot ? { botWorkspaces: new Workspaces(workspaceRoot) } : {}),
+    ...(sharedSceneGuidance
+      ? { remoteGroups: { sharedSceneGuidance } as never }
+      : {}),
   });
   const url = await api.listen();
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
@@ -444,16 +450,16 @@ test("local spaces persist, isolate navigation and preserve owned Bot data when 
     const removed = await fetch(`${f.url}/api/spaces/${created.id}`, { method: "DELETE", headers: f.headers });
     assert.equal(removed.status, 200);
     assert.equal(f.store.spaceIdForBot(second.id), "local");
-    assert.ok(f.store.get<Bot>("bots", second.id)?.archivedAt);
+    // Removing a group returns its Bots untouched to the ungrouped list.
+    assert.equal(f.store.get<Bot>("bots", second.id)?.archivedAt, undefined);
     assert.equal(f.store.get<Bot>("bots", f.bot.id)?.archivedAt, undefined);
     assert.equal(f.store.get<Conversation>("conversations", group.id)?.spaceId, "local");
     assert.deepEqual(f.store.messages(group.id), [savedMessage]);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
-test("space removal pauses native schedules, cancels work and retains data; pause failure is retryable", async () => {
+test("group removal only moves its Bots back to ungrouped without touching schedules", async () => {
   const native = new Map<string, NativeRoutine>();
-  let failPause = true;
   const provider: RoutineProvider = {
     async list(agentId) { return [...native.values()].filter((row) => row.agentId === agentId); },
     async create(definition) {
@@ -463,7 +469,6 @@ test("space removal pauses native schedules, cancels work and retains data; paus
     },
     async get(id) { return native.get(id)!; },
     async setEnabled(id, revision, enabled) {
-      if (failPause) throw new Error("Synthetic pause failure");
       const job = native.get(id)!;
       assert.equal(revision, job.revision);
       const updated = { ...job, enabled, revision: "r2" };
@@ -477,39 +482,23 @@ test("space removal pauses native schedules, cancels work and retains data; paus
   };
   const f = await fixture(undefined, undefined, undefined, undefined, undefined, provider);
   try {
-    const space = f.store.createSpace("Disposable space");
+    const space = f.store.createSpace("Disposable group");
     const bot = f.store.createBot({ name: "Retained Bot", spaceId: space.id });
     const chat = f.store.privateConversation(bot.id);
     const scheduled = await f.service.routines!.create({
       id: "retained-routine", botId: bot.id, conversationId: chat.id,
       name: "Retained routine", message: "Synthetic", schedule: { kind: "every", everyMs: 60_000 },
     });
-    const other = await f.service.routines!.create({
-      id: "other-routine", botId: f.bot.id, conversationId: f.conversation.id,
-      name: "Unrelated routine", message: "Synthetic", schedule: { kind: "every", everyMs: 60_000 },
-    });
-    const task = await f.service.submit({
-      submissionId: "space-removal-work", botId: bot.id, conversationId: chat.id, message: "Synthetic",
+    await f.service.submit({
+      submissionId: "group-removal-work", botId: bot.id, conversationId: chat.id, message: "Synthetic",
     });
     const remove = () => fetch(`${f.url}/api/spaces/${space.id}`, { method: "DELETE", headers: f.headers });
-    assert.equal((await remove()).status, 400);
-    assert.ok(f.store.get("spaces", space.id));
-    assert.equal(f.store.spaceIdForBot(bot.id), space.id);
-    assert.ok(f.store.get<Bot>("bots", bot.id)?.archivedAt);
-    assert.equal(f.store.get<{ status: string }>("tasks", task.id)?.status, "stopping");
-    failPause = false;
     assert.equal((await remove()).status, 200);
     assert.equal(f.store.spaceIdForBot(bot.id), "local");
     assert.equal(f.store.get<Conversation>("conversations", chat.id)?.spaceId, "local");
-    assert.equal(native.get(scheduled.nativeId!)?.enabled, false);
-    assert.equal(native.get(other.nativeId!)?.enabled, true);
-    assert.ok(f.store.messages(chat.id).length);
-    const restored = await fetch(`${f.url}/api/bots/${bot.id}/restore`, {
-      method: "POST", headers: f.headers, body: "{}",
-    });
-    assert.equal(restored.status, 200);
     assert.equal(f.store.get<Bot>("bots", bot.id)?.archivedAt, undefined);
-    assert.equal(native.get(scheduled.nativeId!)?.enabled, false);
+    assert.equal(native.get(scheduled.nativeId!)?.enabled, true);
+    assert.ok(f.store.messages(chat.id).length);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -531,6 +520,27 @@ test("Bot edits reject model overrides without mutating the saved Bot", async ()
     });
     assert.equal(response.status, 200);
     assert.equal(f.store.get<Bot>("bots", f.bot.id)?.name, "Renamed");
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("Bot edits can move a Bot to another group", async () => {
+  const f = await fixture();
+  try {
+    const group = f.store.createSpace("角色扮演");
+    const moved = await fetch(`${f.url}/api/bots/${f.bot.id}`, {
+      method: "PATCH", headers: f.headers, body: JSON.stringify({ spaceId: group.id }),
+    });
+    assert.equal(moved.status, 200);
+    assert.equal(f.store.spaceIdForBot(f.bot.id), group.id);
+    assert.equal(
+      f.store.get<{ spaceId?: string }>("conversations", f.conversation.id)?.spaceId,
+      group.id,
+    );
+    const missing = await fetch(`${f.url}/api/bots/${f.bot.id}`, {
+      method: "PATCH", headers: f.headers, body: JSON.stringify({ spaceId: "missing-group" }),
+    });
+    assert.equal(missing.status, 404);
+    assert.equal(f.store.spaceIdForBot(f.bot.id), group.id);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -702,7 +712,11 @@ test("a private chat's composer-picked warehouse sources arrive at the end of th
     })).json();
     assert.match(body.append, /《随手记》（文件夹）：\/synthetic\/notes/);
     assert.match(body.append, /warehouse_map/);
-    assert.doesNotMatch(body.context, /随手记/);
+    // Picking the source granted it to the Bot, so the per-turn list names it in the resident
+    // context; the "you are speaking in its context" note still stays at the end of the turn.
+    assert.match(body.context, /当前授权给你的资料仓库来源（共 1 个）：\n- 《随手记》（文件夹）/);
+    assert.doesNotMatch(body.append, /当前授权给你的资料仓库来源/);
+    assert.doesNotMatch(body.context, /用户在输入框里选了/);
     // Group turns never receive a private chat's picked context.
     const group = f.store.createConversation("group", [f.bot.id], "Synthetic group");
     const groupBody = await (await fetch(`${f.url}/api/kernel/product-guidance`, {
@@ -715,6 +729,67 @@ test("a private chat's composer-picked warehouse sources arrive at the end of th
       }),
     })).json();
     assert.doesNotMatch(groupBody.append ?? "", /随手记/);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("granted warehouse sources are named up front, except in a shared group", async () => {
+  const nativeToken = randomBytes(32).toString("hex");
+  const f = await fixture(
+    undefined, nativeToken, undefined, undefined, undefined, undefined, undefined,
+    (sessionKey) => (sessionKey.includes(":shared:") ? "共享群场景" : undefined),
+  );
+  try {
+    const sessionKey = f.store.engineSessionKey(f.conversation.id, f.bot.id);
+    const guidance = async (key: string, runId: string, agentId = f.bot.agentId) => {
+      const response = await fetch(`${f.url}/api/kernel/product-guidance`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${nativeToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ agentId, sessionKey: key, runId }),
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+      return (await response.json()).context as string;
+    };
+    // Nothing granted: no list at all (the static prompt says the Bot has a warehouse and can
+    // ask the user to grant a source).
+    assert.doesNotMatch(await guidance(sessionKey, "granted-before"), /当前授权给你的资料仓库来源/);
+    const source = await f.warehouse.addSource({
+      kind: "local_dir",
+      locator: "/synthetic/notes",
+      name: "随手记",
+      botIds: [f.bot.id],
+    });
+    f.store.put("warehouseOrganizes", {
+      id: source.id,
+      sourceId: source.id,
+      status: "ok",
+      active: {
+        title: "项目笔记",
+        tags: [],
+        pitch: "",
+        guide: "",
+        highlights: [],
+        botIds: [],
+      },
+    });
+    const granted = await guidance(sessionKey, "granted-after");
+    assert.match(granted, /当前授权给你的资料仓库来源（共 1 个）：\n- 《项目笔记》（文件夹）/);
+    assert.match(granted, /warehouse_map/);
+    // A shared-group turn keeps the Bot's rules but never receives its private source list.
+    const shared = await guidance(
+      `agent:${f.bot.agentId}:livingbot:shared:g1:${f.bot.id}:e1`,
+      "granted-shared",
+    );
+    assert.match(shared, /共享群场景/);
+    assert.doesNotMatch(shared, /项目笔记/);
+    // Another Bot's private chat never sees a source that is not granted to it.
+    const other = f.store.createBot({ name: "Other Bot" });
+    const otherConversation = f.store.privateConversation(other.id);
+    const otherContext = await guidance(
+      f.store.engineSessionKey(otherConversation.id, other.id),
+      "granted-other",
+      other.agentId,
+    );
+    assert.doesNotMatch(otherContext, /项目笔记/);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -1675,7 +1750,7 @@ test("group HTTP dispatch deduplicates input and native reporting cannot use ord
     });
     assert.equal(groupResponse.status, 201);
     const group = await groupResponse.json();
-    const input = { submissionId: "http-group-assignment", conversationId: group.id, botIds: group.botIds, message: "Report privately" };
+    const input = { submissionId: "http-group-assignment", conversationId: group.id, botIds: group.botIds, message: "@Example Bot @Other Report privately" };
     const dispatch = () => fetch(`${f.url}/api/group-submissions`, {
       method: "POST", headers: f.headers, body: JSON.stringify(input),
     });
@@ -2284,11 +2359,141 @@ test("messages sent while a bot is busy wait in the conversation queue until sen
       id: "group-busy", conversationId: group.id, botId: f.bot.id, status: "running",
     });
     const grouped = await post("/api/group-submissions", {
-      submissionId: "wait-group", conversationId: group.id, botIds: [f.bot.id], message: "Group wait",
+      submissionId: "wait-group", conversationId: group.id, botIds: [f.bot.id], message: "@Example Bot Group wait",
     });
     assert.equal(grouped.status, 202);
     const groupedReceipt = await grouped.json();
     assert.equal(groupedReceipt.queued, true);
     assert.deepEqual(groupedReceipt.queueItem.botIds, [f.bot.id]);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("private submissions store chosen Bot mentions as stable tokens", () => {
+  const store = new WorkbenchStore(":memory:");
+  try {
+    const legal = store.createBot({ name: "法务 Bot" });
+    const ops = store.createBot({ name: "Ops" });
+    const text = withBotMentionTokens(store, "请 @法务 Bot 看一下，再同步 @Ops 和 @法务 Bot2", [
+      { kind: "bot", id: legal.id },
+      { kind: "bot", id: ops.id },
+    ]);
+    assert.equal(
+      text,
+      `请 [Bot: 法务 Bot](bot:${legal.id}) 看一下，再同步 [Bot: Ops](bot:${ops.id}) 和 @法务 Bot2`,
+    );
+    assert.equal(withBotMentionTokens(store, "请 @法务 Bot 看一下", undefined), "请 @法务 Bot 看一下");
+    assert.equal(withBotMentionTokens(store, "请 @法务 Bot 看一下", ["not-a-bot"]), "请 @法务 Bot 看一下");
+    const plus = store.createBot({ name: "C++ 顾问" });
+    assert.equal(
+      withBotMentionTokens(store, "问 @C++ 顾问", [{ kind: "bot", id: plus.id }]),
+      `问 [Bot: C++ 顾问](bot:${plus.id})`,
+    );
+  } finally { store.close(); }
+});
+
+test("plain group HTTP messages mention nobody, @ wakes only the named Bot, and peer letters are readable", async () => {
+  const f = await fixture(undefined, randomBytes(32).toString("hex"));
+  try {
+    const other = f.store.createBot({ name: "Other" });
+    const groupResponse = await fetch(`${f.url}/api/conversations`, {
+      method: "POST", headers: f.headers,
+      body: JSON.stringify({ kind: "group", title: "Project", botIds: [f.bot.id, other.id] }),
+    });
+    assert.equal(groupResponse.status, 201);
+    const group = await groupResponse.json();
+    const post = (body: Record<string, unknown>) => fetch(`${f.url}/api/group-submissions`, {
+      method: "POST", headers: f.headers, body: JSON.stringify(body),
+    });
+    const chat = await post({
+      submissionId: "http-chat-only", conversationId: group.id, botIds: group.botIds, message: "大家看看这个",
+    });
+    assert.equal(chat.status, 202);
+    assert.deepEqual((await chat.json()).outcomes, []);
+    assert.equal(f.store.messages(group.id).filter((message) => message.role === "user").length, 1);
+    assert.equal(f.store.list("tasks").length, 0);
+
+    const mentioned = await post({
+      submissionId: "http-mention-one", conversationId: group.id, botIds: group.botIds, message: "@Other 看一下",
+    });
+    assert.equal(mentioned.status, 202);
+    const receipt = await mentioned.json();
+    assert.equal(receipt.outcomes.length, 1);
+    assert.equal(receipt.outcomes[0].botId, other.id);
+
+    const letter = {
+      id: "letter:http", fromBotId: f.bot.id, fromBotName: f.bot.name, toBotId: other.id, toBotName: other.name,
+      type: "question", subject: "主题", body: "正文", roomId: group.id, rootRequestId: "root",
+      source: "tool", hop: 0, operationId: "op", status: "sent", createdAt: 1, updatedAt: 2,
+    };
+    f.store.put("peerLetters", letter);
+    const listed = await fetch(`${f.url}/api/peer-letters?roomId=${group.id}`, { headers: f.headers });
+    assert.equal(listed.status, 200);
+    assert.deepEqual((await listed.json()).letters, [letter]);
+    const denied = await fetch(`${f.url}/api/kernel/peer-letters`, {
+      method: "POST", headers: f.headers, body: "{}",
+    });
+    assert.equal(denied.status, 401);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("group and Bot layers override the reply style and add Bot rules in product guidance", async () => {
+  const token = "native-tool-token-with-at-least-32-characters";
+  const f = await fixture(undefined, token);
+  try {
+    const actorGroup = f.store.createSpace("角色扮演");
+    const workGroup = f.store.createSpace("工作");
+    const actor = f.store.createBot({ name: "演员", agentId: "bot-actor", spaceId: actorGroup.id });
+    const actorOwn = f.store.createBot({
+      name: "演员二",
+      agentId: "bot-actor-2",
+      spaceId: actorGroup.id,
+    });
+    const coder = f.store.createBot({ name: "工程师", agentId: "bot-coder", spaceId: workGroup.id });
+    const saved = await fetch(`${f.url}/api/preferences`, {
+      method: "POST",
+      headers: { ...f.headers, "content-type": "application/json" },
+      body: JSON.stringify({
+        "livingbot.groupSettings": { [actorGroup.id]: { conclusionFirst: false } },
+        "livingbot.botSettings": {
+          [actorOwn.id]: { conclusionFirst: true, rules: "扮演时不要说术语" },
+          [actor.id]: { rules: "角色扮演时保持人设" },
+        },
+      }),
+    });
+    assert.equal(saved.status, 200);
+    const guidanceFor = async (bot: { agentId: string; id: string }) => {
+      const conversation = f.store.privateConversation(bot.id);
+      const response = await fetch(`${f.url}/api/kernel/product-guidance`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          agentId: bot.agentId,
+          sessionKey: f.store.engineSessionKey(conversation.id, bot.id),
+          runId: `guidance-${bot.id}`,
+        }),
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+      return (await response.json()).context as string;
+    };
+
+    // The group turned conclusion-first off for its Bots.
+    const actorGuidance = await guidanceFor(actor);
+    assert.doesNotMatch(actorGuidance, /回复规范/);
+    assert.match(actorGuidance, /## 本 Bot 的补充规则/);
+    assert.match(actorGuidance, /角色扮演时保持人设/);
+
+    // This Bot's own switch outranks its group.
+    const ownGuidance = await guidanceFor(actorOwn);
+    assert.match(ownGuidance, /回复规范/);
+    assert.match(ownGuidance, /扮演时不要说术语/);
+
+    // A Bot in another group keeps the global default and sees no other Bot's rules.
+    const coderGuidance = await guidanceFor(coder);
+    assert.match(coderGuidance, /回复规范/);
+    assert.doesNotMatch(coderGuidance, /本 Bot 的补充规则/);
+  } finally {
+    await f.api.close();
+    f.service.detach();
+    f.store.close();
+  }
 });

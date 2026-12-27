@@ -27,6 +27,16 @@ import {
   useState,
 } from "react";
 import { VoiceChatCard } from "../../components/call/VoiceChatCard";
+import { UserAvatar } from "../../components/UserAvatar";
+import { useUserProfile } from "../../lib/user-profile";
+import {
+  PeerRequestLine,
+  PeerThreadDialog,
+  peerLetterForMessage,
+  usePeerLetters,
+} from "../../components/peer-letters";
+import { PeerRequestCard } from "../../components/peer-request-card";
+import { isPeerSendOnlyTurn } from "../../lib/peer-send-view";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { mergeFileChangeRuns } from "../../lib/file-change-merge";
 import { mergeLiveProgress } from "../../lib/live-progress-merge";
@@ -187,9 +197,12 @@ export const Transcript = memo(function Transcript({
   loading?: boolean;
 }) {
   const { t } = useLingui();
+  const userProfile = useUserProfile();
   // A reopened chat returns to where it was left; one never read before opens on its tail.
   const spot = threadKey && spots ? spots.get(threadKey) : undefined;
   const [atEnd, setAtEnd] = useState(spot ? spot.following : true);
+  const peerLetters = usePeerLetters();
+  const [peerThread, setPeerThread] = useState<string | null>(null);
   const following = useRef(spot ? spot.following : true);
   /** An offset this mount has not reached yet, because its chat still renders shorter. */
   const restoring = useRef<TranscriptSpot | null>(spot && !spot.following ? spot : null);
@@ -249,7 +262,12 @@ export const Transcript = memo(function Transcript({
   const retryableMessageId = useMemo(() => {
     const lastReply = [...messages]
       .reverse()
-      .find((message) => message.role === "bot" && !message.id.startsWith("progress:"));
+      .find(
+        (message) =>
+          message.role === "bot" &&
+          !message.id.startsWith("progress:") &&
+          !message.id.startsWith("peer-answer:"),
+      );
     if (!lastReply) return undefined;
     const answeredLater = messages.some(
       (message) => message.role === "user" && message.seq > lastReply.seq,
@@ -1073,6 +1091,63 @@ export const Transcript = memo(function Transcript({
             );
           }
           const message = item.message;
+          const peerLetter = message.id.startsWith("peer-line:") || message.id.startsWith("peer-answer:")
+            ? peerLetterForMessage(peerLetters, message.id)
+            : undefined;
+          // A turn that only sent a letter to a peer is fully represented by its request card
+          // (the card only exists once the letter is created, so a failed send keeps its message).
+          const engineRoot = message.role === "bot" && message.id.startsWith("engine:")
+            ? message.id.slice("engine:".length)
+            : undefined;
+          const peerTurnLetter = engineRoot
+            ? peerLetters.find(
+                (letter) => letter.source === "tool" && letter.rootRequestId === engineRoot,
+              )
+            : undefined;
+          if (peerTurnLetter && isPeerSendOnlyTurn(message.blocks)) return null;
+          if (message.id.startsWith("peer-line:")) {
+            const isSent = message.id.endsWith(":sent");
+            const pausedRoot = message.id.endsWith(":paused")
+              ? message.id.slice("peer-line:".length, -":paused".length)
+              : undefined;
+            const root = peerLetter?.rootRequestId ?? pausedRoot;
+            // A private-chat request lives in one card: the question, its status and the answer.
+            // The grey status lines only belong to group relays and the handoff pause notice.
+            if (peerLetter?.source === "tool") {
+              if (!isSent) return null;
+              return (
+                <Fragment key={message.id}>
+                  {separatorIds.has(message.id) ? (
+                    <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
+                  ) : null}
+                  <div data-message-id={message.id} data-turn-of={turnOf.get(message.id)}>
+                    <PeerRequestCard
+                      letter={peerLetter}
+                      onOpenThread={() => setPeerThread(root ?? "")}
+                    />
+                  </div>
+                </Fragment>
+              );
+            }
+            const text = message.blocks
+              .flatMap((block) => (block.kind === "text" ? [block.text] : []))
+              .join("\n");
+            return (
+              <Fragment key={message.id}>
+                {separatorIds.has(message.id) ? (
+                  <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
+                ) : null}
+                <div data-message-id={message.id} data-turn-of={turnOf.get(message.id)}>
+                  <PeerRequestLine
+                    text={text}
+                    {...(root ? { onOpen: () => setPeerThread(root) } : {})}
+                  />
+                </div>
+              </Fragment>
+            );
+          }
+          // A private-chat answer is folded into its request card above, not shown twice.
+          if (message.id.startsWith("peer-answer:")) return null;
           if (!messageHasVisibleBlocks(message.blocks, showToolActivity)) return null;
           const peerReceipt = isPeerReceiptBlocks(message.blocks);
           return (
@@ -1118,7 +1193,7 @@ export const Transcript = memo(function Transcript({
                   className={
                     peerReceipt
                       ? undefined
-                      : `relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`
+                      : `relative flex ${message.role === "user" ? "items-start justify-end gap-2.5" : "justify-start"}`
                   }
                 >
                   <div
@@ -1181,6 +1256,9 @@ export const Transcript = memo(function Transcript({
                       onRetryTurn={onRetryTurn}
                     />
                   </div>
+                  {!peerReceipt && message.role === "user" && !message.senderName ? (
+                    <UserAvatar profile={userProfile} size={30} className="mt-0.5" />
+                  ) : null}
                 </div>
               </div>
               )}
@@ -1205,6 +1283,12 @@ export const Transcript = memo(function Transcript({
             window.getSelection()?.removeAllRanges();
             setQuoteDraft(null);
           }}
+        />
+      ) : null}
+      {peerThread ? (
+        <PeerThreadDialog
+          letters={peerLetters.filter((letter) => letter.rootRequestId === peerThread)}
+          onClose={() => setPeerThread(null)}
         />
       ) : null}
       <Button

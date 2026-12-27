@@ -56,6 +56,7 @@ import {
 import { errorText } from "../../lib/user-error";
 import { primeArtifactImage } from "../../lib/use-artifact-image";
 import type { PendingAttachment } from "./chat-shared";
+import { resolveBotVoicePreferences } from "../../lib/voice-assistant-pref";
 import type { QueueStripItem } from "./pending-queue";
 import type { useShellNavigation } from "./use-shell-navigation";
 
@@ -677,9 +678,13 @@ export function useComposerActions({
       );
       const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
       const botTarget = reroutedToGroup ? undefined : initialBotTarget;
+      const finishNotifyBot = groupTarget
+        ? undefined
+        : botsRef.current.find((bot) => bot.id === botTarget);
       if (
         plan.shouldSend &&
-        (groupTarget || botsRef.current.find((bot) => bot.id === botTarget)?.notifyOnFinish)
+        (groupTarget ||
+          (finishNotifyBot && resolveBotVoicePreferences(finishNotifyBot).notifyOnFinish))
       ) {
         const permissionRequest = requestBrowserNotificationPermission();
         if (permissionRequest) void permissionRequest.then(flushPendingBrowserNotifications);

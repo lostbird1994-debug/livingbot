@@ -46,26 +46,39 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
 ) {
   const needle = query.toLowerCase();
   const showSpaceNames = spaces.length > 1;
-  return spaces.flatMap((space) => {
+  const visibleGroupChats = spaces.flatMap((space) =>
+    space.groups
+      .filter((group) => `${group.name} ${group.preview ?? ""}`.toLowerCase().includes(needle))
+      .map((chat) => ({ kind: "group" as const, chat })),
+  );
+  const sections = spaces.flatMap((space) => {
     const visibleBots = space.bots.filter((bot) =>
       `${bot.name} ${bot.preview ?? ""}`.toLowerCase().includes(needle),
     );
-    const visibleGroups = space.groups.filter((group) =>
-      `${group.name} ${group.preview ?? ""}`.toLowerCase().includes(needle),
-    );
     const grouped = groupBotsForSidebar(
-      [
-        ...visibleBots.map((chat) => ({ kind: "bot" as const, chat })),
-        ...visibleGroups.map((chat) => ({ kind: "group" as const, chat })),
-      ].map((item) => ({
-        ...item,
-        id: item.chat.id,
-        pinned: item.chat.pinned,
-        sectionId: item.chat.sectionId,
+      visibleBots.map((chat) => ({
+        kind: "bot" as const,
+        chat,
+        id: chat.id,
+        pinned: chat.pinned,
+        sectionId: chat.sectionId,
       })),
       space.botSections,
       { labels },
     );
+    // A space is one group in the sidebar: pinned Bots stay first, but there are
+    // no pinned/unassigned subheaders doubling the group name. Saved sections
+    // still split a legacy space that has them.
+    const arranged =
+      space.botSections.length === 0 && grouped.length > 0
+        ? [
+            {
+              key: "bots",
+              title: null as string | null,
+              bots: grouped.flatMap((group) => group.bots),
+            },
+          ]
+        : grouped;
     // Keep destinations visible after their last bot is dragged out. Search
     // still hides empty lists, and spaces without sections keep their old layout.
     if (!needle && space.botSections.length > 0 && grouped.length > 0) {
@@ -85,7 +98,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
       ];
       grouped.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
     }
-    const sections = grouped.map((group, index) => ({
+    const spaceSections = arranged.map((group, index) => ({
       ...group,
       sectionId: group.key.startsWith("section:") ? group.key.slice("section:".length) : null,
       key: showSpaceNames ? `space:${space.id}:${group.key}` : group.key,
@@ -98,7 +111,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
       spaceName: space.name,
       ...spaceHeaderMenu(space, index === 0),
     }));
-    if (sections.length > 0) return sections;
+    if (spaceSections.length > 0) return spaceSections;
     // Keep empty spaces selectable; chat clicks are the only switch control.
     if (needle && (space.bots.length > 0 || space.groups.length > 0)) return [];
     // Saved sections stay listed under the placeholder so they can still be
@@ -109,7 +122,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
           key: showSpaceNames ? `space:${space.id}:section:${section.id}` : `section:${section.id}`,
           title: showSpaceNames ? space.name : section.name,
           subtitle: showSpaceNames ? section.name : undefined,
-          bots: [] as (typeof sections)[number]["bots"],
+          bots: [] as (typeof spaceSections)[number]["bots"],
           sectionId: section.id as string | null,
           showLock: showSpaceNames,
           emptySpaceId: undefined as string | undefined,
@@ -138,6 +151,27 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
       ...emptySections,
     ];
   });
+  // Group chats stay outside every group, in their own sidebar section.
+  const groupChats =
+    visibleGroupChats.length > 0
+      ? [
+          {
+            key: "group-chats",
+            title: "群聊",
+            subtitle: undefined,
+            bots: visibleGroupChats,
+            sectionId: null,
+            showLock: false,
+            emptySpaceId: undefined as string | undefined,
+            spaceId: "",
+            spaceName: "群聊",
+            canRenameSpace: false,
+            canDeleteSpace: false,
+            canOpenSpaceSettings: false,
+          },
+        ]
+      : [];
+  return [...sections, ...groupChats];
 }
 
 /** Count the unread flags the roster renders. Pass unfiltered groups for the app badge. */

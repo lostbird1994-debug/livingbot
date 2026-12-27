@@ -29,32 +29,35 @@ import { IconTooltip } from "./IconTooltip";
 
 type Props = {
   mini?: boolean;
-  name: string;
-  initials: string | null;
+  /** A local install has no account menu; settings live in the rail. */
+  local?: boolean;
+  name?: string;
+  initials?: string | null;
   image?: string | null;
   email?: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSkills: () => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onSkills?: () => void;
   onBoard?: () => void;
   links?: NavLink[];
   onLink?: (link: NavLink) => void;
-  onArtifacts: () => void;
-  onSettings: (panel: SettingsPanel) => void;
-  onUsage: () => void;
+  onArtifacts?: () => void;
+  onSettings?: (panel: SettingsPanel) => void;
+  onUsage?: () => void;
   onInvite?: () => void;
-  onLogOut: () => void;
-  signingOut: boolean;
-  logOutError: string | null;
+  onLogOut?: () => void;
+  signingOut?: boolean;
+  logOutError?: string | null;
 };
 
 export function SidebarFooter({
   mini = false,
-  name,
+  local = false,
+  name = "",
   initials,
   image,
   email,
-  open,
+  open = false,
   onOpenChange,
   onSkills,
   onBoard,
@@ -65,7 +68,7 @@ export function SidebarFooter({
   onUsage,
   onInvite,
   onLogOut,
-  signingOut,
+  signingOut = false,
   logOutError,
 }: Props) {
   const { t } = useLingui();
@@ -103,6 +106,7 @@ export function SidebarFooter({
       data-testid="sidebar-footer"
       className={`flex shrink-0 items-center gap-2 bg-transparent ${mini ? "flex-col px-1 py-2" : "px-2.5 py-3"}`}
     >
+      {local ? null : (
       <Popover open={open} onOpenChange={onOpenChange}>
         <PopoverTrigger
           data-testid="user-menu-trigger"
@@ -142,7 +146,7 @@ export function SidebarFooter({
               variant="ghost"
               data-testid="account-menu-settings"
               className="h-9 w-full justify-start gap-2.5 font-normal"
-              onClick={() => onSettings("global")}
+              onClick={() => onSettings?.("global")}
             >
               <Settings className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Settings</Trans>
@@ -230,6 +234,7 @@ export function SidebarFooter({
           </PopoverContent>
         ) : null}
       </Popover>
+      )}
       {skydiveAvailable ? (
         <IconTooltip label={skydiveLabel}>
           {mini ? (

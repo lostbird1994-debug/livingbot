@@ -31,6 +31,7 @@ export function useComposerMentions({
   groups,
   inGroup,
   groupId,
+  activeBotId,
   integrationsOpen,
   initialBotsLoaded,
 }: {
@@ -40,6 +41,8 @@ export function useComposerMentions({
   groups: Group[];
   inGroup: boolean;
   groupId: string | undefined;
+  /** Private chat with this Bot: it cannot be @mentioned as a peer there. */
+  activeBotId?: string;
   integrationsOpen: boolean;
   initialBotsLoaded: boolean;
 }) {
@@ -108,30 +111,59 @@ export function useComposerMentions({
     const { catalog, connections } = composerConnections.data ?? {};
     return bots.length === 0 ? [] : mentionConnectorsFrom(connections ?? [], catalog ?? []);
   }, [bots.length, composerConnections.data]);
+  // Inside a group only its own members can be @-mentioned; a peer outside the group cannot be.
+  const groupMemberIds = useMemo(() => {
+    if (!inGroup) return undefined;
+    const current = groups.find((group) => group.id === groupId);
+    if (!current) return undefined;
+    return new Set(
+      current.members
+        .map((member) => member.botId)
+        .filter((botId): botId is string => typeof botId === "string"),
+    );
+  }, [groupId, groups, inGroup]);
   const composerMentionTargets = useMemo(
     () =>
       buildComposerMentionOptions({
         query: "",
         includeEveryone: inGroup,
         currentGroupId: groupId,
-        bots: bots.map((bot) => ({
-          id: bot.id,
-          name: bot.name,
-          color: bot.color,
-          avatarSet: bot.avatarSet,
-        })),
-        groups: groups.map((group) => ({ id: group.id, name: group.name })),
-        routines: mentionRoutines.map((routine) => ({
-          id: routine.id,
-          name: routine.name,
-          crons: routine.crons,
-          botId: routine.botId,
-          botName: routine.botName,
-        })),
-        connectors: mentionConnectors,
+        bots: bots
+          .filter((bot) =>
+            groupMemberIds ? groupMemberIds.has(bot.id) : inGroup || bot.id !== activeBotId,
+          )
+          .map((bot) => ({
+            id: bot.id,
+            name: bot.name,
+            color: bot.color,
+            avatarSet: bot.avatarSet,
+          })),
+        // In a group, @ is only for calling a member or everyone: other groups would reroute
+        // the message away, and routines are background work that does not belong to a relay.
+        groups: inGroup ? [] : groups.map((group) => ({ id: group.id, name: group.name })),
+        routines: inGroup
+          ? []
+          : mentionRoutines.map((routine) => ({
+              id: routine.id,
+              name: routine.name,
+              crons: routine.crons,
+              botId: routine.botId,
+              botName: routine.botName,
+            })),
+        connectors: inGroup ? [] : mentionConnectors,
         cronLabels: cronLabels(i18n.locale),
       }),
-    [bots, groupId, groups, i18n.locale, inGroup, mentionConnectors, mentionRoutines],
+    [
+      activeBotId,
+      bots,
+      groupId,
+      groupMemberIds,
+      groups,
+      i18n.locale,
+      inGroup,
+      mentionConnectors,
+      mentionRoutines,
+    ],
   );
   return { composerMentionTargets, footerLogos, setFooterLogos };
 }

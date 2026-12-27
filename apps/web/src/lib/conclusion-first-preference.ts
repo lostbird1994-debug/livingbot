@@ -1,12 +1,17 @@
 import { useSyncExternalStore } from "react";
+import { scopedOverride, subscribeLayeredSettings } from "./layered-settings";
 import { persistLocalUiPreference } from "./local-ui-preferences";
 
 const key = "livingbot.conclusionFirst";
 const listeners = new Set<() => void>();
 let enabled = true;
 
-export function getConclusionFirstPreference() {
+export function getGlobalConclusionFirstPreference() {
   return enabled;
+}
+
+export function getConclusionFirstPreference() {
+  return scopedOverride<boolean>("conclusionFirst") ?? enabled;
 }
 
 export function setConclusionFirstPreference(value: boolean) {
@@ -31,7 +36,11 @@ export function useConclusionFirstPreference() {
   return useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
-      return () => listeners.delete(listener);
+      const off = subscribeLayeredSettings(listener);
+      return () => {
+        listeners.delete(listener);
+        off();
+      };
     },
     getConclusionFirstPreference,
     () => true,

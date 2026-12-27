@@ -115,7 +115,7 @@ it("limits the sidebar on viewport resize without discarding the preferred width
   expect(current.width).toBe(480);
   vi.stubGlobal("innerWidth", 768);
   await act(async () => window.dispatchEvent(new Event("resize")));
-  expect(current.width).toBe(448);
+  expect(current.width).toBe(392);
   expect(readBotsSidebarWidth("user")).toBe(480);
   vi.stubGlobal("innerWidth", 1200);
   await act(async () => window.dispatchEvent(new Event("resize")));

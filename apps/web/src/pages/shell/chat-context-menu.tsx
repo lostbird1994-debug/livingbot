@@ -1,4 +1,4 @@
-import type { Bot, BotSection, Group } from "@livingbot/contracts";
+import type { Bot, Group } from "@livingbot/contracts";
 import { lazyOverlay } from "../../components/ErrorBoundary";
 import type { createSpaceRpc } from "../../lib/rpc";
 import type { ShellDialogsState } from "./shell-dialogs";
@@ -15,8 +15,8 @@ export function ChatContextMenu({
   rpc,
   bot,
   group,
-  sections,
-  spaceId,
+  spaces,
+  currentSpaceId,
   onClose,
   refreshBots,
   read,
@@ -27,8 +27,9 @@ export function ChatContextMenu({
   rpc: ReturnType<typeof createSpaceRpc>;
   bot: Bot | undefined;
   group: Group | undefined;
-  sections: BotSection[];
-  spaceId: string | undefined;
+  /** Groups a Bot can move to. */
+  spaces: { id: string; name: string }[];
+  currentSpaceId: string | undefined;
   onClose: () => void;
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   read: Pick<ChatRead, "markBotRead" | "markBotUnread" | "toggleGroupUnread">;
@@ -45,7 +46,29 @@ export function ChatContextMenu({
     <BotContextMenu
       bot={chat}
       onClose={onClose}
-      sections={sections}
+      spaces={bot ? spaces : undefined}
+      currentSpaceId={currentSpaceId}
+      onMoveToSpace={
+        bot
+          ? (spaceId) => {
+              onClose();
+              if (spaceId === (bot.spaceId ?? "local")) return;
+              void rpc.bots
+                .update({ botId: bot.id, spaceId })
+                .then(() => refreshBots())
+                .catch(() => undefined);
+            }
+          : undefined
+      }
+      onCreateSpace={
+        bot
+          ? () => {
+              dialogs.setNewSpaceBotId(bot.id);
+              dialogs.setNewSpaceOpen(true);
+              onClose();
+            }
+          : undefined
+      }
       onTogglePinned={() => {
         onClose();
         const request = bot
@@ -65,23 +88,6 @@ export function ChatContextMenu({
         } else {
           read.toggleGroupUnread(group!.id, unread);
         }
-      }}
-      onMoveToSection={(sectionId) => {
-        onClose();
-        if (sectionId === chat.sectionId) return;
-        const request = bot
-          ? rpc.bots.update({ botId: bot.id, sectionId })
-          : rpc.groups.update({ groupId: group!.id, sectionId });
-        void request.then(() => refreshBots());
-      }}
-      onCreateSection={() => {
-        dialogs.setNewSectionTarget(target);
-        onClose();
-      }}
-      onRenameSection={(sectionId) => {
-        const section = sections.find((item) => item.id === sectionId);
-        if (section && spaceId) dialogs.setRenameSectionTarget({ section, spaceId });
-        onClose();
       }}
       onEdit={() => {
         openChatSettings(bot ? "bot" : "group", chat.id);

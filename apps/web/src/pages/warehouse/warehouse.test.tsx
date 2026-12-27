@@ -604,6 +604,51 @@ describe("Bot 整理", () => {
     expect(onInside).toHaveBeenCalled();
   });
 
+  it("项目卡片的要点（分支/启动命令/最近提交/目录）收进资料详情，卡片上不再撑高", async () => {
+    const project = source({
+      kind: "project",
+      name: "QuickEst",
+      stats: { files: 829 },
+      meta: {
+        branch: "main",
+        dirtyCount: 28,
+        startCommand: "",
+        lastCommit: { subject: "数据范围改为按角色判定", at: "2026-12-18T00:00:00.000Z" },
+        dirs: ["quickest", "workers"],
+      },
+      organize: organizeBase,
+    } as Partial<WarehouseSource>);
+    const card = render(
+      <SourceCard
+        source={project}
+        bots={bots}
+        curatorName="超级管理员"
+        menuOpen={false}
+        whoOpen={false}
+        actions={noopActions}
+      />,
+    );
+    await flush(1);
+    const cardText = card.container.textContent ?? "";
+    expect(cardText).toContain("团队合同与模板都在这里");
+    expect(cardText).not.toContain("处未提交");
+    expect(cardText).not.toContain("没找到启动命令");
+    expect(cardText).not.toContain("数据范围改为按角色判定");
+    await unmount(card);
+
+    const drawer = render(
+      <InsideDrawer source={project} curatorName="超级管理员" onClose={() => {}} />,
+    );
+    await flush(2);
+    const drawerText = drawer.container.textContent ?? "";
+    expect(drawerText).toContain("项目状态");
+    expect(drawerText).toContain("main");
+    expect(drawerText).toContain("28 处未提交");
+    expect(drawerText).toContain("没找到启动命令");
+    expect(drawerText).toContain("数据范围改为按角色判定");
+    expect(drawerText).toContain("829 个文件");
+  });
+
   it("妙搭应用卡片不写说明文字，和别的来源一样显示整理区", async () => {
     const base = source({
       kind: "miaoda",

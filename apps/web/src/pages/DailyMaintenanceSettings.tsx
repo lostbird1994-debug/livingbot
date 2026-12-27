@@ -9,7 +9,15 @@ import {
   Switch,
 } from "@livingbot/ui-web";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import {
+  clearBotMaintenanceOverride,
+  dailyMaintenanceRevision,
+  resolveBotMaintenance,
+  resolveGroupMaintenance,
+  setBotMaintenanceOverride,
+  subscribeDailyMaintenance,
+} from "../lib/daily-maintenance-pref";
 import { useSpaceQueries } from "../lib/query";
 import { useSpaceRpc } from "../lib/space-rpc";
 import { errorText } from "../lib/user-error";
@@ -56,6 +64,24 @@ export function DailyMaintenanceSettings({ botId }: { botId: string }) {
   const cache = useQueryClient();
   const list = useQuery(queries.routines.list.queryOptions({ input: { botId } }));
   const [error, setError] = useState<string | null>(null);
+  const revision = useSyncExternalStore(
+    subscribeDailyMaintenance,
+    dailyMaintenanceRevision,
+    () => 0,
+  );
+  const resolved = resolveBotMaintenance(botId);
+  const groupDefaults = resolveGroupMaintenance(resolved.groupId);
+  const overrides = resolved.botOverrides;
+  const groupOverrides = resolved.groupOverrides;
+  // Where a Bot switch lands when it stops overriding: its group when the group set it, else global.
+  const followKind = (field: "minutes" | MaintenanceKind) => {
+    const groupOwns =
+      field === "minutes"
+        ? groupOverrides.minutes !== undefined
+        : groupOverrides.items?.[field] !== undefined;
+    return groupOwns ? "分组" : "全局";
+  };
+  void revision;
 
   const items = [
     {
@@ -83,7 +109,8 @@ export function DailyMaintenanceSettings({ botId }: { botId: string }) {
   const enabled = present.some(({ routine }) => routine.active);
   const itemsLabel =
     present.length === 1 ? t`Includes 1 item` : t`Includes ${present.length} items`;
-  const baseMinutes = dailyMinutes(routineOf("daily-review")?.crons[0]) ?? FALLBACK_MINUTES;
+  const baseMinutes =
+    resolved.value.minutes ?? dailyMinutes(routineOf("daily-review")?.crons[0]) ?? FALLBACK_MINUTES;
   const slots = HALF_HOURS.includes(baseMinutes)
     ? HALF_HOURS
     : [...HALF_HOURS, baseMinutes].sort((a, b) => a - b);
@@ -111,22 +138,45 @@ export function DailyMaintenanceSettings({ botId }: { botId: string }) {
 
   function setAll(active: boolean) {
     setError(null);
+    for (const kind of KINDS) {
+      if (routineOf(kind)) setBotMaintenanceOverride(botId, { items: { [kind]: active } });
+    }
     save.mutate(present.map(({ routine }) => ({ routineId: routine.id, active })));
   }
   function setOne(kind: MaintenanceKind, active: boolean) {
     const routine = routineOf(kind);
     if (!routine) return;
     setError(null);
+    setBotMaintenanceOverride(botId, { items: { [kind]: active } });
     save.mutate([{ routineId: routine.id, active }]);
   }
   function setBase(minutes: number) {
     setError(null);
+    setBotMaintenanceOverride(botId, { minutes });
     save.mutate(
       present.map(({ kind, routine }) => ({
         routineId: routine.id,
         crons: [dailyCron(minutes + OFFSETS[kind])],
       })),
     );
+  }
+  function followGlobalTime() {
+    setError(null);
+    const minutes = groupDefaults.minutes;
+    clearBotMaintenanceOverride(botId, "minutes");
+    save.mutate(
+      present.map(({ kind, routine }) => ({
+        routineId: routine.id,
+        crons: [dailyCron(minutes + OFFSETS[kind])],
+      })),
+    );
+  }
+  function followGlobalItem(kind: MaintenanceKind) {
+    const routine = routineOf(kind);
+    if (!routine) return;
+    setError(null);
+    clearBotMaintenanceOverride(botId, kind);
+    save.mutate([{ routineId: routine.id, active: groupDefaults.items[kind] }]);
   }
 
   return (
@@ -142,6 +192,14 @@ export function DailyMaintenanceSettings({ botId }: { botId: string }) {
         ) : (
           <Trans>Once a day, these run on their own.</Trans>
         )}
+      </p>
+      <p className="text-caption text-muted-foreground">
+        默认跟随{groupOverrides.minutes !== undefined || groupOverrides.items ? "分组" : "全局"}设置（每天{" "}
+        {localizedClock(
+          formatClock(Math.floor(groupDefaults.minutes / 60), groupDefaults.minutes % 60),
+          i18n.locale,
+        )}
+        ）；单独改动只对这个 Bot 生效。
       </p>
       {list.isPending ? (
         <Spinner aria-label={t`Loading…`} />
@@ -162,7 +220,7 @@ export function DailyMaintenanceSettings({ botId }: { botId: string }) {
             <span>{t`Enabled`}</span>
             <Switch
               aria-label={t`Enabled`}
-              checked={enabled}
+              checked={resolved.value.items ? Object.values(resolved.value.items).some(Boolean) : enabled}
               disabled={save.isPending}
               onCheckedChange={setAll}
             />
@@ -186,6 +244,20 @@ export function DailyMaintenanceSettings({ botId }: { botId: string }) {
               ))}
             </NativeSelect>
           </div>
+          {overrides.minutes !== undefined ? (
+            <div className="flex items-center justify-between gap-2 text-caption text-muted-foreground">
+              <span>这个 Bot 的时间是单独设置的</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={save.isPending}
+                onClick={followGlobalTime}
+              >
+                {`恢复跟随${followKind("minutes")}`}
+              </Button>
+            </div>
+          ) : null}
           <div className="rounded-xl border border-border">
             <p className="border-b border-border px-3 py-2 text-muted-foreground">{itemsLabel}</p>
             <ul className="divide-y divide-border">
@@ -199,6 +271,16 @@ export function DailyMaintenanceSettings({ botId }: { botId: string }) {
                     <div>
                       <p className="text-foreground">{item.title}</p>
                       <p className="text-caption text-muted-foreground">{item.description}</p>
+                      {overrides.items?.[item.kind] !== undefined ? (
+                        <button
+                          type="button"
+                          className="text-caption text-muted-foreground underline underline-offset-2"
+                          disabled={save.isPending}
+                          onClick={() => followGlobalItem(item.kind)}
+                        >
+                          {`单独设置 · 恢复跟随${followKind(item.kind)}`}
+                        </button>
+                      ) : null}
                     </div>
                     <Switch
                       aria-label={item.title}

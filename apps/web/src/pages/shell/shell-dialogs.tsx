@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Trans } from "@lingui/react/macro";
 import type { Bot, BotSection, Group, Space } from "@livingbot/contracts";
 import {
   DropdownMenu,
@@ -12,7 +12,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { disbandSharedGroup } from "../../lib/remote-collab";
 import type { Panel } from "../../lib/right-panel-state";
 import type { createSpaceRpc } from "../../lib/rpc";
-import { selectSpace } from "../../lib/rpc";
 import type { CommandPaletteAction } from "./command-palette";
 import { CommandPalette } from "./command-palette";
 import type { CreateBotDialogInput } from "./create-bot-dialog";
@@ -52,6 +51,8 @@ export function useShellDialogs() {
   const [renameSectionTarget, setRenameSectionTarget] = useState<SectionTarget | null>(null);
   const [deleteSectionTarget, setDeleteSectionTarget] = useState<SectionTarget | null>(null);
   const [newSpaceOpen, setNewSpaceOpen] = useState(false);
+  /** Set when a Bot's menu opened the new-group dialog: that Bot joins the new group. */
+  const [newSpaceBotId, setNewSpaceBotId] = useState<string | null>(null);
   const [createBotOpen, setCreateBotOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   return {
@@ -77,6 +78,8 @@ export function useShellDialogs() {
     setDeleteSectionTarget,
     newSpaceOpen,
     setNewSpaceOpen,
+    newSpaceBotId,
+    setNewSpaceBotId,
     createBotOpen,
     setCreateBotOpen,
     commandPaletteOpen,
@@ -129,7 +132,6 @@ export function ShellDialogs({
   deleteRoutineDialogProps: ComponentProps<typeof DeleteItemDialog> | null;
   paletteActions: CommandPaletteAction[];
 }) {
-  const { t } = useLingui();
   const {
     deleteTarget,
     setDeleteTarget,
@@ -152,6 +154,8 @@ export function ShellDialogs({
     setDeleteSectionTarget,
     newSpaceOpen,
     setNewSpaceOpen,
+    newSpaceBotId,
+    setNewSpaceBotId,
     createBotOpen,
     setCreateBotOpen,
     commandPaletteOpen,
@@ -182,7 +186,7 @@ export function ShellDialogs({
             }
           />
           <DropdownMenuContent
-            aria-label={t`Actions for space`}
+            aria-label="分组菜单"
             align="start"
             sideOffset={0}
             className="w-[220px]"
@@ -190,7 +194,7 @@ export function ShellDialogs({
             {spaceMenuTarget?.canRename ? (
               <DropdownMenuItem
                 onClick={() => {
-                  const next = window.prompt("工作区名称", spaceMenuTarget.name)?.trim();
+                  const next = window.prompt("分组名称", spaceMenuTarget.name)?.trim();
                   setSpaceMenu(null);
                   if (next && next !== spaceMenuTarget.name) {
                     void renameSpace(spaceMenuTarget.id, next);
@@ -209,7 +213,7 @@ export function ShellDialogs({
                 }}
               >
                 <Settings />
-                {t`Settings`}
+                分组设置
               </DropdownMenuItem>
             ) : null}
             {spaceMenuTarget?.canDelete ? (
@@ -221,7 +225,7 @@ export function ShellDialogs({
                 }}
               >
                 <Trash2 />
-                {t`Delete space`}
+                删除分组
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuContent>
@@ -367,23 +371,22 @@ export function ShellDialogs({
 
       {newSpaceOpen ? (
         <NewSpaceDialog
-          onCancel={() => setNewSpaceOpen(false)}
-          onCreate={async (name) => (await rpc.spaces.create({ name })).id}
-          loadItems={() => rpc.availability.items()}
-          chooseItems={async (spaceId, items) => {
-            await rpc.availability.chooseForSpace({
-              spaceId,
-              items: items.map(({ kind, id }) => ({ kind, id })),
-            });
+          onCancel={() => {
+            setNewSpaceOpen(false);
+            setNewSpaceBotId(null);
           }}
+          onCreate={async (name) => (await rpc.spaces.create({ name })).id}
           onDone={(spaceId) => {
-            if (!alive.current) return;
-            if (!selectSpace(spaceId)) {
-              setNewSpaceOpen(false);
-              void refreshBots();
-              return;
-            }
-            window.location.assign("/onboarding");
+            setNewSpaceOpen(false);
+            const botId = newSpaceBotId;
+            setNewSpaceBotId(null);
+            void (async () => {
+              if (botId) {
+                await rpc.bots.update({ botId, spaceId }).catch(() => undefined);
+              }
+              if (!alive.current) return;
+              await refreshBots().catch(() => undefined);
+            })();
           }}
         />
       ) : null}

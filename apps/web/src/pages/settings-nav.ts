@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
   Brain,
+  CalendarClock,
   Cable,
   CloudDownload,
   Cpu,
@@ -57,10 +58,14 @@ const PANEL_SECTIONS: Record<SettingsPanel, readonly SettingsSection[]> = {
   ],
   workspace: [
     "space",
+    "space-rules",
+    "space-chat",
     "space-models",
     "space-voice",
+    "space-maintenance",
     "space-confirmations",
-    "space-vault",
+    "space-file-fence",
+    "space-tools",
     "memory",
     "usage",
   ],
@@ -105,11 +110,11 @@ function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec
           label: t`Preferences`,
           sections: ["general", "chat", "regional", "system", "rules", "shortcuts"],
         },
-        { label: t`Capabilities`, sections: ["models", "voice", "skydive", "memory", "administrator"] },
+        { label: t`Capabilities`, sections: ["models", "voice", "skydive", "maintenance", "memory", "administrator"] },
         { label: t`Security`, sections: ["confirmations", "file-fence", "advanced"] },
       ],
       workspace: [
-        { label: t`Workspace`, sections: ["space", "space-rules", "space-voice", "usage"] },
+        { label: "分组", sections: ["space", "space-rules", "space-chat", "space-models", "space-voice", "space-maintenance", "space-confirmations", "space-file-fence", "space-tools", "memory", "usage"] },
       ],
       bot: [
         { label: t`Identity`, sections: ["bot-role"] },
@@ -148,7 +153,7 @@ export function settingsPanelOf(section: SettingsSection, native = false): Setti
   if (native && ["memory", "connections", "data"].includes(section)) return "global";
   // A workspace's own rules open under the workspace, so a link lands there instead of falling
   // back to the account panel and losing the target it was written for.
-  if (section === "space-rules") return "workspace";
+  if (section === "space-rules" || section.startsWith("space-")) return "workspace";
   return SECTION_PANEL.get(section) ?? "global";
 }
 
@@ -194,11 +199,16 @@ const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   memory: Brain,
   voice: Volume2,
   skydive: Rocket,
+  maintenance: CalendarClock,
   administrator: Sparkles,
   "space-voice": Volume2,
   confirmations: ShieldCheck,
   "file-fence": FolderLock,
   "space-confirmations": ShieldCheck,
+  "space-chat": MessageCircle,
+  "space-maintenance": CalendarClock,
+  "space-file-fence": FolderLock,
+  "space-tools": Wrench,
   vault: KeyRound,
   "space-vault": KeyRound,
   messaging: MessageCircle,
@@ -223,7 +233,7 @@ export function useSettingsPanelLabels(): Record<SettingsPanel, string> {
   const { t } = useLingui();
   return {
     global: t`Global settings`,
-    workspace: t`Workspace settings`,
+    workspace: "分组设置",
     bot: t`Bot settings`,
   };
 }
@@ -244,18 +254,23 @@ export function useSettingsNavItems(
     advanced: t`Advanced`,
     connections: t`Connections and accounts`,
     data: t`Data and import`,
-    space: t`Overview`,
+    space: "概览",
     models: t`Models`,
-    "space-models": t`Models`,
-    "space-rules": t`Shared rules`,
+    "space-models": "模型",
+    "space-rules": "补充规则",
+    "space-chat": "聊天",
+    "space-maintenance": "每日维护",
+    "space-file-fence": "文件访问围栏",
+    "space-tools": "工具与连接",
     memory: t`Memory`,
     voice: t`Voice`,
     skydive: t`Mini Skydive`,
+    maintenance: t`Daily maintenance`,
     administrator: t`Super admin`,
-    "space-voice": available.native ? t`Voice preferences` : t`Voice`,
+    "space-voice": available.native ? "语音" : t`Voice`,
     confirmations: t`Approvals`,
     "file-fence": t`File access fence`,
-    "space-confirmations": t`Approvals`,
+    "space-confirmations": "审批",
     vault: t`Vault`,
     "space-vault": t`Vault`,
     messaging: t`Messaging`,
@@ -286,6 +301,7 @@ export function useSettingsNavItems(
           "models",
           "voice",
           "skydive",
+          "maintenance",
           "administrator",
           "confirmations",
           "file-fence",
@@ -293,9 +309,32 @@ export function useSettingsNavItems(
           "advanced",
         ]
       : panel === "workspace"
-        ? ["space", "space-rules", "space-voice", "usage"]
+        ? [
+            "space",
+            "space-rules",
+            "space-chat",
+            "space-models",
+            "space-voice",
+            "space-maintenance",
+            "space-confirmations",
+            "space-file-fence",
+            "space-tools",
+            "memory",
+            "usage",
+          ]
         : PANEL_SECTIONS.bot
-    : PANEL_SECTIONS[panel];
+    : panel === "workspace"
+      ? [
+          "space",
+          "space-rules",
+          "space-models",
+          "space-voice",
+          "space-confirmations",
+          "space-vault",
+          "memory",
+          "usage",
+        ]
+      : PANEL_SECTIONS[panel];
   // Search terms, never shown: both languages so the settings search answers either way.
   const keywords: Partial<Record<SettingsSection, string>> = {
     general: "外观 主题 深色 浅色 侧栏 密度 appearance theme density",
@@ -307,12 +346,22 @@ export function useSettingsNavItems(
     models: "模型 服务地址 API 密钥 上下文 输出 token 思考强度 provider context reasoning model",
     voice: "语音 听写 麦克风 识别 朗读 声音 speech voice dictation tts stt",
     skydive: "Mini Skydive 模型 语音控制 电脑 桌面胶囊 skydive model key",
+    maintenance:
+      "每日维护 每日整理 每日复盘 复盘 整理记忆 整理工作区 清理 工作区 maintenance tidy organize review",
     administrator: "超级管理员 自我进化 自动优化 空闲复盘 RSI super admin idle review",
     confirmations: "审批 确认 权限 授权 规则 approval permission",
     "file-fence": "文件访问围栏 围栏 文件权限 资料仓库 访问范围 审批 file fence sandbox permission",
     connections: "连接 账号 MCP OAuth 登录 工具 服务 connection login authorization",
     memory: "记忆 检索 搜索 来源 恢复 memory retrieval",
-    "space-rules": "规则 工作区规则 本空间 rules workspace",
+    space: "分组 概览 设置 group overview",
+    "space-chat": "分组聊天 聊天背景 结论 流式 思考 头像 回车 小标题 chat background",
+    "space-models": "分组模型 思考强度 model thinking",
+    "space-voice": "分组语音 声音 朗读 提醒 voice",
+    "space-maintenance": "分组每日维护 复盘 整理 记忆 maintenance review",
+    "space-confirmations": "分组审批 确认 权限 approval",
+    "space-file-fence": "分组文件访问围栏 围栏 文件权限 file fence",
+    "space-tools": "分组工具 连接 tools connections",
+    "space-rules": "规则 分组规则 补充规则 本分组 rules group",
     "bot-review":
       "每日整理 每日复盘 复盘 整理记忆 整理工作区 清理 工作区 review maintenance tidy organize workspace memory skill 自省 学习 沉淀 频率 时间",
     "bot-file-fence":

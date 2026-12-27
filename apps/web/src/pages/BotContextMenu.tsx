@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, BotSection } from "@livingbot/contracts";
+import type { Bot } from "@livingbot/contracts";
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -23,16 +23,18 @@ import {
   Unplug,
 } from "lucide-react";
 
-type ChatMenuTarget = Pick<Bot, "name" | "pinned" | "sectionId" | "unread">;
+type ChatMenuTarget = Pick<Bot, "name" | "pinned" | "unread"> & {
+  spaceId?: string | null;
+};
 
 /** A roster row's context menu content; `onClose` serves the lazy-load error fallback. */
 export function BotContextMenu({
   bot,
   onTogglePinned,
-  sections,
-  onMoveToSection,
-  onCreateSection,
-  onRenameSection,
+  spaces,
+  currentSpaceId,
+  onMoveToSpace,
+  onCreateSpace,
   onToggleUnread,
   onEdit,
   onDuplicate,
@@ -44,10 +46,11 @@ export function BotContextMenu({
   bot: ChatMenuTarget;
   onClose: () => void;
   onTogglePinned: () => void;
-  sections: BotSection[];
-  onMoveToSection: (sectionId: string | null) => void;
-  onCreateSection: () => void;
-  onRenameSection?: (sectionId: string) => void;
+  /** Groups this chat can move to. Omit for chats that cannot change groups. */
+  spaces?: { id: string; name: string }[];
+  currentSpaceId?: string;
+  onMoveToSpace?: (spaceId: string) => void;
+  onCreateSpace?: () => void;
   onToggleUnread: () => void;
   onEdit: () => void;
   onDuplicate: () => void;
@@ -58,6 +61,7 @@ export function BotContextMenu({
   onDisband?: () => void;
 }) {
   const { t } = useLingui();
+  const activeSpace = currentSpaceId ?? bot.spaceId ?? "local";
 
   return (
     <ContextMenuContent
@@ -68,37 +72,32 @@ export function BotContextMenu({
         <Pin />
         {bot.pinned ? t`Unpin` : t`Pin`}
       </ContextMenuItem>
-      <ContextMenuSub>
-        <ContextMenuSubTrigger>
-          <Folder />
-          {t`Move to`}
-        </ContextMenuSubTrigger>
-        <ContextMenuSubContent className="max-h-[min(420px,calc(100vh-16px))] min-w-[180px] overflow-y-auto">
-          {sections.map((section) => (
-            <ContextMenuItem key={section.id} onClick={() => onMoveToSection(section.id)}>
-              <Folder />
-              <span dir="auto">{section.name}</span>
-              {bot.sectionId === section.id ? <Check className="ms-auto" /> : null}
-            </ContextMenuItem>
-          ))}
-          <ContextMenuItem onClick={() => onMoveToSection(null)}>
+      {spaces && onMoveToSpace ? (
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>
             <Folder />
-            {t`Unassigned`}
-            {bot.sectionId === null ? <Check className="ms-auto" /> : null}
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem onClick={onCreateSection}>
-            <FolderPlus />
-            {t`New section`}
-          </ContextMenuItem>
-          {bot.sectionId && onRenameSection ? (
-            <ContextMenuItem onClick={() => onRenameSection(bot.sectionId!)}>
-              <Pencil />
-              {t`Rename section`}
-            </ContextMenuItem>
-          ) : null}
-        </ContextMenuSubContent>
-      </ContextMenuSub>
+            移动到分组
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent className="max-h-[min(420px,calc(100vh-16px))] min-w-[180px] overflow-y-auto">
+            {spaces.map((space) => (
+              <ContextMenuItem key={space.id} onClick={() => onMoveToSpace(space.id)}>
+                <Folder />
+                <span dir="auto">{space.id === "local" ? "未分组" : space.name}</span>
+                {activeSpace === space.id ? <Check className="ms-auto" /> : null}
+              </ContextMenuItem>
+            ))}
+            {onCreateSpace ? (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem onClick={onCreateSpace}>
+                  <FolderPlus />
+                  新建分组…
+                </ContextMenuItem>
+              </>
+            ) : null}
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+      ) : null}
       <ContextMenuItem onClick={onToggleUnread}>
         {bot.unread ? <BellDot /> : <Bell />}
         {bot.unread ? t`Mark as Read` : t`Mark as Unread`}

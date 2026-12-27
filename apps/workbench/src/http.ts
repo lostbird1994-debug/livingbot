@@ -41,6 +41,7 @@ import type {
   GroupAssignment,
   Interaction,
   Message,
+  PeerLetter,
   ProductEvent,
   RemoteGroupRecord,
   ResultNotification,
@@ -61,6 +62,8 @@ import {
   importExternalOfficeFiles,
 } from "../../../packages/workbench/src/external-office-import.ts";
 import { maxFileBytes } from "../../../packages/workbench/src/files.ts";
+import { resolveGroupTargets } from "../../../packages/core/src/group-mentions.ts";
+import { mentionedBotIds } from "../../../packages/workbench/src/peer-letters.ts";
 import {
   IdleReview,
   idleReviewGuidance,
@@ -91,6 +94,7 @@ import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
 import { BotChannels } from "./bot-channels.ts";
 import { BotRemoval } from "./bot-removal.ts";
 import { localCalls } from "./calls.ts";
+import { readUserProfile, userProfileGuidance, writeUserProfile } from "./user-profile.ts";
 import {
   dayBounds,
   insightsAbilities,
@@ -119,7 +123,7 @@ import { SystemSettings } from "./system-settings.ts";
 import { nameTurnTitles, readKernelConfig } from "./turn-titles.ts";
 import { localVoice } from "./voice.ts";
 import { createVoiceLive } from "./voice-live.ts";
-import { contextSourcesGuidance } from "./warehouse-context.ts";
+import { authorizedSourcesGuidance, contextSourcesGuidance } from "./warehouse-context.ts";
 import { createWarehouseHttp, type WarehouseBundle } from "./warehouse-http.ts";
 import { FileFence } from "./file-fence.ts";
 
@@ -129,6 +133,62 @@ class HttpFailure extends Error {
     super(message);
     this.status = status;
   }
+}
+
+/**
+ * The turn's own context: the owner @-mentioned other Bots in this message, so name each one
+ * (and what it is for) and how to write to it. Only injected when a Bot was actually named.
+ */
+function peerMentionsGuidance(store: WorkbenchStore, runId: string): string {
+  const run = store.get<Run>("runs", runId);
+  const task = run ? store.get<Task>("tasks", run.taskId) : undefined;
+  if (!run || !task) return "";
+  const submissions = store.find<SubmissionRecord>("submissions", "taskId", task.id);
+  const submission = submissions.find((item) => item.engineRunId === run.id) ?? submissions.at(-1);
+  // A peer wake already carries its own envelope; reading it is not a new owner request.
+  if (!submission || submission.peerReply) return "";
+  const bots = store.list<Bot>("bots", -1);
+  const ids = mentionedBotIds({ text: submission.message, bots }).filter((id) => id !== task.botId);
+  if (!ids.length) return "";
+  const lines = ids.flatMap((id) => {
+    const bot = bots.find((candidate) => candidate.id === id);
+    if (!bot) return [];
+    const role = [bot.description, bot.identity].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 400);
+    return [`- ${bot.name}（id: ${bot.id}）：${role}`];
+  });
+  if (!lines.length) return "";
+  return [
+    "<livingbot_context>",
+    "主人这条消息 @ 了伙伴 Bot（你可以请它帮忙）：",
+    ...lines,
+    "如果主人的意思是要把这件活交给它做、或向它请教：调用 livingbot_message_bot（to 填上面的 id，type 选 question 提问 / handoff 移交，写清 subject 和 body）。发出去就结束，不用等；对方的答复之后会作为回信回到这个对话里让你转述给主人。主人没这个意思就别发。",
+    "如果你是在群里回复，正文里写 @伙伴名 也会请对方接力。",
+    "</livingbot_context>",
+  ].join("\n");
+}
+
+/**
+ * Names selected in the composer become `[Bot: name](bot:<id>)` tokens so the Bot keeps the
+ * exact peer (not just its current name) while the transcript still reads as @name.
+ */
+export function withBotMentionTokens(store: WorkbenchStore, text: string, mentions: unknown): string {
+  if (!Array.isArray(mentions) || !mentions.length) return text;
+  const bots = store.list<Bot>("bots", -1);
+  let output = text;
+  for (const entry of mentions) {
+    const id = typeof entry === "string"
+      ? entry
+      : entry && typeof entry === "object" && (entry as { kind?: unknown }).kind === "bot"
+        ? (entry as { id?: unknown }).id
+        : undefined;
+    if (typeof id !== "string") continue;
+    const bot = bots.find((candidate) => candidate.id === id);
+    const name = bot?.name.trim();
+    if (!name) continue;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    output = output.replace(new RegExp(`@${escaped}(?![\\p{L}\\p{N}_-])`, "gu"), `[Bot: ${name}](bot:${id})`);
+  }
+  return output;
 }
 
 /** Where a submission's own message sits in its conversation, as the transcript counts it. */
@@ -150,7 +210,10 @@ type ApiOptions = {
   authorizations?: ServiceAuthorizations;
   modelSettings?: Pick<OpenClawModelSettings, "read" | "save"> &
     Partial<
-      Pick<OpenClawModelSettings, "discover" | "saveChain" | "listModels" | "primaryConnection">
+      Pick<
+        OpenClawModelSettings,
+        "discover" | "saveChain" | "listModels" | "primaryConnection" | "syncAgentModels"
+      >
     >;
   botWorkspaces?: Workspaces;
   agentRegistration?: AgentRegistration;
@@ -498,6 +561,86 @@ export function createWorkbenchApi(options: ApiOptions) {
       : "",
   });
   const approvalSettings = new OpenClawApprovalSettings(options.service.kernel);
+  const store = options.service.store;
+  /** Group and Bot overrides saved in preferences; read fresh so every sync sees the latest. */
+  const layeredOverrides = () => {
+    const prefs =
+      store.get<Record<string, unknown>>("settings", "preferences") ?? {};
+    const readMap = (key: string) => {
+      const value = prefs[key];
+      return value && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, Record<string, unknown>>)
+        : {};
+    };
+    return { groups: readMap("livingbot.groupSettings"), bots: readMap("livingbot.botSettings") };
+  };
+  /** Push each Bot's effective model (own → group → global) into the kernel agent entries. */
+  const syncLayeredModels = async () => {
+    if (!options.modelSettings?.syncAgentModels) return;
+    const { groups, bots } = layeredOverrides();
+    const overrides = store
+      .list<Bot>("bots", -1)
+      .filter((bot) => bot.archivedAt === undefined && bot.agentId)
+      .map((bot) => {
+        const own = bots[bot.id]?.model as
+          | { credentialId?: unknown; modelId?: unknown; thinkingLevel?: unknown }
+          | undefined;
+        const group = groups[bot.spaceId ?? "local"]?.model as typeof own;
+        const chosen = own ?? group;
+        let ref: string | null = null;
+        let thinking: string | null | undefined;
+        if (
+          chosen &&
+          typeof chosen.credentialId === "string" &&
+          chosen.credentialId.startsWith("local:") &&
+          typeof chosen.modelId === "string" &&
+          chosen.modelId
+        ) {
+          ref = `${chosen.credentialId.slice("local:".length)}/${chosen.modelId}`;
+          thinking =
+            typeof chosen.thinkingLevel === "string" ? chosen.thinkingLevel : null;
+        }
+        return {
+          agentId: bot.agentId as string,
+          ref,
+          ...(thinking !== undefined ? { thinking } : {}),
+        };
+      });
+    try {
+      await options.modelSettings!.syncAgentModels(overrides);
+    } catch (error) {
+      console.error(`layered model sync failed: ${String(error)}`);
+      // The override stays stored; the next save retries the kernel sync.
+    }
+  };
+  /** Push each Bot's group approval mode (or follow the account mode) into the kernel. */
+  const syncLayeredApprovals = async () => {
+    const { groups } = layeredOverrides();
+    const entries = store
+      .list<Bot>("bots", -1)
+      .filter((bot) => bot.archivedAt === undefined && bot.agentId)
+      .map((bot) => {
+        const mode = groups[bot.spaceId ?? "local"]?.approvalMode;
+        return {
+          agentId: bot.agentId as string,
+          mode:
+            mode === "never" || mode === "ask" || mode === "auto"
+              ? (mode as "never" | "ask" | "auto")
+              : null,
+        };
+      });
+    try {
+      await approvalSettings.syncAgentModes(entries);
+    } catch (error) {
+      console.error(`layered approval sync failed: ${String(error)}`);
+      // The preference stays saved; re-selecting the mode retries.
+    }
+  };
+  /** Both syncs patch the same config; run them in turn so their base hashes do not collide. */
+  const syncLayeredSettings = async () => {
+    await syncLayeredModels();
+    await syncLayeredApprovals();
+  };
   const memorySettings = new OpenClawMemorySettings(options.service.kernel);
   const systemSettings = new SystemSettings(
     options.service,
@@ -854,7 +997,10 @@ export function createWorkbenchApi(options: ApiOptions) {
       // The user's own rules outrank every method rule below and every batch above, so they are
       // read first and carried by both kinds of turn.
       const preferences = store.get<Record<string, unknown>>("settings", "preferences");
-      const rules = sharedRulesSection(preferences);
+      const sharedRulesForTurn = sharedRulesSection(preferences);
+      // The user's own global USER.md and name: every bot sees who it is talking to, on top of
+      // its own workspace files and the rules above.
+      const userProfile = await userProfileGuidance(dirname(options.kernelConfigPath));
       // The workspace narrows the account's rules for its own bots. It is read from the same
       // preferences the settings screen writes, so the screen, the turn and the preview cannot
       // disagree about which rules a turn carries.
@@ -865,6 +1011,30 @@ export function createWorkbenchApi(options: ApiOptions) {
       const spaceRules = space
         ? spaceRulesSection(space.name, readSpaceRules(preferences)[space.id])
         : "";
+      // Layered overrides: a Bot may add its own rules and may switch the reply style on or
+      // off; each falls back to the Bot's group, then to the account-wide value.
+      const layeredEntry = (preferenceKey: string, id: string | undefined) => {
+        if (!id) return {} as Record<string, unknown>;
+        const raw = preferences?.[preferenceKey];
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {} as Record<string, unknown>;
+        const entry = (raw as Record<string, unknown>)[id];
+        return entry && typeof entry === "object" && !Array.isArray(entry)
+          ? (entry as Record<string, unknown>)
+          : ({} as Record<string, unknown>);
+      };
+      const botSettings = layeredEntry("livingbot.botSettings", bot?.id);
+      const groupSettings = layeredEntry("livingbot.groupSettings", bot?.spaceId ?? "local");
+      const botRulesText =
+        typeof botSettings.rules === "string" && botSettings.rules.trim()
+          ? `## 本 Bot 的补充规则（${(bot?.name ?? "Bot").trim()}，只对这个 Bot 生效，与共享规则同时有效）\n${botSettings.rules.trim().slice(0, 4000)}`
+          : "";
+      const rules = [sharedRulesForTurn, botRulesText].filter(Boolean).join("\n\n");
+      const conclusionFirst =
+        typeof botSettings.conclusionFirst === "boolean"
+          ? botSettings.conclusionFirst
+          : typeof groupSettings.conclusionFirst === "boolean"
+            ? groupSettings.conclusionFirst
+            : preferences?.["livingbot.conclusionFirst"] !== "off";
       // A scheduled review replaces the ordinary chat guidance: it must end with a visible
       // conclusion and must not follow the conclusion-first reply rule meant for user turns.
       const review = dailyReviewGuidance(store, runId);
@@ -874,7 +1044,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         // and gets ignored next to a long conversation; the review then answers as if it had
         // received nothing at all.
         json(response, 200, {
-          context: [rules, spaceRules, review, sharedScene].filter(Boolean).join("\n\n"),
+          context: [rules, spaceRules, userProfile, review, sharedScene].filter(Boolean).join("\n\n"),
           placement: "append",
         });
         return;
@@ -883,7 +1053,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       const idleReviewGuide = idleReviewGuidance(store, runId);
       if (idleReviewGuide) {
         json(response, 200, {
-          context: [rules, spaceRules, idleReviewGuide, sharedScene].filter(Boolean).join("\n\n"),
+          context: [rules, spaceRules, userProfile, idleReviewGuide, sharedScene]
+            .filter(Boolean)
+            .join("\n\n"),
           placement: "append",
         });
         return;
@@ -900,9 +1072,10 @@ export function createWorkbenchApi(options: ApiOptions) {
       const sections = [
         rules,
         spaceRules,
-        preferences?.["livingbot.conclusionFirst"] === "off"
-          ? ""
-          : "回复规范：先用简短首段给出结论，并明确任务已完成、部分完成或尚未完成；只有在确实执行并验证后才能声称完成。",
+        userProfile,
+        conclusionFirst
+          ? "回复规范：先用简短首段给出结论，并明确任务已完成、部分完成或尚未完成；只有在确实执行并验证后才能声称完成。"
+          : "",
         "分清确知与猜测：有来源的结论写成确认，推理得出的写明依据，没有证据的标成推测；不要把推测当事实说，也不要用「可能」「大概」抹掉这个差别。",
         "动手前先自检：接手新任务或决定换方向前，先答清目标与已知条件、自己真正能改变的是什么、按现有工具这条路走不走得通；每次调工具前只多问一句——它能否改变当前局面，不能就换。",
         "先定完成标准：开工时说清做完的标志（还剩几个待办、几项待确认）；整体进度连着几步不降反升，就是方向错了，停下来换路，不要硬跑。",
@@ -924,6 +1097,13 @@ export function createWorkbenchApi(options: ApiOptions) {
         "后台任务：长活先派后台，别闷头自己干到底。用 sessions_spawn（runtime 用 subagent，自带隔离上下文）派后台子代理，回用户一句「我让后台去弄」，你继续聊别的，子代理做完会把结果带回来。该派：要花几十秒以上的；多步骤、要一步步操作用户一串动作的（例如代办报销流程、批量整理一批文件、逐个查网页）；彼此独立的并行活。别派：一步能做完的；要立刻给出结果的（查一下、读一下、算一下）；需要和用户来回确认的。判据不是「能不能自己做」，是「这件事适不适合让用户在等」。用户明确要你派，就开工第一步就派，光说不动或说「我让后台去弄」却不调工具不算。用户中途发新消息时，手上那件还没干完的活如果还要很久，先用 sessions_spawn 把它转后台，再用 sessions_yield 结束本轮，回头接用户的新消息。可用 livingbot_background 查看本对话还在跑的后台任务，或在用户要求时取消某一条；不要用轮询等结果，子代理做完会把结果带回来。",
       ];
       if (sharedScene) sections.push(sharedScene);
+      // Which 资料仓库 sources are already granted to this Bot. Name them up front so a turn
+      // goes straight to warehouse_map instead of spending warehouse_list just to discover them.
+      // Shared-group turns never list them: the group is not the Bot's private workspace.
+      if (bot && !sharedScene) {
+        const authorized = authorizedSourcesGuidance(options.warehouse?.service, bot.id);
+        if (authorized) sections.push(authorized);
+      }
       const privateSession = /^agent:[^:]+:explicit:livingbot-([a-zA-Z0-9-]+)$/.exec(sessionKey);
       const conversation = privateSession
         ? store.get<Conversation>("conversations", privateSession[1]!)
@@ -959,7 +1139,9 @@ export function createWorkbenchApi(options: ApiOptions) {
         options.warehouse?.service,
         bot && conversation?.botIds.includes(bot.id) ? conversation : undefined,
       );
-      const append = [contextSources, office, imports].filter(Boolean).join("\n");
+      // A turn whose message @-mentions another Bot: name each one and how to write to it.
+      const peers = peerMentionsGuidance(store, runId);
+      const append = [contextSources, office, imports, peers].filter(Boolean).join("\n");
       json(response, 200, { context, ...(append ? { append } : {}) });
       return;
     }
@@ -1394,6 +1576,33 @@ export function createWorkbenchApi(options: ApiOptions) {
       });
       return;
     }
+    if (method === "POST" && url.pathname === "/api/kernel/peer-letters") {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      const receipt = await options.service.sendPeerLetter({
+        agentId: string(input.agentId, "agentId"),
+        sessionKey: string(input.sessionKey, "sessionKey"),
+        runId: string(input.runId, "runId"),
+        toolCallId: string(input.toolCallId, "toolCallId"),
+        to: string(input.to, "to"),
+        type: (input.type === "handoff" ? "handoff" : input.type === "question" ? "question" : "") as
+          | "question"
+          | "handoff",
+        subject: string(input.subject, "subject"),
+        body: string(input.body, "body"),
+      });
+      json(response, 202, receipt);
+      return;
+    }
+    if (method === "GET" && url.pathname === "/api/peer-letters") {
+      const roomId = url.searchParams.get("roomId") ?? undefined;
+      const letters = store.list<PeerLetter>("peerLetters", -1)
+        .filter((letter) => !roomId || letter.roomId === roomId)
+        .sort((a, b) => a.createdAt - b.createdAt);
+      json(response, 200, { letters });
+      return;
+    }
     if (method === "POST" && url.pathname === "/api/kernel/background-tasks") {
       if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
       authenticate(request, options.nativeToolToken);
@@ -1532,6 +1741,16 @@ export function createWorkbenchApi(options: ApiOptions) {
         throw new HttpFailure(400, "enabled must be true, false or null");
       }
       json(response, 200, fileFence.setBotOverride(botId, enabled));
+      return;
+    }
+    if (url.pathname === "/api/file-fence/groups" && method === "POST") {
+      const input = await body(request);
+      const spaceId = string(input.spaceId, "spaceId");
+      const enabled = input.enabled;
+      if (enabled !== null && typeof enabled !== "boolean") {
+        throw new HttpFailure(400, "enabled must be true, false or null");
+      }
+      json(response, 200, fileFence.setGroupOverride(spaceId, enabled));
       return;
     }
     if (url.pathname === "/api/file-fence/pending" && method === "POST") {
@@ -2669,63 +2888,115 @@ export function createWorkbenchApi(options: ApiOptions) {
     }
     if (method === "GET" && url.pathname === "/api/search") {
       const query = (url.searchParams.get("q") ?? "").trim();
-      const conversationId = url.searchParams.get("conversationId");
-      const before = Number(url.searchParams.get("before") ?? Number.NaN);
       if (!query) {
-        json(response, 200, { hits: [] });
+        json(response, 200, { hits: [], conversations: [], messageGroups: [], files: [] });
         return;
       }
-      // Search the whole journal in message order, then page backwards from `before`.
-      // A Bot's hidden background-task conversation is not searchable user history.
+      const spaceId = url.searchParams.get("spaceId") || undefined;
+      const conversationFilter = url.searchParams.get("conversationId");
+      // A Bot's hidden background-task or peer-inbox conversation is not searchable user history.
+      const bots = new Map(store.list<Bot>("bots", -1).map((bot) => [bot.id, bot]));
       const conversations = store
         .list<Conversation>("conversations", -1)
-        .filter((conversation) => conversation.helperFor === undefined);
-      const bots = new Map(store.list<Bot>("bots", -1).map((bot) => [bot.id, bot]));
-      const rows = conversations
-        .filter((conversation) => !conversationId || conversation.id === conversationId)
-        .flatMap((conversation) => store.messages(conversation.id))
-        .filter((message) =>
-          message.blocks?.some(
-            (block) => block.kind === "text" && (block.text ?? "").includes(query),
-          ),
+        .filter(
+          (conversation) =>
+            conversation.helperFor === undefined &&
+            conversation.peerInboxFor === undefined &&
+            (!spaceId || (conversation.spaceId ?? "local") === spaceId) &&
+            (!conversationFilter || conversation.id === conversationFilter),
+        );
+      const conversationById = new Map(conversations.map((entry) => [entry.id, entry]));
+      type SearchTarget = {
+        botId?: string;
+        botName?: string;
+        groupId?: string;
+        groupName?: string;
+        title: string;
+      };
+      const target = (conversation: Conversation): SearchTarget => {
+        if (conversation.kind === "group")
+          return { groupId: conversation.id, groupName: conversation.title, title: conversation.title };
+        const botId = conversation.botIds[0] ?? conversation.id;
+        const name = bots.get(botId)?.name ?? conversation.title;
+        return { botId, botName: name, title: name };
+      };
+
+      const needle = query.toLowerCase();
+      const conversationHits = conversations
+        .filter((conversation) => target(conversation).title.toLowerCase().includes(needle))
+        .sort(
+          (a, b) =>
+            (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt) ||
+            a.id.localeCompare(b.id),
         )
-        .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
-      const ordered = rows.flatMap((message) => {
-        const conversation = conversations.find((entry) => entry.id === message.conversationId);
+        .slice(0, 20)
+        .map((conversation) => ({
+          kind: "conversation" as const,
+          ...target(conversation),
+          snippet: "",
+          conversationId: conversation.id,
+        }));
+
+      const found = store.searchMessages({
+        query,
+        conversationIds: [...conversationById.keys()],
+      });
+      const messageGroups = found.groups.flatMap((group) => {
+        const conversation = conversationById.get(group.conversationId);
         if (!conversation) return [];
-        const history = store.messages(message.conversationId);
+        const meta = target(conversation);
+        const hits = group.matches.map((match) => ({
+          kind: "message" as const,
+          ...meta,
+          snippet: match.snippet,
+          messageId: match.messageId,
+          conversationId: group.conversationId,
+          createdAt: match.createdAt,
+          role: match.role,
+        }));
         return [
           {
-            messageId: message.id,
-            conversationId: message.conversationId,
+            conversationId: group.conversationId,
             kind: conversation.kind,
-            role: message.role,
-            createdAt: message.createdAt,
-            seq: history.findIndex((item) => item.id === message.id),
-            botId: conversation.kind === "private" ? conversation.botIds[0] : undefined,
-            botName:
-              conversation.kind === "private"
-                ? bots.get(conversation.botIds[0] ?? "")?.name
-                : undefined,
-            groupId: conversation.kind === "group" ? conversation.id : undefined,
-            groupName: conversation.kind === "group" ? conversation.title : undefined,
-            title:
-              conversation.kind === "group"
-                ? conversation.title
-                : (bots.get(conversation.botIds[0] ?? "")?.name ?? conversation.title),
-            text: message.blocks
-              .flatMap((block) => (block.kind === "text" ? [block.text] : []))
-              .join("\n")
-              .slice(0, 400),
+            ...(conversation.kind === "private"
+              ? { botId: meta.botId, botName: meta.botName }
+              : { groupId: meta.groupId, groupName: meta.groupName }),
+            title: meta.title,
+            total: group.total,
+            latestAt: group.latestAt,
+            hits,
           },
         ];
       });
-      const page = Number.isFinite(before) ? ordered.filter((hit) => hit.seq < before) : ordered;
-      // The product caps a search page at 25 hits.
-      json(response, 200, {
-        hits: page.slice(0, 25),
-        nextBefore: page.length > 25 ? page[24]!.seq : null,
+      const files = found.files.flatMap((file) => {
+        const conversation = conversationById.get(file.conversationId);
+        if (!conversation) return [];
+        const meta = target(conversation);
+        return [
+          {
+            kind: "file" as const,
+            ...meta,
+            title: file.name,
+            snippet: [file.mimeType, file.size !== undefined ? `${file.size} bytes` : undefined]
+              .filter(Boolean)
+              .join(", "),
+            messageId: file.messageId,
+            ...(file.artifactId ? { artifactId: file.artifactId } : {}),
+            conversationId: file.conversationId,
+            createdAt: file.createdAt,
+          },
+        ];
       });
+      // The original flat contract stays: the newest message hits, capped at one page.
+      const hits = messageGroups
+        .flatMap((group) => group.hits)
+        .sort(
+          (a, b) =>
+            (b.createdAt ?? 0) - (a.createdAt ?? 0) ||
+            (b.messageId ?? "").localeCompare(a.messageId ?? ""),
+        )
+        .slice(0, 25);
+      json(response, 200, { hits, conversations: conversationHits, messageGroups, files });
       return;
     }
     if (url.pathname === "/api/memory-settings" && (method === "GET" || method === "POST")) {
@@ -2847,7 +3118,24 @@ export function createWorkbenchApi(options: ApiOptions) {
       const current = store.get<Record<string, unknown>>("settings", "preferences") ?? {
         id: "preferences",
       };
-      json(response, 200, store.put("settings", { ...current, ...input, id: "preferences" }));
+      const saved = store.put("settings", { ...current, ...input, id: "preferences" });
+      if ("livingbot.groupSettings" in input || "livingbot.botSettings" in input) {
+        await syncLayeredSettings();
+      }
+      json(response, 200, saved);
+      return;
+    }
+    if (url.pathname === "/api/user-profile" && method === "GET") {
+      json(response, 200, await readUserProfile(dirname(options.kernelConfigPath)));
+      return;
+    }
+    if (url.pathname === "/api/user-profile" && method === "POST") {
+      const input = await body(request, 4 * 1024 * 1024);
+      try {
+        json(response, 200, await writeUserProfile(dirname(options.kernelConfigPath), input));
+      } catch (error) {
+        throw new HttpFailure(400, (error as Error).message || "保存失败");
+      }
       return;
     }
     if (
@@ -2891,7 +3179,9 @@ export function createWorkbenchApi(options: ApiOptions) {
             "请等待当前工作结束后修改审批模式；等待审批的操作仍可在对话中允许或拒绝",
           );
         }
-        json(response, 200, await approvalSettings.setMode(mode));
+        const saved = await approvalSettings.setMode(mode);
+        await syncLayeredApprovals();
+        json(response, 200, saved);
         return;
       }
       if (method === "POST" && url.pathname === "/api/approval-rules/remove") {
@@ -3088,6 +3378,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         ...(typeof input.spawnKey === "string" ? { spawnKey: input.spawnKey } : {}),
         notifyOnFinish: input.notifyOnFinish !== false,
       });
+      await syncLayeredSettings();
       await startBotIntro(created);
       // System work exists from the Bot's first day; a later kernel restart
       // reconciles it if this call could not reach the gateway yet.
@@ -3145,6 +3436,12 @@ export function createWorkbenchApi(options: ApiOptions) {
         throw new HttpFailure(400, "本机模型由全局设置统一管理");
       if (patch.autoSpeak !== undefined && typeof patch.autoSpeak !== "boolean")
         throw new HttpFailure(400, "autoSpeak must be a boolean");
+      if (
+        patch.spaceId !== undefined &&
+        (typeof patch.spaceId !== "string" ||
+          !store.listSpaces().some((space) => space.id === patch.spaceId))
+      )
+        throw new HttpFailure(404, "分组不存在");
       if (typeof patch.identity === "string" && patch.identity !== current.identity) {
         if (
           typeof patch.expectedInstructions === "string" &&
@@ -3184,6 +3481,7 @@ export function createWorkbenchApi(options: ApiOptions) {
           : patch.sectionId === null
             ? { sectionId: null }
             : {}),
+        ...(typeof patch.spaceId === "string" ? { spaceId: patch.spaceId } : {}),
       });
       if (typeof patch.name === "string" && updated.name !== current.name) {
         // Channel cards read the agent's kernel identity, so a rename has to follow the Bot.
@@ -3191,6 +3489,10 @@ export function createWorkbenchApi(options: ApiOptions) {
           { agentId: updated.agentId, identity: { name: updated.name } },
         ])
           .catch((error: unknown) => console.error(`bot identity sync failed: ${String(error)}`));
+      }
+      // A new group can change this Bot's effective model and approval mode.
+      if (typeof patch.spaceId === "string" && patch.spaceId !== (current.spaceId ?? "local")) {
+        await syncLayeredSettings();
       }
       json(response, 200, updated);
       return;
@@ -3848,11 +4150,11 @@ export function createWorkbenchApi(options: ApiOptions) {
     }
     if (spaceRoute && method === "DELETE") {
       const id = decodeURIComponent(spaceRoute[1]!);
-      if (id === "local") throw new HttpFailure(400, "默认空间不能删除");
-      if (!store.get("spaces", id)) throw new HttpFailure(404, "空间不存在");
-      for (const bot of store.list<Bot>("bots", -1).filter((bot) => bot.spaceId === id))
-        await archiveBot(bot.id);
+      if (id === "local") throw new HttpFailure(400, "默认分组不能删除");
+      if (!store.get("spaces", id)) throw new HttpFailure(404, "分组不存在");
+      // Groups only organize Bots: removing one returns its Bots to the ungrouped list.
       store.removeSpace(id);
+      await syncLayeredSettings();
       json(response, 200, { ok: true, activeSpaceId: "local" });
       return;
     }
@@ -3988,6 +4290,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       const saved = await options.modelSettings.saveChain(await body(request));
       // MiniSkydive follows the global primary model by default; keep it in step right away.
       await skydiveModel.sync().catch(() => undefined);
+      await syncLayeredModels();
       json(response, 200, saved);
       return;
     }
@@ -4007,6 +4310,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       } else {
         settingsResult = await options.modelSettings.save(await body(request));
         await skydiveModel.sync().catch(() => undefined);
+        await syncLayeredModels();
       }
       json(response, 200, settingsResult);
       return;
@@ -4781,6 +5085,8 @@ export function createWorkbenchApi(options: ApiOptions) {
         throw new HttpFailure(400, "Invalid attachment identities");
       const submissionId = string(input.submissionId, "submissionId");
       const draft = queueDraft(input);
+      const rawMessage =
+        typeof input.message === "string" ? input.message : string(input.message, "message");
       const outcome = await options.service.submitFromUser({
         submissionId,
         ...(input.replyToMessageId !== undefined
@@ -4791,8 +5097,7 @@ export function createWorkbenchApi(options: ApiOptions) {
           : {}),
         conversationId: string(input.conversationId, "conversationId"),
         botId: string(input.botId, "botId"),
-        message:
-          typeof input.message === "string" ? input.message : string(input.message, "message"),
+        message: withBotMentionTokens(store, rawMessage, input.mentions),
         ...(input.voicePlayback
           ? { voicePlayback: input.voicePlayback as { messageId: string; heardText: string } }
           : {}),
@@ -4858,6 +5163,20 @@ export function createWorkbenchApi(options: ApiOptions) {
           }
         }
         botIds = matched;
+      } else if (sharedConversation?.kind === "group") {
+        // A local group wakes only the members this message names with @ (`@everyone` wakes
+        // them all); a message that names nobody stays in the room as chat.
+        const members = sharedConversation.botIds
+          .map((id) => store.get<Bot>("bots", id))
+          .filter((bot): bot is Bot => Boolean(bot))
+          .map((bot) => ({ id: bot.id, name: bot.name }));
+        botIds = resolveGroupTargets({
+          text: message,
+          members,
+          mentions: Array.isArray(input.mentions)
+            ? (input.mentions as (string | { kind?: string; id?: string })[])
+            : [],
+        }).botIds;
       }
       const outcome = await options.service.submitGroupFromUser({
         submissionId,

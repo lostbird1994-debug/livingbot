@@ -1,3 +1,5 @@
+import { WORKSPACE_RAIL_WIDTH } from "./workspace-rail";
+
 const STORAGE_PREFIX = "rakazo:bots-sidebar-collapsed:";
 
 export function botsSidebarCollapsedStorageKey(userId: string | null | undefined): string | null {
@@ -43,7 +45,7 @@ export function botsSidebarWidthStorageKey(userId: string | null | undefined): s
 export function maximumBotsSidebarWidth(viewportWidth: number): number {
   return Math.max(
     BOTS_SIDEBAR_MIN_WIDTH,
-    Math.min(BOTS_SIDEBAR_MAX_WIDTH, viewportWidth - MIN_CHAT_WIDTH),
+    Math.min(BOTS_SIDEBAR_MAX_WIDTH, viewportWidth - MIN_CHAT_WIDTH - WORKSPACE_RAIL_WIDTH),
   );
 }
 

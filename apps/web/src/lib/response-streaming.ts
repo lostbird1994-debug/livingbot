@@ -1,3 +1,4 @@
+import { scopedOverride, subscribeLayeredSettings } from "./layered-settings";
 import { persistLocalUiPreference } from "./local-ui-preferences";
 import type { ResponseStreamingPreference } from "@livingbot/core";
 import {
@@ -60,7 +61,13 @@ export function persistResponseStreamingPreference(
   }
 }
 
+export function getGlobalResponseStreamingPreference(): ResponseStreamingPreference {
+  return memoryPreference ?? resolveResponseStreamingPreference();
+}
+
 export function getResponseStreamingPreference(): ResponseStreamingPreference {
+  const override = scopedOverride<boolean>("responseStreaming");
+  if (override !== undefined) return override ? "on" : "off";
   return memoryPreference ?? resolveResponseStreamingPreference();
 }
 
@@ -80,7 +87,9 @@ export function setResponseStreamingPreference(
 
 export function subscribeResponseStreaming(listener: () => void): () => void {
   listeners.add(listener);
+  const off = subscribeLayeredSettings(listener);
   return () => {
     listeners.delete(listener);
+    off();
   };
 }

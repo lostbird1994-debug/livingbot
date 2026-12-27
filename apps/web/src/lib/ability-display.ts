@@ -124,6 +124,7 @@ const tools: Readonly<Record<string, DisplayCopy>> = {
   livingbot_deliver_file: ["交付文件", "将完成的文件交付到对话中"],
   livingbot_report_privately: ["私聊汇报", "通过私聊汇报任务进展或结果"],
   livingbot_assign_group: ["分派群内工作", "将群内工作分派给相应伙伴"],
+  livingbot_message_bot: ["给伙伴 Bot 发消息", "向主人 @ 的伙伴 Bot 提问或转办工作"],
   call_user: ["语音来电", "向你发起语音通话"],
   end_call: ["结束通话", "结束当前语音通话"],
   presence: ["在线状态", "查看谁在线、连接了哪些设备、最近有哪些活动"],

@@ -23,8 +23,10 @@ export type FileFenceSettings = {
   autoAddToWarehouse: boolean;
   /** Whether the one-time "scan after adding?" question has been answered. */
   askedAutoScan: boolean;
-  /** Per-Bot overrides keyed by Bot id; a missing key follows the global switch. */
+  /** Per-Bot overrides keyed by Bot id; a missing key follows its group and then the global switch. */
   botOverrides: Record<string, boolean>;
+  /** Per-group (space) overrides keyed by space id; a missing key follows the global switch. */
+  groupOverrides: Record<string, boolean>;
 };
 
 type StoredFileFenceSettings = {
@@ -33,6 +35,7 @@ type StoredFileFenceSettings = {
   autoAddToWarehouse?: boolean;
   askedAutoScan?: boolean;
   botOverrides?: Record<string, boolean>;
+  groupOverrides?: Record<string, boolean>;
 };
 
 export type FileFenceAllowedPath = { path: string; kind: "dir" | "file" };
@@ -98,11 +101,18 @@ export class FileFence {
         if (typeof value === "boolean") botOverrides[botId] = value;
       }
     }
+    const groupOverrides: Record<string, boolean> = {};
+    if (stored?.groupOverrides && typeof stored.groupOverrides === "object") {
+      for (const [spaceId, value] of Object.entries(stored.groupOverrides)) {
+        if (typeof value === "boolean") groupOverrides[spaceId] = value;
+      }
+    }
     return {
       enabled: stored?.enabled !== false,
       autoAddToWarehouse: stored?.autoAddToWarehouse === true,
       askedAutoScan: stored?.askedAutoScan === true,
       botOverrides,
+      groupOverrides,
     };
   }
 
@@ -113,11 +123,14 @@ export class FileFence {
       autoAddToWarehouse: next.autoAddToWarehouse,
       askedAutoScan: next.askedAutoScan,
       botOverrides: next.botOverrides,
+      groupOverrides: next.groupOverrides,
     } satisfies StoredFileFenceSettings);
     return this.settings();
   }
 
-  saveSettings(patch: Partial<Omit<FileFenceSettings, "botOverrides">>): FileFenceSettings {
+  saveSettings(
+    patch: Partial<Omit<FileFenceSettings, "botOverrides" | "groupOverrides">>,
+  ): FileFenceSettings {
     const current = this.settings();
     return this.writeSettings({
       enabled: typeof patch.enabled === "boolean" ? patch.enabled : current.enabled,
@@ -128,7 +141,20 @@ export class FileFence {
       askedAutoScan:
         typeof patch.askedAutoScan === "boolean" ? patch.askedAutoScan : current.askedAutoScan,
       botOverrides: current.botOverrides,
+      groupOverrides: current.groupOverrides,
     });
+  }
+
+  /** Override one group's fence, or pass null to follow the global switch again. */
+  setGroupOverride(spaceId: string, enabled: boolean | null): FileFenceSettings {
+    if (!this.store.listSpaces().some((space) => space.id === spaceId)) {
+      throw new WarehouseFail(404, "找不到这个分组");
+    }
+    const current = this.settings();
+    const groupOverrides = { ...current.groupOverrides };
+    if (enabled === null) delete groupOverrides[spaceId];
+    else groupOverrides[spaceId] = enabled;
+    return this.writeSettings({ ...current, groupOverrides });
   }
 
   /** Override one Bot's fence, or pass null to follow the global switch again. */
@@ -163,7 +189,14 @@ export class FileFence {
     const workspace = await canonical(prepared);
     const settings = this.settings();
     const override = settings.botOverrides[bot.id];
-    const enabled = typeof override === "boolean" ? override : settings.enabled;
+    // Bot override wins, then the Bot's group, then the global switch.
+    const groupOverride = settings.groupOverrides[bot.spaceId ?? "local"];
+    const enabled =
+      typeof override === "boolean"
+        ? override
+        : typeof groupOverride === "boolean"
+          ? groupOverride
+          : settings.enabled;
     const allowedPaths: FileFenceAllowedPath[] = [];
     if (enabled && this.warehouse) {
       const superAdmin = this.warehouse.isSuperAdminBot(bot.id);

@@ -583,7 +583,7 @@ export default definePluginEntry({
             name: "livingbot_assign_group",
             label: "分派群内工作",
             description:
-              "When the user asks you to coordinate work in a LivingBot group, assign distinct tasks to other members of this same group. Use livingbot_conversations to discover the current group's member Bot ids first. Include the actual brief, constraints, evidence and expected deliverables in each message; never forward unrelated private information. Do your own part directly. Choose private reporting only when requested by the user. Each outcome is a durable child task: accepted means submitted, not finished. Use conversation/task context to inspect actual results. Do not create duplicate work or claim completion from an acceptance receipt.",
+              "When the user asks you to coordinate work in a LivingBot group, assign distinct tasks to other members of this same group. Use livingbot_conversations to discover the current group's member Bot ids first. Include the actual brief, constraints, evidence and expected deliverables in each message; never forward unrelated private information. Do your own part directly. Choose private reporting only when requested by the user. Each outcome is a durable child task: accepted means submitted, not finished. Use conversation/task context to inspect actual results. Do not create duplicate work or claim completion from an acceptance receipt. When you instead need another Bot's answer or opinion to report back to the owner (especially outside a group), use livingbot_message_bot.",
             parameters: {
               type: "object",
               additionalProperties: false,
@@ -643,6 +643,72 @@ export default definePluginEntry({
         },
       },
       { name: "livingbot_assign_group", workspaceAccess: false },
+    );
+    api.registerTool(
+      {
+        contextVersion: 2,
+        create(context) {
+          if (!context.agentId || !context.sessionKey || !context.runId) return null;
+          return {
+            name: "livingbot_message_bot",
+            label: "给伙伴 Bot 发消息",
+            description:
+              "Write a short letter to another Bot of this owner: ask it a question (type question) or hand a task over (type handoff). Use it when the owner's message @-mentions another Bot (its id and role are in <livingbot_context>), or when another member of the same group is the one who should do part of the work. The letter wakes that Bot for one turn in its own workspace; its answer comes back later as a reply in this conversation, so do not wait for it — tell the owner what you sent and finish this turn. Only write to a Bot the owner @-mentioned in this turn or one that shares a group with you; never invent Bot ids. `to` is the Bot id (or its exact name).",
+            parameters: {
+              type: "object",
+              additionalProperties: false,
+              required: ["to", "type", "subject", "body"],
+              properties: {
+                to: {
+                  type: "string",
+                  description: "The other Bot's id (or exact name).",
+                },
+                type: {
+                  type: "string",
+                  enum: ["question", "handoff"],
+                  description: "question asks it to answer; handoff hands it the work.",
+                },
+                subject: {
+                  type: "string",
+                  minLength: 1,
+                  description: "One short line naming the topic.",
+                },
+                body: {
+                  type: "string",
+                  minLength: 1,
+                  description: "The whole ask: context, constraints, what the owner wants back.",
+                },
+              },
+            },
+            async execute(toolCallId, args, signal) {
+              context.assertInvocationCurrent();
+              const response = await fetch(new URL("/api/kernel/peer-letters", target), {
+                method: "POST",
+                redirect: "error",
+                signal: signal
+                  ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+                  : AbortSignal.timeout(30_000),
+                headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+                body: JSON.stringify({
+                  to: args.to,
+                  type: args.type,
+                  subject: args.subject,
+                  body: args.body,
+                  agentId: context.agentId,
+                  sessionKey: context.sessionKey,
+                  runId: context.runId,
+                  toolCallId,
+                }),
+              });
+              const result = await response.json();
+              context.assertInvocationCurrent();
+              if (!response.ok) throw new Error(result.error ?? "Message to peer Bot failed");
+              return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+            },
+          };
+        },
+      },
+      { name: "livingbot_message_bot", workspaceAccess: false },
     );
     api.registerTool(
       {

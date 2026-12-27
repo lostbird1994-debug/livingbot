@@ -26,11 +26,11 @@ export function SpaceRulesSection({ space }: { space: Pick<SettingsSpace, "id" |
         <SettingsRow
           label={
             <span className="inline-flex flex-wrap items-center gap-2" id="space-rules-label">
-              本工作区的规则
-              <InheritanceBadge own={own} ownLabel="本工作区有补充" inheritedLabel="跟随全局规则" />
+              本分组的补充规则
+              <InheritanceBadge own={own} ownLabel="本分组有补充" inheritedLabel="跟随全局规则" />
             </span>
           }
-          description="只对这个工作区的 Bot 生效，与全局共享规则一起生效；清空即回到只跟随全局。"
+          description="只对这个分组的 Bot 生效，与全局共享规则一起生效；清空即回到只跟随全局。"
         >
           <Textarea
             aria-labelledby="space-rules-label"
@@ -38,7 +38,7 @@ export function SpaceRulesSection({ space }: { space: Pick<SettingsSpace, "id" |
             className="min-h-48 rounded-xl border-transparent bg-muted/50 p-4 font-normal text-foreground shadow-none"
             value={draft}
             maxLength={SPACE_RULES_MAX_LENGTH}
-            placeholder="例如：这个工作区的 Bot 只读客户资料，不写入本地文件。"
+            placeholder="例如：这个分组的 Bot 只读客户资料，不写入本地文件。"
             onChange={(event) => setDraft(event.target.value)}
             onBlur={() => {
               if (draft === baseline) return;

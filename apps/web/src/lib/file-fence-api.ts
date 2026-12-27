@@ -4,8 +4,10 @@ export type FileFenceSettings = {
   enabled: boolean;
   autoAddToWarehouse: boolean;
   askedAutoScan: boolean;
-  /** Per-Bot switches keyed by Bot id; a missing key follows the global switch. */
+  /** Per-Bot switches keyed by Bot id; a missing key follows its group and then the global switch. */
   botOverrides: Record<string, boolean>;
+  /** Per-group switches keyed by space id; a missing key follows the global switch. */
+  groupOverrides?: Record<string, boolean>;
 };
 
 export type FileFenceTarget = {
@@ -59,7 +61,7 @@ export function readFileFenceSettings(): Promise<FileFenceSettings> {
 }
 
 export function saveFileFenceSettings(
-  patch: Partial<Omit<FileFenceSettings, "botOverrides">>,
+  patch: Partial<Omit<FileFenceSettings, "botOverrides" | "groupOverrides">>,
 ): Promise<FileFenceSettings> {
   return fileFenceRequest<FileFenceSettings>("/api/file-fence/settings", {
     method: "POST",
@@ -75,6 +77,17 @@ export function saveBotFileFence(
   return fileFenceRequest<FileFenceSettings>("/api/file-fence/bots", {
     method: "POST",
     body: { botId, enabled },
+  });
+}
+
+/** Override one group's fence, or pass null to follow the global switch again. */
+export function saveGroupFileFence(
+  spaceId: string,
+  enabled: boolean | null,
+): Promise<FileFenceSettings> {
+  return fileFenceRequest<FileFenceSettings>("/api/file-fence/groups", {
+    method: "POST",
+    body: { spaceId, enabled },
   });
 }
 

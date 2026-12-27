@@ -1,3 +1,4 @@
+import { scopedOverride, subscribeLayeredSettings } from "./layered-settings";
 import { persistLocalUiPreference } from "./local-ui-preferences";
 import type { RemoteImagesPreference } from "@livingbot/core";
 import { normalizeRemoteImagesPreference, REMOTE_IMAGES_STORAGE_KEY } from "@livingbot/core";
@@ -24,7 +25,13 @@ function readStored(): string | null {
 }
 
 /** Saved choice wins. Nothing saved keeps web images behind a tap. */
+export function getGlobalRemoteImagesPreference(): RemoteImagesPreference {
+  return memoryPreference ?? normalizeRemoteImagesPreference(readStored());
+}
+
 export function getRemoteImagesPreference(): RemoteImagesPreference {
+  const override = scopedOverride<boolean>("loadRemoteImages");
+  if (override !== undefined) return override ? "on" : "off";
   return memoryPreference ?? normalizeRemoteImagesPreference(readStored());
 }
 
@@ -48,7 +55,9 @@ export function setRemoteImagesPreference(
 
 export function subscribeRemoteImages(listener: () => void): () => void {
   listeners.add(listener);
+  const off = subscribeLayeredSettings(listener);
   return () => {
     listeners.delete(listener);
+    off();
   };
 }

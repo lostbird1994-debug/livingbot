@@ -5,6 +5,7 @@ import {
   deliverBrowserNotification as deliverNativeBrowserNotification,
   shouldNotifyBrowser,
 } from "../../lib/browser-notifications";
+import { resolveBotVoicePreferences } from "../../lib/voice-assistant-pref";
 
 type PendingBrowserNotification = {
   event: Pick<ProductEvent, "id" | "type" | "threadId" | "botId" | "payload">;
@@ -24,7 +25,7 @@ export function useBrowserNotifications(botsRef: RefObject<Bot[]>) {
       pending.event,
       currentBot.name || pending.botName,
       {
-        enabled: pending.groupNotification || currentBot.notifyOnFinish,
+        enabled: pending.groupNotification || resolveBotVoicePreferences(currentBot).notifyOnFinish,
         pageVisible: document.visibilityState === "visible",
         windowFocused: document.hasFocus(),
         permission: Notification.permission,

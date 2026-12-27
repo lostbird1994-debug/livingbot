@@ -26,6 +26,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { resolveGroupTargets } from "../../../packages/core/src/group-mentions.ts";
 import type {
   Artifact,
   Conversation,
@@ -1262,19 +1263,11 @@ export class RemoteGroups {
   // ---- member messages ---------------------------------------------------
 
   private matchBots(group: SharedGroup, text: string): { matched: string[]; unmatched: boolean } {
-    const bots = group.botIds
+    const members = group.botIds
       .map((botId) => this.store.get<Bot>("bots", botId))
       .filter((bot): bot is Bot => Boolean(bot))
-      .sort((a, b) => b.name.length - a.name.length);
-    let remaining = text;
-    const matched: string[] = [];
-    for (const bot of bots) {
-      const token = `@${bot.name}`;
-      const index = remaining.indexOf(token);
-      if (index === -1) continue;
-      matched.push(bot.id);
-      remaining = `${remaining.slice(0, index)}${" ".repeat(token.length)}${remaining.slice(index + token.length)}`;
-    }
+      .map((bot) => ({ id: bot.id, name: bot.name }));
+    const matched = resolveGroupTargets({ text, members, mentions: [] }).botIds;
     const mentions = (text.match(/@[^\s@]/g) ?? []).length > 0;
     return { matched, unmatched: mentions && matched.length === 0 };
   }

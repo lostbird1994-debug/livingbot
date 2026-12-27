@@ -61,12 +61,18 @@ type NativeProvider = {
   maxTokens?: number;
   models?: NativeModel[];
 };
+type NativeAgentEntry = {
+  model?: string | { primary?: string; fallbacks?: string[] };
+  models?: Record<string, { params?: Record<string, unknown> }>;
+  [field: string]: unknown;
+};
 type NativeConfig = {
   agents?: {
     defaults?: {
       model?: string | { primary?: string; fallbacks?: string[] };
       models?: Record<string, { params?: Record<string, unknown> }>;
     };
+    entries?: Record<string, NativeAgentEntry>;
   };
   models?: { providers?: Record<string, NativeProvider> };
 };
@@ -161,6 +167,54 @@ export class OpenClawModelSettings {
       hash: string;
       config: NativeConfig;
     }>("config.get", {});
+  }
+
+  /**
+   * Point each listed agent at its explicit model (or the global default when `ref` is null),
+   * and record its thinking level. Agents the kernel does not know yet are skipped; they pick
+   * the override up on the next sync.
+   */
+  async syncAgentModels(
+    overrides: Array<{ agentId: string; ref: string | null; thinking?: string | null }>,
+  ): Promise<void> {
+    if (overrides.length === 0) return;
+    const snapshot = await this.snapshot();
+    if (!snapshot.hash) return;
+    const entries = snapshot.config.agents?.entries ?? {};
+    const global = modelSelection(snapshot.config).primary;
+    const patch: Record<string, Record<string, unknown>> = {};
+    for (const item of overrides) {
+      const current = entries[item.agentId];
+      if (!current) continue;
+      const ref = item.ref ?? global;
+      if (!ref) continue;
+      const thinking =
+        item.thinking !== undefined && item.thinking !== null
+          ? item.thinking
+          : item.ref
+            ? thinkingOf(snapshot.config, ref)
+            : thinkingOf(snapshot.config, global);
+      const desiredModel = ref;
+      const currentModel =
+        typeof current.model === "string"
+          ? current.model
+          : (current.model?.primary ?? undefined);
+      const currentThinking = current.models?.[ref]?.params?.thinking;
+      if (currentModel === desiredModel && (thinking === undefined || currentThinking === thinking))
+        continue;
+      patch[item.agentId] = {
+        model: desiredModel,
+        ...(thinking !== undefined && thinking !== null
+          ? { models: { [ref]: { params: { thinking } } } }
+          : {}),
+      };
+    }
+    if (Object.keys(patch).length === 0) return;
+    await this.gateway.request("config.patch", {
+      baseHash: snapshot.hash,
+      raw: JSON.stringify({ agents: { entries: patch } }),
+      response: "summary",
+    });
   }
 
   async read(): Promise<ModelSettings> {

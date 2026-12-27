@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { WORKSPACE_RAIL_WIDTH } from "../lib/workspace-rail";
 import { useBotsSidebarWidth } from "./shell/sidebar-layout";
 
 const STORAGE_KEY = "rakazo:right-panel-width";
@@ -61,7 +62,7 @@ export function ResizableSidePanel({
   minCompanionWidth?: number;
   children: ReactNode;
 }) {
-  const reservedLeadingPx = useBotsSidebarWidth();
+  const reservedLeadingPx = useBotsSidebarWidth() + WORKSPACE_RAIL_WIDTH;
   const [preferredWidth, setPreferredWidth] = useState(() =>
     readPreferredWidth(storageKey, defaultWidth),
   );

@@ -9,7 +9,7 @@ import {
   CommandList,
   CommandSeparator,
 } from "@livingbot/ui-web";
-import { Info, Lock, Plus, Users } from "lucide-react";
+import { FolderPlus, Info, Plus, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { IconTooltip } from "../../components/IconTooltip";
 
@@ -92,14 +92,14 @@ export function BotCreatePicker({
               className="gap-2"
             >
               <span className="flex size-[22px] shrink-0 items-center justify-center">
-                <Lock size={16} strokeWidth={1.8} aria-hidden="true" />
+                <FolderPlus size={16} strokeWidth={1.8} aria-hidden="true" />
               </span>
               <span className="min-w-0 flex-1 truncate">
-                <Trans>New private space</Trans>
+                新建分组
               </span>
               <PickerInfo
                 testId="picker-info-space"
-                label={t`Private workspace with its own bots and groups.`}
+                label="把几个 Bot 归成一组，并单独设置这个分组的选项。"
               />
             </CommandItem>
           </CommandGroup>

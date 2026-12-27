@@ -20,6 +20,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { SharedGroupBadge } from "../../components/SharedGroupBadge";
+import { peerRosterStatus, usePeerLetters } from "../../components/peer-letters";
 import { ChannelBadges } from "./channel-badges";
 
 /** The chat's title bar: a bare title and its rarer actions on the page background, with no rule under it. */
@@ -62,6 +63,15 @@ export function ChatHeader({
   onOpenChannels?: () => void;
 }) {
   const { t } = useLingui();
+  const peerLetters = usePeerLetters();
+  // Like a typing indicator: what the Bot is waiting on right now shows under the chat title.
+  const peerStatus = inGroup
+    ? activeGroup
+      ? peerRosterStatus(peerLetters, "group", activeGroup.id)
+      : undefined
+    : active
+      ? peerRosterStatus(peerLetters, "bot", active.id)
+      : undefined;
   const hasMenu = Boolean(
     onNewSession ||
       onAllSessions ||
@@ -81,20 +91,36 @@ export function ChatHeader({
       >
         <Menu strokeWidth={1.7} className="size-[19px]" />
       </Button>
-      <Button
-        variant="ghost"
-        data-testid="bot-settings-trigger"
-        aria-expanded={panelOpen}
-        onClick={onTogglePanel}
-        className="app-no-drag -ms-2 h-auto min-w-0 rounded-lg px-2 py-1 hover:bg-accent/60"
-      >
-        <span className="min-w-0 truncate text-[15px] font-medium text-foreground" dir="auto">
-          {inGroup
-            ? (activeGroup?.name ?? activeSnapshot?.groupName ?? t`Group`)
-            : (active?.name ?? t`Select a bot`)}
-        </span>
-        {inGroup && activeGroup?.sharedGroupId ? <SharedGroupBadge /> : null}
-      </Button>
+      <div className="flex min-w-0 flex-col items-start">
+        <Button
+          variant="ghost"
+          data-testid="bot-settings-trigger"
+          aria-expanded={panelOpen}
+          onClick={onTogglePanel}
+          className="app-no-drag -ms-2 h-auto min-w-0 rounded-lg px-2 py-1 hover:bg-accent/60"
+        >
+          <span className="min-w-0 truncate text-[15px] font-medium text-foreground" dir="auto">
+            {inGroup
+              ? (activeGroup?.name ?? activeSnapshot?.groupName ?? t`Group`)
+              : (active?.name ?? t`Select a bot`)}
+          </span>
+          {inGroup && activeGroup?.sharedGroupId ? <SharedGroupBadge /> : null}
+        </Button>
+        {peerStatus ? (
+          <span
+            role="status"
+            aria-live="polite"
+            data-testid="peer-status"
+            className="flex max-w-full items-center gap-1.5 px-2 text-[12.5px] leading-4 text-muted-foreground"
+          >
+            <span aria-hidden="true" className="relative flex size-1.5 shrink-0">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/45" />
+              <span className="relative inline-flex size-1.5 rounded-full bg-primary/75" />
+            </span>
+            <span className="truncate">{peerStatus}</span>
+          </span>
+        ) : null}
+      </div>
       {!inGroup && active ? <ChannelBadges botId={active.id} onOpen={onOpenChannels} /> : null}
       <div className="ms-auto flex shrink-0 items-center gap-1">
         {/* The panel owns its own collapse button; this is the way back once it is closed. */}
