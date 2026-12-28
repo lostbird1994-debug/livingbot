@@ -90,7 +90,7 @@ describe("matchWake", () => {
 describe("normalizeWithMap", () => {
   it("maps every kept character back to where it was", () => {
     const { text, map } = normalizeWithMap("嘿，RaKa Zo！在吗");
-    expect(text).toBe("嘿rakazo在吗");
+    expect(text).toBe("嘿livingbot在吗");
     expect(map).toHaveLength(text.length);
     expect("嘿，RaKa Zo！在吗"[map[4] as number]).toBe("a");
   });
@@ -98,15 +98,15 @@ describe("normalizeWithMap", () => {
 
 describe("withinOneEdit", () => {
   it("counts one substitution, insertion or deletion", () => {
-    expect(withinOneEdit("rakazo", "rakaza")).toBe(true);
-    expect(withinOneEdit("rakazo", "rakazo")).toBe(true);
-    expect(withinOneEdit("rakazo", "raakazo")).toBe(true);
-    expect(withinOneEdit("rakazo", "rkazo")).toBe(true);
-    expect(withinOneEdit("rakazo", "rakozo")).toBe(true);
+    expect(withinOneEdit("livingbot", "rakaza")).toBe(true);
+    expect(withinOneEdit("livingbot", "livingbot")).toBe(true);
+    expect(withinOneEdit("livingbot", "raakazo")).toBe(true);
+    expect(withinOneEdit("livingbot", "rkazo")).toBe(true);
+    expect(withinOneEdit("livingbot", "rakozo")).toBe(true);
   });
 
   it("rejects two changes at once", () => {
-    expect(withinOneEdit("rakazo", "rektzo")).toBe(false);
-    expect(withinOneEdit("rakazo", "ra")).toBe(false);
+    expect(withinOneEdit("livingbot", "rektzo")).toBe(false);
+    expect(withinOneEdit("livingbot", "ra")).toBe(false);
   });
 });

@@ -7,7 +7,7 @@ function host(desktop?: LivingBotDesktop) {
   const target = new EventTarget() as EventTarget & Parameters<typeof registerServiceWorker>[0];
   Object.assign(target, {
     navigator: { serviceWorker: { register } },
-    rakazoDesktop: desktop,
+    livingbotDesktop: desktop,
   });
   return { target, register };
 }

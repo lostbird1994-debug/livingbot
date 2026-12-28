@@ -80,7 +80,7 @@ describe("sitesInText", () => {
   it("does not mistake local path segments for country-code websites", () => {
     expect([
       ...sitesInText(
-        "Run `python3 tools/devlog.py`, read memory/rakazo-devlog.md and /tmp/release/notes.md. Also C:\\work\\build.py and ./docs/setup.md",
+        "Run `python3 tools/devlog.py`, read memory/livingbot-devlog.md and /tmp/release/notes.md. Also C:\\work\\build.py and ./docs/setup.md",
       ),
     ]).toEqual([]);
   });

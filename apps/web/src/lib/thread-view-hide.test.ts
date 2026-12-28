@@ -28,7 +28,7 @@ describe("thread view hide floor", () => {
     expect(threadHiddenThroughStorageKey(null, "thread-1")).toBeNull();
     expect(threadHiddenThroughStorageKey("user-1", null)).toBeNull();
     expect(threadHiddenThroughStorageKey("user-1", "thread-1")).toBe(
-      "rakazo:thread-hidden-through:user-1:thread-1",
+      "livingbot:thread-hidden-through:user-1:thread-1",
     );
   });
 

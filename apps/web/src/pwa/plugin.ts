@@ -6,8 +6,8 @@ import { CACHE_PREFIX } from "./service-worker.js";
 
 const SERVICE_WORKER_FILE = "sw.js";
 const MANIFEST_FILE = "site.webmanifest";
-const PRECACHE_PLACEHOLDER = "__RAKAZO_SW_PRECACHE__";
-const CACHE_PLACEHOLDER = "__RAKAZO_SW_CACHE__";
+const PRECACHE_PLACEHOLDER = "__LIVINGBOT_SW_PRECACHE__";
+const CACHE_PLACEHOLDER = "__LIVINGBOT_SW_CACHE__";
 
 export function webManifest() {
   const icons = [192, 512].map((size) => ({

@@ -1,9 +1,10 @@
 // Runs before first paint, as a file because the app's CSP blocks inline scripts.
 (() => {
-  const key = "rakazo.uiAppearance";
+  const key = "livingbot.uiAppearance";
   let preference = "system";
   try {
-    const stored = localStorage.getItem(key);
+    // Older builds wrote the upstream key; the app moves it on first start.
+    const stored = localStorage.getItem(key) ?? localStorage.getItem("rakazo.uiAppearance");
     if (stored === "system" || stored === "light" || stored === "dark") preference = stored;
   } catch {}
   const systemLight =

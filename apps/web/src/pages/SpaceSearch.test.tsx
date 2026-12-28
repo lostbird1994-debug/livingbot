@@ -177,7 +177,7 @@ it("renders the real bot avatar in chat-history headers and keeps dates in that 
   await act(async () => render({ query: "合同", messageGroups: [group], bots }));
   const card = container.querySelector('[data-testid="search-group-conv-1"]');
   expect(
-    card?.querySelector(".livingbot-organic-avatar, .rakazo-bot-avatar, .livingbot-logo-avatar"),
+    card?.querySelector(".livingbot-organic-avatar, .livingbot-bot-avatar, .livingbot-logo-avatar"),
   ).not.toBeNull();
   const buttons = [...(card?.querySelectorAll("button") ?? [])];
   expect(buttons).toHaveLength(1);

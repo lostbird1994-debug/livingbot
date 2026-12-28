@@ -32,7 +32,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  delete window.rakazoDesktop;
+  delete window.livingbotDesktop;
   vi.restoreAllMocks();
 });
 async function render(
@@ -84,7 +84,7 @@ function bridge(phase: DesktopUpdateState["phase"]) {
     checkedAt: null,
   };
   const install = vi.fn(async () => state);
-  window.rakazoDesktop = {
+  window.livingbotDesktop = {
     platform: "darwin",
     window: {
       close: async () => {},
@@ -118,8 +118,8 @@ it.each(["unsupported", "idle", "available", "downloading", "checking", "error"]
 );
 it("ignores a ready upstream update advertised by an older desktop client", async () => {
   const install = bridge("ready");
-  const read = vi.fn(window.rakazoDesktop!.update.state);
-  window.rakazoDesktop!.update.state = read;
+  const read = vi.fn(window.livingbotDesktop!.update.state);
+  window.livingbotDesktop!.update.state = read;
   await render("Ada Lovelace");
   expect(document.querySelector('[aria-label="Install update"]')).toBeNull();
   expect(document.querySelector('[aria-label="Desktop update"]')).toBeNull();

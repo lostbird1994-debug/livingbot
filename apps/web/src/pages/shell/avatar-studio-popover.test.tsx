@@ -80,9 +80,9 @@ describe("selectable bot icon sets", () => {
     expect(document.querySelector(".livingbot-organic-avatar")).not.toBeNull();
     expect(changed).not.toHaveBeenCalled();
     await click("LivingBot");
-    expect(changed).toHaveBeenLastCalledWith("#10B981", "rakazo");
+    expect(changed).toHaveBeenLastCalledWith("#10B981", "livingbot");
     expect(document.querySelector(".livingbot-logo-avatar")).not.toBeNull();
-    await render("#10B981", "rakazo", "reload");
+    await render("#10B981", "livingbot", "reload");
     await click("Customize bot avatar");
     expect(button("LivingBot").getAttribute("aria-selected")).toBe("true");
     await click("Original");
@@ -99,7 +99,7 @@ describe("selectable bot icon sets", () => {
     expect(changed).not.toHaveBeenCalled();
     expect(document.querySelector(`img[src="${photo}"]`)).not.toBeNull();
     await click("LivingBot");
-    expect(changed).toHaveBeenLastCalledWith(DEFAULT_BOT_AVATAR_COLOR, "rakazo");
+    expect(changed).toHaveBeenLastCalledWith(DEFAULT_BOT_AVATAR_COLOR, "livingbot");
     expect(document.querySelector(`img[src="${photo}"]`)).toBeNull();
   });
 
@@ -111,6 +111,6 @@ describe("selectable bot icon sets", () => {
     expect(changed).toHaveBeenLastCalledWith("#10B981::shape_2", undefined);
     expect(button("Original").getAttribute("aria-selected")).toBe("true");
     await click("LivingBot");
-    expect(changed).toHaveBeenLastCalledWith("#10B981", "rakazo");
+    expect(changed).toHaveBeenLastCalledWith("#10B981", "livingbot");
   });
 });

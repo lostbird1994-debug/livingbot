@@ -51,7 +51,7 @@ export function applyUiAppearance(
 
 export function setUiAppearance(preference: AppearancePreference): ResolvedAppearance {
   persistAppearancePreference(preference);
-  persistLocalUiPreference("rakazo.uiAppearance", preference);
+  persistLocalUiPreference("livingbot.uiAppearance", preference);
   return applyUiAppearance(preference);
 }
 

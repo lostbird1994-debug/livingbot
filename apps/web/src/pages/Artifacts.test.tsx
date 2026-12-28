@@ -173,7 +173,7 @@ async function renderArtifacts(
 it("opens the Artifacts screen and lists what listSpace returns", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   // No saved preference is the state a first visit is in.
-  window.localStorage.removeItem("rakazo:artifacts-view-mode");
+  window.localStorage.removeItem("livingbot:artifacts-view-mode");
   api.listSpace.mockResolvedValue({
     items: [artifact("Q3 Content Calendar", "artifact-1")],
     nextCursor: null,
@@ -330,7 +330,7 @@ it("reopens with cached artifacts and refreshes them in the background", async (
 
 it("gives the list one column per fact", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  window.localStorage.setItem("rakazo:artifacts-view-mode", "list");
+  window.localStorage.setItem("livingbot:artifacts-view-mode", "list");
   api.listSpace.mockResolvedValue({
     items: [
       {
@@ -349,7 +349,7 @@ it("gives the list one column per fact", async () => {
     }
     expect(page.container.textContent).toContain("2 KB");
   } finally {
-    window.localStorage.removeItem("rakazo:artifacts-view-mode");
+    window.localStorage.removeItem("livingbot:artifacts-view-mode");
     await page.cleanup();
     vi.unstubAllGlobals();
   }
@@ -457,7 +457,7 @@ function menuOf(container: HTMLElement, name: string): HTMLButtonElement[] {
 
 it("offers copy, copy path, open folder and delete on a file", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  window.localStorage.setItem("rakazo:artifacts-view-mode", "list");
+  window.localStorage.setItem("livingbot:artifacts-view-mode", "list");
   const path = "/Users/someone/workspace/季度复盘.md";
   api.listSpace.mockResolvedValue({
     items: [{ ...artifact("季度复盘.md", "artifact-1"), localPath: path }],
@@ -476,7 +476,7 @@ it("offers copy, copy path, open folder and delete on a file", async () => {
     await act(async () => copyPath?.click());
     expect(copyText).toHaveBeenCalledWith(path);
   } finally {
-    window.localStorage.removeItem("rakazo:artifacts-view-mode");
+    window.localStorage.removeItem("livingbot:artifacts-view-mode");
     await page.cleanup();
     vi.unstubAllGlobals();
   }
@@ -484,7 +484,7 @@ it("offers copy, copy path, open folder and delete on a file", async () => {
 
 it("starts picking when a row is held, then deletes what was picked", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  window.localStorage.setItem("rakazo:artifacts-view-mode", "list");
+  window.localStorage.setItem("livingbot:artifacts-view-mode", "list");
   api.listSpace.mockResolvedValue({
     items: [artifact("Alpha notes", "artifact-1"), artifact("Beta report", "artifact-2")],
     nextCursor: null,
@@ -521,7 +521,7 @@ it("starts picking when a row is held, then deletes what was picked", async () =
     expect(page.container.textContent).not.toContain("Alpha notes");
     expect(page.container.textContent).toContain("Beta report");
   } finally {
-    window.localStorage.removeItem("rakazo:artifacts-view-mode");
+    window.localStorage.removeItem("livingbot:artifacts-view-mode");
     await page.cleanup();
     vi.unstubAllGlobals();
   }

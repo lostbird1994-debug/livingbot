@@ -32,15 +32,15 @@ container logs, default no-new-privileges, and the kernel NAT path instead of Do
 2. Clone the repository on the VM and create a root `.env` with production-only values. At minimum set
    `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`, `SCREEN_PROXY_SECRET`,
    `OPENROUTER_API_KEY`, the API key for your selected sandbox provider,
-   `RAKAZO_HOST`, and the three public origins. Set `RAKAZO_DEPLOY_DIR` when the checkout is not at
-   the supported Linux default, `/srv/rakazo`. Use URL-safe random values for database credentials.
+   `LIVINGBOT_HOST`, and the three public origins. Set `LIVINGBOT_DEPLOY_DIR` when the checkout is not at
+   the supported Linux default, `/srv/livingbot`. Use URL-safe random values for database credentials.
 3. Keep registration allowlisted while the service is private:
 
 ```env
 NODE_ENV=production
-RAKAZO_HOST=app.example.com
+LIVINGBOT_HOST=app.example.com
 # Optional operator-owned override, for example the Cloudflare allowlist file:
-# CADDYFILE_PATH=/etc/rakazo/Caddyfile.prod
+# CADDYFILE_PATH=/etc/livingbot/Caddyfile.prod
 BETTER_AUTH_URL=https://app.example.com
 WEB_ORIGIN=https://app.example.com
 API_URL=https://app.example.com
@@ -51,10 +51,10 @@ SANDBOX_PROVIDER=e2b
 AGENT_RUNTIME=pi
 WAKEUP_DRIVER=graphile
 DATA_DIR=/data
-# Absolute path of this checkout as the Docker daemon sees it. /srv/rakazo is the Linux default;
+# Absolute path of this checkout as the Docker daemon sees it. /srv/livingbot is the Linux default;
 # set this explicitly for every other layout. See "The deploy directory must be one path" in Upgrading.
-RAKAZO_DEPLOY_DIR=/srv/rakazo
-RAKAZO_IMAGE_TAG=local
+LIVINGBOT_DEPLOY_DIR=/srv/livingbot
+LIVINGBOT_IMAGE_TAG=local
 ```
 
 4. Build the images from your checkout and start the stack, then verify its public health endpoint:
@@ -67,7 +67,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml \
 curl --fail https://app.example.com/health
 ```
 
-**Build, do not pull, for a first deployment.** `RAKAZO_IMAGE_TAG` ships as `local`, a tag no
+**Build, do not pull, for a first deployment.** `LIVINGBOT_IMAGE_TAG` ships as `local`, a tag no
 registry serves, so the commands above build `api`, `worker`, and `web` from the checkout you just
 cloned. The opt-in command under [Updater sidecar](./self-host-upgrading.md#updater-sidecar) builds `updater` when needed.
 
@@ -85,7 +85,7 @@ switching to a release tag needs nothing more: the containers report the revisio
 from, not a `GIT_SHA` in `.env`.
 
 Once a release has been published you can switch this host to prebuilt images by setting
-`RAKAZO_IMAGE_TAG` to that release tag and running `pull` followed by `up -d --wait --pull never`.
+`LIVINGBOT_IMAGE_TAG` to that release tag and running `pull` followed by `up -d --wait --pull never`.
 See [Published images and tags](./self-host-upgrading.md#published-images-and-tags) for the tag contract.
 
 The root `.env` is excluded from both Git and the Docker build context. The database, application data,
@@ -123,8 +123,8 @@ example before this change, copy it again.
 ## Firewall changes
 
 Host hardening preserves existing firewall rules and installs `firewall-change.sh` as
-`/usr/local/sbin/rakazo-firewall-change`. For subsequent firewall edits, use
-`sudo --preserve-env=SSH_CONNECTION /usr/local/sbin/rakazo-firewall-change apply COMMAND...`.
+`/usr/local/sbin/livingbot-firewall-change`. For subsequent firewall edits, use
+`sudo --preserve-env=SSH_CONNECTION /usr/local/sbin/livingbot-firewall-change apply COMMAND...`.
 This requires `SSH_CONNECTION` to be preserved, saves both `/etc/ufw` and `/etc/default/ufw`,
 and arms a three-minute rollback before running the command.
 Open a **new SSH connection** and run the printed `confirm TOKEN` command; confirmation from the
@@ -133,33 +133,33 @@ The guard does not protect arbitrary direct `ufw` commands or SSH daemon configu
 
 ## Deploying from CI
 
-To deploy from CI, install `infra/compose/deploy-launcher.sh` as `/usr/local/sbin/rakazo-deploy-main`
+To deploy from CI, install `infra/compose/deploy-launcher.sh` as `/usr/local/sbin/livingbot-deploy-main`
 and give CI a key restricted to it in the deploy user's `authorized_keys`
-(`restrict,command="/usr/local/sbin/rakazo-deploy-main" ssh-ed25519 …`). CI deploys a main commit
+(`restrict,command="/usr/local/sbin/livingbot-deploy-main" ssh-ed25519 …`). CI deploys a main commit
 only after its checks pass and `ci.yml` has published its images, so the host pulls
-`<RAKAZO_DEPLOY_IMAGE>:sha-<commit>` instead of building next to live traffic.
-`RAKAZO_DEPLOY_IMAGE` defaults to `ghcr.io/<owner>/<repo>/app` for the GitHub repository the
+`<LIVINGBOT_DEPLOY_IMAGE>:sha-<commit>` instead of building next to live traffic.
+`LIVINGBOT_DEPLOY_IMAGE` defaults to `ghcr.io/<owner>/<repo>/app` for the GitHub repository the
 checkout tracks, so a fork pulls what its own CI published. If the pull fails or takes longer than
-`RAKAZO_DEPLOY_PULL_TIMEOUT` (default `5m`), the deploy logs a warning and builds the checkout on
-the host instead; set `RAKAZO_DEPLOY_IMAGE=` (empty) to always build. This repository's images are public, so the
+`LIVINGBOT_DEPLOY_PULL_TIMEOUT` (default `5m`), the deploy logs a warning and builds the checkout on
+the host instead; set `LIVINGBOT_DEPLOY_IMAGE=` (empty) to always build. This repository's images are public, so the
 host needs no registry login; for a private fork package, `docker login ghcr.io` as root with a
 token that can only read packages. The deploy
 starts each new API, web and worker container beside the running one and stops the old one only
 once the new one is healthy, so a deploy does not take the site offline or pause chat, then waits for
-`https://$RAKAZO_HOST/health` and rolls back on failure by restoring the image the previous
+`https://$LIVINGBOT_HOST/health` and rolls back on failure by restoring the image the previous
 containers ran. Old and new API containers serve together
 for a few seconds after migrations run, so a migration must keep working with the previous
 release: add first, and drop or rename only in a later deploy. Pull, build and
 start are time-limited so a stuck step fails the deploy instead of holding its lock; a deploy that
 finds the lock held exits non-zero. A deploy refuses to start with less than
-`RAKAZO_DEPLOY_MIN_FREE_GB` (default `5`) free, and after a healthy rollout it keeps the current and
-previous app images (the previous ones tagged `rakazo-rollback`), removes untagged images, and
-trims the build cache that fallback builds leave to `RAKAZO_DEPLOY_BUILD_CACHE_GB` (8 GB by default).
-For a checkout outside `/srv/rakazo`, put `RAKAZO_DEPLOY_DIR=/absolute/path` (and any of these
-settings) in a root-owned `/etc/rakazo/deploy.env` readable by the deploy user. The launcher runs
+`LIVINGBOT_DEPLOY_MIN_FREE_GB` (default `5`) free, and after a healthy rollout it keeps the current and
+previous app images (the previous ones tagged `livingbot-rollback`), removes untagged images, and
+trims the build cache that fallback builds leave to `LIVINGBOT_DEPLOY_BUILD_CACHE_GB` (8 GB by default).
+For a checkout outside `/srv/livingbot`, put `LIVINGBOT_DEPLOY_DIR=/absolute/path` (and any of these
+settings) in a root-owned `/etc/livingbot/deploy.env` readable by the deploy user. The launcher runs
 `infra/compose/deploy-main.sh` from `origin/main`, so deploy changes apply on the next deploy; only
 a change to the launcher itself needs
-`sudo install -m 0755 infra/compose/deploy-launcher.sh /usr/local/sbin/rakazo-deploy-main`.
+`sudo install -m 0755 infra/compose/deploy-launcher.sh /usr/local/sbin/livingbot-deploy-main`.
 
 ## Docker computers on the production stack
 
@@ -189,7 +189,7 @@ file without the overlay. If `docker compose up --help` lacks `--wait-timeout`
 The overlay adds the supervisor (app image, `user: root`, Docker socket), the one-shot `computer`
 image build and `data-init` ownership fix, points the API and worker at `http://supervisor:7091`,
 and makes `SANDBOX_PROVIDER=docker` the default. It needs a dedicated `SANDBOX_SUPERVISOR_TOKEN`
-in `.env`; `RAKAZO_COMPUTER_*` and the `SANDBOX_*` limits apply as documented in `.env.example`.
+in `.env`; `LIVINGBOT_COMPUTER_*` and the `SANDBOX_*` limits apply as documented in `.env.example`.
 Like the updater, the supervisor is root-equivalent on the host: it publishes no port, joins only
 the internal `app` network, and Caddy has no route to it. Bot computers are sibling containers on
 per-bot networks that only the supervisor and the `web` screen proxy join.
@@ -198,8 +198,8 @@ When the `updater` profile is enabled too, give the sidecar the same file list a
 updates do not leave the supervisor on the previous app image:
 
 ```env
-RAKAZO_COMPOSE_FILE=infra/compose/docker-compose.prod.yml:infra/compose/docker-compose.prod.docker.yml
-RAKAZO_UPDATE_SERVICES=supervisor
+LIVINGBOT_COMPOSE_FILE=infra/compose/docker-compose.prod.yml:infra/compose/docker-compose.prod.docker.yml
+LIVINGBOT_UPDATE_SERVICES=supervisor
 ```
 
 The updater pulls and recreates services but cannot rebuild the `computer` stub image

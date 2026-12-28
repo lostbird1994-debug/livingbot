@@ -22,7 +22,7 @@ whatever this setting says. Details and the threat model are in
 be read, by you or by anyone else. `install-images.sh` says so once, when it generates the key:
 
 ```text
-Back up ENCRYPTION_KEY from /path/to/rakazo/.env. Encrypted content cannot be recovered without it.
+Back up ENCRYPTION_KEY from /path/to/livingbot/.env. Encrypted content cannot be recovered without it.
 ```
 
 It never prints the key. Store a copy somewhere other than the server and its backups.
@@ -33,7 +33,7 @@ It never prints the key. Store a copy somewhere other than the server and its ba
 | --- | --- |
 | Compose files, published images, Railway | `on` |
 | Desktop app, **This computer** | `off` (the computer's disk encryption covers it) |
-| Source checkout with `NODE_ENV=development` or `RAKAZO_ALLOW_DEV_SECRETS=1` | `off` |
+| Source checkout with `NODE_ENV=development` or `LIVINGBOT_ALLOW_DEV_SECRETS=1` | `off` |
 
 With `off`, new content and files are stored readable, so you can query your own database
 directly and a lost key cannot lose them. Content encrypted earlier still reads with the key, so
@@ -56,7 +56,7 @@ documents and revisions as JSON lines. It reads the whole database by default; n
 
 ```bash
 docker compose -f docker-compose.images.yml exec -T api \
-  pnpm -s --filter @livingbot/api content-encryption export --bot <bot id> > rakazo-export.jsonl
+  pnpm -s --filter @livingbot/api content-encryption export --bot <bot id> > livingbot-export.jsonl
 ```
 
 The export is plaintext: store it like the database itself. Files are not included; use
@@ -74,7 +74,7 @@ The same connection also stores new artifacts; see [shared storage migration](#s
 for migrating existing files and push registrations.
 
 ```env
-OBJECT_STORAGE_BUCKET=rakazo-homes
+OBJECT_STORAGE_BUCKET=livingbot-homes
 OBJECT_STORAGE_ENDPOINT=https://storage.example.com
 OBJECT_STORAGE_REGION=us-east-1
 OBJECT_STORAGE_ACCESS_KEY_ID=replace-me

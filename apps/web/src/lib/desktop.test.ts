@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LivingBotDesktop, LivingBotDesktopOAuthCallback } from "./desktop.js";
 import {
+  desktopBridge,
   desktopOAuthCode,
   oauthStateOf,
   onDesktopOAuthCallback,
@@ -63,6 +64,29 @@ describe("captured OAuth callbacks", () => {
   });
 });
 
+describe("desktop bridge lookup", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("prefers the current bridge name when both are present", () => {
+    const current = desktop("darwin");
+    const legacy = desktop("linux");
+    vi.stubGlobal("window", { livingbotDesktop: current, rakazoDesktop: legacy });
+    expect(desktopBridge()).toBe(current);
+  });
+
+  it("still finds the bridge exposed by a desktop shell built before the rename", () => {
+    const legacy = desktop("win32");
+    vi.stubGlobal("window", { rakazoDesktop: legacy });
+    expect(desktopBridge()).toBe(legacy);
+    expect(windowChromeKind(desktopBridge())).toBe("controls");
+  });
+
+  it("returns nothing in a plain browser", () => {
+    vi.stubGlobal("window", {});
+    expect(desktopBridge()).toBeUndefined();
+  });
+});
+
 describe("attempt correlation", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -70,7 +94,7 @@ describe("attempt correlation", () => {
     let emit: (callback: LivingBotDesktopOAuthCallback) => void = () => undefined;
     const unsubscribe = vi.fn();
     vi.stubGlobal("window", {
-      rakazoDesktop: {
+      livingbotDesktop: {
         ...desktop("linux"),
         oauth: {
           onCallback: (listener: (callback: LivingBotDesktopOAuthCallback) => void) => {

@@ -5,8 +5,8 @@ import { CHAT_WIDTH_MEASURE } from "./transcript-layout";
 export type AppTextSize = "small" | "default" | "large" | "largest";
 export type ChatWidth = "narrow" | "default" | "wide";
 
-export const APP_TEXT_SIZE_STORAGE_KEY = "rakazo.appTextSize";
-export const CHAT_WIDTH_STORAGE_KEY = "rakazo.chatWidth";
+export const APP_TEXT_SIZE_STORAGE_KEY = "livingbot.appTextSize";
+export const CHAT_WIDTH_STORAGE_KEY = "livingbot.chatWidth";
 
 /** Page-style zoom, so text and the controls beside it grow together instead of wrapping. */
 const TEXT_SIZE_ZOOM: Record<AppTextSize, string> = {
@@ -79,7 +79,7 @@ export function setAppTextSize(size: AppTextSize): AppTextSize {
   // zoom again would relayout the whole document, so an unchanged value is a no-op.
   if (textSize === next) return textSize;
   textSize = next;
-  persistLocalUiPreference("rakazo.appTextSize", textSize);
+  persistLocalUiPreference("livingbot.appTextSize", textSize);
   persistLocally(APP_TEXT_SIZE_STORAGE_KEY, textSize);
   applyAppTextSize(textSize);
   notify();
@@ -90,7 +90,7 @@ export function setChatWidth(width: ChatWidth): ChatWidth {
   const next = normalizeChatWidth(width);
   if (chatWidth === next) return chatWidth;
   chatWidth = next;
-  persistLocalUiPreference("rakazo.chatWidth", chatWidth);
+  persistLocalUiPreference("livingbot.chatWidth", chatWidth);
   persistLocally(CHAT_WIDTH_STORAGE_KEY, chatWidth);
   applyChatWidth(chatWidth);
   notify();

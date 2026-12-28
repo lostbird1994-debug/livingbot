@@ -1,7 +1,7 @@
 import { scopedOverride, subscribeLayeredSettings } from "./layered-settings";
 import { persistLocalUiPreference } from "./local-ui-preferences";
 
-const STORAGE_KEY = "rakazo.chatAvatar";
+const STORAGE_KEY = "livingbot.chatAvatar";
 
 const listeners = new Set<() => void>();
 let memoryChoice: boolean | null = null;
@@ -37,7 +37,7 @@ export function getChatAvatarVisible(): boolean {
 
 export function setChatAvatarVisible(visible: boolean): void {
   memoryChoice = visible;
-  persistLocalUiPreference("rakazo.chatAvatar", visible ? "on" : "off");
+  persistLocalUiPreference("livingbot.chatAvatar", visible ? "on" : "off");
   try {
     getLocalStorage()?.setItem(STORAGE_KEY, visible ? "on" : "off");
   } catch {

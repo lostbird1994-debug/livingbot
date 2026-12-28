@@ -6,7 +6,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "X-Generator: @lingui/cli\n"
 "Language: zh-CN\n"
-"Project-Id-Version: rakazo-web\n"
+"Project-Id-Version: livingbot-web\n"
 "Report-Msgid-Bugs-To: \n"
 "PO-Revision-Date: \n"
 "Last-Translator: \n"
@@ -35,16 +35,6 @@ msgstr "{0, plural, one {# 个连接器} other {# 个连接器}}"
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "{0, plural, one {# file} other {# files}}"
 msgstr "{0, plural, one {# 个文件} other {# 个文件}}"
-
-#. placeholder {0}: referral.rewards
-#: src/components/InviteDialog.tsx
-msgid "{0, plural, one {# free month earned} other {# free months earned}}"
-msgstr "{0, plural, one {已获得 # 个月免费} other {已获得 # 个月免费}}"
-
-#. placeholder {0}: item.freeMonths
-#: src/pages/AdminAccessPage.tsx
-msgid "{0, plural, one {# free month} other {# free months}}"
-msgstr "{0, plural, one {# 个免费月} other {# 个免费月}}"
 
 #. placeholder {0}: skills.length - shownSkills.length
 #: src/components/integrations/plugin-marketplace.tsx
@@ -79,13 +69,11 @@ msgstr "{0, plural, one {将 # 个 Bot 切换为工作区默认？} other {将 #
 
 #. placeholder {0}: Math.ceil(oauth.expiresInSeconds / 60)
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "{0, plural, one {Waiting for sign-in — the code expires in about # minute.} other {Waiting for sign-in — the code expires in about # minutes.}}"
 msgstr "{0, plural, one {正在等待登录，验证码大约 # 分钟后过期。} other {正在等待登录，验证码大约 # 分钟后过期。}}"
 
 #. placeholder {0}: Math.ceil(oauth.expiresInSeconds / 60)
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "{0, plural, one {Waiting for sign-in — the link expires in about # minute.} other {Waiting for sign-in — the link expires in about # minutes.}}"
 msgstr "{0, plural, one {正在等待登录，链接大约 # 分钟后过期。} other {正在等待登录，链接大约 # 分钟后过期。}}"
 
@@ -127,11 +115,6 @@ msgstr "{0} 字符"
 msgid "{0} connection"
 msgstr "{0} 连接"
 
-#. placeholder {0}: bot.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} default"
-msgstr "{0} 的默认"
-
 #. placeholder {0}: onDemand.length
 #: src/pages/LoadedContextPanel.tsx
 msgid "{0} documents"
@@ -146,11 +129,6 @@ msgstr "{0} 接口地址"
 #: src/components/ArtifactFileCard.tsx
 msgid "{0} GB"
 msgstr "{0} GB"
-
-#. placeholder {0}: sender.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} handling"
-msgstr "如何处理 {0}"
 
 #. placeholder {0}: bot.name
 #: src/components/call/IncomingCall.tsx
@@ -182,11 +160,6 @@ msgstr "共 {0} 条相关聊天记录"
 msgid "{0} MB"
 msgstr "{0} MB"
 
-#. placeholder {0}: sender.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} rollup hours"
-msgstr "{0} 的合并间隔（小时）"
-
 #. placeholder {0}: selection.size
 #: src/pages/Artifacts.tsx
 msgid "{0} selected"
@@ -197,22 +170,9 @@ msgstr "已选 {0} 项"
 msgid "{0} TB"
 msgstr "{0} TB"
 
-#. placeholder {0}: bot.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} will still respond to direct mentions."
-msgstr "{0} 被直接 @ 时仍会回复。"
-
-#: src/lib/billing.ts
-msgid "{amount} / {period}"
-msgstr "{amount} / {period}"
-
 #: src/pages/shell/computer-view.tsx
 msgid "{botName}’s computer"
 msgstr "{botName} 的电脑"
-
-#: src/components/VaultSettings.tsx
-msgid "{commandVariable} is reserved and cannot be used as a command variable. Choose another name."
-msgstr "{commandVariable} 是保留名称，不能用作命令变量。请选择其他名称。"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "{connectedCount, plural, one {# connected} other {# connected}}"
@@ -229,22 +189,6 @@ msgstr "{count, plural, other {与 {peer} 的 # 条消息}}"
 #: src/components/markdown-copy.tsx
 msgid "{count, plural, one {# row} other {# rows}}"
 msgstr "{count, plural, one {# 行} other {# 行}}"
-
-#: src/lib/billing.ts
-msgid "{count} days"
-msgstr "{count} 天"
-
-#: src/lib/billing.ts
-msgid "{count} months"
-msgstr "{count} 个月"
-
-#: src/lib/billing.ts
-msgid "{count} weeks"
-msgstr "{count} 周"
-
-#: src/lib/billing.ts
-msgid "{count} years"
-msgstr "{count} 年"
 
 #: src/pages/Artifacts.tsx
 msgid "{count}+ files"
@@ -416,10 +360,6 @@ msgstr "{provider}响应超时。请重试。"
 msgid "{remaining} left"
 msgstr "剩余 {remaining}"
 
-#: src/pages/BillingSettingsPanel.tsx
-msgid "{seats, plural, one {# seat} other {# seats}}"
-msgstr "{seats, plural, one {# 个席位} other {# 个席位}}"
-
 #: src/components/ArtifactFileCard.tsx
 msgid "{size} B"
 msgstr "{size} B"
@@ -484,7 +424,6 @@ msgstr "有定时任务正在使用这个 Bot，这条消息会排在第一位�
 
 #. placeholder {0}: oauth.verificationUri.replace(/^https:\/\//, "")
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "A sign-in tab opened at <0>{0}</0>. Enter this code there — this window keeps waiting:"
 msgstr "已在 <0>{0}</0> 打开登录页。请在那里输入验证码，这个窗口会继续等："
 
@@ -500,21 +439,11 @@ msgstr "关于{label}"
 msgid "Access token (optional)"
 msgstr "访问令牌（可选）"
 
-#: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/settings-nav.ts
-msgid "Account"
-msgstr "账户"
-
-#: src/pages/settings-nav.ts
-msgid "Account and preferences"
-msgstr "账户与偏好"
-
 #: src/pages/shell/bot-panel.tsx
 msgid "Account default"
 msgstr "账户默认"
 
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Account ID"
 msgstr "账户 ID"
 
@@ -535,7 +464,6 @@ msgstr "{name} 的账户菜单"
 msgid "Actions for {0}"
 msgstr "{0} 的操作"
 
-#: src/pages/BillingSettingsPanel.tsx
 #: src/pages/RoutineEditor.tsx
 msgid "Active"
 msgstr "启用"
@@ -568,10 +496,6 @@ msgstr "添加要监视的文件或文件夹"
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Add a model in Settings to use this."
 msgstr "请在设置中添加模型后再使用。"
-
-#: src/components/PasskeyOffer.tsx
-msgid "Add a passkey for faster sign-in?"
-msgstr "添加通行密钥以更快登录？"
 
 #: src/components/call/VoiceTaskCard.tsx
 msgid "Add a requirement…"
@@ -606,14 +530,6 @@ msgstr "请填写 HTTPS 服务器 URL。"
 msgid "Add another"
 msgstr "再添加一个"
 
-#: src/components/VaultSettings.tsx
-msgid "Add credential"
-msgstr "添加凭据"
-
-#: src/components/ModelCredits.tsx
-msgid "Add credits"
-msgstr "添加额度"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Add custom"
 msgstr "添加自定义"
@@ -637,11 +553,6 @@ msgstr "添加项目"
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Add MCP server"
 msgstr "添加 MCP 服务器"
-
-#: src/components/PasskeyOffer.tsx
-#: src/components/PasskeySettings.tsx
-msgid "Add passkey"
-msgstr "添加通行密钥"
 
 #: src/pages/model-settings/providers-section.tsx
 msgid "Add provider"
@@ -675,10 +586,6 @@ msgstr "新增待办"
 msgid "Add trigger"
 msgstr "添加触发器"
 
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "Add workspace"
-msgstr "添加工作区"
-
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Added"
@@ -697,7 +604,6 @@ msgstr "调整外观"
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/Onboarding.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/RoutineSchedule.tsx
 #: src/pages/settings-nav.ts
@@ -712,17 +618,9 @@ msgstr "高级..."
 msgid "After"
 msgstr "修改后"
 
-#: src/components/AccountDataSettings.tsx
-msgid "Agent from another app"
-msgstr "来自其他应用的智能体"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "All"
 msgstr "全部"
-
-#: src/components/ModelCredits.tsx
-msgid "All {credit} goes to model usage."
-msgstr "全部 {credit} 都用于模型用量。"
 
 #: src/components/integrations/agent-access.tsx
 #: src/pages/Artifacts.tsx
@@ -795,14 +693,6 @@ msgstr "已允许一次"
 msgid "Already connected"
 msgstr "已连接"
 
-#: src/pages/Auth.tsx
-msgid "Already have an account?"
-msgstr "已有账户？"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Always act"
-msgstr "始终处理"
-
 #: src/components/AskCard.tsx
 msgid "Always allow {site}"
 msgstr "始终允许 {site}"
@@ -864,24 +754,15 @@ msgstr "已回答"
 msgid "Answered: {answer}"
 msgstr "已回答：{answer}"
 
-#: src/pages/Onboarding.tsx
-msgid "Anthropic API"
-msgstr "Anthropic API"
-
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Anthropic Messages"
 msgstr "Anthropic Messages"
-
-#: src/pages/Paywall.tsx
-msgid "Any model, with your own key"
-msgstr "任意模型，使用你自己的密钥"
 
 #: src/components/AskCard.tsx
 #: src/lib/localized-provider-hint.ts
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 #: src/pages/model-settings/compatible-key-field.tsx
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "API key"
 msgstr "API 密钥"
@@ -925,13 +806,10 @@ msgid "Approval model"
 msgstr "审批模型"
 
 #: src/pages/settings-nav.ts
-#: src/pages/SpaceSettingSection.tsx
 #: src/pages/SpaceSettingsPanel.tsx
 msgid "Approvals"
 msgstr "审批"
 
-#: src/pages/MessagingSettingsPanel.tsx
-#: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Approve"
 msgstr "批准"
@@ -939,14 +817,6 @@ msgstr "批准"
 #: src/pages/shell/message-cards.tsx
 msgid "Approve this server to let your agent use its tools."
 msgstr "批准此服务器后，Agent 才能使用它的工具。"
-
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "Approved"
-msgstr "已批准"
-
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "Approving…"
-msgstr "正在批准…"
 
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -1024,7 +894,6 @@ msgid "Authentication failed."
 msgstr "身份验证失败。"
 
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Authorization code"
 msgstr "授权码"
 
@@ -1052,14 +921,6 @@ msgstr "授权此服务器后，Agent 才能使用其工具。将打开弹窗。
 msgid "Auto"
 msgstr "自动"
 
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Automated senders"
-msgstr "自动发送者"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Automated senders will appear after they post here."
-msgstr "自动发送者在这里发过消息后会出现。"
-
 #: src/pages/WebSearchSettings.tsx
 msgid "Automatic"
 msgstr "自动"
@@ -1084,17 +945,9 @@ msgstr "自动加载的记忆"
 msgid "Available after the routine is saved"
 msgstr "保存例行任务后可用"
 
-#: src/components/ModelCredits.tsx
-msgid "Available credits"
-msgstr "可用额度"
-
 #: src/components/integrations/space-availability.tsx
 msgid "Available in"
 msgstr "可用于"
-
-#: src/components/VaultSettings.tsx
-msgid "Available to shell commands as {commandVariable}"
-msgstr "Shell 命令可通过 {commandVariable} 使用"
 
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Avatar Studio"
@@ -1102,20 +955,11 @@ msgstr "头像工作室"
 
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/integrations/skills-dialog.tsx
-#: src/pages/AdminAccessPage.tsx
-#: src/pages/AdminPluginsPage.tsx
-#: src/pages/Auth.tsx
-#: src/pages/Board.tsx
 #: src/pages/McpServersOverlay.tsx
-#: src/pages/NavLinkPage.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/shell/panel-header.tsx
 msgid "Back"
 msgstr "返回"
-
-#: src/pages/Auth.tsx
-msgid "Back to sign in"
-msgstr "返回登录"
 
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Background preview for {botName}"
@@ -1129,15 +973,6 @@ msgstr "Base URL"
 msgid "Base URL（可选）"
 msgstr "Base URL（可选）"
 
-#: src/components/VaultSettings.tsx
-msgid "Basic auth"
-msgstr "基本认证"
-
-#: src/components/VaultSettings.tsx
-msgid "Basic auth ({username})"
-msgstr "基本认证（{username}）"
-
-#: src/components/VaultSettings.tsx
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Bearer token"
@@ -1164,7 +999,6 @@ msgid "Blur"
 msgstr "模糊"
 
 #: src/components/SidebarFooter.tsx
-#: src/pages/Board.tsx
 msgid "Board"
 msgstr "看板"
 
@@ -1178,8 +1012,6 @@ msgid "bot"
 msgstr "Bot"
 
 #: src/lib/identity-display.ts
-#: src/pages/IntegrationSetup.tsx
-#: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/SettingsOverlay.tsx
 #: src/pages/Shell.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
@@ -1229,21 +1061,9 @@ msgstr "Bot 设置"
 msgid "Bot's model"
 msgstr "Bot 的模型"
 
-#: src/components/SignupSurvey.tsx
-msgid "Both"
-msgstr "两者"
-
 #: src/pages/Artifacts.tsx
 msgid "Bots"
 msgstr "机器人"
-
-#: src/components/ModelCredits.tsx
-msgid "Bots and browser automation"
-msgstr "Bot 和浏览器自动化"
-
-#: src/pages/Paywall.tsx
-msgid "Bots with their own computer and browser"
-msgstr "每个 Bot 都有自己的电脑和浏览器"
 
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 msgid "Brain label"
@@ -1324,10 +1144,6 @@ msgstr "调用"
 msgid "Can be recovered to: {0}"
 msgstr "可恢复到：{0}"
 
-#: src/App.tsx
-msgid "Can't reach the server."
-msgstr "无法连接服务器。"
-
 #: src/components/TextOnlyMark.tsx
 #: src/pages/model-settings/model-picker.tsx
 #: src/pages/shell/chat-model-picker.tsx
@@ -1338,10 +1154,7 @@ msgstr "无法读取图像"
 #: src/components/ComputerMaintenanceActions.tsx
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/markdown-link-prompt.tsx
-#: src/components/PasskeySettings.tsx
 #: src/components/teach/TeachComputerOverlay.tsx
-#: src/components/VaultSettings.tsx
-#: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/BotRoleCardEditor.tsx
 #: src/pages/KnowledgeSection.tsx
@@ -1349,14 +1162,10 @@ msgstr "无法读取图像"
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/model-settings/space-bots-model.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/Onboarding.tsx
-#: src/pages/PaymentWalletSettingsPanel.tsx
-#: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/ScratchpadSection.tsx
 #: src/pages/shell/create-bot-dialog.tsx
 #: src/pages/shell/dialogs.tsx
 #: src/pages/shell/message-view.tsx
-#: src/pages/SpaceSettingSection.tsx
 #: src/pages/WebSearchSettings.tsx
 msgid "Cancel"
 msgstr "取消"
@@ -1372,10 +1181,6 @@ msgstr "取消新建群组"
 #: src/pages/shell/chat-context.tsx
 msgid "Cancel reply"
 msgstr "取消回复"
-
-#: src/pages/BillingSettingsPanel.tsx
-msgid "Canceled"
-msgstr "已取消"
 
 #: src/components/CloudAgentCard.tsx
 msgid "cancelled"
@@ -1411,17 +1216,9 @@ msgstr "更改{title}"
 msgid "Change model"
 msgstr "更换模型"
 
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Change password"
-msgstr "修改密码"
-
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Changing directory"
 msgstr "切换目录"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Changing…"
-msgstr "正在修改…"
 
 #: src/pages/shell/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -1447,10 +1244,6 @@ msgstr "聊天记录"
 #: src/pages/shell/composer-mentions.tsx
 msgid "Chat Settings"
 msgstr "聊天设置"
-
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "Chat with your bot from Slack."
-msgstr "在 Slack 中与你的机器人聊天。"
 
 #: src/lib/localized-provider-hint.ts
 msgid "ChatGPT subscription"
@@ -1494,10 +1287,6 @@ msgstr "请检查服务器 URL 和网络，然后重新测试。"
 msgid "Check this yourself"
 msgstr "请自行检查"
 
-#: src/pages/Auth.tsx
-msgid "Check your email"
-msgstr "请查看邮箱"
-
 #: src/components/ComputersUnavailableHint.tsx
 msgid "Checking computer setup…"
 msgstr "正在检查电脑设置…"
@@ -1529,14 +1318,6 @@ msgstr "选择机器人形状和颜色，或上传图片"
 msgid "Choose a model"
 msgstr "选择模型"
 
-#: src/pages/Auth.tsx
-msgid "Choose a new password"
-msgstr "设置新密码"
-
-#: src/pages/Onboarding.tsx
-msgid "Choose a provider"
-msgstr "选择提供方"
-
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Choose an organizer"
 msgstr "选择整理负责人"
@@ -1553,11 +1334,6 @@ msgstr "选择文件"
 #: src/pages/shell/agent-import.tsx
 msgid "Choose folder"
 msgstr "选择文件夹"
-
-#: src/components/ModelCredits.tsx
-#: src/components/SubscriptionGate.tsx
-msgid "Choose how to use LivingBot"
-msgstr "选择如何使用 LivingBot"
 
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Choose image"
@@ -1598,7 +1374,6 @@ msgstr "正在清空…"
 
 #: src/components/ErrorBoundary.tsx
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/PeerMessagesOverlay.tsx
 #: src/pages/RoutineEditor.tsx
@@ -1631,10 +1406,6 @@ msgstr "关闭集成"
 #: src/pages/McpServersOverlay.tsx
 msgid "Close MCP servers"
 msgstr "关闭 MCP 服务器"
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Close memory settings"
-msgstr "关闭记忆设置"
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Close model settings"
@@ -1675,15 +1446,9 @@ msgid "Cloud"
 msgstr "云端"
 
 #: src/components/AskCard.tsx
-#: src/components/ConfirmIdentityDialog.tsx
 #: src/pages/Artifacts.tsx
 msgid "Code"
 msgstr "代码"
-
-#: src/pages/Auth.tsx
-msgctxt "email sign-in"
-msgid "Code"
-msgstr "验证码"
 
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Code formatting"
@@ -1733,13 +1498,8 @@ msgid "Command menu"
 msgstr "命令菜单"
 
 #: src/components/AskCard.tsx
-#: src/components/VaultSettings.tsx
 msgid "Command variable"
 msgstr "命令变量"
-
-#: src/pages/Board.tsx
-msgid "Comment"
-msgstr "评论"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Communication"
@@ -1772,10 +1532,6 @@ msgstr "电脑"
 msgid "Computer failed to boot"
 msgstr "电脑启动失败"
 
-#: src/components/ModelCredits.tsx
-msgid "Computer hours left"
-msgstr "剩余电脑时长"
-
 #: src/pages/shell/computer-overlay.tsx
 msgid "Computer is asleep"
 msgstr "电脑已休眠"
@@ -1806,15 +1562,6 @@ msgstr "电脑未开启。请设置 SANDBOX_PROVIDER=docker 并提供 SANDBOX_SU
 msgid "Confirm delete"
 msgstr "确认删除"
 
-#: src/components/ConfirmIdentityDialog.tsx
-msgid "Confirm it's you"
-msgstr "确认是你本人"
-
-#: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/Auth.tsx
-msgid "Confirm password"
-msgstr "确认密码"
-
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Confirm removal"
 msgstr "确认移除"
@@ -1828,9 +1575,7 @@ msgstr "请确认此浏览器会话可以访问该 URL，然后重新测试。"
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 #: src/pages/memory-providers/SupermemorySettingsForm.tsx
-#: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/model-settings/role-model-picker.tsx
-#: src/pages/PaymentWalletSettingsPanel.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Connect"
 msgstr "连接"
@@ -1839,11 +1584,6 @@ msgstr "连接"
 msgid "Connect {selectedProviderName}"
 msgstr "连接 {selectedProviderName}"
 
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "Connect a chat app"
-msgstr "连接聊天应用"
-
-#: src/pages/Onboarding.tsx
 #: src/pages/shell/composer-error.tsx
 msgid "Connect a model"
 msgstr "连接模型"
@@ -1865,14 +1605,6 @@ msgstr "连接应用"
 msgid "Connect MCP server “{name}”"
 msgstr "连接 MCP 服务器“{name}”"
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Connect memory provider"
-msgstr "连接记忆提供方"
-
-#: src/components/ModelCredits.tsx
-msgid "Connect my own"
-msgstr "连接自己的"
-
 #: src/pages/McpServersOverlay.tsx
 msgid "Connect OAuth"
 msgstr "连接 OAuth"
@@ -1889,8 +1621,6 @@ msgstr "请在“模型”中连接你自己的 API 密钥，或在“账单”�
 #: src/components/ComputerDeviceSettings.tsx
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/components/integrations/plugin-marketplace.tsx
-#: src/pages/McpOAuthCallback.tsx
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -1901,6 +1631,10 @@ msgstr "已连接"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Connected {0}."
 msgstr "已连接 {0}。"
+
+#: src/App.tsx
+msgid "Connecting to the local service"
+msgstr "正在连接本机服务"
 
 #: src/components/call/CallCard.tsx
 #: src/components/integrations/plugin-marketplace.tsx
@@ -1930,10 +1664,6 @@ msgstr "与 {0} 的连接仍在等待。可以关闭此窗口稍后再看。"
 msgid "Connections and accounts"
 msgstr "连接与账号"
 
-#: src/pages/settings-nav.ts
-msgid "Connections and devices"
-msgstr "连接与设备"
-
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Connector"
 msgstr "连接器"
@@ -1948,16 +1678,11 @@ msgid "Context ≈"
 msgstr "上下文 ≈"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Context limit"
 msgstr "上下文限制"
 
 #: src/components/AskCard.tsx
-#: src/components/ConfirmIdentityDialog.tsx
 #: src/components/integrations/IntegrationSetup.tsx
-#: src/components/SignupSurvey.tsx
-#: src/pages/Auth.tsx
-#: src/pages/Onboarding.tsx
 #: src/pages/shell/agent-import.tsx
 msgid "Continue"
 msgstr "继续"
@@ -1965,15 +1690,6 @@ msgstr "继续"
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "在后台继续"
-
-#: src/components/ModelCredits.tsx
-msgid "Continue to checkout"
-msgstr "继续结账"
-
-#. placeholder {0}: reset.sso.name
-#: src/pages/Auth.tsx
-msgid "Continue with {0}"
-msgstr "通过 {0} 继续"
 
 #: src/pages/shell/composer-usage.tsx
 msgid "Conversation"
@@ -1987,17 +1703,13 @@ msgstr "会话用量"
 msgid "Conversation usage details"
 msgstr "查看会话用量明细"
 
-#: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Conversations"
 msgstr "会话"
 
 #: src/components/ComputersUnavailableHint.tsx
-#: src/components/InviteDialog.tsx
 #: src/components/markdown-copy.tsx
-#: src/components/VaultSettings.tsx
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 #: src/pages/shell/agent-import.tsx
 #: src/pages/WebSearchSettings.tsx
 msgid "Copied"
@@ -2019,11 +1731,8 @@ msgstr "已复制路径"
 msgid "Copied this conversation"
 msgstr "已复制这段对话"
 
-#: src/components/InviteDialog.tsx
-#: src/components/VaultSettings.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 #: src/pages/shell/message-hover-actions.tsx
 msgid "Copy"
 msgstr "复制"
@@ -2073,10 +1782,6 @@ msgstr "无法添加 MCP 服务器"
 msgid "Could not add skills"
 msgstr "无法添加技能"
 
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "Could not approve plugin"
-msgstr "无法批准插件"
-
 #: src/pages/shell/message-cards.tsx
 msgid "Could not approve this server"
 msgstr "无法批准此服务器"
@@ -2088,10 +1793,6 @@ msgstr "无法授权此应用"
 #: src/components/ComputerDeviceSettings.tsx
 msgid "Could not change"
 msgstr "无法更改"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Could not change password"
-msgstr "无法修改密码"
 
 #: src/components/integrations/space-availability.tsx
 msgid "Could not change where this is available"
@@ -2113,24 +1814,14 @@ msgstr "无法清空对话"
 msgid "Could not complete action"
 msgstr "无法完成操作"
 
-#: src/pages/McpOAuthCallback.tsx
-msgid "Could not complete OAuth"
-msgstr "无法完成 OAuth"
-
 #: src/components/DesktopUpdates.tsx
 msgid "Could not complete the update. Try again."
 msgstr "无法完成更新。请重试。"
 
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/SlackInstallCallback.tsx
 msgid "Could not connect"
 msgstr "无法连接"
-
-#. placeholder {0}: registration.name
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Could not connect {0}"
-msgstr "无法连接 {0}"
 
 #: src/pages/model-settings/use-model-settings.ts
 msgid "Could not connect this provider"
@@ -2144,16 +1835,8 @@ msgstr "无法连接此语音提供方"
 msgid "Could not connect to the computer screen"
 msgstr "无法连接电脑屏幕"
 
-#: src/components/AccountAccess.tsx
-#: src/components/AccountDataSettings.tsx
-#: src/components/ConfirmIdentityDialog.tsx
-#: src/components/PasskeyOffer.tsx
-#: src/components/PasskeySettings.tsx
 #: src/components/TrustedLinkSitesSettings.tsx
-#: src/lib/account-security.ts
-#: src/lib/sso-flow.ts
 #: src/lib/user-error.ts
-#: src/pages/Auth.tsx
 #: src/pages/shell/use-computer.tsx
 msgid "Could not continue"
 msgstr "无法继续"
@@ -2171,10 +1854,6 @@ msgstr "无法创建群组"
 #: src/pages/shell/dialogs.tsx
 msgid "Could not create section"
 msgstr "无法创建分组"
-
-#: src/pages/Onboarding.tsx
-msgid "Could not create your bot"
-msgstr "无法创建你的 Bot"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Could not delete bot"
@@ -2203,10 +1882,6 @@ msgstr "无法删除技能"
 #: src/pages/Artifacts.tsx
 msgid "Could not delete this artifact."
 msgstr "无法删除此产物。"
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Could not disconnect memory provider"
-msgstr "无法断开记忆提供方"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Could not disconnect OAuth"
@@ -2247,10 +1922,6 @@ msgstr "无法编辑待发消息"
 msgid "Could not enable tools"
 msgstr "无法启用工具"
 
-#: src/pages/AdminAccessPage.tsx
-msgid "Could not grant access"
-msgstr "无法授予访问权限"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not install connector"
 msgstr "无法安装连接器"
@@ -2260,7 +1931,6 @@ msgid "Could not install plugin"
 msgstr "无法安装插件"
 
 #: src/components/ErrorBoundary.tsx
-#: src/components/PasskeySettings.tsx
 #: src/lib/user-devices.ts
 #: src/pages/KnowledgeSection.tsx
 msgid "Could not load"
@@ -2281,18 +1951,6 @@ msgstr "无法加载产物。"
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Could not load available models"
 msgstr "无法加载可用模型"
-
-#: src/pages/BillingSettingsPanel.tsx
-msgid "Could not load billing"
-msgstr "无法加载账单"
-
-#: src/pages/IntegrationSetup.tsx
-msgid "Could not load bots. Reload to try again."
-msgstr "无法加载 Bot。请重新加载后再试。"
-
-#: src/components/VaultSettings.tsx
-msgid "Could not load credentials."
-msgstr "无法加载凭据。"
 
 #: src/pages/DailyMaintenanceSettings.tsx
 msgid "Could not load daily maintenance settings"
@@ -2327,11 +1985,6 @@ msgstr "无法加载整理日记"
 msgid "Could not load run history"
 msgstr "无法加载运行历史记录"
 
-#: src/lib/account-security.ts
-#: src/pages/Auth.tsx
-msgid "Could not load sign-in options"
-msgstr "无法加载登录选项"
-
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/pages/KnowledgeSection.tsx
 msgid "Could not load skill"
@@ -2363,17 +2016,6 @@ msgstr "无法加载语音设置"
 msgid "Could not load web search settings: "
 msgstr "读取联网搜索设置失败："
 
-#: src/lib/sign-out.ts
-msgid "Could not log out. Try again."
-msgstr "无法退出登录。请重试。"
-
-#: src/components/ModelCredits.tsx
-#: src/pages/BillingSettingsPanel.tsx
-#: src/pages/Onboarding.tsx
-#: src/pages/Paywall.tsx
-msgid "Could not open billing"
-msgstr "无法打开账单"
-
 #: src/pages/Artifacts.tsx
 msgid "Could not open the folder."
 msgstr "无法打开文件夹。"
@@ -2390,13 +2032,8 @@ msgstr "无法预览插件"
 msgid "Could not reach the model server."
 msgstr "无法连接到模型服务器。"
 
-#: src/components/AccountDataSettings.tsx
-#: src/components/PasskeyOffer.tsx
-#: src/components/PasskeySettings.tsx
 #: src/lib/computer-sandbox.ts
 #: src/lib/user-error.ts
-#: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/Auth.tsx
 msgid "Could not reach the server"
 msgstr "无法连接服务器"
 
@@ -2407,10 +2044,6 @@ msgstr "无法读取这些文件"
 #: src/pages/Artifacts.tsx
 msgid "Could not read this file."
 msgstr "无法读取这个文件。"
-
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "Could not reject plugin"
-msgstr "无法拒绝插件"
 
 #: src/components/ComputerDeviceSettings.tsx
 #: src/lib/user-devices.ts
@@ -2434,10 +2067,6 @@ msgstr "无法移除规则"
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Could not remove skills"
 msgstr "无法移除技能"
-
-#: src/components/VaultSettings.tsx
-msgid "Could not remove the credential"
-msgstr "无法移除凭据"
 
 #: src/pages/shell/use-composer-actions.ts
 msgid "Could not remove the waiting message"
@@ -2464,10 +2093,6 @@ msgstr "无法渲染图表"
 msgid "Could not reorder the waiting messages"
 msgstr "无法调整待发消息顺序"
 
-#: src/pages/Auth.tsx
-msgid "Could not reset password"
-msgstr "无法重置密码"
-
 #: src/pages/KnowledgeSection.tsx
 msgid "Could not restore that version"
 msgstr "无法恢复该版本"
@@ -2476,15 +2101,10 @@ msgstr "无法恢复该版本"
 msgid "Could not revoke connection"
 msgstr "无法撤销连接"
 
-#: src/pages/AdminAccessPage.tsx
-msgid "Could not revoke grant"
-msgstr "无法撤销授权"
-
 #: src/pages/shell/use-routine-editor.ts
 msgid "Could not run routine"
 msgstr "无法运行例行任务"
 
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
@@ -2513,10 +2133,6 @@ msgstr "无法保存群组"
 msgid "Could not save memory organization settings"
 msgstr "无法保存记忆整理设置"
 
-#: src/pages/Onboarding.tsx
-msgid "Could not save model"
-msgstr "无法保存模型"
-
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/use-routine-editor.ts
 msgid "Could not save routine"
@@ -2543,10 +2159,6 @@ msgstr "无法保存该语音模型"
 msgid "Could not save that voice"
 msgstr "无法保存该语音"
 
-#: src/components/VaultSettings.tsx
-msgid "Could not save the credential"
-msgstr "无法保存凭据"
-
 #: src/pages/shell/message-cards.tsx
 msgid "Could not save this choice"
 msgstr "无法保存此选择"
@@ -2555,18 +2167,10 @@ msgstr "无法保存此选择"
 msgid "Could not search catalog"
 msgstr "无法搜索目录"
 
-#: src/pages/Auth.tsx
-msgid "Could not send reset email"
-msgstr "无法发送重置邮件"
-
 #: src/components/call/IncomingCall.tsx
 #: src/lib/call-session.ts
 msgid "Could not send that"
 msgstr "无法发送"
-
-#: src/components/VaultSettings.tsx
-msgid "Could not show the credential"
-msgstr "无法显示凭据"
 
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Could not sign in"
@@ -2612,10 +2216,6 @@ msgstr "无法转写这段录音。"
 msgid "Could not update"
 msgstr "无法更新"
 
-#: src/components/ModelCredits.tsx
-msgid "Could not update billing"
-msgstr "无法更新账单"
-
 #: src/pages/McpServersOverlay.tsx
 msgid "Could not update bot access"
 msgstr "无法更新 Bot 的访问权限"
@@ -2624,33 +2224,9 @@ msgstr "无法更新 Bot 的访问权限"
 msgid "Could not update computer"
 msgstr "无法更新电脑"
 
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Could not update name"
-msgstr "无法更新姓名"
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Could not update the default memory scope"
-msgstr "无法更新默认记忆范围"
-
 #: src/components/ComputersUnavailableHint.tsx
 msgid "Could not verify computer setup ({failureMessage}). Fix the connection, then check again."
 msgstr "无法确认电脑是否就绪（{failureMessage}）。请修复连接后再检查一次。"
-
-#: src/pages/AdminAccessPage.tsx
-msgid "Couldn't load grants"
-msgstr "无法加载授权记录"
-
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "Couldn't load messaging settings"
-msgstr "无法加载消息设置"
-
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "Couldn't load submissions"
-msgstr "无法加载提交记录"
-
-#: src/pages/PaymentWalletSettingsPanel.tsx
-msgid "Couldn't load your wallet"
-msgstr "无法加载钱包"
 
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Couldn't read this image"
@@ -2660,19 +2236,10 @@ msgstr "无法读取这张图"
 msgid "Couldn't save this image on this device"
 msgstr "无法把这张图保存到本机"
 
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "Couldn't update messaging settings"
-msgstr "无法更新消息设置"
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Couldn't update your timezone"
 msgstr "无法更新你的时区"
 
-#: src/pages/PaymentWalletSettingsPanel.tsx
-msgid "Couldn't update your wallet"
-msgstr "无法更新钱包"
-
-#: src/pages/Board.tsx
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/create-bot-dialog.tsx
 #: src/pages/shell/dialogs.tsx
@@ -2689,10 +2256,6 @@ msgstr "先在侧栏新建一个 Bot，再回来配置。"
 msgid "Create a section and move {0} into it."
 msgstr "创建分组并把 {0} 移入。"
 
-#: src/pages/Auth.tsx
-msgid "Create account"
-msgstr "创建账户"
-
 #: src/pages/GroupPanel.tsx
 msgid "Create group"
 msgstr "创建群组"
@@ -2704,10 +2267,6 @@ msgstr "新建例行任务"
 #: src/components/AskCard.tsx
 msgid "Create space"
 msgstr "创建工作区"
-
-#: src/pages/Auth.tsx
-msgid "Create your LivingBot"
-msgstr "创建你的 LivingBot"
 
 #: src/components/AskCard.tsx
 #: src/pages/Artifacts.tsx
@@ -2736,14 +2295,6 @@ msgstr "凭据已加密，不会发送给模型。"
 msgid "Credentials: {names}"
 msgstr "凭据：{names}"
 
-#: src/components/ModelCredits.tsx
-msgid "Credit amount"
-msgstr "额度金额"
-
-#: src/pages/AdminAccessPage.tsx
-msgid "Credits ($)"
-msgstr "额度（$）"
-
 #: src/lib/cron.ts
 msgid "Cron"
 msgstr "Cron"
@@ -2756,11 +2307,6 @@ msgstr "Cron 表达式"
 msgid "Current"
 msgstr "当前版本"
 
-#: src/components/AccountAccess.tsx
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Current password"
-msgstr "当前密码"
-
 #: src/pages/LoadedContextPanel.tsx
 msgid "Current preview for a private chat. Not a record of a past model request."
 msgstr "按当前配置预览普通私聊的加载内容，不代表某次历史请求。"
@@ -2769,24 +2315,11 @@ msgstr "按当前配置预览普通私聊的加载内容，不代表某次历史
 msgid "Current workspace · shared by your bots"
 msgstr "当前工作区 · 你的 Bot 共享"
 
-#: src/components/VaultSettings.tsx
-msgid "Custom header"
-msgstr "自定义请求头"
-
-#: src/pages/SpaceSettingSection.tsx
-msgid "Customize"
-msgstr "自定义"
-
 #: src/pages/Shell.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Customize bot avatar"
 msgstr "自定义机器人头像"
 
-#: src/pages/SpaceSettingSection.tsx
-msgid "Customize to give this workspace its own copy."
-msgstr "点「自定义」给这个工作区单独存一份。"
-
-#: src/pages/SpaceSettingSection.tsx
 #: src/pages/SpaceSettingsPanel.tsx
 msgid "Customized"
 msgstr "已自定义"
@@ -2811,7 +2344,6 @@ msgstr "每日整理"
 msgid "Dark"
 msgstr "深色"
 
-#: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Data"
 msgstr "数据"
@@ -2820,7 +2352,6 @@ msgstr "数据"
 msgid "Data and import"
 msgstr "数据与导入"
 
-#: src/lib/billing.ts
 #: src/lib/cron.ts
 msgid "day"
 msgstr "天"
@@ -2834,7 +2365,6 @@ msgid "days"
 msgstr "天"
 
 #: src/components/call/IncomingCall.tsx
-#: src/pages/MessagingSettingsPanel.tsx
 msgid "Decline"
 msgstr "拒绝"
 
@@ -2845,7 +2375,6 @@ msgstr "深度思考"
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/role-model-picker.tsx
 #: src/pages/ModelRoleSettings.tsx
-#: src/pages/Onboarding.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Default"
 msgstr "默认"
@@ -2864,12 +2393,6 @@ msgstr "Hermes 默认内容"
 msgid "Default from OpenClaw"
 msgstr "OpenClaw 默认内容"
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Default scope"
-msgstr "默认范围"
-
-#: src/components/AccountAccess.tsx
-#: src/components/PasskeySettings.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/BotContextMenu.tsx
 #: src/pages/KnowledgeSection.tsx
@@ -2878,13 +2401,10 @@ msgstr "默认范围"
 #: src/pages/shell/archived-chats.tsx
 #: src/pages/shell/dialogs.tsx
 #: src/pages/shell/pending-queue.tsx
-#: src/pages/SpaceSettingSection.tsx
 msgid "Delete"
 msgstr "删除"
 
-#. placeholder {0}: passkeyLabel(deleting, t`Passkey`)
 #. placeholder {0}: pendingDelete.name
-#: src/components/PasskeySettings.tsx
 #: src/pages/Artifacts.tsx
 msgid "Delete \"{0}\"?"
 msgstr "删除“{0}”？"
@@ -2910,10 +2430,6 @@ msgstr "删除 {0}"
 msgid "Delete {0}?"
 msgstr "删除 {0}？"
 
-#: src/components/AccountAccess.tsx
-msgid "Delete account"
-msgstr "删除账户"
-
 #: src/pages/GroupPanel.tsx
 msgid "Delete group"
 msgstr "删除群组"
@@ -2926,10 +2442,6 @@ msgstr "同时删除记忆"
 msgid "Delete permanently"
 msgstr "永久删除"
 
-#: src/pages/SpaceSettingSection.tsx
-msgid "Delete this workspace's credentials?"
-msgstr "删除这个工作区的凭据？"
-
 #: src/pages/shell/message-view.tsx
 msgid "deleted"
 msgstr "已删除"
@@ -2938,15 +2450,10 @@ msgstr "已删除"
 msgid "Deleting erases every message from the server and stops running work. It cannot be undone. Memory, routines, files and task history stay."
 msgstr "永久删除会清除服务器上的全部消息并停止正在运行的工作，且无法撤销；Bot 的记忆、例行任务、文件与任务历史会保留。"
 
-#: src/components/PasskeySettings.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Deleting…"
 msgstr "正在删除…"
-
-#: src/components/AccountAccess.tsx
-msgid "Deletion code"
-msgstr "删除验证码"
 
 #: src/components/AskCard.tsx
 msgid "Denied"
@@ -2957,7 +2464,6 @@ msgstr "已拒绝"
 msgid "Deny"
 msgstr "拒绝"
 
-#: src/pages/Board.tsx
 #: src/pages/shell/agent-import.tsx
 msgid "Description"
 msgstr "描述"
@@ -3018,10 +2524,7 @@ msgid "Discard recording"
 msgstr "丢弃录音"
 
 #: src/pages/McpServersOverlay.tsx
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/PaymentWalletSettingsPanel.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Disconnect"
 msgstr "断开"
@@ -3029,10 +2532,6 @@ msgstr "断开"
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Disconnect {disconnectName}?"
 msgstr "断开 {disconnectName}？"
-
-#: src/pages/PaymentWalletSettingsPanel.tsx
-msgid "Disconnect {name}?"
-msgstr "断开 {name}？"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Disconnect Self-hosted"
@@ -3042,7 +2541,6 @@ msgstr "断开自托管"
 msgid "Disconnected {disconnectName}."
 msgstr "已断开 {disconnectName}。"
 
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Disconnecting…"
@@ -3051,7 +2549,6 @@ msgstr "正在断开…"
 #: src/components/AskCard.tsx
 #: src/components/ComputerUpdateProgress.tsx
 #: src/components/DesktopPermissionsBanner.tsx
-#: src/components/PasskeyOffer.tsx
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Dismiss"
@@ -3093,11 +2590,6 @@ msgstr "文档"
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "文档已更改。请重新打开以编辑最新版本。"
 
-#: src/pages/Auth.tsx
-msgid "Don’t have an account?"
-msgstr "还没有账户？"
-
-#: src/components/AccountDataSettings.tsx
 #: src/components/call/VoiceTaskCard.tsx
 #: src/components/ToolActivityDisclosure.tsx
 #: src/lib/ticket-status.ts
@@ -3107,10 +2599,6 @@ msgstr "还没有账户？"
 #: src/pages/shell/message-view.tsx
 msgid "Done"
 msgstr "完成"
-
-#: src/components/ModelCredits.tsx
-msgid "Downgrade at renewal"
-msgstr "续订时降级"
 
 #: src/components/markdown-copy.tsx
 #: src/pages/KnowledgeSection.tsx
@@ -3160,7 +2648,6 @@ msgid "Each name can be used once."
 msgstr "每个名称只能使用一次。"
 
 #: src/components/AskCard.tsx
-#: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/shell/message-hover-actions.tsx
 #: src/pages/shell/pending-queue.tsx
@@ -3207,18 +2694,9 @@ msgstr "编辑后将从此处重新开始对话，后续消息与产物都会撤
 msgid "Edits affect your bots using this document in this workspace."
 msgstr "修改会影响你在此工作区内使用这份记忆的 Bot。"
 
-#: src/pages/AdminAccessPage.tsx
-#: src/pages/Auth.tsx
-msgid "Email"
-msgstr "邮箱"
-
 #: src/lib/user-error.ts
 msgid "Email is not allowed to register"
 msgstr "该邮箱不允许注册"
-
-#: src/components/ConfirmIdentityDialog.tsx
-msgid "Email me a code"
-msgstr "把验证码发到我的邮箱"
 
 #: src/lib/user-error.ts
 msgid "Email verification required"
@@ -3243,14 +2721,6 @@ msgstr "启用时会自动安装对应组件，第一次保存可能需要约一
 msgid "Endpoint"
 msgstr "接口地址"
 
-#: src/pages/BillingSettingsPanel.tsx
-msgid "Ends {day}"
-msgstr "将于 {day} 结束"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Engage when... Ignore..."
-msgstr "在…时参与，忽略…"
-
 #: src/lib/user-error.ts
 msgid "Enter a password"
 msgstr "请输入密码"
@@ -3260,17 +2730,14 @@ msgid "Enter a valid email"
 msgstr "请输入有效的电子邮件地址"
 
 #: src/pages/model-settings/use-model-settings.ts
-#: src/pages/Onboarding.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
 msgstr "请输入 1 到 {MAX_MODEL_CONTEXT_WINDOW} 之间的整数作为上下文限制。"
 
 #: src/pages/model-settings/use-model-settings.ts
-#: src/pages/Onboarding.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_MAX_TOKENS} for maximum output tokens."
 msgstr "请输入 1 到 {MAX_MODEL_MAX_TOKENS} 之间的整数作为最大输出 token 数。"
 
 #: src/pages/model-settings/use-model-settings.ts
-#: src/pages/Onboarding.tsx
 msgid "Enter a whole number from 1 to 1000 for the image limit."
 msgstr "请输入 1 到 1000 之间的整数作为图像限制。"
 
@@ -3309,7 +2776,6 @@ msgid "Even a run with nothing to report posts a short reply."
 msgstr "即使没有可汇报的内容，也会回一句说明，而不是报错。"
 
 #: src/lib/cron.ts
-#: src/pages/ExternalConversationSettings.tsx
 msgid "Every"
 msgstr "每"
 
@@ -3406,25 +2872,11 @@ msgstr "展开表格"
 msgid "expired"
 msgstr "已过期"
 
-#: src/components/AccountDataSettings.tsx
-msgid "Export"
-msgstr "导出"
-
-#: src/components/AccountDataSettings.tsx
-msgid "Export data"
-msgstr "导出数据"
-
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Export this week's list from the CRM and drop it in the shared folder"
 msgstr "从 CRM 导出本周名单并放到共享文件夹"
 
-#: src/pages/ExternalConversationSettings.tsx
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "External conversation"
-msgstr "外部对话"
-
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Extra high"
 msgstr "极高"
 
@@ -3509,12 +2961,10 @@ msgid "Finance"
 msgstr "财务"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Find models"
 msgstr "查找模型"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Finding…"
 msgstr "正在查找…"
 
@@ -3543,15 +2993,10 @@ msgstr "已完成"
 msgid "Finished."
 msgstr "已完成。"
 
-#: src/pages/McpOAuthCallback.tsx
-msgid "Finishing MCP connection…"
-msgstr "正在完成 MCP 连接…"
-
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Followed by the bots in this group unless a Bot has its own picture. Stays on this device."
 msgstr "分组内没有单独设置图片的 Bot 会跟随这张图。仅保存在本机。"
 
-#: src/pages/SpaceSettingSection.tsx
 #: src/pages/SpaceSettingsPanel.tsx
 msgid "Following the global default"
 msgstr "正在跟随全局默认"
@@ -3560,26 +3005,9 @@ msgstr "正在跟随全局默认"
 msgid "Forgets earlier context"
 msgstr "忘记之前说过的话"
 
-#: src/pages/Auth.tsx
-msgid "Forgot password?"
-msgstr "忘记密码？"
-
-#: src/components/ModelCredits.tsx
 #: src/pages/model-settings/model-picker.tsx
 msgid "Free"
 msgstr "免费"
-
-#: src/pages/AdminAccessPage.tsx
-msgid "Free access"
-msgstr "免费使用"
-
-#: src/pages/AdminAccessPage.tsx
-msgid "Free months"
-msgstr "免费月数"
-
-#: src/pages/shell/shell-sidebar.tsx
-msgid "Free plan ends {day}"
-msgstr "免费方案将于 {day} 结束"
 
 #: src/lib/cron.ts
 msgid "Friday"
@@ -3616,17 +3044,8 @@ msgid "Fullscreen"
 msgstr "全屏"
 
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Gateway ID"
 msgstr "网关 ID"
-
-#: src/pages/settings-nav.ts
-msgid "General"
-msgstr "通用"
-
-#: src/components/InviteDialog.tsx
-msgid "Get a free month for each friend who starts a trial."
-msgstr "每有一位朋友开始试用，你就能获得一个月免费。"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Getting ready"
@@ -3648,21 +3067,8 @@ msgstr "全局聊天背景预览"
 msgid "Global settings"
 msgstr "全局设置"
 
-#: src/pages/NotFound.tsx
-msgid "Go home"
-msgstr "返回首页"
-
-#: src/pages/AdminAccessPage.tsx
-msgid "Grant"
-msgstr "授予"
-
-#: src/pages/AdminAccessPage.tsx
-msgid "Granting…"
-msgstr "正在授予…"
-
 #: src/lib/identity-display.ts
 #: src/pages/GroupPanel.tsx
-#: src/pages/MessagingSettingsPanel.tsx
 #: src/pages/shell/chat-header.tsx
 msgid "Group"
 msgstr "群组"
@@ -3674,10 +3080,6 @@ msgstr "群聊"
 #: src/pages/GroupPanel.tsx
 msgid "Group settings"
 msgstr "群组设置"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Group updates"
-msgstr "合并更新"
 
 #: src/components/call/CallCard.tsx
 msgid "Hang up"
@@ -3695,12 +3097,7 @@ msgstr "请挂断，然后输入屏幕上的代码。"
 msgid "header"
 msgstr "请求头"
 
-#: src/components/VaultSettings.tsx
-msgid "Header \"{header}\""
-msgstr "请求头“{header}”"
-
 #: src/components/ModelHeadersEditor.tsx
-#: src/components/VaultSettings.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Header name"
@@ -3729,10 +3126,6 @@ msgstr "你好，这是我朗读回复时的声音。"
 
 #: src/components/LoginFields.tsx
 msgid "Hidden"
-msgstr "隐藏"
-
-#: src/components/VaultSettings.tsx
-msgid "Hide"
 msgstr "隐藏"
 
 #: src/pages/shell/dialogs.tsx
@@ -3765,7 +3158,6 @@ msgstr "仅在界面隐藏只会让这台设备的视图从空白开始：消息
 
 #: src/lib/ticket-priority.ts
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "High"
 msgstr "高"
 
@@ -3787,17 +3179,8 @@ msgid "hour"
 msgstr "小时"
 
 #: src/lib/cron.ts
-#: src/pages/ExternalConversationSettings.tsx
 msgid "hours"
 msgstr "小时"
-
-#: src/components/SignupSurvey.tsx
-msgid "How big is your team?"
-msgstr "你的团队有多大？"
-
-#: src/components/SignupSurvey.tsx
-msgid "How did you hear about us?"
-msgstr "你是怎么知道我们的？"
 
 #: src/pages/RoutineSchedule.tsx
 msgid "How often"
@@ -3810,10 +3193,6 @@ msgstr "其他机器人如何了解它"
 #: src/components/teach/SkillDraftCard.tsx
 msgid "How to check"
 msgstr "如何检查"
-
-#: src/components/SignupSurvey.tsx
-msgid "How will you use LivingBot?"
-msgstr "你会如何使用 LivingBot？"
 
 #: src/pages/shell/computer-release-actions.tsx
 msgid "I’m done"
@@ -3831,10 +3210,6 @@ msgstr "身份"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "If you heard that, voice is ready."
 msgstr "如果听到了，说明语音已就绪。"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Ignore"
-msgstr "忽略"
 
 #: src/pages/Artifacts.tsx
 #: src/pages/shell/pending-queue.tsx
@@ -3854,18 +3229,9 @@ msgstr "此模型尚未配置图片输入。"
 msgid "Image upload area"
 msgstr "图片上传区域"
 
-#: src/components/AccountDataSettings.tsx
-msgid "Import"
-msgstr "导入"
-
-#: src/components/AccountDataSettings.tsx
 #: src/pages/shell/agent-import.tsx
 msgid "Import an agent"
 msgstr "导入 Agent"
-
-#: src/components/AccountDataSettings.tsx
-msgid "Import data"
-msgstr "导入数据"
 
 #: src/lib/ticket-status.ts
 msgid "In progress"
@@ -3878,10 +3244,6 @@ msgstr "审核中"
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "In this bot"
 msgstr "已在此 Bot"
-
-#: src/pages/BillingSettingsPanel.tsx
-msgid "Inactive"
-msgstr "未启用"
 
 #: src/pages/shell/message-cards.tsx
 msgid "Inbox & email"
@@ -3919,7 +3281,6 @@ msgstr "来电"
 msgid "Indigo"
 msgstr "靛蓝"
 
-#: src/pages/SettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Inherit default"
 msgstr "沿用默认"
@@ -4021,16 +3382,10 @@ msgstr "间隔单位"
 msgid "Invalid code"
 msgstr "验证码无效"
 
-#: src/components/InviteDialog.tsx
 #: src/components/SidebarFooter.tsx
 msgid "Invite friends"
 msgstr "邀请朋友"
 
-#: src/components/InviteDialog.tsx
-msgid "Invite link"
-msgstr "邀请链接"
-
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Isolated"
 msgstr "隔离"
@@ -4117,10 +3472,6 @@ msgstr "本次模型调用"
 msgid "Latest output (including reasoning)"
 msgstr "本次输出（含推理）"
 
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "Leave"
-msgstr "退出"
-
 #: src/pages/WebSearchSettings.tsx
 msgid "Leave blank to keep the saved key"
 msgstr "留空则保留已保存的密钥"
@@ -4128,10 +3479,6 @@ msgstr "留空则保留已保存的密钥"
 #: src/components/ComputerDeviceSettings.tsx
 msgid "Let bots use this computer"
 msgstr "允许 Bot 使用这台电脑"
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Lets bots save and recall facts by meaning, alongside MEMORY.md."
-msgstr "让机器人在 MEMORY.md 之外，按语义保存和回忆事实。"
 
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
@@ -4142,24 +3489,11 @@ msgstr "浅色"
 msgid "Linear issue"
 msgstr "Linear 工单"
 
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "Link DMs"
-msgstr "关联私信"
-
-#: src/components/AccountAccess.tsx
-msgid "Link SSO"
-msgstr "关联 SSO"
-
 #: src/pages/Artifacts.tsx
 msgid "List view"
 msgstr "列表视图"
 
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Listen"
-msgstr "全部消息"
-
 #: src/components/call/CallCard.tsx
-#: src/pages/ExternalConversationSettings.tsx
 msgid "Listening"
 msgstr "聆听"
 
@@ -4183,10 +3517,9 @@ msgstr "LivingBot"
 msgid "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md and TOOLS.md are not automatically included just because they exist. External messaging channels use different loading rules."
 msgstr "LivingBot 还会加入内置行为与安全规则、可用工具、技能及环境信息。近期消息、附件、群聊背景和检索结果随任务及模型上下文容量变化。README.md、TOOLS.md 等工作文件不会仅因存在就自动载入。外部消息渠道采用不同的加载规则。"
 
-#: src/components/ModelCredits.tsx
-#: src/pages/Onboarding.tsx
-msgid "LivingBot credits"
-msgstr "LivingBot 额度"
+#: src/pages/memory-providers/HonchoSettingsForm.tsx
+msgid "livingbot-shared and IDs starting with bot- are reserved for LivingBot."
+msgstr "livingbot-shared 和以 bot- 开头的 ID 保留给 LivingBot 使用。"
 
 #: src/pages/shell/transcript.tsx
 msgid "Load earlier messages"
@@ -4217,10 +3550,6 @@ msgstr "正在读取文件…"
 msgid "Loading integrations…"
 msgstr "正在加载集成…"
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Loading memory settings…"
-msgstr "正在加载记忆设置…"
-
 #: src/pages/ModelRoleSettings.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Loading model catalog…"
@@ -4248,14 +3577,11 @@ msgstr "正在加载语音提供方…"
 #: src/components/integrations/skills-dialog.tsx
 #: src/components/OfficeDocument.tsx
 #: src/components/PageLoading.tsx
-#: src/pages/AdminAccessPage.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/GlobalDailyMaintenanceSettings.tsx
-#: src/pages/IntegrationSetup.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/PeerMessagesOverlay.tsx
-#: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/RoutineRunHistory.tsx
 #: src/pages/shell/transcript.tsx
 #: src/pages/WebSearchSettings.tsx
@@ -4270,9 +3596,7 @@ msgstr "本地访问权限允许 Bot 无需询问就执行命令。请勿在共�
 msgid "Local computer access requires the latest desktop app."
 msgstr "访问本机电脑需要最新版桌面应用。"
 
-#: src/components/ModelCredits.tsx
 #: src/components/SidebarFooter.tsx
-#: src/pages/Paywall.tsx
 msgid "Log out"
 msgstr "退出登录"
 
@@ -4282,7 +3606,6 @@ msgstr "似乎包含密钥"
 
 #: src/lib/ticket-priority.ts
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Low"
 msgstr "低"
 
@@ -4290,10 +3613,6 @@ msgstr "低"
 #: src/lib/model-catalog.ts
 msgid "Low"
 msgstr "低"
-
-#: src/components/VaultSettings.tsx
-msgid "Lowercase letters, numbers, hyphens and underscores, starting with a letter."
-msgstr "只能用小写字母、数字、连字符和下划线，并且以字母开头。"
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Main model"
@@ -4304,19 +3623,10 @@ msgstr "主模型"
 msgid "Malachite"
 msgstr "马尔斯"
 
-#: src/pages/BillingSettingsPanel.tsx
-msgid "Manage"
-msgstr "管理"
-
 #. placeholder {0}: providerName(choice)
 #: src/pages/ModelRoleSettings.tsx
 msgid "Manage {0}"
 msgstr "管理 {0}"
-
-#: src/components/ModelCredits.tsx
-#: src/pages/Paywall.tsx
-msgid "Manage billing"
-msgstr "管理账单"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Manage MCP servers"
@@ -4351,7 +3661,6 @@ msgid "Marketing"
 msgstr "营销"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Max"
 msgstr "最大"
 
@@ -4361,13 +3670,11 @@ msgid "Max"
 msgstr "最高"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Maximum images per request"
 msgstr "每次请求的最大图像数"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/Onboarding.tsx
 msgid "Maximum output tokens"
 msgstr "最大输出 token 数"
 
@@ -4385,7 +3692,6 @@ msgid "MCP servers"
 msgstr "MCP 服务器"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Medium"
 msgstr "中"
 
@@ -4404,7 +3710,6 @@ msgid "Members ({0})"
 msgstr "成员（{0}）"
 
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/settings-nav.ts
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/bot-panel.tsx
@@ -4429,7 +3734,6 @@ msgstr "按需读取的记忆文件"
 msgid "Memory for {title}"
 msgstr "{title} 的记忆"
 
-#: src/pages/settings-nav.ts
 #: src/pages/shell/bot-panel.tsx
 msgid "Memory scope"
 msgstr "记忆范围"
@@ -4441,10 +3745,6 @@ msgstr "MEMORY.md 每次运行都会加载；其他文档只列在提示词里�
 #: src/pages/shell/composer.tsx
 msgid "Mentions"
 msgstr "提及"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Mentions only"
-msgstr "只在被 @ 时"
 
 #: src/pages/shell/agent-import.tsx
 msgid "Mentions OpenClaw features"
@@ -4515,7 +3815,6 @@ msgid "Mini Skydive"
 msgstr "Mini Skydive"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Minimal"
 msgstr "最低"
 
@@ -4556,7 +3855,6 @@ msgstr "模式"
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
-#: src/pages/Onboarding.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/bot-panel.tsx
@@ -4572,7 +3870,6 @@ msgid "Model and thinking"
 msgstr "模型与思考"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Model id"
 msgstr "模型 ID"
 
@@ -4583,17 +3880,11 @@ msgstr "模型选项"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/settings-nav.ts
-#: src/pages/SpaceSettingSection.tsx
 #: src/pages/SpaceSettingsPanel.tsx
 msgid "Models"
 msgstr "模型"
 
-#: src/components/ModelCredits.tsx
-msgid "Models at provider cost"
-msgstr "按提供方成本计费的模型"
-
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Models from server"
 msgstr "来自服务器的模型"
 
@@ -4605,22 +3896,10 @@ msgstr "模型列表正常。{modelCount, plural, one {# 个模型} other {# 个
 msgid "Monday"
 msgstr "周一"
 
-#: src/lib/billing.ts
-msgid "month"
-msgstr "月"
-
 #: src/lib/cron.ts
 #: src/pages/RoutineEditor.tsx
 msgid "Monthly"
 msgstr "每月"
-
-#: src/components/ModelCredits.tsx
-msgid "Monthly credits"
-msgstr "每月额度"
-
-#: src/components/ModelCredits.tsx
-msgid "Monthly credits expire at renewal. Top-ups do not expire."
-msgstr "每月额度在续订时到期。充值额度不会过期。"
 
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/shell/chat-header.tsx
@@ -4666,9 +3945,6 @@ msgid "Muted"
 msgstr "已静音"
 
 #: src/components/teach/SkillDraftCard.tsx
-#: src/components/VaultSettings.tsx
-#: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/Auth.tsx
 #: src/pages/GroupPanel.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/model-settings/providers-section.tsx
@@ -4753,11 +4029,6 @@ msgstr "新建群聊"
 msgid "New messages"
 msgstr "新消息"
 
-#: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/Auth.tsx
-msgid "New password"
-msgstr "新密码"
-
 #: src/pages/shell/dialogs.tsx
 msgid "New section"
 msgstr "新建分组"
@@ -4765,10 +4036,6 @@ msgstr "新建分组"
 #: src/pages/KnowledgeSection.tsx
 msgid "New skill"
 msgstr "新建技能"
-
-#: src/pages/Board.tsx
-msgid "New ticket"
-msgstr "新建工单"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "New to-do"
@@ -4910,14 +4177,6 @@ msgstr "还没有运行记录"
 msgid "No skills yet"
 msgstr "暂无技能"
 
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "No submissions"
-msgstr "暂无提交"
-
-#: src/pages/Board.tsx
-msgid "No tickets yet"
-msgstr "还没有工单"
-
 #: src/pages/ScratchpadSection.tsx
 msgid "No to-dos yet"
 msgstr "暂无待办"
@@ -5008,10 +4267,6 @@ msgstr "通知"
 msgid "Now"
 msgstr "现在"
 
-#: src/pages/McpOAuthCallback.tsx
-msgid "OAuth authorization was cancelled."
-msgstr "OAuth 授权已取消。"
-
 #: src/pages/McpServersOverlay.tsx
 msgid "OAuth client ID (optional)"
 msgstr "OAuth 客户端 ID（可选）"
@@ -5023,10 +4278,6 @@ msgstr "OAuth 客户端密钥（可选）"
 #: src/pages/PluginsOverlay.tsx
 msgid "OAuth connected"
 msgstr "OAuth 已连接"
-
-#: src/pages/McpOAuthCallback.tsx
-msgid "OAuth connection failed"
-msgstr "OAuth 连接失败"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "OAuth expired"
@@ -5041,12 +4292,10 @@ msgid "Offline"
 msgstr "离线"
 
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Ollama API key"
 msgstr "Ollama API 密钥"
 
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/Onboarding.tsx
 msgid "Ollama Cloud"
 msgstr "Ollama Cloud"
 
@@ -5075,10 +4324,6 @@ msgstr "每天一次：复盘对话、整理记忆、清理工作区。"
 msgid "One-time"
 msgstr "一次性"
 
-#: src/components/ModelCredits.tsx
-msgid "One-time purchase. Credits do not expire."
-msgstr "单次购买，额度不会过期。"
-
 #. placeholder {0}: provider.name
 #: src/pages/WebSearchSettings.tsx
 msgid "Only {0}"
@@ -5093,7 +4338,6 @@ msgid "Only this bot's chat shows the picture. It stays on this device."
 msgstr "只有这个 Bot 的对话会显示这张图，图片只保存在本机。"
 
 #: src/components/markdown-link-prompt.tsx
-#: src/pages/PaymentWalletSettingsPanel.tsx
 #: src/pages/shell/computer-panel.tsx
 #: src/pages/shell/import-setup-card.tsx
 #: src/pages/shell/message-view.tsx
@@ -5112,7 +4356,6 @@ msgstr "打开 {name}"
 
 #. placeholder {0}: oauth.verificationUri.replace(/^https:\/\//, "")
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Open <0>{0}</0> and enter this code:"
 msgstr "打开 <0>{0}</0>，输入这个验证码："
 
@@ -5142,6 +4385,10 @@ msgstr "打开文件夹"
 msgid "Open in full window"
 msgstr "在完整窗口中打开"
 
+#: src/App.tsx
+msgid "Open LivingBot from the desktop app to connect to this computer's service."
+msgstr "请从桌面端打开 LivingBot 以连接本机服务。"
+
 #: src/pages/shell/chat-header.tsx
 msgid "Open navigation"
 msgstr "打开导航"
@@ -5162,12 +4409,7 @@ msgstr "打开 xAI 登录页（会自动在浏览器中打开）。"
 msgid "Open work"
 msgstr "待办"
 
-#: src/pages/Onboarding.tsx
-msgid "OpenAI API"
-msgstr "OpenAI API"
-
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "OpenAI-compatible server URL"
 msgstr "OpenAI 兼容服务器 URL"
 
@@ -5175,9 +4417,7 @@ msgstr "OpenAI 兼容服务器 URL"
 msgid "OpenClaw or Hermes"
 msgstr "OpenClaw 或 Hermes"
 
-#: src/components/SignupSurvey.tsx
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Optional"
 msgstr "可选"
@@ -5191,7 +4431,6 @@ msgid "Or describe it in your own words"
 msgstr "或者用自己的话描述"
 
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Or paste an API key"
 msgstr "或粘贴 API 密钥"
 
@@ -5235,7 +4474,6 @@ msgid "Other inputs depend on the conversation"
 msgstr "随对话变化的其他内容"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Other model…"
 msgstr "其他模型…"
 
@@ -5244,13 +4482,8 @@ msgid "Output"
 msgstr "输出"
 
 #: src/lib/identity-display.ts
-#: src/pages/Board.tsx
 msgid "Owner"
 msgstr "所有者"
-
-#: src/pages/NotFound.tsx
-msgid "Page not found"
-msgstr "找不到页面"
 
 #: src/pages/RoutineEditor.tsx
 msgid "PagerDuty incident"
@@ -5268,19 +4501,7 @@ msgstr "面板标签"
 msgid "Partial"
 msgstr "部分载入"
 
-#: src/components/PasskeySettings.tsx
-msgid "Passkey"
-msgstr "通行密钥"
-
-#: src/components/PasskeySettings.tsx
-msgid "Passkeys"
-msgstr "通行密钥"
-
 #: src/components/AskCard.tsx
-#: src/components/ConfirmIdentityDialog.tsx
-#: src/components/VaultSettings.tsx
-#: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/Auth.tsx
 msgid "Password"
 msgstr "密码"
 
@@ -5288,27 +4509,9 @@ msgstr "密码"
 msgid "Password must be {MAX_PASSWORD_LENGTH} characters or fewer"
 msgstr "密码不能超过 {MAX_PASSWORD_LENGTH} 个字符"
 
-#: src/pages/Auth.tsx
-msgid "Password recovery is not configured for this server"
-msgstr "此服务器未配置密码恢复"
-
 #: src/lib/user-error.ts
 msgid "Password sign-in is turned off on this server"
 msgstr "此服务器已关闭密码登录"
-
-#: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/Auth.tsx
-msgid "Password updated"
-msgstr "密码已更新"
-
-#: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/Auth.tsx
-msgid "Passwords do not match"
-msgstr "两次密码不一致"
-
-#: src/pages/BillingSettingsPanel.tsx
-msgid "Past due"
-msgstr "逾期未付"
 
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -5339,12 +4542,6 @@ msgstr "请粘贴你的 API 密钥，然后重新测试。"
 msgid "Paused"
 msgstr "已暂停"
 
-#: src/pages/AdminAccessPage.tsx
-#: src/pages/MessagingSettingsPanel.tsx
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "Pending"
-msgstr "待处理"
-
 #: src/pages/shell/bot-panel.tsx
 msgid "Permissions"
 msgstr "权限"
@@ -5352,10 +4549,6 @@ msgstr "权限"
 #: src/pages/shell/agent-import.tsx
 msgid "Persona"
 msgstr "人设"
-
-#: src/components/SignupSurvey.tsx
-msgid "Personal"
-msgstr "个人"
 
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Personality"
@@ -5424,10 +4617,6 @@ msgstr "插件"
 msgid "Plugin GitHub URL"
 msgstr "插件 GitHub URL"
 
-#: src/pages/AdminPluginsPage.tsx
-msgid "Plugin submissions"
-msgstr "插件提交"
-
 #: src/components/integrations/skills-dialog.tsx
 msgid "Plugins"
 msgstr "插件"
@@ -5471,10 +4660,6 @@ msgstr "预览 {0}"
 msgid "Preview for the current private-chat settings"
 msgstr "当前私聊配置预览"
 
-#: src/pages/Board.tsx
-msgid "Priority"
-msgstr "优先级"
-
 #: src/pages/shell/bot-panel.tsx
 msgid "Private"
 msgstr "私有"
@@ -5507,8 +4692,6 @@ msgstr "受保护输入"
 msgid "Protocol"
 msgstr "协议"
 
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/Onboarding.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Provider"
 msgstr "提供方"
@@ -5529,10 +4712,6 @@ msgstr "拉取请求"
 #: src/pages/shell/pending-queue.tsx
 msgid "Queued"
 msgstr "排队中"
-
-#: src/pages/memory-providers/HonchoSettingsForm.tsx
-msgid "rakazo-shared and IDs starting with bot- are reserved for LivingBot."
-msgstr "rakazo-shared 和以 bot- 开头的 ID 保留给 LivingBot 使用。"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Ran"
@@ -5558,12 +4737,7 @@ msgstr "查看记忆"
 msgid "Ready"
 msgstr "就绪"
 
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "Reason"
-msgstr "原因"
-
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Reasoning effort"
 msgstr "推理强度"
 
@@ -5574,10 +4748,6 @@ msgstr "读取并写入"
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 msgid "Recall only"
 msgstr "只读取"
-
-#: src/pages/AdminAccessPage.tsx
-msgid "Received"
-msgstr "已收到"
 
 #: src/pages/ActivityList.tsx
 msgid "Recent"
@@ -5596,7 +4766,6 @@ msgstr "重新连接"
 msgid "Reconnect OAuth"
 msgstr "重新连接 OAuth"
 
-#: src/App.tsx
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Reconnecting"
 msgstr "正在重新连接"
@@ -5671,15 +4840,10 @@ msgstr "重定向 URI"
 
 #: src/App.tsx
 #: src/components/ErrorBoundary.tsx
-#: src/components/ModelCredits.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Refresh"
 msgstr "刷新"
-
-#: src/components/ModelCredits.tsx
-msgid "Refresh credits"
-msgstr "刷新额度"
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "Refresh failed. Showing the previous preview."
@@ -5701,23 +4865,6 @@ msgstr "正在刷新…"
 msgid "Registration is closed"
 msgstr "注册已关闭"
 
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "Reject"
-msgstr "拒绝"
-
-#. placeholder {0}: rejecting?.name
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "Reject {0}"
-msgstr "拒绝 {0}"
-
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "Rejected"
-msgstr "已拒绝"
-
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "Rejecting…"
-msgstr "正在拒绝…"
-
 #: src/pages/shell/computer-release-actions.tsx
 msgid "Release control"
 msgstr "交还控制权"
@@ -5732,7 +4879,6 @@ msgstr "重新加载"
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/LoginFields.tsx
 #: src/components/TrustedLinkSitesSettings.tsx
-#: src/components/VaultSettings.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/ModelRoleSettings.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -5751,10 +4897,6 @@ msgstr "移除 {0}"
 #: src/pages/GroupPanel.tsx
 msgid "Remove {0} from the group"
 msgstr "把 {0} 移出群组"
-
-#: src/components/VaultSettings.tsx
-msgid "Remove {secretName}? Bots will no longer be able to use it."
-msgstr "要移除 {secretName} 吗？机器人将无法再使用它。"
 
 #: src/components/TrustedLinkSitesSettings.tsx
 msgid "Remove {site}"
@@ -5809,17 +4951,9 @@ msgstr "已移除，但列表刷新失败"
 msgid "Removing…"
 msgstr "正在移除…"
 
-#: src/components/PasskeySettings.tsx
-msgid "Rename"
-msgstr "重命名"
-
 #: src/pages/shell/dialogs.tsx
 msgid "Rename section"
 msgstr "重命名分组"
-
-#: src/pages/BillingSettingsPanel.tsx
-msgid "Renews {day}"
-msgstr "将于 {day} 续订"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Reopen"
@@ -5841,10 +4975,6 @@ msgstr "替换 API 密钥"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Replace key"
 msgstr "替换密钥"
-
-#: src/components/VaultSettings.tsx
-msgid "Replace value"
-msgstr "替换值"
 
 #: src/pages/shell/message-hover-actions.tsx
 #: src/pages/shell/pending-queue.tsx
@@ -5868,10 +4998,6 @@ msgstr "已提供用量 / 总调用"
 #: src/lib/user-error.ts
 msgid "Request a new code"
 msgstr "请重新获取验证码"
-
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "Requests"
-msgstr "请求"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Require a reply"
@@ -5898,14 +5024,6 @@ msgstr "重置电脑"
 #: src/components/ComputerMaintenanceActions.tsx
 msgid "Reset computer?"
 msgstr "重置电脑？"
-
-#: src/pages/Auth.tsx
-msgid "Reset password"
-msgstr "重置密码"
-
-#: src/pages/Auth.tsx
-msgid "Reset your password"
-msgstr "重置你的密码"
 
 #: src/components/ComputerMaintenanceActions.tsx
 msgid "Resetting…"
@@ -5949,23 +5067,17 @@ msgstr "已恢复"
 msgid "Restoring your workspace"
 msgstr "正在恢复工作区"
 
-#: src/components/AccountAccess.tsx
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/integrations/skills-dialog.tsx
 #: src/components/MarkdownDocumentView.tsx
-#: src/components/PasskeySettings.tsx
-#: src/pages/AdminAccessPage.tsx
-#: src/pages/Auth.tsx
 #: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/LoadedContextPanel.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/ModelRoleSettings.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/PluginSubmissionsPanel.tsx
 #: src/pages/ScratchpadSection.tsx
 #: src/pages/shell/message-hover-actions.tsx
 #: src/pages/shell/pending-message.tsx
-#: src/pages/SpaceSettingSection.tsx
 msgid "Retry"
 msgstr "重试"
 
@@ -5982,11 +5094,6 @@ msgstr "重新连接屏幕"
 #: src/components/call/CallCard.tsx
 msgid "Return to call with {0}"
 msgstr "返回与 {0} 的通话"
-
-#: src/pages/McpOAuthCallback.tsx
-#: src/pages/SlackInstallCallback.tsx
-msgid "Return to LivingBot"
-msgstr "返回 LivingBot"
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Review completed; no documents changed"
@@ -6008,15 +5115,6 @@ msgstr "查看改动"
 msgid "Reviewing history"
 msgstr "查看提交记录"
 
-#: src/pages/AdminAccessPage.tsx
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "Revoke"
-msgstr "撤销"
-
-#: src/pages/AdminAccessPage.tsx
-msgid "Revoked"
-msgstr "已撤销"
-
 #: src/pages/BotRoleCardEditor.tsx
 #: src/pages/settings-nav.ts
 msgid "Role and instructions"
@@ -6025,10 +5123,6 @@ msgstr "角色与指令"
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Role settings changed elsewhere. Reload before saving."
 msgstr "角色设置已在别处更新，请重新载入后再编辑。"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Room guidance"
-msgstr "房间指引"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Rotate key"
@@ -6044,10 +5138,6 @@ msgstr "例行任务"
 #: src/pages/shell/agent-import.tsx
 msgid "Routines"
 msgstr "例行任务"
-
-#: src/pages/Paywall.tsx
-msgid "Routines that run while you're away"
-msgstr "你不在时也会运行的例行任务"
 
 #: src/components/markdown-copy.tsx
 msgid "Row"
@@ -6109,11 +5199,7 @@ msgid "Saturday"
 msgstr "周六"
 
 #: src/components/AskCard.tsx
-#: src/components/PasskeySettings.tsx
 #: src/components/teach/SkillDraftCard.tsx
-#: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/Board.tsx
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/McpServersOverlay.tsx
@@ -6127,17 +5213,9 @@ msgstr "周六"
 msgid "Save"
 msgstr "保存"
 
-#: src/components/VaultSettings.tsx
-msgid "Save credential"
-msgstr "保存凭据"
-
 #: src/pages/WebSearchSettings.tsx
 msgid "Save key"
 msgstr "保存密钥"
-
-#: src/components/VaultSettings.tsx
-msgid "Save new value"
-msgstr "保存新值"
 
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Save role settings"
@@ -6161,7 +5239,6 @@ msgstr "保存语音诊断"
 
 #: src/components/AskCard.tsx
 #: src/components/teach/SkillDraftCard.tsx
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/WebSearchSettings.tsx
 msgid "Saved"
 msgstr "已保存"
@@ -6187,13 +5264,8 @@ msgstr "已保存。轮换后可查看。"
 msgid "Saving your workspace"
 msgstr "正在保存工作区"
 
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Saving..."
-msgstr "正在保存…"
-
 #: src/components/AskCard.tsx
 #: src/components/teach/SkillDraftCard.tsx
-#: src/components/VaultSettings.tsx
 #: src/pages/GroupPanel.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
@@ -6209,10 +5281,6 @@ msgstr "正在保存…"
 #: src/lib/call-session.ts
 msgid "Say yes or no, or answer in a sentence."
 msgstr "回答是或否，或一句话说明。"
-
-#: src/components/ModelCredits.tsx
-msgid "Scheduled routines"
-msgstr "定时例行任务"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Scopes (optional)"
@@ -6305,7 +5373,6 @@ msgstr "正在搜索…"
 msgid "Secondary text"
 msgstr "次要文字浓度"
 
-#: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/settings-nav.ts
 msgid "Security"
 msgstr "安全"
@@ -6342,14 +5409,6 @@ msgstr "自托管"
 msgid "Send"
 msgstr "发送"
 
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "Send <0>{linkCode}</0> from {linkApp} within 10 minutes."
-msgstr "请在 10 分钟内从 {linkApp} 发送 <0>{linkCode}</0>。"
-
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "Send <0>{linkCode}</0> to <1>{linkAddress}</1> from {linkApp} within 10 minutes."
-msgstr "请在 10 分钟内从 {linkApp} 将 <0>{linkCode}</0> 发送到 <1>{linkAddress}</1>。"
-
 #: src/components/AskCard.tsx
 msgid "Send answer"
 msgstr "发送回答"
@@ -6359,10 +5418,6 @@ msgstr "发送回答"
 msgid "Send as file"
 msgstr "作为文件发送"
 
-#: src/components/AccountAccess.tsx
-msgid "Send deletion code"
-msgstr "发送删除验证码"
-
 #: src/components/AskCard.tsx
 msgid "Send it"
 msgstr "发送"
@@ -6370,10 +5425,6 @@ msgstr "发送"
 #: src/components/composer/HoldToTalk.tsx
 msgid "Send recording"
 msgstr "发送录音"
-
-#: src/pages/Auth.tsx
-msgid "Send reset link"
-msgstr "发送重置链接"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Send with Enter"
@@ -6402,7 +5453,6 @@ msgstr "服务器名称"
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Server URL"
 msgstr "服务器 URL"
 
@@ -6412,7 +5462,6 @@ msgstr "已在此设置"
 
 #: src/components/call/CallCard.tsx
 #: src/components/SidebarFooter.tsx
-#: src/pages/MessagingSettingsPanel.tsx
 msgid "Settings"
 msgstr "设置"
 
@@ -6453,7 +5502,6 @@ msgstr "形状 {0}"
 msgid "Share"
 msgstr "分享"
 
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Shared"
 msgstr "共享"
@@ -6469,10 +5517,6 @@ msgstr "共享记忆整理负责人"
 #: src/pages/settings-nav.ts
 msgid "Shared rules"
 msgstr "共享规则"
-
-#: src/components/VaultSettings.tsx
-msgid "Show"
-msgstr "显示"
 
 #: src/pages/GroupPanel.tsx
 msgid "Show all"
@@ -6539,17 +5583,11 @@ msgstr "侧边栏不透明度"
 
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/lib/localized-provider-hint.ts
-#: src/pages/Auth.tsx
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/Welcome.tsx
 msgid "Sign in"
 msgstr "登录"
 
-#: src/components/AccountAccess.tsx
-#: src/components/ConfirmIdentityDialog.tsx
-#: src/lib/passkeys.ts
 #: src/lib/user-error.ts
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/model-settings/providers-section.tsx
@@ -6558,13 +5596,8 @@ msgstr "重新登录"
 
 #. placeholder {0}: new URL(oauth.verificationUri).hostname
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Sign in at <0>{0}</0>, then paste the code here."
 msgstr "在 <0>{0}</0> 登录，然后将代码粘贴到这里。"
-
-#: src/pages/Auth.tsx
-msgid "Sign in to LivingBot"
-msgstr "登录 LivingBot"
 
 #: src/lib/user-error.ts
 msgid "Sign in to your existing account to link SSO"
@@ -6578,10 +5611,6 @@ msgstr "登录你的 xAI（Grok）账号。"
 msgid "Sign in with an xAI account or paste an API key."
 msgstr "可用 xAI 账号登录，或粘贴 API Key。"
 
-#: src/components/PasskeySignIn.tsx
-msgid "Sign in with passkey"
-msgstr "使用通行密钥登录"
-
 #: src/lib/model-connection-preflight.ts
 msgid "Sign in with the subscription, or test the API key instead."
 msgstr "请使用订阅登录，或改为测试 API 密钥。"
@@ -6594,11 +5623,6 @@ msgstr "使用 xAI 账号登录"
 msgid "Sign out"
 msgstr "退出登录"
 
-#: src/pages/Auth.tsx
-#: src/pages/Welcome.tsx
-msgid "Sign up"
-msgstr "注册"
-
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Sign-in cancelled. Try again."
 msgstr "登录已取消。请重试。"
@@ -6610,10 +5634,6 @@ msgstr "已登录 xAI"
 #: src/pages/WebSearchSettings.tsx
 msgid "Signed out of xAI"
 msgstr "已退出 xAI 账号"
-
-#: src/components/VaultSettings.tsx
-msgid "Site"
-msgstr "网站"
 
 #: src/pages/Artifacts.tsx
 msgid "Size"
@@ -6740,10 +5760,6 @@ msgstr "语音模型"
 msgid "Spreadsheet"
 msgstr "表格"
 
-#: src/components/AccountAccess.tsx
-msgid "SSO"
-msgstr "SSO"
-
 #: src/lib/user-error.ts
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO 暂时不可用，请重试。"
@@ -6751,11 +5767,6 @@ msgstr "SSO 暂时不可用，请重试。"
 #: src/pages/shell/computer-overlay.tsx
 msgid "Start"
 msgstr "启动"
-
-#: src/components/ModelCredits.tsx
-#: src/pages/Paywall.tsx
-msgid "Start {trialDays}-day free trial"
-msgstr "开始 {trialDays} 天免费试用"
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Start recording"
@@ -6772,12 +5783,10 @@ msgstr "正在发起 xAI 登录…"
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/lib/roster-status.ts
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Starting…"
 msgstr "正在开始…"
 
 #: src/pages/ActivityList.tsx
-#: src/pages/Board.tsx
 msgid "Status"
 msgstr "状态"
 
@@ -6825,7 +5834,6 @@ msgid "subagent"
 msgstr "子 Agent"
 
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Submit"
 msgstr "提交"
 
@@ -6837,27 +5845,6 @@ msgstr "提交插件"
 msgid "Submit feedback"
 msgstr "提交反馈"
 
-#: src/components/ModelCredits.tsx
-#: src/pages/Paywall.tsx
-msgid "Subscribe"
-msgstr "订阅"
-
-#: src/components/ModelCredits.tsx
-msgid "Subscribe for {price} / month"
-msgstr "以每月 {price} 订阅"
-
-#: src/components/ModelCredits.tsx
-msgid "Subscribe to LivingBot credits"
-msgstr "订阅 LivingBot 额度"
-
-#: src/components/ModelCredits.tsx
-msgid "Subscribe with your own AI"
-msgstr "使用自己的 AI 订阅"
-
-#: src/pages/Paywall.tsx
-msgid "Subscription required"
-msgstr "需要订阅"
-
 #: src/lib/cron.ts
 msgid "Sunday"
 msgstr "周日"
@@ -6867,12 +5854,10 @@ msgid "Super admin"
 msgstr "超级管理员"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Supports images"
 msgstr "支持图片"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Supports thinking"
 msgstr "支持思考"
 
@@ -6939,10 +5924,6 @@ msgstr "测试连接"
 #: src/pages/RoutineEditor.tsx
 msgid "Test run"
 msgstr "测试运行"
-
-#: src/pages/PluginSubmissionsPanel.tsx
-msgid "Testing"
-msgstr "测试"
 
 #: src/components/ModelConnectionPreflightNotice.tsx
 msgid "Testing…"
@@ -7022,10 +6003,6 @@ msgstr "屏幕未响应。"
 msgid "The screen link expired."
 msgstr "屏幕链接已过期。"
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "The selected memory provider is not available in this build."
-msgstr "所选记忆提供方在此构建中不可用。"
-
 #. js-lingui-explicit-id
 #: src/lib/readable-error.ts
 msgid "The task didn't finish."
@@ -7047,10 +6024,6 @@ msgstr "这些文件太大，无法导入。"
 #: src/lib/agent-import-errors.ts
 msgid "These files or choices no longer match. Choose the files again."
 msgstr "这些文件或选择已不再匹配。请重新选择文件。"
-
-#: src/components/VaultSettings.tsx
-msgid "These saved settings can't be read. Remove it and add it again."
-msgstr "这些已保存的设置读不出来。请移除后再添加一次。"
 
 #: src/components/ChatBackgroundSettings.tsx
 msgid "These settings and the picture stay on this device."
@@ -7104,9 +6077,7 @@ msgstr "这个浏览器没有本地听写。请接入支持转写的语音服务
 msgid "This call is no longer ringing."
 msgstr "这通电话已经不响了。"
 
-#: src/components/PasskeySettings.tsx
 #: src/pages/Artifacts.tsx
-#: src/pages/SpaceSettingSection.tsx
 msgid "This can't be undone."
 msgstr "此操作无法撤销。"
 
@@ -7180,10 +6151,6 @@ msgstr "此模型的上下文窗口太小。请选择其他模型。"
 msgid "This page updates by itself once you approve."
 msgstr "你在网页上确认后，这里会自动变为已登录。"
 
-#: src/components/AccountAccess.tsx
-msgid "This permanently deletes your account and data."
-msgstr "此操作将永久删除您的账户和数据。"
-
 #: src/lib/model-connection-preflight.ts
 msgid "This provider cannot be tested without saving."
 msgstr "此提供方必须先保存才能测试。"
@@ -7195,10 +6162,6 @@ msgstr "此提供方尚未连接。"
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "This removes the connection from every space."
 msgstr "这会从所有工作区移除这个连接。"
-
-#: src/pages/Auth.tsx
-msgid "This reset link is invalid or expired"
-msgstr "此重置链接无效或已过期"
 
 #: src/pages/shell/message-cards.tsx
 msgid "This server cannot be assigned without a bot."
@@ -7224,10 +6187,6 @@ msgstr "此订阅登录在 LivingBot 中尚不可用。请使用部署凭据或�
 #: src/components/markdown-copy.tsx
 msgid "This visual could not render."
 msgstr "此图示暂时无法显示。"
-
-#: src/pages/SpaceSettingSection.tsx
-msgid "This workspace keeps its own copy; the global one is untouched."
-msgstr "这个工作区用自己的一份，全局那份不受影响。"
 
 #: src/pages/SpaceSettingsPanel.tsx
 msgid "This workspace's own settings"
@@ -7258,10 +6217,6 @@ msgstr "时区"
 #: src/pages/shell/agent-import.tsx
 msgid "Timing may differ"
 msgstr "运行时间可能不同"
-
-#: src/pages/Board.tsx
-msgid "Title"
-msgstr "标题"
 
 #: src/pages/ActivityList.tsx
 msgid "To"
@@ -7320,10 +6275,6 @@ msgstr "工具"
 msgid "Tools and connections"
 msgstr "工具与连接"
 
-#: src/pages/settings-nav.ts
-msgid "Tools and permissions"
-msgstr "工具与权限"
-
 #: src/components/composer/DictationInput.tsx
 #: src/components/composer/HoldToTalk.tsx
 msgid "Transcribing…"
@@ -7345,21 +6296,9 @@ msgstr "转写请求超时。"
 msgid "Transcription response is too large."
 msgstr "转写结果过大。"
 
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Treat like a person"
-msgstr "当作真人"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Treg token"
 msgstr "Treg token"
-
-#: src/pages/BillingSettingsPanel.tsx
-msgid "Trial"
-msgstr "试用"
-
-#: src/pages/BillingSettingsPanel.tsx
-msgid "Trial ends {day}"
-msgstr "试用将于 {day} 结束"
 
 #: src/pages/WebSearchSettings.tsx
 msgid "Tried first. Pick the international or China endpoint."
@@ -7375,7 +6314,6 @@ msgstr "受信任的网站"
 
 #: src/pages/ActivityList.tsx
 #: src/pages/Artifacts.tsx
-#: src/pages/Onboarding.tsx
 msgid "Try again"
 msgstr "重试"
 
@@ -7390,10 +6328,6 @@ msgstr "周二"
 #: src/pages/shell/turn-rail.tsx
 msgid "Turns in this chat"
 msgstr "本对话的轮次"
-
-#: src/components/VaultSettings.tsx
-msgid "Type"
-msgstr "类型"
 
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "Type without recording"
@@ -7414,10 +6348,6 @@ msgstr "撤销"
 #: src/pages/PluginsOverlay.tsx
 msgid "Uninstall"
 msgstr "卸载"
-
-#: src/pages/MessagingSettingsPanel.tsx
-msgid "Unlink"
-msgstr "取消关联"
 
 #: src/components/call/CallCard.tsx
 msgid "Unmute"
@@ -7444,7 +6374,6 @@ msgid "Up to date"
 msgstr "已是最新"
 
 #: src/components/call/VoiceTaskCard.tsx
-#: src/components/ModelCredits.tsx
 msgid "Update"
 msgstr "更新"
 
@@ -7472,10 +6401,6 @@ msgstr "更新指令？"
 msgid "Update progress"
 msgstr "更新进度"
 
-#: src/components/VaultSettings.tsx
-msgid "Updated {updated}"
-msgstr "更新于 {updated}"
-
 #: src/pages/settings-nav.ts
 msgid "Updates"
 msgstr "更新"
@@ -7492,14 +6417,6 @@ msgstr "正在更新团队电脑"
 #: src/components/ComputerMaintenanceActions.tsx
 msgid "Updating…"
 msgstr "正在更新…"
-
-#: src/pages/shell/shell-sidebar.tsx
-msgid "Upgrade"
-msgstr "升级"
-
-#: src/components/ModelCredits.tsx
-msgid "Upgrade now"
-msgstr "立即升级"
 
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Upload"
@@ -7529,7 +6446,6 @@ msgid "Use {oauthEnvReference} for the access token."
 msgstr "访问令牌请使用 {oauthEnvReference}。"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
 msgid "Use a found model"
 msgstr "使用找到的模型"
 
@@ -7537,29 +6453,9 @@ msgstr "使用找到的模型"
 msgid "Use Connect to verify the key."
 msgstr "请使用“连接”验证密钥。"
 
-#: src/pages/SpaceSettingSection.tsx
-msgid "Use default"
-msgstr "使用默认"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Use default guidance"
-msgstr "使用默认指引"
-
-#: src/pages/SpaceSettingSection.tsx
-msgid "Use defaults"
-msgstr "使用默认设置"
-
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Use in this bot"
 msgstr "用于此 Bot"
-
-#: src/components/ModelCredits.tsx
-msgid "Use LivingBot credits"
-msgstr "使用 LivingBot 额度"
-
-#: src/components/ModelCredits.tsx
-msgid "Use my subscription or API key"
-msgstr "使用我的订阅或 API 密钥"
 
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "Use Protected input for passwords."
@@ -7595,7 +6491,6 @@ msgid "User peer"
 msgstr "用户 peer"
 
 #: src/components/AskCard.tsx
-#: src/components/VaultSettings.tsx
 msgid "Username"
 msgstr "用户名"
 
@@ -7611,26 +6506,16 @@ msgstr "使用你电脑上的路径"
 msgid "Uses this server's own {hostCredentialSource} credentials to access {selectedProviderName}."
 msgstr "使用此服务器自己的 {hostCredentialSource} 凭据访问 {selectedProviderName}。"
 
-#: src/components/ModelCredits.tsx
-msgid "Using your API key"
-msgstr "使用你的 API 密钥"
-
-#: src/components/ModelCredits.tsx
-msgid "Using your API key. Free plan ends {freeUntil}."
-msgstr "正在使用你的 API 密钥。免费方案将于 {freeUntil} 结束。"
-
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Vague or unspecific"
 msgstr "回答模糊、不具体"
 
 #: src/components/LoginFields.tsx
-#: src/components/VaultSettings.tsx
 #: src/pages/McpServersOverlay.tsx
 msgid "Value"
 msgstr "值"
 
 #: src/pages/settings-nav.ts
-#: src/pages/SpaceSettingSection.tsx
 #: src/pages/SpaceSettingsPanel.tsx
 msgid "Vault"
 msgstr "保管库"
@@ -7683,7 +6568,6 @@ msgstr "查看源代码"
 
 #: src/pages/settings-nav.ts
 #: src/pages/shell/bot-panel.tsx
-#: src/pages/SpaceSettingSection.tsx
 #: src/pages/SpaceSettingsPanel.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Voice"
@@ -7750,29 +6634,13 @@ msgstr "本会话已关闭联网搜索"
 msgid "Web search is on for this conversation"
 msgstr "本会话已开启联网搜索"
 
-#: src/components/ModelCredits.tsx
-msgid "Web, desktop and mobile"
-msgstr "Web、桌面和移动端"
-
-#: src/pages/Paywall.tsx
-msgid "Web, desktop and mobile apps"
-msgstr "Web、桌面和移动应用"
-
 #: src/pages/RoutineEditor.tsx
 msgid "Webhook"
 msgstr "Webhook"
 
-#: src/components/VaultSettings.tsx
-msgid "Website login"
-msgstr "网站登录"
-
 #: src/lib/cron.ts
 msgid "Wednesday"
 msgstr "周三"
-
-#: src/lib/billing.ts
-msgid "week"
-msgstr "周"
 
 #: src/lib/cron.ts
 #: src/pages/RoutineEditor.tsx
@@ -7784,17 +6652,9 @@ msgstr "工作日"
 msgid "Weekends"
 msgstr "周末"
 
-#: src/components/SignupSurvey.tsx
-msgid "Welcome to LivingBot"
-msgstr "欢迎使用 LivingBot"
-
 #: src/pages/shell/dialogs.tsx
 msgid "What about its memories?"
 msgstr "它的记忆怎么处理？"
-
-#: src/components/SignupSurvey.tsx
-msgid "What do you most want LivingBot to help with?"
-msgstr "你最希望 LivingBot 帮你做什么？"
 
 #: src/pages/shell/message-cards.tsx
 msgid "What do you want me on first?"
@@ -7856,27 +6716,17 @@ msgstr "由哪家服务商回答"
 msgid "Won't do"
 msgstr "不做"
 
-#: src/components/SignupSurvey.tsx
-msgid "Work"
-msgstr "工作"
-
 #: src/pages/shell/agent-import.tsx
 msgid "Working instructions"
 msgstr "工作指令"
 
 #: src/components/ToolActivityDisclosure.tsx
 #: src/lib/roster-status.ts
-#: src/pages/Auth.tsx
 #: src/pages/shell/pending-reply.tsx
 msgid "Working…"
 msgstr "处理中…"
 
-#: src/components/ModelCredits.tsx
-msgid "Works with your ChatGPT or Claude plan."
-msgstr "可使用你的 ChatGPT 或 Claude 套餐。"
-
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
-#: src/pages/settings-nav.ts
 msgid "Workspace"
 msgstr "工作区"
 
@@ -7909,31 +6759,16 @@ msgstr "上下文理解错误"
 msgid "Wrote"
 msgstr "写入"
 
-#: src/lib/billing.ts
-msgid "year"
-msgstr "年"
-
 #: src/pages/shell/chat-context.tsx
 #: src/pages/shell/sidebar-roster.tsx
 msgid "Yesterday"
 msgstr "昨天"
 
-#: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
 #: src/pages/shell/message-view.tsx
 #: src/pages/shell/pending-message.tsx
-#: src/pages/shell/shell-sidebar.tsx
 msgid "You"
 msgstr "你"
-
-#: src/pages/McpOAuthCallback.tsx
-msgid "You can close this tab if it does not redirect automatically."
-msgstr "如果没有自动跳转，可以关闭此标签页。"
-
-#: src/pages/IntegrationCallback.tsx
-#: src/pages/McpOAuthCallback.tsx
-msgid "You can close this window."
-msgstr "可以关闭此窗口。"
 
 #: src/components/call/VoiceChatCard.tsx
 msgid "You declined"
@@ -7952,22 +6787,10 @@ msgstr "你的回答"
 msgid "Your Anthropic"
 msgstr "你的 Anthropic"
 
-#: src/components/AccountDataSettings.tsx
-msgid "Your data"
-msgstr "你的数据"
-
-#: src/pages/Auth.tsx
-msgid "Your email address"
-msgstr "你的邮箱"
-
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
 msgid "Your model provider"
 msgstr "你的模型提供商"
-
-#: src/pages/Auth.tsx
-msgid "Your name"
-msgstr "你的名字"
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -7982,14 +6805,6 @@ msgstr "你的 OpenRouter"
 #: src/components/integrations/skills-dialog.tsx
 msgid "Your skills"
 msgstr "你的技能"
-
-#: src/components/ModelCredits.tsx
-msgid "Your subscription or API key"
-msgstr "你的订阅或 API 密钥"
-
-#: src/pages/Welcome.tsx
-msgid "Your team of always-on agents<0/>that you can give real work to."
-msgstr "你的一支随时在线的 Agent 团队<0/>可以交给它们真正的工作。"
 
 #: src/lib/user-error.ts
 msgid "Your voice provider is out of credit."

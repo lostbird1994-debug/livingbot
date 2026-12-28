@@ -53,14 +53,14 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  delete window.rakazoDesktop;
+  delete window.livingbotDesktop;
 });
 
 const laptop = { deviceId: "d1", name: "Laptop", connected: true };
 const desk = { deviceId: "d2", name: "Desk PC", connected: false };
 
 function desktopWith(device: NonNullable<LivingBotDesktop["device"]>) {
-  window.rakazoDesktop = { platform: "darwin", device } as LivingBotDesktop;
+  window.livingbotDesktop = { platform: "darwin", device } as LivingBotDesktop;
 }
 
 it("stays hidden without any computer", async () => {

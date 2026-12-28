@@ -7,12 +7,12 @@
  * talks to the server.
  */
 
-export const CHAT_BACKGROUND_SETTINGS_KEY = "rakazo.chatBackground.settings";
+export const CHAT_BACKGROUND_SETTINGS_KEY = "livingbot.chatBackground.settings";
 
 /** Storage key for the global default backdrop shared by single chats and ordinary groups. */
 export const GLOBAL_CHAT_BACKGROUND_ID = "__global__";
 
-const DB_NAME = "rakazo.chatBackground";
+const DB_NAME = "livingbot.chatBackground";
 const DB_VERSION = 1;
 const IMAGE_STORE = "images";
 

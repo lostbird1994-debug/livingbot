@@ -312,7 +312,7 @@ test("opt-in macOS voice creates a silent WAV clip and recovers its temporary au
   // the original provider's cleanup behavior.
   const directoryObserver = t.mock.method(fsPromises, "mkdtemp", async (prefix: string) => {
     const result = await originalMkdtemp(prefix);
-    if (prefix === join(tmpdir(), "rakazo-say-")) originals.push(result);
+    if (prefix === join(tmpdir(), "livingbot-say-")) originals.push(result);
     if (prefix === join(homedir(), ".Trash/LivingBot-speech-")) recoveries.push(result);
     return result;
   });

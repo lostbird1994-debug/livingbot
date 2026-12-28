@@ -16,7 +16,7 @@ export type ChatMarkdownProps = {
 
 export const InlineVisualReferenceContext = createContext<((text: string) => void) | null>(null);
 
-const MENTION_URL_PREFIX = "rakazo-mention:";
+const MENTION_URL_PREFIX = "livingbot-mention:";
 
 /** The id of a mention link, if this href is one. */
 export function markdownMentionId(href: string | undefined): string | undefined {
@@ -37,7 +37,7 @@ const CODE_MARKDOWN =
   "```[\\s\\S]*?(?:```|$)|~~~[\\s\\S]*?(?:~~~|$)|(?:^|\\n)(?: {4}|\\t)[^\\n]*|`[^`\\n]*`";
 const CODE = new RegExp(`(${CODE_MARKDOWN})`);
 const PROTECTED_MARKDOWN = new RegExp(`(${CODE_MARKDOWN}|!?\\[[^\\]\\n]*\\]\\([^)\\n]*\\))`);
-const MODEL_MENTION_LINK = /\[([^\]\n]*)\]\(\s*<?rakazo-mention:[^)\n]*\)/gi;
+const MODEL_MENTION_LINK = /\[([^\]\n]*)\]\(\s*<?livingbot-mention:[^)\n]*\)/gi;
 const OPENS_WITH_BLOCK = /^\s*(#|>|\||```|~~~|[-*+]\s|\d+[.)]\s)/;
 
 function linkFirstName(text: string, name: string, link: string): string | undefined {

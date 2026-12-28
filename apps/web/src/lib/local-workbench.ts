@@ -19,6 +19,7 @@ import {
   CreateGroupInput,
   GroupSchema,
   readSpaceRules,
+  resolveBotAvatarSet,
   SPACE_RULES_PREFERENCE,
   UpdateBotInput,
   UpdateGroupInput,
@@ -584,7 +585,7 @@ export function toProductBlocks(
   return output;
 }
 
-const SPACE_STORAGE_KEY = "rakazo:space-id";
+const SPACE_STORAGE_KEY = "livingbot:space-id";
 function selectedLocalSpaceId(connection?: Connection): string {
   if (connection?.spaceId !== undefined) return connection.spaceId;
   try {
@@ -1352,7 +1353,7 @@ function botFrom(
     description: bot.description ?? "",
     instructions: bot.identity ?? "",
     color: bot.color ?? "teal",
-    avatarSet: bot.avatarSet,
+    avatarSet: bot.avatarSet === undefined ? undefined : resolveBotAvatarSet(bot.avatarSet),
     pinned: bot.pinned ?? false,
     notifyOnFinish: bot.notifyOnFinish ?? true,
     sectionId: bot.sectionId ?? null,
@@ -1412,7 +1413,8 @@ function productGroup(
               botId: id,
               name: member.name,
               color: member.color ?? "teal",
-              avatarSet: member.avatarSet,
+              avatarSet:
+                member.avatarSet === undefined ? undefined : resolveBotAvatarSet(member.avatarSet),
             },
           ]
         : [];
@@ -1514,36 +1516,36 @@ async function bootstrap(
       if (key === "livingbot.sharedRules") hydrateSharedRules(value);
       if (key === "livingbot.spaceRules")
         hydrateSpaceRules(readSpaceRules({ [SPACE_RULES_PREFERENCE]: value }));
-      if (key === "rakazo.uiLocale" && UI_LOCALES.includes(value as UiLocale))
+      if (key === "livingbot.uiLocale" && UI_LOCALES.includes(value as UiLocale))
         void setUiLocale(value as UiLocale);
       if (
-        key === "rakazo.uiAppearance" &&
+        key === "livingbot.uiAppearance" &&
         APPEARANCE_PREFERENCES.includes(value as AppearancePreference)
       )
         setUiAppearance(value as AppearancePreference);
-      if (key === "rakazo.showToolActivity" && ["on", "off"].includes(value))
+      if (key === "livingbot.showToolActivity" && ["on", "off"].includes(value))
         setToolActivityPreference(value as "on" | "off");
-      if (key === "rakazo.responseStreaming" && ["on", "off"].includes(value))
+      if (key === "livingbot.responseStreaming" && ["on", "off"].includes(value))
         setResponseStreamingPreference(value as "on" | "off");
-      if (key === "rakazo.loadRemoteImages" && ["on", "off"].includes(value))
+      if (key === "livingbot.loadRemoteImages" && ["on", "off"].includes(value))
         setRemoteImagesPreference(value as "on" | "off");
-      if (key === "rakazo.composerEnterToSend" && ["1", "0"].includes(value))
+      if (key === "livingbot.composerEnterToSend" && ["1", "0"].includes(value))
         setComposerEnterToSend(value === "1");
-      if (key === "rakazo.chatAvatar" && ["on", "off"].includes(value))
+      if (key === "livingbot.chatAvatar" && ["on", "off"].includes(value))
         setChatAvatarVisible(value === "on");
-      if (key === "rakazo.showTurnTitles" && ["on", "off"].includes(value))
+      if (key === "livingbot.showTurnTitles" && ["on", "off"].includes(value))
         setTurnTitlesEnabled(value === "on");
-      if (key === "rakazo.turnTitleCount") setTurnTitleCount(Number(value));
-      if (key === "rakazo.botsSidebarDensity" && ["compact", "comfortable"].includes(value))
+      if (key === "livingbot.turnTitleCount") setTurnTitleCount(Number(value));
+      if (key === "livingbot.botsSidebarDensity" && ["compact", "comfortable"].includes(value))
         setBotsSidebarDensity(value as "compact" | "comfortable");
-      if (key === "rakazo.sidebarGroupOrder") applySidebarGroupOrder(value);
-      if (key === "rakazo.appTextSize" && ["small", "default", "large", "largest"].includes(value))
+      if (key === "livingbot.sidebarGroupOrder") applySidebarGroupOrder(value);
+      if (key === "livingbot.appTextSize" && ["small", "default", "large", "largest"].includes(value))
         setAppTextSize(value as AppTextSize);
-      if (key === "rakazo.chatWidth" && ["narrow", "default", "wide"].includes(value))
+      if (key === "livingbot.chatWidth" && ["narrow", "default", "wide"].includes(value))
         setChatWidth(value as ChatWidth);
-      if (key === "rakazo.linkOpenMode" && ["system", "in-app"].includes(value))
+      if (key === "livingbot.linkOpenMode" && ["system", "in-app"].includes(value))
         setLinkOpenMode(value as LinkOpenMode);
-      if (key === "rakazo.fileOpenMode" && ["preview", "system"].includes(value))
+      if (key === "livingbot.fileOpenMode" && ["preview", "system"].includes(value))
         setFileOpenMode(value as FileOpenMode);
     },
     () => toast.error("设置未保存，请重试"),

@@ -137,7 +137,7 @@ afterEach(async () => {
   root = null;
   container?.remove();
   container = null;
-  delete (window as unknown as { rakazoDesktop?: unknown }).rakazoDesktop;
+  delete (window as unknown as { livingbotDesktop?: unknown }).livingbotDesktop;
 });
 
 async function flush(ms = 20) {
@@ -335,7 +335,7 @@ describe("WebSearchSettings", () => {
 
   it("hands the xAI sign-in page to the desktop shell instead of a browser popup", async () => {
     const openExternal = vi.fn().mockResolvedValue(undefined);
-    (window as unknown as { rakazoDesktop?: unknown }).rakazoDesktop = {
+    (window as unknown as { livingbotDesktop?: unknown }).livingbotDesktop = {
       links: { openExternal },
     };
     const opened = vi.spyOn(window, "open").mockReturnValue(null);

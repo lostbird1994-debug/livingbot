@@ -43,7 +43,7 @@ export function setRemoteImagesPreference(
   preference: RemoteImagesPreference,
 ): RemoteImagesPreference {
   memoryPreference = preference;
-  persistLocalUiPreference("rakazo.loadRemoteImages", preference);
+  persistLocalUiPreference("livingbot.loadRemoteImages", preference);
   try {
     getLocalStorage()?.setItem(REMOTE_IMAGES_STORAGE_KEY, preference);
   } catch {

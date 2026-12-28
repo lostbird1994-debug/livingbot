@@ -1,12 +1,15 @@
 import * as z from "zod";
 
 /** Per-bot set. Missing values belong to the original renderer. */
-export const BotAvatarSetSchema = z.enum(["organic", "rakazo"]);
+export const BotAvatarSetSchema = z.enum(["organic", "livingbot"]);
 export type BotAvatarSet = z.infer<typeof BotAvatarSetSchema>;
 export const DEFAULT_NEW_BOT_AVATAR_SET: BotAvatarSet = "organic";
 
+/** Stored records written before the rename still carry the upstream set name. */
+const LEGACY_LIVINGBOT_AVATAR_SET = "rakazo";
+
 export function resolveBotAvatarSet(value?: string | null): BotAvatarSet {
-  return value === "rakazo" ? "rakazo" : "organic";
+  return value === "livingbot" || value === LEGACY_LIVINGBOT_AVATAR_SET ? "livingbot" : "organic";
 }
 
 /** Matches the eight shipped mascot shapes in `@livingbot/core`. */

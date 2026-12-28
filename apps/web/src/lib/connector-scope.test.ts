@@ -49,7 +49,7 @@ describe("connector scope", () => {
   });
 
   it("loads a selection saved before the choice outlived a send", async () => {
-    stubStorage(new Map([["rakazo.taskConnectorScope.task:bot:one", '["feishu-cli"]']]));
+    stubStorage(new Map([["livingbot.taskConnectorScope.task:bot:one", '["feishu-cli"]']]));
     const scope = await import("./connector-scope");
     expect(scope.readConnectorScope("task:bot:one")).toEqual(["feishu-cli"]);
   });

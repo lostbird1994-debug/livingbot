@@ -12,6 +12,7 @@ import { I18nBootstrap } from "./components/I18nBootstrap";
 import { NoticeToast } from "./components/NoticeToast";
 import { applyUiDirection } from "./lib/apply-ui-direction";
 import { clientUpdates } from "./lib/client-update";
+import { migrateLegacyStorageKeys } from "./lib/legacy-storage";
 import { localVoiceFetch } from "./lib/local-workbench";
 import { webLogoAvatarActivity } from "./lib/logo-avatar-activity";
 import { reportCaughtReactError } from "./lib/monitoring";
@@ -32,6 +33,7 @@ import { lockStandaloneZoom } from "./pwa/standalone";
 import "./styles.css";
 
 markOnce("rk:renderer:module-evaluated");
+migrateLegacyStorageKeys();
 // The desktop shows a finished result in a window of its own; that window renders the alert only.
 const noticeMode = new URLSearchParams(window.location.search).has("notice");
 if (noticeMode) {

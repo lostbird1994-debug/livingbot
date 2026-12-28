@@ -204,18 +204,18 @@ describe("shared Linux desktop lifecycle", () => {
 
   it("allocates live slots past 1000 bots, keeps assignments across callers, and rejects stale leases", () => {
     const f = fixture();
-    expect(f.ensure("a").stdout).toContain("RAKAZO_DESKTOP=0:view-a");
-    expect(f.ensure("b").stdout).toContain("RAKAZO_DESKTOP=1:view-b");
-    expect(f.ensure("a", "new:2").stdout).toContain("RAKAZO_DESKTOP=0:view-a");
+    expect(f.ensure("a").stdout).toContain("LIVINGBOT_DESKTOP=0:view-a");
+    expect(f.ensure("b").stdout).toContain("LIVINGBOT_DESKTOP=1:view-b");
+    expect(f.ensure("a", "new:2").stdout).toContain("LIVINGBOT_DESKTOP=0:view-a");
     expect(f.ensure("a", "run:1").status).toBe(75);
     expect(f.release("a", "run:3").status).toBe(75);
     expect(f.release("a", "new:1").status).toBe(75);
     for (let i = 2; i < 1000; i++)
       writeFileSync(path.join(f.root, `seed-${i}.slot`), `${i}\nseed:1\nunused\n`);
-    expect(f.ensure("bot-1000").stdout).toContain("RAKAZO_DESKTOP=1000:view-bot-1000");
+    expect(f.ensure("bot-1000").stdout).toContain("LIVINGBOT_DESKTOP=1000:view-bot-1000");
     expect(f.release("a", "new:2").status).toBe(0);
-    expect(f.ensure("c").stdout).toContain("RAKAZO_DESKTOP=0:view-c");
-    expect(f.ensure("b").stdout).toContain("RAKAZO_DESKTOP=1:view-b");
+    expect(f.ensure("c").stdout).toContain("LIVINGBOT_DESKTOP=0:view-c");
+    expect(f.ensure("b").stdout).toContain("LIVINGBOT_DESKTOP=1:view-b");
   });
 
   it("keeps the slot when the shared registry lock cannot be reacquired after the browser stops", () => {
@@ -245,7 +245,7 @@ describe("shared Linux desktop lifecycle", () => {
       { encoding: "utf8", timeout: 5000 },
     );
     expect(result.status).not.toBe(0);
-    expect(result.stdout).toContain("RAKAZO_DESKTOP_RELEASED=");
+    expect(result.stdout).toContain("LIVINGBOT_DESKTOP_RELEASED=");
     expect(readdirSync(f.root).some((name) => name.endsWith(".slot"))).toBe(true);
   });
 
@@ -270,21 +270,21 @@ describe("shared Linux desktop lifecycle", () => {
       { encoding: "utf8", timeout: 5000 },
     );
     expect(result.status).not.toBe(0);
-    expect(result.stdout).toContain("RAKAZO_DESKTOP_RELEASED=");
+    expect(result.stdout).toContain("LIVINGBOT_DESKTOP_RELEASED=");
     expect(readdirSync(f.root).some((name) => name.endsWith(".slot"))).toBe(true);
   });
 
   it("reserves failed startup and teardown slots until a successful retry", () => {
     const f = fixture();
     expect(f.ensure("a", "run:1", true).status).toBe(1);
-    expect(f.ensure("b").stdout).toContain("RAKAZO_DESKTOP=1:view-b");
-    expect(f.ensure("a").stdout).toContain("RAKAZO_DESKTOP=0:view-a");
+    expect(f.ensure("b").stdout).toContain("LIVINGBOT_DESKTOP=1:view-b");
+    expect(f.ensure("a").stdout).toContain("LIVINGBOT_DESKTOP=0:view-a");
     const failedRelease = f.release("a", "run:1", true);
     expect(failedRelease.status).toBe(1);
-    expect(failedRelease.stdout).not.toContain("RAKAZO_DESKTOP_RELEASED=");
-    expect(f.ensure("c").stdout).toContain("RAKAZO_DESKTOP=2:view-c");
+    expect(failedRelease.stdout).not.toContain("LIVINGBOT_DESKTOP_RELEASED=");
+    expect(f.ensure("c").stdout).toContain("LIVINGBOT_DESKTOP=2:view-c");
     expect(f.release("a").status).toBe(0);
-    expect(f.ensure("d").stdout).toContain("RAKAZO_DESKTOP=0:view-d");
+    expect(f.ensure("d").stdout).toContain("LIVINGBOT_DESKTOP=0:view-d");
   });
 
   it("does not create a screen on control release and keeps newer fences", () => {
@@ -299,12 +299,12 @@ describe("shared Linux desktop lifecycle", () => {
 
   it("keeps a completed run's display for that bot's next run and rejects its stale fence", () => {
     const f = fixture();
-    expect(f.ensure("a", "run:1").stdout).toContain("RAKAZO_DESKTOP=0:view-a");
+    expect(f.ensure("a", "run:1").stdout).toContain("LIVINGBOT_DESKTOP=0:view-a");
     expect(f.run(desktopControlCommand("a", "run:1", env, false)).status).toBe(0);
     const slot = readdirSync(f.root).find((name) => name.endsWith(".slot"))!;
     expect(readFileSync(path.join(f.root, slot), "utf8")).toBe("0\nrun:1\nview-a\n");
-    expect(f.ensure("b").stdout).toContain("RAKAZO_DESKTOP=1:view-b");
-    expect(f.ensure("a", "next:2").stdout).toContain("RAKAZO_DESKTOP=0:view-a");
+    expect(f.ensure("b").stdout).toContain("LIVINGBOT_DESKTOP=1:view-b");
+    expect(f.ensure("a", "next:2").stdout).toContain("LIVINGBOT_DESKTOP=0:view-a");
     expect(f.run(desktopControlCommand("a", "run:1", env, false)).status).toBe(75);
     expect(f.release("a", "run:1").status).toBe(75);
   });
@@ -326,14 +326,14 @@ describe("shared Linux desktop lifecycle", () => {
     expect(command).toContain("unset LD_PRELOAD");
     expect(command).toContain('[ "$(cat /tmp/livingbot/desktop-targets/view-1)" != "$desired" ]');
     expect(command).toContain(
-      "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
+      "browser=$(command -v livingbot-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
     );
     const lines = command.split("\n");
     const unsetAt = lines.findIndex((line) => line.includes("unset LD_PRELOAD"));
     const execAt = lines.findIndex((line) => line.startsWith("exec "));
     expect(unsetAt).toBeGreaterThan(-1);
     expect(execAt).toBeGreaterThan(unsetAt);
-    // A relaunch keeps the bot's tabs and session cookies, matching rakazo-browser.
+    // A relaunch keeps the bot's tabs and session cookies, matching livingbot-browser.
     expect(lines[execAt]).toContain("--restore-last-session");
   });
 
@@ -414,7 +414,7 @@ describe("shared Linux desktop lifecycle", () => {
   });
 
   it("stops the terminal with the control lease and the screen transports", () => {
-    expect(interactiveScreenCommand(false)).toMatch(/pkill -f .*rakazo-terminal\.py/);
+    expect(interactiveScreenCommand(false)).toMatch(/pkill -f .*livingbot-terminal\.py/);
     expect(interactiveScreenCommand(false)).toContain("desktop-targets/terminal-1");
     expect(stopExtraScreenCommand(1, "a")).toMatch(/pkill -f .*sockets\/terminal-2-/);
   });
@@ -448,9 +448,9 @@ describe("shared Linux desktop lifecycle", () => {
       path.join(f.root, "browser-profile-20"),
       "/home/user/work/.browser-profiles/live",
     );
-    expect(f.ensure("a").stdout).toContain("RAKAZO_DESKTOP=1:view-a");
-    expect(f.ensure("b").stdout).toContain("RAKAZO_DESKTOP=2:view-b");
-    expect(f.ensure("a").stdout).toContain("RAKAZO_DESKTOP=1:view-a");
+    expect(f.ensure("a").stdout).toContain("LIVINGBOT_DESKTOP=1:view-a");
+    expect(f.ensure("b").stdout).toContain("LIVINGBOT_DESKTOP=2:view-b");
+    expect(f.ensure("a").stdout).toContain("LIVINGBOT_DESKTOP=1:view-a");
   });
 
   it("continues resetting valid displays after invalid or out-of-range markers", () => {

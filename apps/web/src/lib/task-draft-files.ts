@@ -10,7 +10,7 @@ export interface TaskDraftFile {
 let database: Promise<IDBDatabase> | undefined;
 function db() {
   database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("rakazo-task-drafts", 1);
+    const request = indexedDB.open("livingbot-task-drafts", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("files");
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => {

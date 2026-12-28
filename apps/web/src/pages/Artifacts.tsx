@@ -68,7 +68,7 @@ import { WindowChrome } from "./WindowChrome";
 
 type ViewMode = "grid" | "list";
 type KindFilter = ArtifactKind | null;
-const VIEW_MODE_STORAGE_KEY = "rakazo:artifacts-view-mode";
+const VIEW_MODE_STORAGE_KEY = "livingbot:artifacts-view-mode";
 const LIST_PAGE_SIZE = 60;
 /** Long enough to finish a word, short enough that the list feels like it answers on its own. */
 const SEARCH_DELAY_MS = 250;

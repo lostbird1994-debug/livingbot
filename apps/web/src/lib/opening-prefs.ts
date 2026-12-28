@@ -5,8 +5,8 @@ import { persistLocalUiPreference } from "./local-ui-preferences";
 export type LinkOpenMode = "system" | "in-app";
 export type FileOpenMode = "preview" | "system";
 
-export const LINK_OPEN_MODE_STORAGE_KEY = "rakazo.linkOpenMode";
-export const FILE_OPEN_MODE_STORAGE_KEY = "rakazo.fileOpenMode";
+export const LINK_OPEN_MODE_STORAGE_KEY = "livingbot.linkOpenMode";
+export const FILE_OPEN_MODE_STORAGE_KEY = "livingbot.fileOpenMode";
 
 const listeners = new Set<() => void>();
 let linkMode: LinkOpenMode | null = null;
@@ -56,7 +56,7 @@ export function applyLinkOpenMode(mode: LinkOpenMode): void {
 
 export function setLinkOpenMode(mode: LinkOpenMode): LinkOpenMode {
   linkMode = normalizeLinkOpenMode(mode);
-  persistLocalUiPreference("rakazo.linkOpenMode", linkMode);
+  persistLocalUiPreference("livingbot.linkOpenMode", linkMode);
   persistLocally(LINK_OPEN_MODE_STORAGE_KEY, linkMode);
   applyLinkOpenMode(linkMode);
   notify();
@@ -65,7 +65,7 @@ export function setLinkOpenMode(mode: LinkOpenMode): LinkOpenMode {
 
 export function setFileOpenMode(mode: FileOpenMode): FileOpenMode {
   fileMode = normalizeFileOpenMode(mode);
-  persistLocalUiPreference("rakazo.fileOpenMode", fileMode);
+  persistLocalUiPreference("livingbot.fileOpenMode", fileMode);
   persistLocally(FILE_OPEN_MODE_STORAGE_KEY, fileMode);
   notify();
   return fileMode;

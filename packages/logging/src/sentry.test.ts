@@ -48,27 +48,27 @@ describe("sentry sink", () => {
     expect(sentryConfigFromEnv({ SENTRY_DSN: DSN, GIT_SHA: "unknown" }).config?.release).toBe(
       undefined,
     );
-    expect(createSentrySinkFromEnv("rakazo-api", { SENTRY_DSN: "bad" }).sink).toBeUndefined();
+    expect(createSentrySinkFromEnv("livingbot-api", { SENTRY_DSN: "bad" }).sink).toBeUndefined();
   });
 
   it("passes the root logger service to the SDK scope", () => {
-    createRootLogger("rakazo-worker", { SENTRY_DSN: DSN });
-    expect(Sentry.getIsolationScope().getScopeData().tags.service).toBe("rakazo-worker");
+    createRootLogger("livingbot-worker", { SENTRY_DSN: DSN });
+    expect(Sentry.getIsolationScope().getScopeData().tags.service).toBe("livingbot-worker");
   });
 
   it("tags exceptions captured outside log writes with the service", async () => {
     const { events, transport } = recordingTransport();
-    const sink = createSentrySink("rakazo-api", { dsn: DSN }, transport);
+    const sink = createSentrySink("livingbot-api", { dsn: DSN }, transport);
     Sentry.captureException(new Error("unexpected failure"));
     await sink.flush?.();
 
     expect(events).toHaveLength(1);
-    expect(events[0]?.tags).toEqual({ service: "rakazo-api" });
+    expect(events[0]?.tags).toEqual({ service: "livingbot-api" });
   });
 
   it("redacts stack frame paths on exceptions the SDK captures directly", async () => {
     const { events, transport } = recordingTransport();
-    const sink = createSentrySink("rakazo-api", { dsn: DSN }, transport);
+    const sink = createSentrySink("livingbot-api", { dsn: DSN }, transport);
     const error = new Error("unexpected failure");
     error.stack = "Error: unexpected failure\n    at run (/home/ada@example.com/app/index.js:1:1)";
     Sentry.captureException(error);
@@ -80,8 +80,8 @@ describe("sentry sink", () => {
   it("redacts user profile paths from reported errors", async () => {
     const { events, transport } = recordingTransport();
     const logger = createLogger({
-      service: "rakazo-api",
-      sinks: [createSentrySink("rakazo-api", { dsn: DSN }, transport)],
+      service: "livingbot-api",
+      sinks: [createSentrySink("livingbot-api", { dsn: DSN }, transport)],
     });
     const error = new Error("cannot read /home/example-user/state.json");
     error.stack =
@@ -95,11 +95,11 @@ describe("sentry sink", () => {
   it("reports error logs with the exception chain, tags, and no log context", async () => {
     const { events, transport } = recordingTransport();
     const sink = createSentrySink(
-      "rakazo-worker",
+      "livingbot-worker",
       { dsn: DSN, environment: "prod-acme", release: "abc" },
       transport,
     );
-    const logger = createLogger({ service: "rakazo-worker", sinks: [sink] });
+    const logger = createLogger({ service: "livingbot-worker", sinks: [sink] });
     const error = new Error("run failed", { cause: new TypeError("bad input") });
     logger.error("job crashed", error, {
       "job.id": "j1",
@@ -119,7 +119,7 @@ describe("sentry sink", () => {
       release: "abc",
       level: "error",
       tags: {
-        service: "rakazo-worker",
+        service: "livingbot-worker",
         "job.id": "j1",
         "run.id": "r1",
         "model.provider": "openai-compatible",
@@ -138,8 +138,8 @@ describe("sentry sink", () => {
   it("titles database errors by code and model operation", async () => {
     const { events, transport } = recordingTransport();
     const logger = createLogger({
-      service: "rakazo-api",
-      sinks: [createSentrySink("rakazo-api", { dsn: DSN }, transport)],
+      service: "livingbot-api",
+      sinks: [createSentrySink("livingbot-api", { dsn: DSN }, transport)],
     });
     const error = Object.assign(
       new Error(
@@ -162,12 +162,12 @@ describe("sentry sink", () => {
 
   it("redacts what it copies out when handed an event directly", async () => {
     const { events, transport } = recordingTransport();
-    const sink = createSentrySink("rakazo-api", { dsn: DSN }, transport);
+    const sink = createSentrySink("livingbot-api", { dsn: DSN }, transport);
     sink.write({
       timestamp: new Date().toISOString(),
       level: "error",
       message: "login failed for ada@example.com",
-      "service.name": "rakazo-api",
+      "service.name": "livingbot-api",
       "request.id": "Bearer abc.def",
       password: "hunter2",
       runId: "x".repeat(201),
@@ -192,8 +192,8 @@ describe("sentry sink", () => {
   it("names the user only by a keyed hash of the logged account id", async () => {
     const { events, transport } = recordingTransport();
     const secret = "test-pseudonym-secret";
-    const sink = createSentrySink("rakazo-api", { dsn: DSN, pseudonymSecret: secret }, transport);
-    const logger = createLogger({ service: "rakazo-api", sinks: [sink] });
+    const sink = createSentrySink("livingbot-api", { dsn: DSN, pseudonymSecret: secret }, transport);
+    const logger = createLogger({ service: "livingbot-api", sinks: [sink] });
     await logger.withContext({ "user.id": "user-raw-1", "space.id": "space-1" }, async () => {
       logger.error("rpc failed for ada@example.com", new Error("boom"));
     });
@@ -211,8 +211,8 @@ describe("sentry sink", () => {
 
   it("sends no user without a pseudonym secret", async () => {
     const { events, transport } = recordingTransport();
-    const sink = createSentrySink("rakazo-api", { dsn: DSN }, transport);
-    const logger = createLogger({ service: "rakazo-api", sinks: [sink] });
+    const sink = createSentrySink("livingbot-api", { dsn: DSN }, transport);
+    const logger = createLogger({ service: "livingbot-api", sinks: [sink] });
     logger.error("failed", new Error("boom"), { "user.id": "user-raw-2" });
     await logger.flush();
     expect(events[0]!.user).toEqual({ ip_address: null });
@@ -225,7 +225,7 @@ describe("sentry sink", () => {
 
   it("scrubs SDK and scope metadata before sending", async () => {
     const { events, transport } = recordingTransport();
-    const sink = createSentrySink("rakazo-api", { dsn: DSN }, transport);
+    const sink = createSentrySink("livingbot-api", { dsn: DSN }, transport);
     Sentry.withScope((scope) => {
       scope.setUser({ id: "private-user", email: "private@example.com" });
       scope.setExtra("content", "private content");
@@ -256,8 +256,8 @@ describe("sentry sink", () => {
   it("reports error logs without an error as messages and ignores lower levels", async () => {
     const { events, transport } = recordingTransport();
     const logger = createLogger({
-      service: "rakazo-api",
-      sinks: [createSentrySink("rakazo-api", { dsn: DSN }, transport)],
+      service: "livingbot-api",
+      sinks: [createSentrySink("livingbot-api", { dsn: DSN }, transport)],
     });
     logger.info("started");
     logger.warn("slow");
@@ -270,7 +270,7 @@ describe("sentry sink", () => {
     expect(events[0]).toMatchObject({
       level: "error",
       message: "queue unavailable",
-      tags: { service: "rakazo-api", "request.id": "req-1" },
+      tags: { service: "livingbot-api", "request.id": "req-1" },
     });
     // No synthetic stack: the collector titles and groups these by their message.
     expect(events.map((event) => event.exception)).toEqual([undefined, undefined]);
@@ -280,8 +280,8 @@ describe("sentry sink", () => {
   it("titles a failed request report by its method, route and status", async () => {
     const { events, transport } = recordingTransport();
     const logger = createLogger({
-      service: "rakazo-api",
-      sinks: [createSentrySink("rakazo-api", { dsn: DSN }, transport)],
+      service: "livingbot-api",
+      sinks: [createSentrySink("livingbot-api", { dsn: DSN }, transport)],
     });
     logger.error("http.request.completed", {
       "http.method": "POST",

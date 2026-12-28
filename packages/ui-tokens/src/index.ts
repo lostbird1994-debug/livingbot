@@ -12,7 +12,7 @@ export type AppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
 
 export type ResolvedAppearance = "light" | "dark" | "porcelain" | "indigo" | "malachite" | "dai";
 
-export const UI_APPEARANCE_STORAGE_KEY = "rakazo.uiAppearance";
+export const UI_APPEARANCE_STORAGE_KEY = "livingbot.uiAppearance";
 
 /** Explanatory content has its own palette; application chrome keeps its semantic colors. */
 export const visualColorTokens = {

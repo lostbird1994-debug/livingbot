@@ -38,7 +38,7 @@ export const DEFAULT_VOICE_DEFAULTS: VoiceDefaults = {
   autoSpeak: false,
 };
 
-export const VOICE_DEFAULTS_KEY = "rakazo:voice-defaults";
+export const VOICE_DEFAULTS_KEY = "livingbot:voice-defaults";
 
 const VOICE_TOGGLE_KEYS: readonly VoiceToggleKey[] = [
   "wakeEnabled",
@@ -47,7 +47,7 @@ const VOICE_TOGGLE_KEYS: readonly VoiceToggleKey[] = [
   "autoSpeak",
 ];
 
-const PREFIX = "rakazo:bot-voice:";
+const PREFIX = "livingbot:bot-voice:";
 const watchers = new Set<() => void>();
 let revision = 0;
 let persisted: Record<string, unknown> | undefined;

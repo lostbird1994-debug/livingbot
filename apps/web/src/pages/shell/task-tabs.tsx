@@ -100,7 +100,7 @@ interface Layout {
 }
 function readLayout(botId: string, scope: string): Layout {
   try {
-    const value = JSON.parse(localStorage.getItem(`rakazo.taskTabs.${scope}.${botId}`) ?? "null");
+    const value = JSON.parse(localStorage.getItem(`livingbot.taskTabs.${scope}.${botId}`) ?? "null");
     if (value?.botId === botId && Array.isArray(value.opened))
       return {
         ...value,
@@ -202,7 +202,7 @@ export function useBotTaskTabs(
     (next: Layout) => {
       setLayout(next);
       try {
-        localStorage.setItem(`rakazo.taskTabs.${scope}.${botId}`, JSON.stringify(next));
+        localStorage.setItem(`livingbot.taskTabs.${scope}.${botId}`, JSON.stringify(next));
       } catch {
         setError("页签布局未能保存到此设备");
       }

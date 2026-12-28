@@ -14,7 +14,7 @@ interface StoredThreadAttachments {
   attachments: StoredComposerAttachment[];
 }
 
-const DB_NAME = "rakazo-composer-attachments";
+const DB_NAME = "livingbot-composer-attachments";
 const STORE = "threads";
 let database: Promise<IDBDatabase | null> | undefined;
 

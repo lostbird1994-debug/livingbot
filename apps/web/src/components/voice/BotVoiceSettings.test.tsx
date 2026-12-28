@@ -58,7 +58,7 @@ it("updates mounted controls when durable preferences are hydrated and the bot c
   expect(toggle("notifyEnabled").checked).toBe(false);
   await act(async () => {
     hydrateBotVoicePreferences({
-      "rakazo:bot-voice:a": {
+      "livingbot:bot-voice:a": {
         v: 2,
         aliases: [],
         overrides: { notifyEnabled: true },
@@ -77,7 +77,7 @@ it("waits for durable acknowledgement and displays a failed save without changin
   await act(async () => root.render(mountBot({ id: "a", name: "Bot A" })));
   await act(async () => toggle("notifyEnabled").click());
   expect(save).toHaveBeenCalledWith({
-    "rakazo:bot-voice:a": {
+    "livingbot:bot-voice:a": {
       v: 2,
       aliases: [],
       overrides: { notifyEnabled: true },

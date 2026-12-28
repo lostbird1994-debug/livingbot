@@ -48,7 +48,7 @@ export function rightPanelStorageKey(
   kind: "bot" | "group",
   targetId: string,
 ): string {
-  return `rakazo:right-panel-state:${userId}:${spaceId}:${kind}:${targetId}`;
+  return `livingbot:right-panel-state:${userId}:${spaceId}:${kind}:${targetId}`;
 }
 
 function readOpenSections(value: Record<string, unknown>): PanelSection[] {

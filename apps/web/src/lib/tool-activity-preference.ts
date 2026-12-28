@@ -2,7 +2,7 @@ import { scopedOverride, subscribeLayeredSettings } from "./layered-settings";
 import { persistLocalUiPreference } from "./local-ui-preferences";
 export type ToolActivityPreference = "on" | "off";
 
-export const TOOL_ACTIVITY_STORAGE_KEY = "rakazo.showToolActivity";
+export const TOOL_ACTIVITY_STORAGE_KEY = "livingbot.showToolActivity";
 
 export type ResolveToolActivityOptions = {
   stored?: string | null;
@@ -84,7 +84,7 @@ export function setToolActivityPreference(
   preference: ToolActivityPreference,
 ): ToolActivityPreference {
   memoryPreference = preference;
-  persistLocalUiPreference("rakazo.showToolActivity", preference);
+  persistLocalUiPreference("livingbot.showToolActivity", preference);
   persistToolActivityPreference(preference);
   notify();
   return preference;

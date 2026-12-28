@@ -14,10 +14,10 @@ import { useSyncExternalStore } from "react";
 const scopes = new Map<string, string[]>();
 const listeners = new Set<() => void>();
 const EMPTY: string[] = [];
-const PREFIX = "rakazo.connectorScope.";
+const PREFIX = "livingbot.connectorScope.";
 /** Selections saved before the choice outlived a send. */
-const LEGACY_PREFIX = "rakazo.taskConnectorScope.";
-const LAST = "rakazo.connectorScopeLast";
+const LEGACY_PREFIX = "livingbot.taskConnectorScope.";
+const LAST = "livingbot.connectorScopeLast";
 
 function emit() {
   for (const listener of listeners) listener();

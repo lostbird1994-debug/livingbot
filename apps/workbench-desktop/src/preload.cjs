@@ -1,9 +1,8 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 /**
- * One bridge object shared by both world names. The selected frontend reads
- * `rakazoDesktop`; the connection helpers use `livingbotDesktop`. Duplicating the
- * object would let the two drift, so both names expose this same frozen value.
+ * One bridge object exposed as `livingbotDesktop`. Older cached renderers still look for the
+ * upstream `rakazoDesktop` name, so both names expose this same frozen value.
  */
 const bridge = Object.freeze({
   platform: process.platform,

@@ -25,7 +25,7 @@ GIT_SHA=$(git rev-parse HEAD) docker compose --env-file .env -f infra/compose/do
 `up --wait` does not report success until the new API is healthy and the worker and web containers
 are running. The API starts only after the `migrate` container finishes, so a migration failure keeps the new API
 from starting. A failed CLI recreate does not auto-roll back; recover with the previous
-`RAKAZO_IMAGE_TAG` (or rebuild `local`) and `up -d --wait --pull never`.
+`LIVINGBOT_IMAGE_TAG` (or rebuild `local`) and `up -d --wait --pull never`.
 
 Source checkouts upgrade by pulling, rebuilding with
 `GIT_SHA=$(git rev-parse HEAD)`, run `pnpm db:migrate`, then restart API and worker.
@@ -38,12 +38,12 @@ desktop app, `install-images.sh`, and `infra/compose/deploy-main.sh` add it
 when it is missing.
 Elsewhere, add it yourself (`openssl rand -hex 16`) before you pull, or Compose stops at config
 validation with `Set POSTGRES_APP_PASSWORD in .env`. On first start, the API creates the
-`rakazo_app` login, and the API and worker then connect as it. Nothing else changes, and the
+`livingbot_app` login, and the API and worker then connect as it. Nothing else changes, and the
 upgrade does not rewrite any data.
 
 If a feature misbehaves under row-level security, run `ALTER ROLE <login> BYPASSRLS;` on the login
-in `DATABASE_URL` (`rakazo_app` in Compose) as a superuser (the Compose owner is one), then
-restart the API and worker. Role attributes are not inherited, so granting it to `rakazo_app` does
+in `DATABASE_URL` (`livingbot_app` in Compose) as a superuser (the Compose owner is one), then
+restart the API and worker. Role attributes are not inherited, so granting it to `livingbot_app` does
 nothing for a separate login. The app then runs as before, with a startup warning, and later
 migrations leave that login alone. Undo it with
 `NOBYPASSRLS` and another restart, then search the API and worker logs for
@@ -65,21 +65,21 @@ Take a backup and run the drill on it first ([encrypted backups](./self-host-bac
 Then update the checkout and run the upgrade as root:
 
 ```bash
-cd /srv/rakazo
+cd /srv/livingbot
 git pull --ff-only
 sudo infra/compose/upgrade-postgres.sh
 ```
 
 When the stack uses other Compose files, such as the Docker computers overlay or the
 source-checkout stack, pass all of them:
-`sudo RAKAZO_DEPLOY_DIR="$PWD" infra/compose/upgrade-postgres.sh infra/compose/docker-compose.yml`.
+`sudo LIVINGBOT_DEPLOY_DIR="$PWD" infra/compose/upgrade-postgres.sh infra/compose/docker-compose.yml`.
 Set `COMPOSE_PROJECT_NAME` if the stack runs under a custom `-p`, and on restricted networks set
-`RAKAZO_POSTGRES_16_IMAGE` to your mirror of the previous Postgres 16 image (`POSTGRES_IMAGE` must
+`LIVINGBOT_POSTGRES_16_IMAGE` to your mirror of the previous Postgres 16 image (`POSTGRES_IMAGE` must
 now name a Postgres 18 image).
 
 The script stops the stack, copies every role (with its password) and database from Postgres 16
 with `pg_dumpall`, and compares roles, memberships, ownership, grants, row-level security
-policies, sequences and the row count of every table. It also checks that `rakazo_app` signs in
+policies, sequences and the row count of every table. It also checks that `livingbot_app` signs in
 with `POSTGRES_APP_PASSWORD` and does not bypass row-level security. Only then does it switch
 Postgres 18 over and restart the services that were running. The site is down for the whole copy,
 which takes about as long as dumping and restoring the database: a few minutes for a small one. It needs free disk for one more copy of the
@@ -135,9 +135,9 @@ this repository that is:
 `infra/compose/docker-compose.images.yml` is the no-checkout path for those app and computer tags
 plus Postgres. The supervisor runs from the app image on the internal network only (not a separate
 published supervisor image, and no host port). Production Compose (`docker-compose.prod.yml`) can
-also pull the same app tags once `RAKAZO_IMAGE_TAG` is set to a published value.
+also pull the same app tags once `LIVINGBOT_IMAGE_TAG` is set to a published value.
 
-If you deploy from your own fork, set `RAKAZO_IMAGE` to your namespace — your CI cannot publish
+If you deploy from your own fork, set `LIVINGBOT_IMAGE` to your namespace — your CI cannot publish
 into someone else's. There is no updater image.
 
 | Tag | Published on | Moves? |
@@ -173,7 +173,7 @@ A published tag is not an OCI digest, and GHCR package writers can replace it, s
 boundary remains this repository's publishing credentials. The workflow reduces that boundary by
 using SHA-pinned actions, read-only pull-request jobs, digest-pinned base images, SBOM/provenance
 output, and a GitHub build attestation. Operators who require registry-level content addressing can
-pin `RAKAZO_IMAGE` to a verified digest.
+pin `LIVINGBOT_IMAGE` to a verified digest.
 
 Rollback never contacts the registry: it redeploys the previous tag from the local Docker cache,
 so a later tag move cannot change rollback content. Do not prune the previous application image
@@ -188,9 +188,9 @@ suffix) produces `latest`, and any `v*` tag produces semver tags.
 
 This copy does not ship the image updater. Upgrade with the commands at the top of this page:
 pull the checkout and run `docker compose --build`, or pull published app and computer images
-when you have set `RAKAZO_IMAGE` to a registry you control. Do not start an `updater` profile
-and do not set `RAKAZO_UPDATER_TOKEN`; nothing in Compose reads them anymore.
+when you have set `LIVINGBOT_IMAGE` to a registry you control. Do not start an `updater` profile
+and do not set `LIVINGBOT_UPDATER_TOKEN`; nothing in Compose reads them anymore.
 
-`RAKAZO_DEPLOY_DIR` is the absolute path of this checkout for backup, deploy, and Postgres upgrade
-scripts. The default is `/srv/rakazo`. Set it when the checkout lives somewhere else. Run Compose
+`LIVINGBOT_DEPLOY_DIR` is the absolute path of this checkout for backup, deploy, and Postgres upgrade
+scripts. The default is `/srv/livingbot`. Set it when the checkout lives somewhere else. Run Compose
 on the host; there is no updater container to mount that path into.

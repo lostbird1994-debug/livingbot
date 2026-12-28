@@ -514,7 +514,7 @@ async function start() {
           ? { webContents: window.webContents, url: ready.origin }
           : null,
       (language) =>
-        spawn(join(resources, "speech", "rakazo-speech"), [language], { stdio: "pipe" }),
+        spawn(join(resources, "speech", "livingbot-speech"), [language], { stdio: "pipe" }),
     );
     ipcMain.handle("desktop.speech.start", (event, language, session) =>
       speech.start(event, language, session),
@@ -724,10 +724,10 @@ async function start() {
         observer.disconnect(); clearTimeout(timer);
         resolve({ connected: true, selectedFrontend: true,
           preload: typeof window.livingbotDesktop?.connect === "function",
-          legacyBridge: typeof window.rakazoDesktop?.window?.minimize === "function",
-          nativeSpeech: typeof window.rakazoDesktop?.speech?.start === "function" &&
-            typeof window.rakazoDesktop?.speech?.onEvent === "function",
-          nativeWindowFrame: window.rakazoDesktop?.nativeWindowFrame,
+          windowControls: typeof window.livingbotDesktop?.window?.minimize === "function",
+          nativeSpeech: typeof window.livingbotDesktop?.speech?.start === "function" &&
+            typeof window.livingbotDesktop?.speech?.onEvent === "function",
+          nativeWindowFrame: window.livingbotDesktop?.nativeWindowFrame,
           migrationPicker: typeof window.livingbotDesktop?.chooseMigrationBundle === "function",
           resultNotifications: typeof window.livingbotDesktop?.onOpenResult === "function" });
       }
@@ -735,7 +735,7 @@ async function start() {
     })`);
     if (
       !renderer.preload ||
-      !renderer.legacyBridge ||
+      !renderer.windowControls ||
       !renderer.nativeSpeech ||
       !renderer.migrationPicker ||
       !renderer.resultNotifications ||

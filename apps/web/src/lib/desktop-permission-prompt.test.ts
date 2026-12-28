@@ -15,14 +15,14 @@ const SCREEN_REFUSAL = {
 function host(platform: string, answer: boolean) {
   const requestAccessibility = vi.fn(async () => answer);
   const requestScreenRecording = vi.fn(async () => answer);
-  window.rakazoDesktop = {
+  window.livingbotDesktop = {
     platform,
     permissions: {
       hasAccessibility: async () => answer,
       requestAccessibility,
       requestScreenRecording,
     },
-  } as unknown as Window["rakazoDesktop"];
+  } as unknown as Window["livingbotDesktop"];
   return { requestAccessibility, requestScreenRecording };
 }
 
@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete window.rakazoDesktop;
+  delete window.livingbotDesktop;
 });
 
 describe("permission refusal detection", () => {
@@ -101,7 +101,7 @@ describe("asking the system", () => {
 
   it("stays quiet outside the macOS desktop app", async () => {
     const { requestAccessibility } = host("darwin", false);
-    delete window.rakazoDesktop;
+    delete window.livingbotDesktop;
     expect(await askForDesktopPermissionAfterFailure(REFUSAL)).toBe(false);
     expect(requestAccessibility).not.toHaveBeenCalled();
     const windows = host("win32", false);

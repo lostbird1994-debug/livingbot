@@ -102,7 +102,7 @@ describe("terminal server", () => {
     const { socket, state } = await startServer({ uid: 501, gid: 20 });
     const { client, waitFor } = connect(socket);
     client.write(encodeTerminalInput("echo who-$(whoami)-$USER\n"));
-    await expect(waitFor(/who-rakazo-rakazo/)).resolves.toContain("who-rakazo-rakazo");
+    await expect(waitFor(/who-livingbot-livingbot/)).resolves.toContain("who-livingbot-livingbot");
     expect(readdirSync(state)).toHaveLength(2);
     // Stopping the terminal signals every session; each removes its identity files.
     spawnSync("pkill", ["-TERM", "-f", socket]);
@@ -198,7 +198,7 @@ describe.skipIf(!canRunScript)("terminal start script", () => {
     expect(release("lease-a").status).toBe(0);
     current.client.write(encodeTerminalInput("echo alive-$((40 + 5))\n"));
     await current.waitFor(/alive-45/);
-    expect(release("lease-b").stdout).toContain("RAKAZO_CONTROL_RELEASED");
+    expect(release("lease-b").stdout).toContain("LIVINGBOT_CONTROL_RELEASED");
     await expect(current.closed).resolves.toBeDefined();
     expect(readFileSync(target, "utf8")).toBe("");
 

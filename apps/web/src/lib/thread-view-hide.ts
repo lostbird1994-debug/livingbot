@@ -3,7 +3,7 @@
  * the server keeps every message, the bot's context and memory still include them, and another
  * device opening the same chat sees the full history.
  */
-const STORAGE_PREFIX = "rakazo:thread-hidden-through:";
+const STORAGE_PREFIX = "livingbot:thread-hidden-through:";
 
 export function threadHiddenThroughStorageKey(
   userId: string | null | undefined,
@@ -63,7 +63,7 @@ export function messagesAboveFloor<T extends { seq: number }>(
   return messages.filter((message) => message.seq > hiddenThrough);
 }
 
-const HIDDEN_CHANGED_EVENT = "rakazo:thread-hidden-changed";
+const HIDDEN_CHANGED_EVENT = "livingbot:thread-hidden-changed";
 
 /** Tell the open chat that some other panel changed its hidden floor. */
 export function notifyThreadHiddenChanged(threadId: string): void {

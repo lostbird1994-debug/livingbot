@@ -115,19 +115,19 @@ export const BotAvatar = memo(function BotAvatar({
     const tier = avatarTier(size);
     return (
       <div
-        className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
+        className={cn("livingbot-bot-avatar relative shrink-0 select-none", className)}
         data-working={isWorking}
         data-tier={tier}
         style={{ width: size, height: size }}
       >
-        <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
+        <div className="livingbot-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
           <img src={parsed.imageUrl} alt="" className="h-full w-full object-cover" />
         </div>
         {/* Kept mounted so the last ring can finish leaving before the layer fades. */}
-        {tier === "hero" ? <span className="rakazo-bot-avatar-ripple" aria-hidden="true" /> : null}
+        {tier === "hero" ? <span className="livingbot-bot-avatar-ripple" aria-hidden="true" /> : null}
         {isWorking ? (
           <svg
-            className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
+            className="livingbot-bot-avatar-ring livingbot-bot-avatar-ring-working absolute pointer-events-none"
             style={{
               inset: -4,
               width: size + 8,
@@ -152,7 +152,7 @@ export const BotAvatar = memo(function BotAvatar({
     );
   }
 
-  if (parsed.shapeIndex === undefined && avatarSet === "rakazo") {
+  if (parsed.shapeIndex === undefined && avatarSet === "livingbot") {
     const Avatar = activity === undefined ? LiveLogoAvatar : LogoAvatar;
     return (
       <Avatar
@@ -180,7 +180,7 @@ export const BotAvatar = memo(function BotAvatar({
   return (
     <div
       className={cn(
-        "rakazo-bot-avatar bot-avatar-container relative inline-flex items-center justify-center shrink-0 select-none",
+        "livingbot-bot-avatar bot-avatar-container relative inline-flex items-center justify-center shrink-0 select-none",
         className,
       )}
       style={{
@@ -191,10 +191,10 @@ export const BotAvatar = memo(function BotAvatar({
       data-tier={avatarTier(size)}
     >
       {avatarTier(size) === "hero" ? (
-        <span className="rakazo-bot-avatar-ripple" aria-hidden="true" />
+        <span className="livingbot-bot-avatar-ripple" aria-hidden="true" />
       ) : null}
       <svg
-        className="rakazo-bot-avatar-ring absolute pointer-events-none"
+        className="livingbot-bot-avatar-ring absolute pointer-events-none"
         style={{
           inset: -4,
           width: size + 8,
@@ -321,7 +321,7 @@ function OrganicAvatar({
           fill={color}
           style={
             {
-              "--rakazo-organic-path": `path("${shapeA}")`,
+              "--livingbot-organic-path": `path("${shapeA}")`,
               filter:
                 mode === "working"
                   ? `drop-shadow(0 0 ${Math.round(size * 0.16)}px ${color})`

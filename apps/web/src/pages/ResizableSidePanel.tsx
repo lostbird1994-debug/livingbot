@@ -4,7 +4,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { WORKSPACE_RAIL_WIDTH } from "../lib/workspace-rail";
 import { useBotsSidebarWidth } from "./shell/sidebar-layout";
 
-const STORAGE_KEY = "rakazo:right-panel-width";
+const STORAGE_KEY = "livingbot:right-panel-width";
 const MIN_WIDTH = 320;
 const DEFAULT_WIDTH = 384;
 const ABSOLUTE_MAX = 1000;

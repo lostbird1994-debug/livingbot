@@ -1,4 +1,6 @@
-type ServiceWorkerHost = Pick<Window, "addEventListener" | "navigator" | "rakazoDesktop">;
+type ServiceWorkerHost = Pick<Window, "addEventListener" | "navigator" | "livingbotDesktop"> & {
+  rakazoDesktop?: unknown;
+};
 
 /**
  * Production browsers only. Dev must always reach Vite, and Electron serves the
@@ -8,7 +10,13 @@ export function registerServiceWorker(
   target: ServiceWorkerHost = window,
   production: boolean = import.meta.env.PROD,
 ): void {
-  if (!production || target.rakazoDesktop || !("serviceWorker" in target.navigator)) return;
+  if (
+    !production ||
+    target.livingbotDesktop ||
+    target.rakazoDesktop ||
+    !("serviceWorker" in target.navigator)
+  )
+    return;
   target.addEventListener(
     "load",
     () => {

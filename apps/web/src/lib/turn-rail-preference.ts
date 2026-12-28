@@ -2,8 +2,8 @@ import { useSyncExternalStore } from "react";
 import { scopedOverride, subscribeLayeredSettings } from "./layered-settings";
 import { persistLocalUiPreference } from "./local-ui-preferences";
 
-const ENABLED_KEY = "rakazo.showTurnTitles";
-const COUNT_KEY = "rakazo.turnTitleCount";
+const ENABLED_KEY = "livingbot.showTurnTitles";
+const COUNT_KEY = "livingbot.turnTitleCount";
 const listeners = new Set<() => void>();
 let enabledChoice: boolean | undefined;
 let countChoice: number | undefined;

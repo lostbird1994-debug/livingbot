@@ -18,8 +18,8 @@ afterEach(() => {
 
 describe("opening preferences", () => {
   it("defaults to the system browser and to previewing in the app", () => {
-    expect(LINK_OPEN_MODE_STORAGE_KEY).toBe("rakazo.linkOpenMode");
-    expect(FILE_OPEN_MODE_STORAGE_KEY).toBe("rakazo.fileOpenMode");
+    expect(LINK_OPEN_MODE_STORAGE_KEY).toBe("livingbot.linkOpenMode");
+    expect(FILE_OPEN_MODE_STORAGE_KEY).toBe("livingbot.fileOpenMode");
     expect(normalizeLinkOpenMode(null)).toBe("system");
     expect(normalizeLinkOpenMode("in-app")).toBe("in-app");
     expect(normalizeLinkOpenMode("popup")).toBe("system");
@@ -29,7 +29,7 @@ describe("opening preferences", () => {
 
   it("tells the shell which window should take the next link", () => {
     const setMode = vi.fn(async () => undefined);
-    vi.stubGlobal("window", { rakazoDesktop: { links: { setMode } } });
+    vi.stubGlobal("window", { livingbotDesktop: { links: { setMode } } });
     setLinkOpenMode("in-app");
     expect(getLinkOpenMode()).toBe("in-app");
     expect(setMode).toHaveBeenCalledWith("in-app");

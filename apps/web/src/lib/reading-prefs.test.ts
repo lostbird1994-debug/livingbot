@@ -20,8 +20,8 @@ afterEach(() => {
 
 describe("reading preferences", () => {
   it("accepts only the sizes and widths the settings offer", () => {
-    expect(APP_TEXT_SIZE_STORAGE_KEY).toBe("rakazo.appTextSize");
-    expect(CHAT_WIDTH_STORAGE_KEY).toBe("rakazo.chatWidth");
+    expect(APP_TEXT_SIZE_STORAGE_KEY).toBe("livingbot.appTextSize");
+    expect(CHAT_WIDTH_STORAGE_KEY).toBe("livingbot.chatWidth");
     expect(normalizeAppTextSize("largest")).toBe("largest");
     expect(normalizeAppTextSize("huge")).toBe("default");
     expect(normalizeChatWidth("wide")).toBe("wide");

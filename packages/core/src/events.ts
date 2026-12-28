@@ -219,7 +219,7 @@ export function isRunTerminalEvent(event: { type: string }): boolean {
   );
 }
 
-export const RESPONSE_STREAMING_STORAGE_KEY = "rakazo.responseStreaming";
+export const RESPONSE_STREAMING_STORAGE_KEY = "livingbot.responseStreaming";
 export type ResponseStreamingPreference = "on" | "off";
 
 /** Missing and unknown values stay off; only an explicit "on" enables streaming. */

@@ -2534,3 +2534,25 @@ test("conversation web search switch is applied to the native session before it 
     assert.equal((await fetch(`${f.url}/api/conversations/missing/web-search`, { headers: f.headers })).status, 404);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
+
+test("preferences saved under the upstream prefix are read back under the LivingBot prefix", async () => {
+  const f = await fixture();
+  try {
+    const save = (body: unknown) => fetch(`${f.url}/api/preferences`, {
+      method: "POST",
+      headers: { ...f.headers, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    assert.equal((await save({ "rakazo.uiAppearance": "dark", "rakazo.conclusionFirst": "off" })).status, 200);
+    const read = await (await fetch(`${f.url}/api/preferences`, { headers: f.headers })).json();
+    assert.equal(read["livingbot.uiAppearance"], "dark");
+    assert.equal(read["livingbot.conclusionFirst"], "off");
+    assert.equal("rakazo.uiAppearance" in read, false);
+    assert.equal("rakazo.conclusionFirst" in read, false);
+
+    // A value already saved under the new name wins over the stale legacy copy.
+    assert.equal((await save({ "livingbot.uiAppearance": "light", "rakazo.uiAppearance": "dark" })).status, 200);
+    const updated = await (await fetch(`${f.url}/api/preferences`, { headers: f.headers })).json();
+    assert.equal(updated["livingbot.uiAppearance"], "light");
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});

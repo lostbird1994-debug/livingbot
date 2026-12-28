@@ -130,7 +130,7 @@ test("the saved count controls the visible rows and the switch releases the marg
 }, testInfo) => {
   await page.setViewportSize({ width: 1080, height: 820 });
   await page.addInitScript(() => {
-    localStorage.setItem("rakazo.turnTitleCount", "5");
+    localStorage.setItem("livingbot.turnTitleCount", "5");
   });
   await page.goto("/e2e/fixtures/chat-turn-rail.html");
   const rail = page.getByTestId("turn-rail");
@@ -166,7 +166,7 @@ test("the saved count controls the visible rows and the switch releases the marg
 
   const lane = (await page.getByTestId("transcript").boundingBox())!;
   await page.evaluate(() => {
-    localStorage.setItem("rakazo.showTurnTitles", "off");
+    localStorage.setItem("livingbot.showTurnTitles", "off");
   });
   await page.reload();
   await expect(page.getByTestId("turn-rail")).toHaveCount(0);

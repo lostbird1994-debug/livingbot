@@ -1,7 +1,7 @@
 import { persistLocalUiPreference } from "./local-ui-preferences";
 
 /** Manual order of the sidebar's top-level groups (spaces and the group-chats list). */
-export const SIDEBAR_GROUP_ORDER_STORAGE_KEY = "rakazo.sidebarGroupOrder";
+export const SIDEBAR_GROUP_ORDER_STORAGE_KEY = "livingbot.sidebarGroupOrder";
 
 type OrderStorage = Pick<Storage, "getItem" | "setItem">;
 

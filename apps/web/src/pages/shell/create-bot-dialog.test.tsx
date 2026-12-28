@@ -101,7 +101,7 @@ describe("CreateBotDialog", () => {
     await click(button("Create"));
     const input = onCreate.mock.lastCall![0];
     const preview = document.querySelector(".livingbot-logo-avatar")!;
-    expect(input).toMatchObject({ name: "Scout", avatarSet: "rakazo" });
+    expect(input).toMatchObject({ name: "Scout", avatarSet: "livingbot" });
     expect(input).not.toHaveProperty("avatarFamily");
     expect(input.id).toMatch(/^c[a-z0-9]{24}$/);
     expect(input.color?.toUpperCase()).toBe(preview.getAttribute("data-color")?.toUpperCase());
@@ -116,9 +116,9 @@ describe("CreateBotDialog", () => {
     await click(button("Color #10B981"));
     await typeName("Scout");
     await click(button("Create"));
-    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ avatarSet: "rakazo", color: "#10B981" });
+    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ avatarSet: "livingbot", color: "#10B981" });
     await click(button("Create"));
-    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ avatarSet: "rakazo", color: "#10B981" });
+    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ avatarSet: "livingbot", color: "#10B981" });
   });
 
   it("sends the organic family the preview draws", async () => {

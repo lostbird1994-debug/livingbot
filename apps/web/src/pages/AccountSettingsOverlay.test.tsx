@@ -130,10 +130,10 @@ it("persists the chat title switch and all counts from five to twenty-five", asy
       select.value = "5";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(localStorage.getItem("rakazo.turnTitleCount")).toBe("5");
+    expect(localStorage.getItem("livingbot.turnTitleCount")).toBe("5");
     const toggle = container.querySelector<HTMLButtonElement>('[data-testid="turn-titles-toggle"]')!;
     await act(async () => { toggle.click(); });
-    expect(localStorage.getItem("rakazo.showTurnTitles")).toBe("off");
+    expect(localStorage.getItem("livingbot.showTurnTitles")).toBe("off");
     expect(container.querySelector('[data-testid="turn-title-count"]')).toBeNull();
     await act(async () => { toggle.click(); });
     expect(container.querySelector<HTMLSelectElement>('[data-testid="turn-title-count"]')!.value).toBe("5");

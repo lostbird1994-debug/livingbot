@@ -16,7 +16,7 @@ function allowedServerHeaderName(name: string): boolean {
       "x-forwarded-host",
       "x-forwarded-proto",
     ].includes(lower) &&
-    !lower.startsWith("x-rakazo-") &&
+    !lower.startsWith("x-livingbot-") &&
     !lower.startsWith("x-livingbot-")
   );
 }

@@ -52,7 +52,7 @@ beforeEach(() => {
         headers: { "content-type": "application/json" },
       }),
   );
-  window.rakazoDesktop = {
+  window.livingbotDesktop = {
     platform: "darwin",
     permissions: {
       hasAccessibility,
@@ -62,7 +62,7 @@ beforeEach(() => {
       requestScreenRecording: vi.fn(async () => screenGranted),
       openScreenRecordingSettings,
     },
-  } as unknown as Window["rakazoDesktop"];
+  } as unknown as Window["livingbotDesktop"];
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -71,7 +71,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  delete window.rakazoDesktop;
+  delete window.livingbotDesktop;
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -109,7 +109,7 @@ it("reminds for each missing grant and opens the matching pane", async () => {
     openAccessibility?.click();
   });
   await flush();
-  expect(window.rakazoDesktop?.permissions?.requestAccessibility).toHaveBeenCalledTimes(1);
+  expect(window.livingbotDesktop?.permissions?.requestAccessibility).toHaveBeenCalledTimes(1);
   expect(openAccessibilitySettings).toHaveBeenCalledTimes(1);
 
   const dismissAccessibility = dismissButton("Allow Accessibility");
@@ -124,7 +124,7 @@ it("reminds for each missing grant and opens the matching pane", async () => {
     openScreen?.click();
   });
   await flush();
-  expect(window.rakazoDesktop?.permissions?.requestScreenRecording).toHaveBeenCalledTimes(1);
+  expect(window.livingbotDesktop?.permissions?.requestScreenRecording).toHaveBeenCalledTimes(1);
   expect(openScreenRecordingSettings).toHaveBeenCalledTimes(1);
 });
 
@@ -185,12 +185,12 @@ it("checks MiniSkydive's own grants and asks its interpreter before opening the 
       body: JSON.stringify({ kind: "accessibility" }),
     }),
   );
-  expect(window.rakazoDesktop?.permissions?.requestAccessibility).not.toHaveBeenCalled();
+  expect(window.livingbotDesktop?.permissions?.requestAccessibility).not.toHaveBeenCalled();
   expect(openAccessibilitySettings).toHaveBeenCalledTimes(1);
 });
 
 it("stays quiet outside the macOS desktop app", async () => {
-  window.rakazoDesktop = { platform: "win32" } as unknown as Window["rakazoDesktop"];
+  window.livingbotDesktop = { platform: "win32" } as unknown as Window["livingbotDesktop"];
   await act(async () => root.render(<DesktopPermissionsBanner />));
   await flush();
   expect(document.body.textContent).toBe("");

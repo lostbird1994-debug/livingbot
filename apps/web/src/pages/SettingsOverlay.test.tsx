@@ -81,7 +81,7 @@ vi.mock("./shell/bot-panel", () => ({
   ),
 }));
 vi.mock("../lib/desktop", () => ({
-  desktopBridge: () => (globalThis as { rakazoDesktop?: unknown }).rakazoDesktop,
+  desktopBridge: () => (globalThis as { livingbotDesktop?: unknown }).livingbotDesktop,
 }));
 vi.mock("../lib/rpc", () => ({
   rpc: {},

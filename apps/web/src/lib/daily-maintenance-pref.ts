@@ -48,8 +48,8 @@ export const DEFAULT_DAILY_MAINTENANCE: DailyMaintenanceDefaults = {
   },
 };
 
-const DEFAULTS_KEY = "rakazo:daily-maintenance-defaults";
-const BOT_PREFIX = "rakazo:daily-maintenance-bot:";
+const DEFAULTS_KEY = "livingbot:daily-maintenance-defaults";
+const BOT_PREFIX = "livingbot:daily-maintenance-bot:";
 const listeners = new Set<() => void>();
 let revision = 0;
 

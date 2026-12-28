@@ -121,7 +121,7 @@ it("hands the dock back as soon as the surface starts leaving", () => {
     ),
   );
   expect(slotWidth()).toBe("416px");
-  expect(localStorage.getItem("rakazo:right-panel-width")).toBe("416");
+  expect(localStorage.getItem("livingbot:right-panel-width")).toBe("416");
   // One motion: the chat widens while the surface slides out, not after it.
   render(false);
   expect(slotWidth()).toBe("0px");

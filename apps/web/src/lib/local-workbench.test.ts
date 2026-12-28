@@ -292,7 +292,7 @@ it("parallel workspace-scoped rosters keep their own Bots without changing the s
     { id: "bot-local", name: "Local", agentId: "local-example", spaceId: "local", createdAt: 1 },
     { id: "bot-project", name: "Project", agentId: "project-example", spaceId: "project", createdAt: 1 },
   ];
-  window.localStorage.setItem("rakazo:space-id", "local");
+  window.localStorage.setItem("livingbot:space-id", "local");
   vi.stubGlobal("fetch", vi.fn(async (input: string) => {
     const path = new URL(input).pathname;
     if (path === "/api/snapshot") return Response.json({
@@ -313,7 +313,7 @@ it("parallel workspace-scoped rosters keep their own Bots without changing the s
   ];
   expect(home.current.bots.map((bot) => bot.id)).toEqual(["bot-local"]);
   expect(project.current.bots.map((bot) => bot.id)).toEqual(["bot-project"]);
-  expect(window.localStorage.getItem("rakazo:space-id")).toBe("local");
+  expect(window.localStorage.getItem("livingbot:space-id")).toBe("local");
 });
 
 it("routes the Bot to-do RPCs to the persistent local endpoints", async () => {

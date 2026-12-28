@@ -90,13 +90,13 @@ describe("BotAvatar", () => {
     const html = renderToString(
       <BotAvatar color="data:image/png;base64,abc" identity="maya" size={32} status="running" />,
     );
-    expect(html).toContain('class="rakazo-bot-avatar relative shrink-0 select-none"');
-    expect(html).toContain("rakazo-bot-avatar-picture");
-    expect(html).toContain("rakazo-bot-avatar-ring-working");
+    expect(html).toContain('class="livingbot-bot-avatar relative shrink-0 select-none"');
+    expect(html).toContain("livingbot-bot-avatar-picture");
+    expect(html).toContain("livingbot-bot-avatar-ring-working");
     expect(html).toContain("stroke-status-working");
     expect(html).toContain('data-working="true"');
-    expect(html.indexOf("rakazo-bot-avatar-picture")).toBeLessThan(
-      html.indexOf("rakazo-bot-avatar-ring"),
+    expect(html.indexOf("livingbot-bot-avatar-picture")).toBeLessThan(
+      html.indexOf("livingbot-bot-avatar-ring"),
     );
   });
 
@@ -104,9 +104,9 @@ describe("BotAvatar", () => {
     const html = renderToString(
       <BotAvatar color="data:image/png;base64,abc" identity="maya" size={32} status="idle" />,
     );
-    expect(html).toContain("rakazo-bot-avatar-picture");
+    expect(html).toContain("livingbot-bot-avatar-picture");
     expect(html).toContain('data-working="false"');
-    expect(html).not.toContain("rakazo-bot-avatar-ring");
+    expect(html).not.toContain("livingbot-bot-avatar-ring");
   });
 
   it("does not treat arbitrary http(s) color values as remote images", () => {
@@ -187,7 +187,7 @@ describe("BotAvatar", () => {
   it("draws every plain-colour bot with the organic body", () => {
     const html = renderToString(<BotAvatar color={DEFAULT_BOT_AVATAR_COLOR} identity="maya" />);
     expect(html).toContain("livingbot-organic-avatar");
-    expect(html).not.toContain("rakazo-bot-avatar-visor");
+    expect(html).not.toContain("livingbot-bot-avatar-visor");
   });
 
   it("keeps uploaded images", () => {
@@ -219,13 +219,13 @@ describe("BotAvatar", () => {
     );
     expect(hero).toContain('data-tier="hero"');
     // The ripple layer stays mounted so a finished run can let its last ring leave.
-    expect(hero).toContain("rakazo-bot-avatar-ripple");
+    expect(hero).toContain("livingbot-bot-avatar-ripple");
 
     const roster = renderToString(
       <BotAvatar color="data:image/png;base64,abc" identity="maya" size={38} status="running" />,
     );
     expect(roster).not.toContain("data-tier");
-    expect(roster).not.toContain("rakazo-bot-avatar-ripple");
+    expect(roster).not.toContain("livingbot-bot-avatar-ripple");
 
     const shape = renderToString(<BotAvatar color="#8B5CF6::shape_0" size={72} />);
     expect(shape).toContain('data-tier="hero"');

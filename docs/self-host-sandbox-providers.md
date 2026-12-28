@@ -40,7 +40,7 @@ Native file reads and workspace exports are limited to 8 MiB per file. A larger 
   `https://api.sb.createos.sh`, `s-2vcpu-2gb`, and `desktop:1`.
 - **Boat** provides a managed Linux desktop through `BOAT_API_KEY` and optionally
   `BOAT_API_URL`. LivingBot always creates or resumes sandboxes with `noEnv: true`, keeps the portable
-  workspace under `/home/user/rakazo-home`, and refreshes a two-hour TTL. Boat uses the shared Linux
+  workspace under `/home/user/livingbot-home`, and refreshes a two-hour TTL. Boat uses the shared Linux
   desktop runtime and protected port routes for concurrent bot desktops. Each bot has its own
   persistent Chrome profile; logins are not shared between bots.
 - **Local computer access** in the app-managed Electron instance runs commands on Windows, macOS,
@@ -64,7 +64,7 @@ Native file reads and workspace exports are limited to 8 MiB per file. A larger 
 
 Compose starts a **sandbox supervisor** (from the app image) on the internal
 network (port `7091` in published-images). It creates sibling **computer**
-containers from `RAKAZO_COMPUTER_IMAGE` + `RAKAZO_COMPUTER_IMAGE_TAG`.
+containers from `LIVINGBOT_COMPUTER_IMAGE` + `LIVINGBOT_COMPUTER_IMAGE_TAG`.
 
 Requirements:
 
@@ -92,15 +92,15 @@ The published computer image uses Chromium. To use Brave instead, build the imag
 `BROWSER=brave` and point Compose at it:
 
 ```bash
-docker build --build-arg BROWSER=brave -t rakazo-computer-brave infra/sandboxes/computer
+docker build --build-arg BROWSER=brave -t livingbot-computer-brave infra/sandboxes/computer
 ```
 
 ```env
-RAKAZO_COMPUTER_IMAGE=rakazo-computer-brave
-RAKAZO_COMPUTER_IMAGE_TAG=latest
+LIVINGBOT_COMPUTER_IMAGE=livingbot-computer-brave
+LIVINGBOT_COMPUTER_IMAGE_TAG=latest
 ```
 
-The image holds one browser, and `rakazo-browser` launches whichever is installed. A locally built
+The image holds one browser, and `livingbot-browser` launches whichever is installed. A locally built
 image is not on a registry, so start the stack with `bash install-images.sh --pull-never` after
 pulling the other images once. Brave's Rewards, Wallet, Leo, VPN and News are disabled by managed
 policy. Browser identity is only one input to bot-check challenges; the host's IP reputation usually
@@ -114,7 +114,7 @@ The API and worker talk to the Kubernetes API with their own service account (or
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `KUBERNETES_SANDBOX_NAMESPACE` | `rakazo-sandboxes` | Namespace for computer pods; it must exist |
+| `KUBERNETES_SANDBOX_NAMESPACE` | `livingbot-sandboxes` | Namespace for computer pods; it must exist |
 | `KUBERNETES_SANDBOX_COMPUTER_IMAGE` | `ghcr.io/lostbird1994-debug/livingbot/computer:edge` | Pin a digest in production |
 | `KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME` | unset | For example `kata` or `gvisor` for a VM or user-space kernel boundary |
 | `KUBERNETES_SANDBOX_CPU_LIMIT` / `_MEMORY_LIMIT` | unset | Container limits, such as `2` and `4Gi` |
@@ -125,7 +125,7 @@ Each pod runs the image's own user (uid 1000) with no service account token and 
 with all Linux capabilities dropped, privilege escalation off and the runtime's default seccomp
 profile, like a Docker computer (these apply to newly created pods; a pod that was already running
 keeps its old spec until it is stopped and recreated),
-and is labelled `app.kubernetes.io/name=rakazo-computer` and `rakazo-bot-id=<bot id>`. Commands,
+and is labelled `app.kubernetes.io/name=livingbot-computer` and `livingbot-bot-id=<bot id>`. Commands,
 file transfers and workspace save and restore go through `pods/exec`; save and restore stream the
 home as one tar archive. Screens use the image's desktop gateway on the pod IP, so the API, the
 worker and the web screen proxy must be able to reach pods in that namespace on port `6080` and the
@@ -142,7 +142,7 @@ local Docker computer. The claim must be in the computer namespace, so in practi
 run in the API's namespace. Because a ReadWriteOnce volume is attached to one node,
 `KUBERNETES_SANDBOX_HOME_COLOCATE_NAMESPACE` and `KUBERNETES_SANDBOX_HOME_COLOCATE_LABELS` (a JSON
 object) are required with it and become a required pod affinity to the pods that hold the volume,
-for example `{"app":"rakazo-api"}`. The pod gets `fsGroup: 1000`. An existing pod without the home
+for example `{"app":"livingbot-api"}`. The pod gets `fsGroup: 1000`. An existing pod without the home
 volume keeps copying its files until it is stopped; its next fresh pod mounts the saved home. This applies only to the local home store; with
 `OBJECT_STORAGE_BUCKET` set, the home claim is ignored and homes are copied as usual.
 
@@ -152,8 +152,8 @@ The API and worker service account needs this in the computer namespace:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: rakazo-computers
-  namespace: rakazo-sandboxes
+  name: livingbot-computers
+  namespace: livingbot-sandboxes
 rules:
   - apiGroups: [""]
     resources: ["pods"]
@@ -170,7 +170,7 @@ private ranges, is recommended.
 ## `wuying`
 
 Bot computers run on one existing Wuying (无影) cloud computer. Each computer's home is a folder
-under the desktop user's profile (`%USERPROFILE%\rakazo\<home>`), and the desktop's own disk
+under the desktop user's profile (`%USERPROFILE%\livingbot\<home>`), and the desktop's own disk
 keeps it between stops, so nothing is copied in or out. Commands run in PowerShell; files,
 screenshots and input go through the desktop's MCP gateway. Stopping the computer powers the
 desktop off; deleting it removes only its home folder, never the desktop.
@@ -201,7 +201,7 @@ the same Windows desktop and account permissions, including files outside their 
 folders. Use it only in a trusted deployment.
 The gateway bounds each call to one minute, 16 KiB of command output and 1,000 folder entries.
 A command allowed longer than a minute runs detached with its output in files under
-`%USERPROFILE%\rakazo\.runs`, read back every second and removed when it ends or is cancelled.
+`%USERPROFILE%\livingbot\.runs`, read back every second and removed when it ends or is cancelled.
 
 ## `none`
 
@@ -299,7 +299,7 @@ rechecks each selected PID's marker descriptors before signaling it.
 
 ### E2B computer template
 
-E2B computers start from the `rakazo-computer` template: E2B's stock desktop at
+E2B computers start from the `livingbot-computer` template: E2B's stock desktop at
 2 vCPU and 4 GB instead of its 8 vCPU and 8 GB. Build it once in the E2B team that
 owns `E2B_API_KEY`, and again whenever its definition in
 `packages/adapters/src/e2b-template.ts` changes:
@@ -320,7 +320,7 @@ Build the desktop template once in the account that owns that key:
 NOVITA_API_KEY=<deployment-key> pnpm sandbox:novita-template
 ```
 
-The `rakazo-computer` template uses Novita's desktop image at 2 vCPU and 4 GB.
+The `livingbot-computer` template uses Novita's desktop image at 2 vCPU and 4 GB.
 The provider requires this template and does not fall back to the larger stock desktop.
 To use another desktop template, set `SANDBOX_TEMPLATE` to the same name when building
 and on both services. Rebuild when the template definition changes; existing computers
@@ -347,7 +347,7 @@ or network error does not authorize replacing an existing computer.
 
 ### Boat computer snapshot
 
-Boat computers start from a named snapshot, `rakazo-computer-<hash>`, that already has the
+Boat computers start from a named snapshot, `livingbot-computer-<hash>`, that already has the
 desktop tools installed. The hash follows the setup in `packages/adapters/src/boat-sandbox.ts`,
 so changing it produces a new name and existing computers keep the one they started from.
 
@@ -364,7 +364,7 @@ BOAT_API_KEY=<deployment key> pnpm sandbox:boat-snapshot
 ### boxd computers
 
 boxd computers are isolated microVMs: no boxd credentials inside, and no route to the
-account's other machines. They start from a snapshot, `rakazo-computer-<hash>`, with the
+account's other machines. They start from a snapshot, `livingbot-computer-<hash>`, with the
 desktop tools and Chrome installed, built the same way as Boat's: once in the background
 when missing, from a fresh machine that is deleted afterwards. To build it ahead of the
 first computer:

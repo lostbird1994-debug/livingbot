@@ -2,8 +2,8 @@ import type { ComposerMentionBinding } from "@livingbot/core";
 import { validateComposerMentionBindings } from "@livingbot/core";
 import { useSyncExternalStore } from "react";
 
-export const COMPOSER_DRAFT_STORAGE_PREFIX = "rakazo.composerDraft.";
-const COMPOSER_BINDINGS_STORAGE_PREFIX = "rakazo.composerBindings.";
+export const COMPOSER_DRAFT_STORAGE_PREFIX = "livingbot.composerDraft.";
+const COMPOSER_BINDINGS_STORAGE_PREFIX = "livingbot.composerBindings.";
 
 type ComposerDraftSubmission = { text: string; bindingRecord: string | null };
 const pendingSubmissions = new Map<string, ComposerDraftSubmission>();

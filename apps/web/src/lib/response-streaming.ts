@@ -79,7 +79,7 @@ export function setResponseStreamingPreference(
   preference: ResponseStreamingPreference,
 ): ResponseStreamingPreference {
   memoryPreference = preference;
-  persistLocalUiPreference("rakazo.responseStreaming", preference);
+  persistLocalUiPreference("livingbot.responseStreaming", preference);
   persistResponseStreamingPreference(preference);
   notify();
   return preference;

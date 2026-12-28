@@ -13,7 +13,7 @@ overwrite an existing `.env` without an explicit backup and operator consent.**
 | Key | Installer fill | Role |
 | --- | --- | --- |
 | `POSTGRES_PASSWORD` | `openssl rand -hex 16` | Postgres owner password inside Compose (migrations) |
-| `POSTGRES_APP_PASSWORD` | `openssl rand -hex 16` | Password of the app's `rakazo_app` login, which row-level security applies to |
+| `POSTGRES_APP_PASSWORD` | `openssl rand -hex 16` | Password of the app's `livingbot_app` login, which row-level security applies to |
 | `BETTER_AUTH_SECRET` | `openssl rand -hex 32` | Auth/session signing |
 | `ENCRYPTION_KEY` | `openssl rand -hex 32` | Encrypts stored credentials at rest |
 | `SCREEN_PROXY_SECRET` | `openssl rand -hex 32` | Signs short-lived `/novnc/*` screen capabilities |
@@ -39,7 +39,7 @@ interpolates it into `DATABASE_URL` the same way the images stack does. Hex from
 `openssl rand` is safe; characters such as `@ : / ? # %` are not.
 
 Existing source-checkout `pgdata` volumes keep the user, password, and database
-from first init (often the former hardcoded `rakazo` / `rakazo`). Keep those
+from first init (often the former hardcoded `livingbot` / `livingbot`). Keep those
 values in `.env`, or change them in place with `ALTER ROLE` / rename. Recreate
 the volume only after a backup (or when the data is disposable);
 `docker compose down -v` deletes all Postgres state.
@@ -81,7 +81,7 @@ From `.env.images.example` (images installer). Leave blank if unused:
 | Key(s) | When needed |
 | --- | --- |
 | `OPENROUTER_API_KEY` | Deployment-wide OpenRouter models |
-| `TYPESAFE_API_KEY` | Optional TypeSafe Jev Auto Review verifier (`RAKAZO_AUTO_REVIEW_PROVIDER=jev`) |
+| `TYPESAFE_API_KEY` | Optional TypeSafe Jev Auto Review verifier (`LIVINGBOT_AUTO_REVIEW_PROVIDER=jev`) |
 | `COMPOSIO_API_KEY` | Composio managed catalog |
 | `E2B_API_KEY` / `DAYTONA_API_KEY` / `BOAT_API_KEY` | Remote computers when `SANDBOX_PROVIDER` is not `docker` |
 | `EMAIL_PROVIDER` / `EMAIL_API_KEY` / `SMTP_URL` / `EMAIL_FROM` | Optional account email via Resend API or SMTP |

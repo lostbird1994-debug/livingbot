@@ -499,6 +499,24 @@ async function fileBody(request: IncomingMessage): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+/**
+ * Saved UI choices used the upstream prefix before the rename. Serve them under the LivingBot
+ * prefix so an existing installation keeps its settings without rewriting stored rows.
+ */
+function migrateLegacyPreferenceKeys(preferences: Record<string, unknown>): Record<string, unknown> {
+  const legacyPrefix = "rakazo.";
+  const currentPrefix = "livingbot.";
+  if (!Object.keys(preferences).some((key) => key.startsWith(legacyPrefix))) return preferences;
+  const migrated = { ...preferences };
+  for (const key of Object.keys(preferences)) {
+    if (!key.startsWith(legacyPrefix)) continue;
+    const next = `${currentPrefix}${key.slice(legacyPrefix.length)}`;
+    if (!(next in preferences)) migrated[next] = preferences[key];
+    delete migrated[key];
+  }
+  return migrated;
+}
+
 export function createWorkbenchApi(options: ApiOptions) {
   if (options.token.length < 32)
     throw new Error("An application token of at least 32 characters is required");
@@ -3241,11 +3259,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     if (method === "GET" && url.pathname === "/api/preferences") {
-      json(
-        response,
-        200,
-        store.get<Record<string, unknown>>("settings", "preferences") ?? { id: "preferences" },
-      );
+      const preferences =
+        store.get<Record<string, unknown>>("settings", "preferences") ?? { id: "preferences" };
+      json(response, 200, migrateLegacyPreferenceKeys(preferences));
       return;
     }
     if (method === "POST" && url.pathname === "/api/preferences") {

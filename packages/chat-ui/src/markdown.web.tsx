@@ -86,7 +86,7 @@ function preserveSkippedTableText() {
   };
 }
 
-const LOCAL_FILE_PREFIX = "rakazo-local-file:";
+const LOCAL_FILE_PREFIX = "livingbot-local-file:";
 const LocalFileContext = createContext<ChatMarkdownProps["renderLocalFile"]>(undefined);
 
 /** Only prose and inline code are linkified; command blocks and existing links stay intact. */

@@ -4,12 +4,15 @@ export type { LivingBotDesktop, LivingBotDesktopOAuthCallback } from "@livingbot
 
 declare global {
   interface Window {
+    livingbotDesktop?: LivingBotDesktop;
+    /** Global exposed by desktop shells built before the rename. */
     rakazoDesktop?: LivingBotDesktop;
   }
 }
 
 export function desktopBridge(): LivingBotDesktop | undefined {
-  return typeof window === "undefined" ? undefined : window.rakazoDesktop;
+  if (typeof window === "undefined") return undefined;
+  return window.livingbotDesktop ?? window.rakazoDesktop;
 }
 
 /** The compact `code#state` form the manual paste flow already accepts. */

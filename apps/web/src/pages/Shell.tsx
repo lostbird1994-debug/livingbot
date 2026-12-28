@@ -186,7 +186,7 @@ const NO_SIDEBAR_GROUP_ORDER: readonly string[] = [];
 
 /** A file opened on the shelf gets room for a page, and leaves its list usable beside it. */
 const FILES_PANEL_WIDTH = 640;
-const FILES_PANEL_WIDTH_KEY = "rakazo:right-panel-width:files";
+const FILES_PANEL_WIDTH_KEY = "livingbot:right-panel-width:files";
 const FILES_LIST_MIN_WIDTH = 360;
 
 export function ShellPage() {

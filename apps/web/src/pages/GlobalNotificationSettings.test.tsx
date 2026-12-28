@@ -51,7 +51,7 @@ it("saves the finish notification default through durable preferences", async ()
 
   await act(async () => toggle().click());
   expect(save).toHaveBeenCalledWith({
-    "rakazo:voice-defaults": {
+    "livingbot:voice-defaults": {
       wakeEnabled: false,
       notifyEnabled: false,
       notifyOnFinish: false,
