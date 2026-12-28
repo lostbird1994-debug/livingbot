@@ -2543,12 +2543,24 @@ test("preferences saved under the upstream prefix are read back under the Living
       headers: { ...f.headers, "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-    assert.equal((await save({ "rakazo.uiAppearance": "dark", "rakazo.conclusionFirst": "off" })).status, 200);
+    assert.equal((await save({
+      "rakazo.uiAppearance": "dark",
+      "rakazo.conclusionFirst": "off",
+      "rakazo:bot-voice:bot-1": { wakeEnabled: true, notifyEnabled: false, aliases: ["小助"] },
+      "rakazo:voice-defaults": { replies: true },
+    })).status, 200);
     const read = await (await fetch(`${f.url}/api/preferences`, { headers: f.headers })).json();
     assert.equal(read["livingbot.uiAppearance"], "dark");
     assert.equal(read["livingbot.conclusionFirst"], "off");
+    assert.deepEqual(read["livingbot:bot-voice:bot-1"], {
+      wakeEnabled: true,
+      notifyEnabled: false,
+      aliases: ["小助"],
+    });
+    assert.deepEqual(read["livingbot:voice-defaults"], { replies: true });
     assert.equal("rakazo.uiAppearance" in read, false);
     assert.equal("rakazo.conclusionFirst" in read, false);
+    assert.equal("rakazo:bot-voice:bot-1" in read, false);
 
     // A value already saved under the new name wins over the stale legacy copy.
     assert.equal((await save({ "livingbot.uiAppearance": "light", "rakazo.uiAppearance": "dark" })).status, 200);

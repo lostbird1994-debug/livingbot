@@ -504,17 +504,26 @@ async function fileBody(request: IncomingMessage): Promise<Buffer> {
  * prefix so an existing installation keeps its settings without rewriting stored rows.
  */
 function migrateLegacyPreferenceKeys(preferences: Record<string, unknown>): Record<string, unknown> {
-  const legacyPrefix = "rakazo.";
-  const currentPrefix = "livingbot.";
-  if (!Object.keys(preferences).some((key) => key.startsWith(legacyPrefix))) return preferences;
+  const legacyPrefix = "rakazo";
+  const currentPrefix = "livingbot";
+  const isLegacy = (key: string) =>
+    key.startsWith(`${legacyPrefix}.`) || key.startsWith(`${legacyPrefix}:`);
+  if (!Object.keys(preferences).some(isLegacy)) return preferences;
   const migrated = { ...preferences };
   for (const key of Object.keys(preferences)) {
-    if (!key.startsWith(legacyPrefix)) continue;
+    if (!isLegacy(key)) continue;
     const next = `${currentPrefix}${key.slice(legacyPrefix.length)}`;
     if (!(next in preferences)) migrated[next] = preferences[key];
     delete migrated[key];
   }
   return migrated;
+}
+
+/** Preferences as the current build reads them, including rows saved before the rename. */
+function readPreferences(store: WorkbenchStore): Record<string, unknown> {
+  return migrateLegacyPreferenceKeys(
+    store.get<Record<string, unknown>>("settings", "preferences") ?? {},
+  );
 }
 
 export function createWorkbenchApi(options: ApiOptions) {
@@ -591,8 +600,7 @@ export function createWorkbenchApi(options: ApiOptions) {
   const store = options.service.store;
   /** Group and Bot overrides saved in preferences; read fresh so every sync sees the latest. */
   const layeredOverrides = () => {
-    const prefs =
-      store.get<Record<string, unknown>>("settings", "preferences") ?? {};
+    const prefs = readPreferences(store);
     const readMap = (key: string) => {
       const value = prefs[key];
       return value && typeof value === "object" && !Array.isArray(value)
@@ -1026,7 +1034,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       const sharedScene = options.remoteGroups?.sharedSceneGuidance(sessionKey) ?? "";
       // The user's own rules outrank every method rule below and every batch above, so they are
       // read first and carried by both kinds of turn.
-      const preferences = store.get<Record<string, unknown>>("settings", "preferences");
+      const preferences = readPreferences(store);
       const sharedRulesForTurn = sharedRulesSection(preferences);
       // The user's own global USER.md and name: every bot sees who it is talking to, on top of
       // its own workspace files and the rules above.
