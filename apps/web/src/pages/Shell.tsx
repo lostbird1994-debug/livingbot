@@ -61,7 +61,6 @@ import { PageLoading } from "../components/PageLoading";
 import { VoiceAssistant } from "../components/voice/VoiceAssistant";
 import { webPageAvailable } from "../components/WebPagePanel";
 import type { ArtifactTarget } from "../lib/artifact-open";
-import { authClient } from "../lib/auth";
 import { peekBootstrapSeed } from "../lib/bootstrap";
 import type { BotsSidebarDensity } from "../lib/bots-sidebar-density-pref";
 import {
@@ -202,7 +201,7 @@ function SpaceShell() {
   const { pathname } = useLocation();
   const [shellSpaceId] = useState(selectedSpaceId);
   const [rpc] = useState(() => createSpaceRpc(shellSpaceId));
-  const session = useLocalSession(() => authClient.useSession());
+  const session = useLocalSession();
   const userId = session.data?.user.id;
   // Held from the first render, so Cmd/Ctrl+N works before the sidebar has data.
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
@@ -785,6 +784,12 @@ function SpaceShell() {
     : snapshot?.botId === active?.id
       ? snapshot
       : null;
+  // The composer's web-search pill and context-source button belong to the open conversation.
+  // The bot or group already carries its thread id, so they stay in place while the next chat's
+  // snapshot is still loading instead of showing up a beat after the switch.
+  const composerThreadId = inGroup
+    ? (activeSnapshot?.threadId ?? activeGroup?.threadId)
+    : (activeSnapshot?.threadId ?? active?.threadId);
   // The next chat's messages are a round trip away. Leave the conversation already on screen
   // until they arrive, so switching reads as one swap instead of blanking the pane and refilling it.
   const previousSnapshot =
@@ -1492,11 +1497,7 @@ function SpaceShell() {
             setDeleteGroupTarget={dialogs.setDeleteGroupTarget}
           />
         }
-        user={session.data?.user}
-        ticketBoardEnabled={Boolean(bootstrapMe?.ticketBoardEnabled)}
-        navLinks={desktopBridge() ? [] : (bootstrapMe?.navLinks ?? [])}
         openSettings={openSettings}
-        openSkills={() => setOverlay({ kind: "skills" })}
       />
       ) : null}
 
@@ -1775,10 +1776,10 @@ function SpaceShell() {
               />
               <Composer
                 draftKey={inGroup ? `group:${groupId}` : `bot:${active?.id}`}
-                webSearchConversationId={activeSnapshot?.threadId}
+                webSearchConversationId={composerThreadId}
                 contextSourceTarget={
-                  !inGroup && active && activeSnapshot?.threadId
-                    ? { conversationId: activeSnapshot.threadId, botId: active.id }
+                  !inGroup && active && composerThreadId
+                    ? { conversationId: composerThreadId, botId: active.id }
                     : undefined
                 }
                 enterToSend={enterToSend}
@@ -2039,13 +2040,10 @@ function SpaceShell() {
           spaces={spaces}
           renameSpace={renameSpace}
           refreshSpaces={() => refreshBots()}
-          openAgentImport={() => setPanel("import-agent")}
           alive={alive}
           user={session.data?.user}
-          refetchSession={() => session.refetch({ query: { disableCookieCache: true } })}
           bootstrapMe={bootstrapMe}
           setBootstrapMe={setBootstrapMe}
-          messagingEnabled={messagingSurfaceEnabled}
           peerConversation={peerConversation}
           setPeerConversation={setPeerConversation}
           active={active}

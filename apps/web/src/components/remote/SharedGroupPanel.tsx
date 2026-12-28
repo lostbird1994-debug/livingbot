@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { authClient } from "../../lib/auth";
 import { useLocalSession } from "../../lib/local-workbench";
 import {
   clearSharedMessages,
@@ -191,7 +190,7 @@ export function SharedGroupPanel({
   const [deleting, setDeleting] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
   const [clearNotice, setClearNotice] = useState<string | null>(null);
-  const session = useLocalSession(() => authClient.useSession());
+  const session = useLocalSession();
   const userId = session.data?.user.id;
   const mounted = useRef(true);
   useEffect(() => {

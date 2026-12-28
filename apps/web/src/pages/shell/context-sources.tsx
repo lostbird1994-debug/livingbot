@@ -38,9 +38,10 @@ export function useComposerContextSources(target: ContextSourceTarget | undefine
     setQuery("");
     setKind("all");
     setError(null);
+    // Another chat's pins must not linger while this chat's own are on the way.
+    setSelectedIds([]);
     if (!conversationId) {
       setSources([]);
-      setSelectedIds([]);
       return;
     }
     let cancelled = false;

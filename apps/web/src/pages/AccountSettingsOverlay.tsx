@@ -1,11 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AccountSecurity, UsageSummary } from "@livingbot/contracts";
-import {
-  accountDisplay,
-  displayName,
-  MAX_PASSWORD_LENGTH,
-  MIN_PASSWORD_LENGTH,
-} from "@livingbot/core";
+import type { UsageSummary } from "@livingbot/contracts";
 import {
   webDaiTokens,
   webDarkTokens,
@@ -37,17 +31,12 @@ import {
 } from "@livingbot/ui-web/components/ui/table";
 import type { RefObject } from "react";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
-import { AccountAccess, LinkSsoRow } from "../components/AccountAccess";
-import { AccountDataSettings } from "../components/AccountDataSettings";
-import { SuccessPop } from "../components/ai/primitives";
 import { ChatBackgroundSection } from "../components/ChatBackgroundSettings";
 import { ComputerDeviceSettings } from "../components/ComputerDeviceSettings";
 import { ComputersUnavailableHint } from "../components/ComputersUnavailableHint";
 import { DesktopUpdateSection } from "../components/DesktopUpdates";
-import { PasskeySettings } from "../components/PasskeySettings";
 import { SettingsGroup, SettingsRow } from "../components/SettingsRows";
 import { TrustedLinkSitesSettings } from "../components/TrustedLinkSitesSettings";
-import { authClient } from "../lib/auth";
 import type { BotsSidebarDensity } from "../lib/bots-sidebar-density-pref";
 import {
   getBotsSidebarDensity,
@@ -76,8 +65,6 @@ import {
 } from "../lib/composer-enter-to-send-pref";
 import { getActiveUiLocale, setUiLocale } from "../lib/i18n";
 import { localTimezone, sameTimeZone, timezoneOptions } from "../lib/local-timezone";
-import { localConnected } from "../lib/local-workbench";
-import { usePasskeysSupported } from "../lib/passkeys";
 import {
   getRemoteImagesPreference,
   setRemoteImagesPreference,
@@ -94,7 +81,6 @@ import type { AppearancePreference } from "../lib/ui-appearance";
 import { getUiAppearancePreference, setUiAppearance } from "../lib/ui-appearance";
 import type { UiLocale } from "../lib/ui-locale";
 import { UI_LOCALE_LABELS, UI_LOCALES } from "../lib/ui-locale";
-import { authErrorText } from "../lib/user-error";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -118,47 +104,6 @@ export function GeneralSettingsPanels({
   section,
 }: SettingsGeneralProps & { section?: "appearance" | "chat" | "regional" }) {
   const { t } = useLingui();
-  const hostedAccount = !localConnected();
-  const account = accountDisplay({ name, email }, t`You`);
-  const [editingName, setEditingName] = useState(false);
-  const [nameDraft, setNameDraft] = useState("");
-  const [namePending, setNamePending] = useState(false);
-  const [nameError, setNameError] = useState<string | null>(null);
-  const nameId = useId();
-
-  async function saveName() {
-    const nextName = nameDraft.trim();
-    if (namePending || !nextName || nextName.length > 80) return;
-    if (!displayName(nextName, "")) {
-      setNameError(t`Could not update name`);
-      return;
-    }
-    // Nothing to save, so close without a request that could only fail.
-    if (nextName === (account.label === email ? "" : displayName(name, ""))) {
-      setNameError(null);
-      setEditingName(false);
-      return;
-    }
-    setNamePending(true);
-    setNameError(null);
-    try {
-      const result = await authClient.updateUser({ name: nextName });
-      if (result.error) {
-        setNameError(authErrorText(result.error, t`Could not update name`));
-        return;
-      }
-      setEditingName(false);
-      void Promise.resolve()
-        .then(() => onNameSaved?.())
-        .catch(() => undefined);
-    } catch {
-      setNameError(t`Could not update name`);
-    } finally {
-      setNamePending(false);
-    }
-  }
-
-  const [accountSecurity, setAccountSecurity] = useState<AccountSecurity | null>(null);
   const [locale, setLocale] = useState<UiLocale>(() => getActiveUiLocale());
   const localeRequestRef = useRef(0);
   const [appearance, setAppearance] = useState<AppearancePreference>(() =>
@@ -200,11 +145,6 @@ export function GeneralSettingsPanels({
   const turnTitlesId = useId();
   const turnTitleCountId = useId();
   const timezoneId = useId();
-  const showPassword = Boolean(
-    accountSecurity?.hasPassword && accountSecurity.passwordChangeEnabled !== false,
-  );
-  const passkeysSupported = usePasskeysSupported();
-  const canLinkSso = Boolean(accountSecurity?.sso && !accountSecurity.ssoLinked);
   const [timezonePending, setTimezonePending] = useState(false);
   const [timezoneError, setTimezoneError] = useState<string | null>(null);
   const deviceTimezone = localTimezone();
@@ -234,89 +174,6 @@ export function GeneralSettingsPanels({
 
   return (
     <div className="settings-overview">
-      {!section && hostedAccount && (
-        <SettingsGroup title={<Trans>Account</Trans>} data-testid="account-card">
-          {editingName ? (
-            <form
-              className="space-y-3 px-4 py-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void saveName();
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.stopPropagation();
-                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                  if (!namePending) setEditingName(false);
-                }
-              }}
-            >
-              <Field>
-                <FieldLabel htmlFor={nameId}>
-                  <Trans>Name</Trans>
-                </FieldLabel>
-                <Input
-                  id={nameId}
-                  autoComplete="name"
-                  autoFocus
-                  maxLength={80}
-                  value={nameDraft}
-                  disabled={namePending}
-                  onChange={(event) => {
-                    setNameDraft(event.target.value);
-                    setNameError(null);
-                  }}
-                />
-              </Field>
-              {nameError ? (
-                <p role="alert" className="text-[12.5px] text-destructive">
-                  {nameError}
-                </p>
-              ) : null}
-              <div className="flex items-center gap-3">
-                <Button type="submit" disabled={namePending || !nameDraft.trim()}>
-                  <Trans>Save</Trans>
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={namePending}
-                  onClick={() => setEditingName(false)}
-                >
-                  <Trans>Cancel</Trans>
-                </Button>
-              </div>
-            </form>
-          ) : (
-            <SettingsRow
-              label={
-                <>
-                  <p className="break-words">{account.label}</p>
-                  {hostedAccount && email && account.label !== email ? (
-                    <p className="mt-0.5 break-words text-[13px] text-muted-foreground">{email}</p>
-                  ) : null}
-                </>
-              }
-              control={
-                hostedAccount ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setNameDraft(account.label === email ? "" : displayName(name, ""));
-                      setNameError(null);
-                      setEditingName(true);
-                    }}
-                  >
-                    <Trans>Edit</Trans>
-                  </Button>
-                ) : null
-              }
-            />
-          )}
-        </SettingsGroup>
-      )}
-
       {section !== "chat" && (
         <SettingsGroup title={section ? undefined : <Trans>Preferences</Trans>}>
           {section !== "regional" && (
@@ -499,15 +356,13 @@ export function GeneralSettingsPanels({
 
       {(!section || section === "chat") && (
         <>
-          {localConnected() ? (
-            <SettingsGroup title="聊天背景">
-              <ChatBackgroundSection
-                botId={GLOBAL_CHAT_BACKGROUND_ID}
-                botName="全部会话"
-                global
-              />
-            </SettingsGroup>
-          ) : null}
+          <SettingsGroup title="聊天背景">
+            <ChatBackgroundSection
+              botId={GLOBAL_CHAT_BACKGROUND_ID}
+              botName="全部会话"
+              global
+            />
+          </SettingsGroup>
           <SettingsGroup title={section ? undefined : <Trans>Chat</Trans>}>
             <SettingsRow
               label={
@@ -640,20 +495,6 @@ export function GeneralSettingsPanels({
       {(!section || section === "chat") && <TrustedLinkSitesSettings />}
       {!section && <ComputerDeviceSettings />}
 
-      {!section && hostedAccount && (showPassword || passkeysSupported || canLinkSso) ? (
-        <SettingsGroup title={<Trans>Security</Trans>}>
-          {showPassword ? <ChangePasswordRow email={email} /> : null}
-          {canLinkSso ? <LinkSsoRow /> : null}
-          <PasskeySettings />
-        </SettingsGroup>
-      ) : null}
-
-      {!section && hostedAccount ? (
-        <SettingsGroup title={<Trans>Data</Trans>} data-testid="account-data">
-          <AccountDataSettings onImported={onAccountImported} onImportAgent={onImportAgent} />
-          <AccountAccess onSecurity={setAccountSecurity} />
-        </SettingsGroup>
-      ) : null}
     </div>
   );
 }
@@ -774,171 +615,6 @@ export function UpdatesSettingsPanel() {
     <div className="space-y-5">
       <DesktopUpdateSection />
     </div>
-  );
-}
-
-function ChangePasswordRow({ email }: { email?: string | null }) {
-  const { t } = useLingui();
-  const [open, setOpen] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmation, setConfirmation] = useState("");
-  const [pending, setPending] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function changePassword() {
-    if (pending) return;
-    if (newPassword !== confirmation) {
-      setError(t`Passwords do not match`);
-      return;
-    }
-    setPending(true);
-    setSaved(false);
-    setError(null);
-    try {
-      const result = await authClient.changePassword({
-        currentPassword,
-        newPassword,
-        revokeOtherSessions: true,
-      });
-      if (result.error) {
-        setError(authErrorText(result.error, t`Could not change password`));
-        return;
-      }
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmation("");
-      setOpen(false);
-      setSaved(true);
-    } catch {
-      setError(t`Could not reach the server`);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  function close() {
-    setOpen(false);
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmation("");
-    setError(null);
-  }
-
-  return (
-    <SettingsRow
-      label={<Trans>Password</Trans>}
-      control={
-        open ? null : (
-          <>
-            {saved ? <SuccessPop label={t`Password updated`} /> : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setSaved(false);
-                setOpen(true);
-              }}
-            >
-              <Trans>Change password</Trans>
-            </Button>
-          </>
-        )
-      }
-    >
-      {open ? (
-        <form
-          className="mt-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void changePassword();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && !pending) {
-              event.stopPropagation();
-              close();
-            }
-          }}
-        >
-          <div className="grid gap-3">
-            <input
-              type="text"
-              name="username"
-              autoComplete="username"
-              value={email ?? ""}
-              readOnly
-              tabIndex={-1}
-              aria-hidden="true"
-              className="sr-only"
-            />
-            <SettingsPasswordInput
-              label={t`Current password`}
-              autoComplete="current-password"
-              autoFocus
-              value={currentPassword}
-              onChange={setCurrentPassword}
-            />
-            <SettingsPasswordInput
-              label={t`New password`}
-              autoComplete="new-password"
-              value={newPassword}
-              onChange={setNewPassword}
-            />
-            <SettingsPasswordInput
-              label={t`Confirm password`}
-              autoComplete="new-password"
-              value={confirmation}
-              onChange={setConfirmation}
-            />
-          </div>
-          {error ? (
-            <p role="alert" className="mt-3 text-[12.5px] text-destructive">
-              {error}
-            </p>
-          ) : null}
-          <div className="mt-4 flex items-center gap-3">
-            <Button type="submit" disabled={pending || !currentPassword || !newPassword}>
-              {pending ? <Trans>Changing…</Trans> : <Trans>Save</Trans>}
-            </Button>
-            <Button type="button" variant="ghost" disabled={pending} onClick={close}>
-              <Trans>Cancel</Trans>
-            </Button>
-          </div>
-        </form>
-      ) : null}
-    </SettingsRow>
-  );
-}
-
-function SettingsPasswordInput({
-  label,
-  autoComplete,
-  autoFocus,
-  value,
-  onChange,
-}: {
-  label: string;
-  autoComplete: "current-password" | "new-password";
-  autoFocus?: boolean;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const id = useId();
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input
-        id={id}
-        type="password"
-        autoComplete={autoComplete}
-        autoFocus={autoFocus}
-        minLength={autoComplete === "new-password" ? MIN_PASSWORD_LENGTH : undefined}
-        maxLength={MAX_PASSWORD_LENGTH}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </Field>
   );
 }
 

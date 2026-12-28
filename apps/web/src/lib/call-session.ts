@@ -22,7 +22,6 @@ import {
   spokenMemory,
   VOICE_MODE_CALL_PREFIX,
 } from "@livingbot/core";
-import { getGlobalBroadcastChannel } from "better-auth/client";
 import { useSyncExternalStore } from "react";
 import { announcer } from "./announcer.js";
 import { pickUp } from "./call-pickup.js";
@@ -556,9 +555,6 @@ export function forgetSignedInUser(): void {
 function watchOtherTabs(): void {
   if (watchingOtherTabs) return;
   watchingOtherTabs = true;
-  getGlobalBroadcastChannel().subscribe((message) => {
-    if (message.data?.trigger === "signout" && typeof identity === "string") reloadForNewSession();
-  });
   window.addEventListener("storage", (event) => {
     if (event.key !== SIGNED_IN_USER_KEY || typeof identity !== "string") return;
     if (event.newValue !== identity) reloadForNewSession();
@@ -570,7 +566,7 @@ function publishSignedInUser(userId: string | null): void {
     if (userId === null) localStorage.removeItem(SIGNED_IN_USER_KEY);
     else localStorage.setItem(SIGNED_IN_USER_KEY, userId);
   } catch {
-    // No storage (private mode, tests): other tabs still see sign-outs from Better Auth.
+    // No storage (private mode, tests): this tab still reloads on its own.
   }
 }
 

@@ -106,43 +106,21 @@ const CAPABILITY_SECTIONS: readonly SettingsSection[] = [
  * The hosted build lists other account pages, so it groups them its own way. Labels are read
  * when the nav is built, so switching language relabels the groups on the next render.
  */
-function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec[]> {
-  if (native) {
-    return {
-      global: [
-        {
-          label: t`Preferences`,
-          sections: ["general", "chat", "notifications", "regional", "system", "rules", "shortcuts"],
-        },
-        {
-          label: t`Capabilities`,
-          sections: ["models", "voice", "web-search", "skydive", "maintenance", "memory", "administrator"],
-        },
-        { label: t`Security`, sections: ["confirmations", "file-fence", "advanced"] },
-      ],
-      workspace: [
-        { label: "分组", sections: ["space", "space-rules", "space-chat", "space-models", "space-voice", "space-maintenance", "space-confirmations", "space-file-fence", "space-tools", "memory", "usage"] },
-      ],
-      bot: [
-        { label: t`Identity`, sections: ["bot-role"] },
-        { label: t`Preferences`, sections: ["bot-appearance", "bot-notifications"] },
-        { label: t`Capabilities`, sections: CAPABILITY_SECTIONS },
-        { label: t`Security`, sections: ["bot-file-fence"] },
-      ],
-    };
-  }
+function navGroups(): Record<SettingsPanel, readonly NavGroupSpec[]> {
   return {
     global: [
-      { label: t`General`, sections: ["general"] },
-      { label: t`Capabilities`, sections: ["models", "voice", "web-search"] },
-      { label: t`Security`, sections: ["confirmations", "file-fence", "vault"] },
-      { label: t`Connections and devices`, sections: ["messaging", "computer"] },
-      { label: t`Account`, sections: ["wallet", "billing", "updates"] },
+      {
+        label: t`Preferences`,
+        sections: ["general", "chat", "notifications", "regional", "system", "rules", "shortcuts"],
+      },
+      {
+        label: t`Capabilities`,
+        sections: ["models", "voice", "web-search", "skydive", "maintenance", "memory", "administrator"],
+      },
+      { label: t`Security`, sections: ["confirmations", "file-fence", "advanced"] },
     ],
     workspace: [
-      { label: t`Workspace`, sections: ["space", "memory", "usage"] },
-      { label: t`Capabilities`, sections: ["space-models", "space-voice"] },
-      { label: t`Security`, sections: ["space-confirmations", "space-vault"] },
+      { label: "分组", sections: ["space", "space-rules", "space-chat", "space-models", "space-voice", "space-maintenance", "space-confirmations", "space-file-fence", "space-tools", "memory", "usage"] },
     ],
     bot: [
       { label: t`Identity`, sections: ["bot-role"] },
@@ -156,7 +134,7 @@ function navGroups(native: boolean): Record<SettingsPanel, readonly NavGroupSpec
 export type SettingsNavSection = { label: string; items: SettingsNavItem[] };
 
 /** The panel a section belongs to; anything unmapped is account-wide. */
-export function settingsPanelOf(section: SettingsSection, native = false): SettingsPanel {
+export function settingsPanelOf(section: SettingsSection, native = true): SettingsPanel {
   if (native && ["memory", "connections", "data"].includes(section)) return "global";
   // A workspace's own rules open under the workspace, so a link lands there instead of falling
   // back to the account panel and losing the target it was written for.
@@ -257,7 +235,7 @@ export function useSettingsNavItems(
 ): SettingsNavItem[] {
   const { t } = useLingui();
   const labels: Record<SettingsSection, string> = {
-    general: available.native ? t`Appearance` : t`Account and preferences`,
+    general: t`Appearance`,
     chat: t`Chat`,
     notifications: t`Notifications`,
     regional: t`Language and region`,
@@ -281,7 +259,7 @@ export function useSettingsNavItems(
     skydive: t`Mini Skydive`,
     maintenance: t`Daily maintenance`,
     administrator: t`Super admin`,
-    "space-voice": available.native ? "语音" : t`Voice`,
+    "space-voice": "语音",
     confirmations: t`Approvals`,
     "file-fence": t`File access fence`,
     "space-confirmations": "审批",
@@ -294,18 +272,18 @@ export function useSettingsNavItems(
     billing: t`Billing`,
     updates: t`Updates`,
     "bot-role": t`Role and instructions`,
-    "bot-appearance": available.native ? t`Appearance · this device` : t`Appearance`,
+    "bot-appearance": t`Appearance · this device`,
     "bot-model": t`Model and thinking`,
-    "bot-memory": available.native ? t`Memory` : t`Memory scope`,
+    "bot-memory": t`Memory`,
     "bot-review": t`Daily maintenance`,
     "bot-notifications": t`Notifications`,
     "bot-voice": t`Voice`,
-    "bot-tools": available.native ? t`Tools and connections` : t`Tools and permissions`,
+    "bot-tools": t`Tools and connections`,
     "bot-file-fence": t`File access fence`,
     "bot-channels": t`渠道`,
   };
-  const sections: readonly SettingsSection[] = available.native
-    ? panel === "global"
+  const sections: readonly SettingsSection[] =
+    panel === "global"
       ? [
           "general",
           "chat",
@@ -339,19 +317,7 @@ export function useSettingsNavItems(
             "memory",
             "usage",
           ]
-        : PANEL_SECTIONS.bot
-    : panel === "workspace"
-      ? [
-          "space",
-          "space-rules",
-          "space-models",
-          "space-voice",
-          "space-confirmations",
-          "space-vault",
-          "memory",
-          "usage",
-        ]
-      : PANEL_SECTIONS[panel];
+        : PANEL_SECTIONS.bot;
   // Search terms, never shown: both languages so the settings search answers either way.
   const keywords: Partial<Record<SettingsSection, string>> = {
     general: "外观 主题 深色 浅色 侧栏 密度 appearance theme density",
@@ -407,7 +373,7 @@ export function groupSettingsNav(
   items: readonly SettingsNavItem[],
   native: boolean,
 ): SettingsNavSection[] {
-  const specs = navGroups(native)[panel];
+  const specs = navGroups()[panel];
   const byId = new Map(items.map((item) => [item.id, item]));
   const groups = specs
     .map((spec) => ({

@@ -3663,8 +3663,23 @@ export function useLocalInventoryUpdates(
  * connection. Nothing is faked beyond the identity the local service owns.
  */
 export function localSession(): {
-  user: Record<string, unknown>;
-  session: Record<string, unknown>;
+  user: {
+    id: string;
+    email: string;
+    name: string;
+    emailVerified: boolean;
+    image: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+  };
+  session: {
+    id: string;
+    token: string;
+    userId: string;
+    createdAt: Date;
+    updatedAt: Date;
+    expiresAt: Date;
+  };
 } | null {
   if (!localConnected()) return null;
   const now = new Date();
@@ -3701,30 +3716,42 @@ function stripAddressBar(): void {
   }
 }
 
-/** One hook for both gates: the local connection when present, Better Auth otherwise. */
-export function useLocalSession<T>(remote: () => T): T {
-  const result = remote();
-  // The desktop hands the connection over asynchronously, so the first paint cannot
-  // decide on sessionStorage alone: ask once and re-render when it resolves.
-  const [, bump] = useState(0);
+export interface LocalAppSession {
+  data: ReturnType<typeof localSession>;
+  isPending: boolean;
+  error: null;
+  isRefetching: boolean;
+  refetch: () => Promise<void>;
+}
+
+/**
+ * The desktop hands the connection over asynchronously, so the first paint cannot
+ * decide on sessionStorage alone: ask once and re-render when it resolves.
+ */
+export function useLocalSession(): LocalAppSession {
+  const [state, setState] = useState<{ ready: boolean; session: ReturnType<typeof localSession> }>(
+    () => {
+      const connected = localConnected();
+      return { ready: connected, session: connected ? localSession() : null };
+    },
+  );
   useEffect(() => {
+    if (state.ready) return;
     let active = true;
-    void localConnection().then((connection) => {
-      if (active && connection) bump((value) => value + 1);
+    void localConnection().then(() => {
+      if (active) setState({ ready: true, session: localSession() });
     });
     return () => {
       active = false;
     };
-  }, []);
-  const local = localSession();
-  if (!local) return result;
+  }, [state.ready]);
   return {
-    ...(result as Record<string, unknown>),
-    data: local,
+    data: state.session,
+    isPending: !state.ready,
     error: null,
-    isPending: false,
     isRefetching: false,
-  } as unknown as T;
+    refetch: async () => undefined,
+  };
 }
 
 type LocalThreadEvent = { cursor: number; type: string; data: Record<string, unknown> };

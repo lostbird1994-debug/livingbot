@@ -25,7 +25,6 @@ import {
   getAppTextSize,
   getChatWidth,
 } from "./lib/reading-prefs";
-import { captureReferral } from "./lib/referral";
 import { applyUiAppearance, watchSystemAppearance } from "./lib/ui-appearance";
 import { resolveUiLocale } from "./lib/ui-locale";
 import { registerServiceWorker } from "./pwa/register";
@@ -48,7 +47,6 @@ if (noticeMode) {
   applyChatWidth(getChatWidth());
   applyAppTextSize(getAppTextSize());
   applyLinkOpenMode(getLinkOpenMode());
-  captureReferral(window.location.search);
 }
 
 function PerformanceProbe() {

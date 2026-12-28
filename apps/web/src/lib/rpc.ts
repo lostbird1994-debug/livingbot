@@ -5,7 +5,6 @@ import { clientCorrelationHeaders, responseCorrelation } from "@livingbot/loggin
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ContractRouterClient } from "@orpc/contract";
-import { authClient } from "./auth";
 import { localConnection, localRpc, localThreadSubscription } from "./local-workbench";
 import { CLIENT_BUILD } from "./client-build";
 import { i18n } from "./i18n";
@@ -128,12 +127,11 @@ const link = new RPCLink<RpcClientContext>({
 });
 
 /**
- * A 401 means the session behind the app's last known user may be gone, but Better Auth only
- * rechecks it on focus or a timer, so a backgrounded window would keep its stale user (and every
- * screen that polls) indefinitely. Recheck now: a signed-out answer routes to sign-in.
+ * Kept as the single place a 401 is observed before callers react. Local mode has no hosted
+ * session to recheck: the local service is the only authority behind the app.
  */
 export function recheckSessionOnUnauthorized(status: number): void {
-  if (status === 401) authClient.$store.notify("$sessionSignal");
+  void status;
 }
 
 let leavingSpace: Promise<void> | null = null;

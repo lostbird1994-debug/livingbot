@@ -7,7 +7,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  signOut: vi.fn(),
   answerCall: vi.fn(),
   endCall: vi.fn(),
   send: vi.fn(),
@@ -32,7 +31,6 @@ vi.mock("@livingbot/ui-web", () => ({
     <button {...props}>{children}</button>
   ),
 }));
-vi.mock("./auth", () => ({ authClient: { signOut: mocks.signOut } }));
 vi.mock("@livingbot/core", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreModule>()),
   runThreadSubscription: vi.fn(async () => undefined),
@@ -66,15 +64,12 @@ async function load() {
   vi.resetModules();
   return {
     calls: await import("./call-session"),
-    signOut: (await import("./sign-out")).signOut,
     IncomingCall: (await import("../components/call/IncomingCall")).IncomingCall,
-    channel: (await import("better-auth/client")).getGlobalBroadcastChannel(),
   };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  delete (globalThis as Record<symbol, unknown>)[Symbol.for("better-auth:broadcast-channel")];
   const add = window.addEventListener.bind(window);
   vi.spyOn(window, "addEventListener").mockImplementation((type, listener, options) => {
     if (listener) listeners.push([type, listener]);
@@ -87,7 +82,6 @@ beforeEach(() => {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   }));
-  mocks.signOut.mockResolvedValue({ error: null });
   mocks.endCall.mockResolvedValue({ ok: true });
   mocks.listen.mockResolvedValue(undefined);
   mocks.speak.mockResolvedValue(undefined);
@@ -133,88 +127,6 @@ function expectEndedHereOnly(calls: Awaited<ReturnType<typeof load>>["calls"]) {
   expect(mocks.endCall).not.toHaveBeenCalled();
 }
 
-it("ends the call and stops the mic on sign-out, hanging up first, then leaves the page", async () => {
-  const { calls, signOut } = await load();
-  await inCall(calls);
-
-  await signOut("/");
-  expect(calls.getSnapshot()).toBeNull();
-  expect(mocks.stop).toHaveBeenCalledWith("cancel");
-  expect(mocks.endCall).toHaveBeenCalledWith(expect.objectContaining({ botId: "bot-a" }));
-  expect(mocks.endCall.mock.invocationCallOrder[0]).toBeLessThan(
-    mocks.signOut.mock.invocationCallOrder[0] ?? 0,
-  );
-  expect(mocks.assign).toHaveBeenCalledWith("/");
-  expect(localStorage.getItem(calls.SIGNED_IN_USER_KEY)).toBeNull();
-});
-
-it("waits for a spoken send, then hangs up before signing out", async () => {
-  const { calls, signOut } = await load();
-  const finishSend = await inCallWithPendingSend(calls);
-  const signedOut = signOut("/");
-  await Promise.resolve();
-  expect(calls.getSnapshot()).toBeNull();
-  expect(mocks.signOut).not.toHaveBeenCalled();
-
-  finishSend();
-  await signedOut;
-  expect(mocks.endCall).toHaveBeenCalledOnce();
-  expect(mocks.endCall.mock.invocationCallOrder[0]).toBeLessThan(
-    mocks.signOut.mock.invocationCallOrder[0] ?? 0,
-  );
-});
-
-it.each([
-  ["succeeds", { error: null }, "assign"],
-  ["fails", { error: { status: 503 } }, "reload"],
-] as const)(
-  "never hangs up after the wait runs out, and leaves the page when logout %s",
-  async (_outcome, result, leave) => {
-    const { calls, signOut } = await load();
-    const finishSend = await inCallWithPendingSend(calls);
-    mocks.signOut.mockResolvedValue(result);
-    vi.useFakeTimers();
-    const signedOut = signOut("/");
-    await vi.advanceTimersByTimeAsync(calls.SIGN_OUT_HANG_UP_MS);
-    await signedOut;
-    expect(mocks[leave]).toHaveBeenCalledOnce();
-    // Another window may have installed someone else's cookie by now.
-    finishSend();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(mocks.endCall).not.toHaveBeenCalled();
-  },
-);
-
-it("does not sign out with another user's cookie when the account changes during the wait", async () => {
-  const { calls, signOut } = await load();
-  const finishSend = await inCallWithPendingSend(calls);
-  const signedOut = signOut("/");
-  await Promise.resolve();
-  // Another tab signs in as someone else while this tab waits to hang up.
-  storageEvent(calls.SIGNED_IN_USER_KEY, "user-b");
-  finishSend();
-  await signedOut;
-  expect(mocks.signOut).not.toHaveBeenCalled();
-  expect(mocks.reload).toHaveBeenCalledOnce();
-  expect(mocks.assign).not.toHaveBeenCalled();
-});
-
-it("ends the call here and reloads when another tab signs out", async () => {
-  const { calls, channel } = await load();
-  const stopListening = channel.setup();
-  try {
-    await inCall(calls);
-    storageEvent(
-      "better-auth.message",
-      JSON.stringify({ event: "session", data: { trigger: "signout" } }),
-    );
-    expectEndedHereOnly(calls);
-    expect(mocks.reload).toHaveBeenCalledOnce();
-  } finally {
-    stopListening();
-  }
-});
-
 it("reloads when another tab confirms another user, not the same one", async () => {
   const { calls } = await load();
   calls.syncCallIdentity("user-a");
@@ -240,51 +152,3 @@ it.each([null, "user-b"])(
   },
 );
 
-it.each([
-  ["another tab switches the account", () => storageEvent("rakazo.signedInUser", "user-b")],
-  ["this tab signs out", (signOut: (to: string) => Promise<void>) => signOut("/")],
-])(
-  "reloads with an answer pending when %s, and the late answer starts no call",
-  async (_name, change) => {
-    const { calls, signOut, IncomingCall } = await load();
-    calls.syncCallIdentity("user-a");
-    let deliver: (value: { opening: string; reason: string }) => void = () => undefined;
-    mocks.answerCall.mockReturnValue(
-      new Promise((resolve) => {
-        deliver = resolve;
-      }),
-    );
-    const bot = {
-      id: "bot-1",
-      name: "Test bot",
-      incomingCall: {
-        callId: "call-1",
-        reason: "Review",
-        opening: "Ready?",
-        expiresAt: new Date(Date.now() + 45_000).toISOString(),
-      },
-    } as Bot;
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    try {
-      act(() => root.render(<IncomingCall bots={[bot]} onAnswered={() => undefined} />));
-      act(() =>
-        [...container.querySelectorAll("button")]
-          .find((button) => button.textContent === "Answer")!
-          .click(),
-      );
-      expect(mocks.answerCall).toHaveBeenCalledOnce();
-
-      await change(signOut);
-      expect(mocks.reload.mock.calls.length + mocks.assign.mock.calls.length).toBe(1);
-      // The page may still run briefly before it unloads.
-      await act(async () => deliver({ opening: "Ready?", reason: "Review" }));
-      expect(calls.getSnapshot()).toBeNull();
-      expect(mocks.speak).not.toHaveBeenCalled();
-      expect(mocks.listen).not.toHaveBeenCalled();
-      expect(mocks.endCall).not.toHaveBeenCalled();
-    } finally {
-      act(() => root.unmount());
-    }
-  },
-);

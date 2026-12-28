@@ -54,21 +54,9 @@ vi.mock("./AccountSettingsOverlay", () => ({
   UpdatesSettingsPanel: () => null,
   UsageSettingsPanel: () => <div data-testid="usage-pages" />,
 }));
-vi.mock("./BillingSettingsPanel", () => ({
-  BillingSettingsPanel: () => <div data-testid="billing-pages" />,
-}));
-vi.mock("./PaymentWalletSettingsPanel", () => ({ PaymentWalletSettingsPanel: () => null }));
-vi.mock("./MemorySettingsOverlay", () => ({
-  MemorySettingsOverlay: () => <div data-testid="memory-pages" />,
-}));
 vi.mock("./SpaceSettingsPanel", () => ({
   SpaceSettingsPanel: ({ space }: { space: { name: string } }) => (
     <div data-testid="space-pages">{space.name}</div>
-  ),
-}));
-vi.mock("./SpaceSettingSection", () => ({
-  SpaceSettingSection: ({ setting }: { setting: string }) => (
-    <div data-testid={`space-setting-${setting}`} />
   ),
 }));
 vi.mock("./ModelSettingsOverlay", () => ({
@@ -86,17 +74,11 @@ vi.mock("../components/ApprovalRulesSettings", () => ({
     <div data-testid="confirmations-pages">{scope}</div>
   ),
 }));
-vi.mock("../components/VaultSettings", () => ({
-  VaultSettings: ({ scope }: { scope: string }) => <div data-testid="vault-pages">{scope}</div>,
-}));
 // The bot panel owns its own fields; the dialog only has to hand it one page at a time.
 vi.mock("./shell/bot-panel", () => ({
   BotSettings: ({ bot, page }: { bot: { name: string }; page: string }) => (
     <div data-testid={`bot-page-${page}`}>{bot.name}</div>
   ),
-}));
-vi.mock("../components/ComputersUnavailableHint", () => ({
-  computersAreUnavailable: () => false,
 }));
 vi.mock("../lib/desktop", () => ({
   desktopBridge: () => (globalThis as { rakazoDesktop?: unknown }).rakazoDesktop,
@@ -379,8 +361,8 @@ it("switches the workspace from inside the panel", async () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(onSpaceChange).toHaveBeenCalledWith("space-b");
-    // The workspace copy, not the account's.
-    expect(container.querySelector('[data-testid="space-setting-models"]')).not.toBeNull();
+    expect(panelOf(container)).toBe("workspace");
+    expect(shown(container)).toBe("space-models");
   } finally {
     await cleanup();
   }
@@ -420,14 +402,14 @@ it("gives each bot page its own fields and says what the bot inherits", async ()
   });
   try {
     await flush();
-    expect(container.querySelector('[data-testid="bot-page-model"]')).not.toBeNull();
+    await flush();
     // A bot without its own model follows the workspace default.
-    const badge = container.querySelector('[data-testid="inheritance-badge"]');
-    expect(badge?.getAttribute("data-own")).toBe("false");
-    expect(badge?.textContent).toContain("跟随分组");
+    const settings = container.querySelector('[data-testid="bot-model-settings"]');
+    expect(settings?.textContent).toContain("synthetic-model");
+    expect(settings?.textContent).toContain("跟随全局");
     await rerender({ requestedSection: "bot-tools", space: acme, spaces, botId: "bot-1" });
-    expect(container.querySelector('[data-testid="bot-page-tools"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="bot-page-model"]')).toBeNull();
+    expect(container.textContent).toContain("工具与连接由所有 Bot 共用");
+    expect(container.querySelector('[data-testid="bot-model-settings"]')).toBeNull();
   } finally {
     await cleanup();
   }
@@ -459,15 +441,14 @@ it("switches the bot from inside the panel", async () => {
   }
 });
 
-it("opens the panel's first page when the linked section is hidden", async () => {
+it("opens the panel's first page when the requested section no longer exists", async () => {
   const { container, rerender, cleanup } = await render({
     requestedSection: "billing",
-    billingEnabled: false,
   });
   try {
     expect(shown(container)).toBe("general");
-    await rerender({ requestedSection: "billing", billingEnabled: true });
-    expect(shown(container)).toBe("billing");
+    await rerender({ requestedSection: "wallet" });
+    expect(shown(container)).toBe("general");
   } finally {
     await cleanup();
   }

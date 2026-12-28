@@ -1,81 +1,23 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { LinkFavicons } from "@livingbot/chat-ui/web";
 import { LinkFaviconsContext, RemoteImagesContext } from "@livingbot/chat-ui/web";
-import { analyticsScreen } from "@livingbot/core";
 import { Button } from "@livingbot/ui-web";
-import {
-  Suspense,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
+import { Suspense, useEffect, useLayoutEffect, useSyncExternalStore } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { LoadingState } from "./components/ai/primitives";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MarkdownLinkPrompt } from "./components/markdown-link-prompt";
 import { PageLoading } from "./components/PageLoading";
-import { SubscriptionGate } from "./components/SubscriptionGate";
-import { authClient } from "./lib/auth";
-import { useLocalSession } from "./lib/local-workbench";
-import { getTicketBoardEnabled, subscribeTicketBoardEnabled } from "./lib/bootstrap";
 import { syncCallIdentity } from "./lib/call-session";
-import { desktopBridge } from "./lib/desktop";
 import { syncWebLogoAvatarIdentity } from "./lib/logo-avatar-activity";
-import { identifyMonitoringUser } from "./lib/monitoring";
 import { markAfterPaint, markOnce } from "./lib/performance";
-import { lazyComponent } from "./lib/preload-recovery";
-import { QueryUserProvider, setQueryUser } from "./lib/query";
+import { QueryUserProvider } from "./lib/query";
 import { getRemoteImagesEnabled, subscribeRemoteImages } from "./lib/remote-images-preference";
+import { useLocalSession } from "./lib/local-workbench";
 import { rpc } from "./lib/rpc";
-import {
-  holdAnonymousGate,
-  holdUnreachableGate,
-  sessionGate,
-  sessionRetryDelayMs,
-  showSessionUnavailable,
-} from "./lib/session-gate";
-import { syncLogOutFailure } from "./lib/sign-out";
-import { completeSsoCallback, SSO_CALLBACK_PATH } from "./lib/sso-flow";
-import { IntegrationCallbackPage } from "./pages/IntegrationCallback";
-import { IntegrationSetupPage } from "./pages/IntegrationSetup";
-import { McpOAuthCallbackPage } from "./pages/McpOAuthCallback";
 import { ShellPage } from "./pages/Shell";
-import { SlackInstallCallbackPage } from "./pages/SlackInstallCallback";
 
-const AuthPage = lazyComponent(() => import("./pages/Auth").then((module) => module.AuthPage));
-const PasswordResetPage = lazyComponent(() =>
-  import("./pages/Auth").then((module) => module.PasswordResetPage),
-);
-const OnboardingPage = lazyComponent(() =>
-  import("./pages/Onboarding").then((module) => module.OnboardingPage),
-);
-const WelcomePage = lazyComponent(() =>
-  import("./pages/Welcome").then((module) => module.WelcomePage),
-);
-const NotFoundPage = lazyComponent(() =>
-  import("./pages/NotFound").then((module) => module.NotFoundPage),
-);
-const BoardPage = lazyComponent(() => import("./pages/Board").then((module) => module.BoardPage));
-const AdminPluginsPage = lazyComponent(() =>
-  import("./pages/AdminPluginsPage").then((module) => module.AdminPluginsPage),
-);
-const AdminAccessPage = lazyComponent(() =>
-  import("./pages/AdminAccessPage").then((module) => module.AdminAccessPage),
-);
-const NavLinkPage = lazyComponent(() =>
-  import("./pages/NavLinkPage").then((module) => module.NavLinkPage),
-);
-
-function SsoCallbackPage() {
-  useEffect(() => {
-    completeSsoCallback();
-  }, []);
-  return null;
-}
-
-// Link icons come from our API, which fetches and caches them; the browser never asks the site.
+// Link icons come from the local service, which fetches and caches them; the page never asks the site.
 const linkFavicons: LinkFavicons = {
   load: (origin) => rpc.links.favicon({ origin }),
 };
@@ -90,78 +32,22 @@ export function App() {
     <RemoteImagesContext.Provider value={loadRemoteImages}>
       <LinkFaviconsContext.Provider value={linkFavicons}>
         <ErrorBoundary fallback={<AppFailed />}>
-          {window.location.pathname === SSO_CALLBACK_PATH ? (
-            <SsoCallbackPage />
-          ) : window.location.pathname === "/integrations/callback" ? (
-            <IntegrationCallbackPage />
-          ) : (
-            <SessionApp />
-          )}
+          <LocalApp />
         </ErrorBoundary>
       </LinkFaviconsContext.Provider>
     </RemoteImagesContext.Provider>
   );
 }
 
-const MCP_OAUTH_CALLBACK_PATH = "/mcp/oauth/callback";
-const SLACK_INSTALL_CALLBACK_PATH = "/messaging/slack/callback";
+function LocalApp() {
+  const session = useLocalSession();
+  const userId = session.data?.user.id;
 
-function SessionApp() {
-  const [searchParams] = useSearchParams();
-  const next = searchParams.get("next") ?? "";
-  // A connector sign-in started on another device lands here signed out; finish it after sign-in.
-  const signInDestination =
-    next === "/integrations/setup" ||
-    next === "/admin/plugins" ||
-    next === "/admin/access" ||
-    next.startsWith(`${MCP_OAUTH_CALLBACK_PATH}?`) ||
-    next.startsWith(`${SLACK_INSTALL_CALLBACK_PATH}?`)
-      ? next
-      : "/app";
-  const ticketBoardEnabled = useSyncExternalStore(
-    subscribeTicketBoardEnabled,
-    getTicketBoardEnabled,
-    () => false,
-  );
-  const session = useLocalSession(() => authClient.useSession());
-  const { pathname, search } = useLocation();
-  const screen = analyticsScreen(pathname);
-  const analyticsUserId = session.data?.user.id;
-  const lastScreen = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    // A pending session is not a sign-out; startup already tagged the signed-in user.
-    if (session.isPending) return;
-    void identifyMonitoringUser(Boolean(analyticsUserId));
-  }, [analyticsUserId, session.isPending]);
-  useEffect(() => {
-    if (!analyticsUserId) {
-      lastScreen.current = undefined;
-      return;
-    }
-    if (!screen) return;
-    const key = `${analyticsUserId}:${screen}`;
-    if (lastScreen.current === key) return;
-    lastScreen.current = key;
-    void Promise.resolve()
-      .then(() => rpc.analytics.screen({ screen, surface: desktopBridge() ? "desktop" : "web" }))
-      .catch(() => undefined);
-  }, [analyticsUserId, screen]);
-  const gate = sessionGate(session);
   useLayoutEffect(() => {
-    if (gate !== "authenticated" && gate !== "anonymous") return;
-    syncWebLogoAvatarIdentity(analyticsUserId ?? null);
-    syncCallIdentity(analyticsUserId ?? null);
-    syncLogOutFailure(gate === "authenticated");
-  }, [gate, analyticsUserId]);
-  useEffect(() => {
-    if (gate === "authenticated" || gate === "anonymous") setQueryUser(analyticsUserId ?? null);
-  }, [gate, analyticsUserId]);
-  const [holdingUnreachable, setHoldingUnreachable] = useState(false);
-  const nextHolding = holdUnreachableGate(gate, holdingUnreachable);
-  if (nextHolding !== holdingUnreachable) setHoldingUnreachable(nextHolding);
-  const [holdingAnonymous, setHoldingAnonymous] = useState(false);
-  const nextHoldingAnonymous = holdAnonymousGate(gate, holdingAnonymous);
-  if (nextHoldingAnonymous !== holdingAnonymous) setHoldingAnonymous(nextHoldingAnonymous);
+    if (!userId) return;
+    syncWebLogoAvatarIdentity(userId);
+    syncCallIdentity(userId);
+  }, [userId]);
 
   useLayoutEffect(() => {
     if (session.isPending) return;
@@ -169,119 +55,28 @@ function SessionApp() {
     markAfterPaint("rk:renderer:session-painted");
   }, [session.isPending]);
 
-  if (showSessionUnavailable(gate, nextHolding)) {
-    return <SessionUnavailable refetch={session.refetch} />;
+  if (session.isPending) {
+    return <PageLoading data-app-state="session-pending" />;
   }
-  if (gate === "loading" && !nextHoldingAnonymous) {
-    return <PageLoading data-rakazo-app-state="session-pending" />;
+  if (!userId) {
+    return <LocalServiceUnavailable />;
   }
 
-  const user = session.data?.user;
   return (
-    <QueryUserProvider value={user?.id ?? null}>
+    <QueryUserProvider value={userId}>
       <MarkdownLinkPrompt>
-        <div className="h-full" data-rakazo-app-state="ready">
+        <div className="h-full" data-app-state="ready">
           <Suspense fallback={<PageLoading />}>
             <Routes>
-              <Route path="/" element={user ? <Navigate to="/app" replace /> : <WelcomePage />} />
-              <Route
-                path="/sign-in"
-                element={
-                  user ? (
-                    <Navigate to={signInDestination} replace />
-                  ) : (
-                    <AuthPage key="in" mode="in" />
-                  )
-                }
-              />
-              <Route
-                path="/sign-up"
-                element={
-                  user ? <Navigate to="/onboarding" replace /> : <AuthPage key="up" mode="up" />
-                }
-              />
-              <Route
-                path="/forgot-password"
-                element={
-                  user ? <Navigate to="/app" replace /> : <AuthPage key="forgot" mode="forgot" />
-                }
-              />
-              <Route path="/reset-password" element={<PasswordResetPage />} />
-              <Route
-                path={MCP_OAUTH_CALLBACK_PATH}
-                element={
-                  user ? (
-                    <McpOAuthCallbackPage />
-                  ) : (
-                    <Navigate
-                      to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
-                      replace
-                    />
-                  )
-                }
-              />
-              <Route
-                path={SLACK_INSTALL_CALLBACK_PATH}
-                element={
-                  user ? (
-                    <SlackInstallCallbackPage />
-                  ) : (
-                    <Navigate
-                      to={`/sign-in?next=${encodeURIComponent(pathname + search)}`}
-                      replace
-                    />
-                  )
-                }
-              />
-              <Route
-                path="/integrations/setup"
-                element={
-                  user ? (
-                    <IntegrationSetupPage />
-                  ) : (
-                    <Navigate to="/sign-in?next=/integrations/setup" replace />
-                  )
-                }
-              />
-              <Route
-                path="/admin/plugins"
-                element={
-                  user ? (
-                    <AdminPluginsPage />
-                  ) : (
-                    <Navigate to="/sign-in?next=/admin/plugins" replace />
-                  )
-                }
-              />
-              <Route
-                path="/admin/access"
-                element={
-                  user ? <AdminAccessPage /> : <Navigate to="/sign-in?next=/admin/access" replace />
-                }
-              />
-              <Route
-                element={
-                  user ? (
-                    <SubscriptionGate fallback={<PageLoading />}>
-                      <Outlet />
-                    </SubscriptionGate>
-                  ) : (
-                    <Navigate to="/sign-in" replace />
-                  )
-                }
-              >
-                <Route path="/onboarding/:step?" element={<OnboardingPage />} />
-                <Route path="/app" element={<ShellPage />} />
-                <Route path="/app/g/:groupId" element={<ShellPage />} />
-                <Route path="/app/r/:remoteGroupId" element={<ShellPage />} />
-                <Route path="/app/artifacts" element={<ShellPage />} />
-                <Route path="/app/artifacts/:artifactId" element={<ShellPage />} />
-                <Route path="/app/insights" element={<ShellPage />} />
-                {ticketBoardEnabled ? <Route path="/app/board" element={<BoardPage />} /> : null}
-                <Route path="/app/x/:linkId" element={<NavLinkPage />} />
-                <Route path="/app/:botId" element={<ShellPage />} />
-              </Route>
-              <Route path="*" element={<NotFoundPage />} />
+              <Route path="/" element={<Navigate to="/app" replace />} />
+              <Route path="/app" element={<ShellPage />} />
+              <Route path="/app/g/:groupId" element={<ShellPage />} />
+              <Route path="/app/r/:remoteGroupId" element={<ShellPage />} />
+              <Route path="/app/artifacts" element={<ShellPage />} />
+              <Route path="/app/artifacts/:artifactId" element={<ShellPage />} />
+              <Route path="/app/insights" element={<ShellPage />} />
+              <Route path="/app/:botId" element={<ShellPage />} />
+              <Route path="*" element={<Navigate to="/app" replace />} />
             </Routes>
           </Suspense>
         </div>
@@ -290,50 +85,18 @@ function SessionApp() {
   );
 }
 
-/**
- * A session lookup that never reached the server is not a sign-out, so the app
- * waits and retries here instead of routing to sign-in and stranding a signed-in
- * user. Better Auth only polls once a session exists, so the retry lives here.
- */
-function SessionUnavailable({ refetch }: { refetch: () => Promise<void> }) {
+/** The desktop app hands over its local connection at startup; this shows until it arrives. */
+function LocalServiceUnavailable() {
   const { t } = useLingui();
-  const [attempt, setAttempt] = useState(0);
-  const [retryKey, setRetryKey] = useState(0);
-  const retryImmediately = useRef(false);
-  const refetchRef = useRef(refetch);
-  refetchRef.current = refetch;
-
-  useEffect(() => {
-    let cancelled = false;
-    const delay = retryImmediately.current ? 0 : sessionRetryDelayMs(attempt);
-    retryImmediately.current = false;
-    const timer = setTimeout(() => {
-      void refetchRef.current().finally(() => {
-        if (!cancelled) setAttempt((value) => value + 1);
-      });
-    }, delay);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [attempt, retryKey]);
-
   return (
     <div className="grid h-full place-items-center bg-background px-6 text-center">
       <div className="flex flex-col items-center">
-        <LoadingState label={t`Reconnecting`} />
+        <LoadingState label={t`Connecting to the local service`} />
         <p className="mt-3 text-[13.5px] text-muted-foreground/80">
-          <Trans>Can&apos;t reach the server.</Trans>
+          <Trans>Open LivingBot from the desktop app to connect to this computer's service.</Trans>
         </p>
         <div className="mt-4">
-          <Button
-            variant="secondary"
-            onClick={() => {
-              retryImmediately.current = true;
-              setAttempt(0);
-              setRetryKey((key) => key + 1);
-            }}
-          >
+          <Button variant="secondary" onClick={() => window.location.reload()}>
             <Trans>Retry now</Trans>
           </Button>
         </div>
@@ -347,7 +110,7 @@ function AppFailed() {
   return (
     <div
       className="grid h-full place-items-center bg-background px-6 text-center"
-      data-rakazo-app-state="failed"
+      data-app-state="failed"
     >
       <div className="flex flex-col items-center">
         <p className="text-[13.5px] text-muted-foreground/80">

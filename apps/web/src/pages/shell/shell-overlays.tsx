@@ -83,12 +83,9 @@ export function SettingsOverlays({
   spaces,
   renameSpace,
   refreshSpaces,
-  openAgentImport,
   user,
-  refetchSession,
   bootstrapMe,
   setBootstrapMe,
-  messagingEnabled,
   peerConversation,
   setPeerConversation,
   active,
@@ -104,13 +101,10 @@ export function SettingsOverlays({
   spaces: Space[];
   renameSpace: (spaceId: string, name: string) => Promise<void>;
   refreshSpaces: () => Promise<void>;
-  openAgentImport: () => void;
   alive: RefObject<boolean>;
   user: { name?: string | null; email?: string } | undefined;
-  refetchSession: () => Promise<unknown>;
   bootstrapMe: Me | null | undefined;
   setBootstrapMe: (update: (prev: Me | null | undefined) => Me | null | undefined) => void;
-  messagingEnabled: boolean;
   peerConversation: { peerBotId: string; peerBotName: string } | null;
   setPeerConversation: (peer: null) => void;
   active: Bot | undefined;
@@ -130,28 +124,13 @@ export function SettingsOverlays({
           botId={overlay.botId ?? null}
           onBotChange={(botId) => setOverlay({ ...overlay, botId })}
           name={user?.name ?? ""}
-          onNameSaved={async () => {
-            await refetchSession();
-          }}
           email={user?.email}
           requestedSection={overlay.section}
           onSectionChange={(section) => setOverlay({ ...overlay, section })}
-          billingEnabled={bootstrapMe?.billingEnabled === true}
-          sandboxProvider={bootstrapMe?.sandboxProvider}
-          onSandboxProviderChange={(sandboxProvider) =>
-            setBootstrapMe((prev) => (prev ? { ...prev, sandboxProvider } : prev))
-          }
-          messagingEnabled={messagingEnabled}
-          paymentWalletProvider={bootstrapMe?.paymentWalletProvider ?? null}
           timezone={bootstrapMe?.timezone ?? null}
           onTimezoneChange={async (timezone) => {
             const nextMe = await rpc.preferences.update({ timezone });
             setBootstrapMe((prev) => (prev ? { ...prev, timezone: nextMe.timezone } : nextMe));
-          }}
-          onAccountImported={refreshSpaces}
-          onImportAgent={() => {
-            setOverlay(null);
-            openAgentImport();
           }}
           onVoiceStatusMaybeChanged={async () => {
             try {

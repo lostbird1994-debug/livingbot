@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, SpaceMemoryConfig } from "@livingbot/contracts";
-import { UPSTREAM_UPDATES_ENABLED } from "@livingbot/contracts";
 import {
   Button,
   Dialog,
@@ -16,45 +15,31 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ApprovalRulesSettings } from "../components/ApprovalRulesSettings";
-import { computersAreUnavailable } from "../components/ComputersUnavailableHint";
 import { InheritanceBadge } from "../components/InheritanceBadge";
 import { SETTINGS_CONTENT_WIDTH } from "../components/SettingsRows";
 import { SharedRulesSettings } from "../components/SharedRulesSettings";
 import { ShortcutSettings } from "../components/ShortcutSettings";
 import { SystemSettings } from "../components/SystemSettings";
-import { VaultSettings } from "../components/VaultSettings";
-import { desktopBridge } from "../lib/desktop";
-import { localConnected } from "../lib/local-workbench";
 import { useSpaceQueries } from "../lib/query";
 import { SpaceRpcProvider, useSpaceRpc } from "../lib/space-rpc";
-import {
-  ComputerSettingsPanel,
-  GeneralSettingsPanels,
-  UpdatesSettingsPanel,
-  UsageSettingsPanel,
-} from "./AccountSettingsOverlay";
-import { BillingSettingsPanel } from "./BillingSettingsPanel";
+import { GeneralSettingsPanels, UsageSettingsPanel } from "./AccountSettingsOverlay";
 import { BotChannelsSection } from "./BotChannelsSection";
 import { DailyMaintenanceSettings } from "./DailyMaintenanceSettings";
 import { GlobalDailyMaintenanceSettings } from "./GlobalDailyMaintenanceSettings";
 import { GlobalNotificationSettings } from "./GlobalNotificationSettings";
 import { LocalKnowledgeSettings } from "./LocalKnowledgeSettings";
-import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
-import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
 import { ModelSettingsOverlay } from "./ModelSettingsOverlay";
 import {
   NativeAdministratorSettings,
   NativeAdvancedSettings,
   NativeMemorySettings,
 } from "./NativeSystemSettings";
-import { PaymentWalletSettingsPanel } from "./PaymentWalletSettingsPanel";
 import { SpaceRulesSection } from "./SpaceRulesSection";
 import { SkydiveModelSettings } from "./SkydiveModelSettings";
 import { BotFileFenceSettings, FileFenceSettings, GroupFileFenceSettings } from "./FileFenceSettings";
 import { GroupApprovalSettings } from "./GroupApprovalSettings";
 import { GroupChatSettings } from "./GroupChatSettings";
 import { BotModelSettings, GroupModelSettings } from "./ModelInheritanceSettings";
-import { SpaceSettingSection } from "./SpaceSettingSection";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 import type { SettingsPanel } from "./settings-nav";
 import {
@@ -157,87 +142,39 @@ function GlobalPages({
   section,
   email,
   name,
-  onNameSaved,
   timezone,
   onTimezoneChange,
-  onAccountImported,
-  onImportAgent,
-  billingEnabled,
-  sandboxProvider,
-  onSandboxProviderChange,
-  messagingEnabled,
-  paymentWalletProvider,
-  onClose,
   onVoiceBusy,
-  holdComputerRecovery,
-  releaseComputerRecovery,
-  showComputer,
-  showUpdates,
+  onClose,
 }: {
   section: SettingsSection;
   email?: string | null;
   name: string;
-  onNameSaved?: () => Promise<void>;
   timezone: string | null;
   onTimezoneChange: (timezone: string) => Promise<void>;
-  onAccountImported?: () => Promise<void>;
-  onImportAgent?: () => void;
-  billingEnabled: boolean;
-  sandboxProvider?: string | null;
-  onSandboxProviderChange?: (sandboxProvider: string) => void;
-  messagingEnabled: boolean;
-  paymentWalletProvider: { id: string; name: string } | null;
-  onClose: () => void;
   onVoiceBusy: (busy: boolean) => void;
-  holdComputerRecovery: () => void;
-  releaseComputerRecovery: () => void;
-  showComputer: boolean;
-  showUpdates: boolean;
+  onClose: () => void;
 }) {
-  if (localConnected() && section === "memory")
-    return <NativeMemorySettings onBusyChange={onVoiceBusy} />;
-  if (localConnected() && section === "advanced")
-    return <NativeAdvancedSettings onBusyChange={onVoiceBusy} />;
-  if (localConnected() && section === "administrator") return <NativeAdministratorSettings />;
-  if (localConnected() && section === "maintenance") return <GlobalDailyMaintenanceSettings />;
-  if (localConnected() && section === "notifications") return <GlobalNotificationSettings />;
+  if (section === "memory") return <NativeMemorySettings onBusyChange={onVoiceBusy} />;
+  if (section === "advanced") return <NativeAdvancedSettings onBusyChange={onVoiceBusy} />;
+  if (section === "administrator") return <NativeAdministratorSettings />;
+  if (section === "maintenance") return <GlobalDailyMaintenanceSettings />;
+  if (section === "notifications") return <GlobalNotificationSettings />;
   if (section === "system") return <SystemSettings />;
-  if (localConnected() && section === "rules") return <SharedRulesSettings />;
+  if (section === "rules") return <SharedRulesSettings />;
   if (section === "shortcuts") return <ShortcutSettings />;
   if (section === "general" || section === "chat" || section === "regional") {
     return (
       <GeneralSettingsPanels
-        section={localConnected() ? (section === "general" ? "appearance" : section) : undefined}
+        section={section === "general" ? "appearance" : section}
         email={email}
         name={name}
-        onNameSaved={onNameSaved}
         timezone={timezone}
         onTimezoneChange={onTimezoneChange}
-        onAccountImported={onAccountImported}
-        onImportAgent={onImportAgent}
       />
     );
   }
   if (section === "confirmations") return <ApprovalRulesSettings scope="account" />;
-  if (section === "vault") return <VaultPage scope="account" />;
-  if (section === "messaging" && messagingEnabled) return <MessagingSettingsPanel />;
-  if (section === "wallet" && paymentWalletProvider) {
-    return <PaymentWalletSettingsPanel provider={paymentWalletProvider} />;
-  }
-  if (section === "computer" && showComputer) {
-    return (
-      <ComputerSettingsPanel
-        sandboxProvider={sandboxProvider}
-        onSandboxProviderChange={(next) => {
-          onSandboxProviderChange?.(next);
-          holdComputerRecovery();
-        }}
-        onRecoveryDismissed={releaseComputerRecovery}
-      />
-    );
-  }
-  if (section === "billing" && billingEnabled) return <BillingSettingsPanel />;
-  if (section === "updates" && showUpdates) return <UpdatesSettingsPanel />;
   if (section === "models") {
     return (
       <ModelSettingsOverlay embedded scope="account" onClose={onClose} onBusyChange={onVoiceBusy} />
@@ -248,23 +185,10 @@ function GlobalPages({
       <VoiceSettingsOverlay embedded scope="account" onClose={onClose} onBusyChange={onVoiceBusy} />
     );
   }
-  if (section === "skydive" && localConnected()) {
-    return <SkydiveModelSettings />;
-  }
-  if (section === "web-search" && localConnected()) {
-    return <WebSearchSettings />;
-  }
-  if (section === "file-fence" && localConnected()) {
-    return <FileFenceSettings />;
-  }
+  if (section === "skydive") return <SkydiveModelSettings />;
+  if (section === "web-search") return <WebSearchSettings />;
+  if (section === "file-fence") return <FileFenceSettings />;
   return null;
-}
-
-function VaultPage({ scope }: { scope: "account" | "space" }) {
-  if (localConnected()) {
-    return <p className="text-sm text-muted-foreground">本机模式暂不支持凭据库。</p>;
-  }
-  return <VaultSettings scope={scope} />;
 }
 
 /** The memory provider the bound workspace uses. */
@@ -275,30 +199,9 @@ function MemoryPage({
   onClose: () => void;
   onBusyChange: (busy: boolean) => void;
 }) {
-  if (localConnected()) return <LocalKnowledgeSettings />;
-  return <RemoteMemoryPage onClose={onClose} onBusyChange={onBusyChange} />;
-}
-
-function RemoteMemoryPage({
-  onClose,
-  onBusyChange,
-}: {
-  onClose: () => void;
-  onBusyChange: (busy: boolean) => void;
-}) {
-  const queries = useSpaceQueries();
-  const config = useQuery(queries.memory.providerConfig.queryOptions());
-  const [local, setLocal] = useState<SpaceMemoryConfig | null | undefined>(undefined);
-  const value = local !== undefined ? local : config.isError ? null : config.data;
-  return (
-    <MemorySettingsOverlay
-      embedded
-      onClose={onClose}
-      config={value}
-      onConfigChange={setLocal}
-      onBusyChange={onBusyChange}
-    />
-  );
+  void onClose;
+  void onBusyChange;
+  return <LocalKnowledgeSettings />;
 }
 
 /** Usage for the bound workspace, read on its own so switching workspaces follows along. */
@@ -325,11 +228,6 @@ function WorkspacePages({
   onBusyChange: (busy: boolean) => void;
   onSectionChange: (section: SettingsSection) => void;
 }) {
-  const queries = useSpaceQueries();
-  const overrides = useQuery({
-    ...queries.spaceSettings.overrides.queryOptions(),
-    enabled: !localConnected(),
-  });
   if (section === "space") {
     return space ? (
       <SpaceSettingsPanel
@@ -338,7 +236,6 @@ function WorkspacePages({
         onRename={(name) => onRenameSpace?.(space.id, name) ?? Promise.resolve()}
         onBusyChange={onBusyChange}
         onOpenSection={onSectionChange}
-        overrides={overrides.data}
       />
     ) : null;
   }
@@ -349,37 +246,26 @@ function WorkspacePages({
     return space ? <GroupChatSettings spaceId={space.id} spaceName={space.name} /> : null;
   }
   if (section === "space-models") {
-    if (localConnected()) {
-      return space ? <GroupModelSettings spaceId={space.id} spaceName={space.name} /> : null;
-    }
-    return <SpaceSettingSection setting="models" onClose={onClose} />;
+    return space ? <GroupModelSettings spaceId={space.id} spaceName={space.name} /> : null;
   }
   if (section === "space-voice") {
-    if (localConnected()) {
-      return (
-        <VoiceSettingsOverlay
-          embedded
-          scope="space"
-          onClose={onClose}
-          onBusyChange={onBusyChange}
-        />
-      );
-    }
-    return <SpaceSettingSection setting="voice" onClose={onClose} onBusyChange={onBusyChange} />;
+    return (
+      <VoiceSettingsOverlay
+        embedded
+        scope="space"
+        onClose={onClose}
+        onBusyChange={onBusyChange}
+      />
+    );
   }
   if (section === "space-confirmations") {
-    if (localConnected()) {
-      return space ? <GroupApprovalSettings spaceId={space.id} /> : null;
-    }
-    return <SpaceSettingSection setting="confirmations" onClose={onClose} />;
+    return space ? <GroupApprovalSettings spaceId={space.id} /> : null;
   }
   if (section === "space-maintenance") {
-    if (!localConnected() || !space) return null;
-    return <GlobalDailyMaintenanceSettings spaceId={space.id} />;
+    return space ? <GlobalDailyMaintenanceSettings spaceId={space.id} /> : null;
   }
   if (section === "space-file-fence") {
-    if (!localConnected() || !space) return null;
-    return <GroupFileFenceSettings spaceId={space.id} />;
+    return space ? <GroupFileFenceSettings spaceId={space.id} /> : null;
   }
   if (section === "space-tools") {
     return (
@@ -389,10 +275,6 @@ function WorkspacePages({
         </p>
       </div>
     );
-  }
-  if (section === "space-vault") {
-    if (localConnected()) return <VaultPage scope="space" />;
-    return <SpaceSettingSection setting="credentials" onClose={onClose} />;
   }
   if (section === "memory") return <MemoryPage onClose={onClose} onBusyChange={onBusyChange} />;
   if (section === "usage") return <UsagePage />;
@@ -410,26 +292,6 @@ const BOT_PAGES: Partial<Record<SettingsSection, BotSettingsPage>> = {
   "bot-tools": "tools",
   "bot-channels": "channels",
 };
-
-/** Says whether this page's setting belongs to the bot or comes from the level above it. */
-function BotPageStatus({ bot, page }: { bot: Bot; page: BotSettingsPage }) {
-  const { t } = useLingui();
-  if (page === "model") {
-    return (
-      <InheritanceBadge
-        own={Boolean(bot.modelProvider && bot.modelId)}
-        inheritedLabel="跟随分组"
-      />
-    );
-  }
-  if (page === "memory") {
-    return <InheritanceBadge own={bot.memoryScope != null} inheritedLabel={t`Inherit default`} />;
-  }
-  if (page === "voice") {
-    return <InheritanceBadge own={Boolean(bot.voiceId)} inheritedLabel="跟随分组 / 全局" />;
-  }
-  return null;
-}
 
 /** One bot's own settings; the shared header selects its target. */
 function BotPages({
@@ -461,26 +323,19 @@ function BotPages({
       <div className={`settings-page-content space-y-4 ${SETTINGS_CONTENT_WIDTH}`}>
         {bot ? (
           <>
-            {!localConnected() && section !== "bot-review" && (
-              <BotPageStatus bot={bot} page={page} />
-            )}
             {section === "bot-review" ? (
               <DailyMaintenanceSettings key={bot.id} botId={bot.id} />
             ) : section === "bot-file-fence" ? (
-              localConnected() ? (
-                <BotFileFenceSettings
-                  key={bot.id}
-                  botId={bot.id}
-                  spaceId={bot.spaceId ?? "local"}
-                />
-              ) : (
-                <p className="text-sm text-muted-foreground">文件访问围栏仅本机模式可用。</p>
-              )
-            ) : localConnected() && page === "model" ? (
+              <BotFileFenceSettings
+                key={bot.id}
+                botId={bot.id}
+                spaceId={bot.spaceId ?? "local"}
+              />
+            ) : page === "model" ? (
               <BotModelSettings key={bot.id} botId={bot.id} botName={bot.name} />
-            ) : localConnected() && page === "memory" ? (
+            ) : page === "memory" ? (
               <LocalKnowledgeSettings key={bot.id} botId={bot.id} onBusyChange={onBusyChange} />
-            ) : localConnected() && page === "tools" ? (
+            ) : page === "tools" ? (
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">工具与连接由所有 Bot 共用，不按 Bot 分开设置。</p>
                 <div className="flex flex-wrap gap-3">
@@ -492,7 +347,7 @@ function BotPages({
                   </a>
                 </div>
               </div>
-            ) : localConnected() && page === "channels" ? (
+            ) : page === "channels" ? (
               <BotChannelsSection key={bot.id} botId={bot.id} />
             ) : (
               <BotSettings
@@ -538,16 +393,8 @@ export function SettingsOverlay({
   onBotChange,
   email,
   name,
-  onNameSaved,
   timezone,
   onTimezoneChange,
-  onAccountImported,
-  onImportAgent,
-  billingEnabled = false,
-  sandboxProvider,
-  onSandboxProviderChange,
-  messagingEnabled = false,
-  paymentWalletProvider = null,
   requestedSection,
   onSectionChange,
   onClose,
@@ -566,17 +413,8 @@ export function SettingsOverlay({
   onBotChange?: (botId: string) => void;
   email?: string | null;
   name: string;
-  onNameSaved?: () => Promise<void>;
   timezone: string | null;
   onTimezoneChange: (timezone: string) => Promise<void>;
-  onAccountImported?: () => Promise<void>;
-  onImportAgent?: () => void;
-  billingEnabled?: boolean;
-  sandboxProvider?: string | null;
-  onSandboxProviderChange?: (sandboxProvider: string) => void;
-  messagingEnabled?: boolean;
-  /** The wallet this deployment lets bots spend from; none hides Wallet. */
-  paymentWalletProvider?: { id: string; name: string } | null;
   requestedSection: SettingsSection;
   onSectionChange: (section: SettingsSection) => void;
   onClose: () => void;
@@ -591,19 +429,15 @@ export function SettingsOverlay({
   const [settingsSearch, setSettingsSearch] = useState("");
   // Voice, memory and a workspace's own pages each hold the dialog while they save.
   const [busy, setBusy] = useState(false);
-  const [keepComputerRecovery, setKeepComputerRecovery] = useState(false);
-  const recoveryHoldTimer = useRef<number | undefined>(undefined);
-  const showComputer = keepComputerRecovery || computersAreUnavailable(sandboxProvider);
-  const showUpdates = UPSTREAM_UPDATES_ENABLED && Boolean(desktopBridge()?.update);
-  const native = localConnected();
+  const native = true;
   const panelLabels = useSettingsPanelLabels();
   const availability = {
     native,
-    messaging: messagingEnabled,
-    wallet: Boolean(paymentWalletProvider),
-    computer: showComputer,
-    billing: billingEnabled,
-    updates: showUpdates,
+    messaging: false,
+    wallet: false,
+    computer: false,
+    billing: false,
+    updates: false,
   };
   const globalNav = useSettingsNavItems("global", availability);
   const workspaceNav = useSettingsNavItems("workspace", availability);
@@ -614,13 +448,16 @@ export function SettingsOverlay({
     { panel: "bot" as const, items: botNav },
   ];
   const allItems = groups.flatMap((group) => group.items);
-  const oldSection: Partial<Record<SettingsSection, SettingsSection>> = native
-    ? {
-        data: "advanced",
-        vault: "general",
-        "space-vault": "general",
-      }
-    : {};
+  const oldSection: Partial<Record<SettingsSection, SettingsSection>> = {
+    data: "advanced",
+    vault: "general",
+    "space-vault": "general",
+    wallet: "general",
+    billing: "general",
+    updates: "general",
+    messaging: "general",
+    computer: "general",
+  };
   const requested = oldSection[requestedSection] ?? requestedSection;
   const section = allItems.some((item) => item.id === requested) ? requested : "general";
   const panel: SettingsPanel = settingsPanelOf(section, native);
@@ -644,25 +481,6 @@ export function SettingsOverlay({
   // Every panel acts on one target: the workspace panel binds the space it edits, the bot
   // panel binds that space's bots, and the global panel reads account-wide.
   const boundSpaceId = panel === "global" ? null : (space?.id ?? null);
-
-  const releaseComputerRecovery = useCallback(() => {
-    window.clearTimeout(recoveryHoldTimer.current);
-    recoveryHoldTimer.current = undefined;
-    setKeepComputerRecovery(false);
-  }, []);
-  const holdComputerRecovery = useCallback(() => {
-    setKeepComputerRecovery(true);
-    window.clearTimeout(recoveryHoldTimer.current);
-    recoveryHoldTimer.current = window.setTimeout(() => {
-      recoveryHoldTimer.current = undefined;
-      setKeepComputerRecovery(false);
-    }, 4000);
-  }, []);
-
-  useEffect(() => {
-    if (section !== "computer") releaseComputerRecovery();
-  }, [section, releaseComputerRecovery]);
-  useEffect(() => () => window.clearTimeout(recoveryHoldTimer.current), []);
 
   const sectionTitle = navItems.find((item) => item.id === section)?.label ?? panelLabels[panel];
 
@@ -838,22 +656,10 @@ export function SettingsOverlay({
                       section={section}
                       email={email}
                       name={name}
-                      onNameSaved={onNameSaved}
                       timezone={timezone}
                       onTimezoneChange={onTimezoneChange}
-                      onAccountImported={onAccountImported}
-                      onImportAgent={onImportAgent}
-                      billingEnabled={billingEnabled}
-                      sandboxProvider={sandboxProvider}
-                      onSandboxProviderChange={onSandboxProviderChange}
-                      messagingEnabled={messagingEnabled}
-                      paymentWalletProvider={paymentWalletProvider}
-                      onClose={requestClose}
                       onVoiceBusy={setBusy}
-                      holdComputerRecovery={holdComputerRecovery}
-                      releaseComputerRecovery={releaseComputerRecovery}
-                      showComputer={showComputer}
-                      showUpdates={showUpdates}
+                      onClose={requestClose}
                     />
                   )}
                 </div>
