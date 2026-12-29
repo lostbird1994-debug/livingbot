@@ -6,9 +6,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   toast,
 } from "@livingbot/ui-web";
 import {
@@ -26,7 +23,7 @@ import { MessageHoverMetadata } from "../../components/MessageHoverMetadata";
 import type { MessageFeedbackHandler } from "../../lib/message-feedback";
 import { copyableMessageText } from "../../lib/message-text";
 import { copyTurnSnapshot, turnSnapshotTitle } from "../../lib/turn-export";
-import { MessageFeedbackPanel } from "./message-feedback-panel";
+import { MessageFeedbackDialog } from "./message-feedback-panel";
 
 export function MessageHoverActions({
   message,
@@ -176,104 +173,106 @@ export function MessageHoverActions({
   }
 
   return (
-    <MessageHoverMetadata pinned={feedbackOpen || moreOpen} align={align}>
-      <div data-testid="message-hover-actions" className="flex items-center gap-0.5">
-        <button
-          type="button"
-          aria-label={t`Copy`}
-          onClick={copyMessage}
-          className={`${iconButtonClass} ${idleTone}`}
-        >
-          <Copy size={15} strokeWidth={1.7} />
-        </button>
-        {canRateThreadMessage(message) ? (
-          <>
-            <button
-              type="button"
-              aria-label={t`Helpful`}
-              aria-pressed={verdict === "up"}
-              disabled={submitting}
-              onClick={() => void rate(verdict === "up" ? null : "up")}
-              className={`${iconButtonClass} ${verdict === "up" ? likedTone : idleTone}`}
-            >
-              <ThumbsUp
-                size={15}
-                strokeWidth={1.7}
-                fill={verdict === "up" ? "currentColor" : "none"}
-              />
-            </button>
-            <Popover open={feedbackOpen} onOpenChange={setFeedbackOpen}>
-              <PopoverTrigger
+    <>
+      <MessageHoverMetadata pinned={feedbackOpen || moreOpen} align={align}>
+        <div data-testid="message-hover-actions" className="flex items-center gap-0.5">
+          <button
+            type="button"
+            aria-label={t`Copy`}
+            onClick={copyMessage}
+            className={`${iconButtonClass} ${idleTone}`}
+          >
+            <Copy size={15} strokeWidth={1.7} />
+          </button>
+          {canRateThreadMessage(message) ? (
+            <>
+              <button
+                type="button"
+                aria-label={t`Helpful`}
+                aria-pressed={verdict === "up"}
+                disabled={submitting}
+                onClick={() => void rate(verdict === "up" ? null : "up")}
+                className={`${iconButtonClass} ${verdict === "up" ? likedTone : idleTone}`}
+              >
+                <ThumbsUp
+                  size={15}
+                  strokeWidth={1.7}
+                  fill={verdict === "up" ? "currentColor" : "none"}
+                />
+              </button>
+              <button
+                type="button"
                 aria-label={t`Not helpful`}
                 aria-pressed={verdict === "down"}
-                className={`${iconButtonClass} ${verdict === "down" ? ratedTone : `${idleTone} data-[state=open]:text-foreground`}`}
+                disabled={submitting}
+                onClick={() => setFeedbackOpen(true)}
+                className={`${iconButtonClass} ${verdict === "down" ? ratedTone : idleTone}`}
               >
                 <ThumbsDown
                   size={15}
                   strokeWidth={1.7}
                   fill={verdict === "down" ? "currentColor" : "none"}
                 />
-              </PopoverTrigger>
-              <PopoverContent
-                align={align}
-                className="w-72 flex-col gap-0 p-3"
-                aria-label={t`Feedback`}
-              >
-                <MessageFeedbackPanel
-                  submitting={submitting}
-                  initialReasons={savedFeedback.reasons}
-                  initialNote={savedFeedback.note}
-                  onSubmit={(reasons, note) => void rate("down", reasons, note)}
-                />
-              </PopoverContent>
-            </Popover>
-          </>
-        ) : null}
-        {canRetry && onRetry ? (
+              </button>
+            </>
+          ) : null}
+          {canRetry && onRetry ? (
+            <button
+              type="button"
+              aria-label={t`Retry`}
+              disabled={retrying}
+              onClick={() => {
+                setRetrying(true);
+                Promise.resolve(onRetry(message)).finally(() => setRetrying(false));
+              }}
+              className={`${iconButtonClass} ${idleTone}`}
+            >
+              <RotateCcw size={15} strokeWidth={1.7} className={retrying ? "animate-spin" : ""} />
+            </button>
+          ) : null}
           <button
             type="button"
-            aria-label={t`Retry`}
-            disabled={retrying}
-            onClick={() => {
-              setRetrying(true);
-              Promise.resolve(onRetry(message)).finally(() => setRetrying(false));
-            }}
+            aria-label={t`Share`}
+            onClick={() => void shareTurn()}
             className={`${iconButtonClass} ${idleTone}`}
           >
-            <RotateCcw size={15} strokeWidth={1.7} className={retrying ? "animate-spin" : ""} />
+            <Share size={15} strokeWidth={1.7} />
           </button>
-        ) : null}
-        <button
-          type="button"
-          aria-label={t`Share`}
-          onClick={() => void shareTurn()}
-          className={`${iconButtonClass} ${idleTone}`}
-        >
-          <Share size={15} strokeWidth={1.7} />
-        </button>
-        <button
-          type="button"
-          aria-label={t`Reply`}
-          onClick={() => onReply(message)}
-          className={`${iconButtonClass} ${idleTone}`}
-        >
-          <Reply size={15} strokeWidth={1.7} />
-        </button>
-        <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
-          <DropdownMenuTrigger
-            aria-label={t`More`}
-            className={`${iconButtonClass} ${idleTone} data-[state=open]:text-foreground`}
+          <button
+            type="button"
+            aria-label={t`Reply`}
+            onClick={() => onReply(message)}
+            className={`${iconButtonClass} ${idleTone}`}
           >
-            <MoreHorizontal size={15} strokeWidth={1.7} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align={align === "end" ? "start" : "end"} className="w-auto min-w-40">
-            <DropdownMenuItem onClick={copyConversationIds}>
-              <Copy size={14} strokeWidth={1.7} />
-              复制对话 ID
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </MessageHoverMetadata>
+            <Reply size={15} strokeWidth={1.7} />
+          </button>
+          <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
+            <DropdownMenuTrigger
+              aria-label={t`More`}
+              className={`${iconButtonClass} ${idleTone} data-[state=open]:text-foreground`}
+            >
+              <MoreHorizontal size={15} strokeWidth={1.7} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align={align === "end" ? "start" : "end"}
+              className="w-auto min-w-40"
+            >
+              <DropdownMenuItem onClick={copyConversationIds}>
+                <Copy size={14} strokeWidth={1.7} />
+                复制对话 ID
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </MessageHoverMetadata>
+      <MessageFeedbackDialog
+        open={feedbackOpen}
+        onOpenChange={setFeedbackOpen}
+        submitting={submitting}
+        initialReasons={savedFeedback.reasons}
+        initialNote={savedFeedback.note}
+        onSubmit={(reasons, note) => void rate("down", reasons, note)}
+      />
+    </>
   );
 }

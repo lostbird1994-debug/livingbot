@@ -52,38 +52,65 @@ export function SkydiveGeneralSettings({ view, onView }: Props) {
 
   const target = view.device?.target ?? "auto";
   const adbDevices = view.device?.adbDevices ?? [];
-  const generalDirty =
-    wsUrl.trim() !== view.general.brainWsUrl ||
-    driveMode !== view.general.driveMode ||
-    routeCaptions !== view.general.routeCaptions ||
-    seeOwnWindow !== view.general.seeOwnWindow;
+  const wsDirty = wsUrl.trim() !== view.general.brainWsUrl;
   const serialDirty = adbSerial.trim() !== (view.device?.adbSerial ?? "");
 
-  async function saveGeneral() {
-    if (saving) return;
+  async function saveGeneral(next: {
+    brainWsUrl: string;
+    driveMode: boolean;
+    routeCaptions: boolean;
+    seeOwnWindow: boolean;
+  }) {
+    if (saving) return false;
     setSaving(true);
     setError("");
     setNotice("");
     try {
-      const result = await skySettingsApi.update({
-        general: {
-          brainWsUrl: wsUrl.trim(),
-          driveMode,
-          routeCaptions,
-          seeOwnWindow,
-        },
-      });
+      const result = await skySettingsApi.update({ general: next });
       onView(result);
-      setWsUrl(result.general.brainWsUrl);
       setDriveMode(result.general.driveMode);
       setRouteCaptions(result.general.routeCaptions);
       setSeeOwnWindow(result.general.seeOwnWindow);
       setNotice("已保存，重启 Mini Skydive 后生效");
+      return true;
     } catch (cause) {
       setError(errorText(cause));
+      return false;
     } finally {
       setSaving(false);
     }
+  }
+
+  async function saveWsUrl() {
+    const saved = await saveGeneral({
+      brainWsUrl: wsUrl.trim(),
+      driveMode: view.general.driveMode,
+      routeCaptions: view.general.routeCaptions,
+      seeOwnWindow: view.general.seeOwnWindow,
+    });
+    if (saved) setWsUrl(wsUrl.trim());
+  }
+
+  // Switches read as "it is on now", so they save the moment they are flipped. Other general
+  // fields come from the stored view, so an unsaved URL draft is never swept along.
+  async function toggleSwitch(
+    key: "driveMode" | "routeCaptions" | "seeOwnWindow",
+    next: boolean,
+  ) {
+    if (saving) return;
+    const apply = (value: boolean) => {
+      if (key === "driveMode") setDriveMode(value);
+      else if (key === "routeCaptions") setRouteCaptions(value);
+      else setSeeOwnWindow(value);
+    };
+    apply(next);
+    const saved = await saveGeneral({
+      brainWsUrl: view.general.brainWsUrl,
+      driveMode: key === "driveMode" ? next : view.general.driveMode,
+      routeCaptions: key === "routeCaptions" ? next : view.general.routeCaptions,
+      seeOwnWindow: key === "seeOwnWindow" ? next : view.general.seeOwnWindow,
+    });
+    if (!saved) apply(!next);
   }
 
   async function saveDevice(nextTarget: "auto" | "android", serial: string) {
@@ -231,7 +258,7 @@ export function SkydiveGeneralSettings({ view, onView }: Props) {
             id="skydive-drive-mode"
             checked={driveMode}
             disabled={saving}
-            onCheckedChange={setDriveMode}
+            onCheckedChange={(checked) => void toggleSwitch("driveMode", checked)}
           />
         }
       />
@@ -242,7 +269,7 @@ export function SkydiveGeneralSettings({ view, onView }: Props) {
             id="skydive-route-captions"
             checked={routeCaptions}
             disabled={saving}
-            onCheckedChange={setRouteCaptions}
+            onCheckedChange={(checked) => void toggleSwitch("routeCaptions", checked)}
           />
         }
       />
@@ -253,13 +280,13 @@ export function SkydiveGeneralSettings({ view, onView }: Props) {
             id="skydive-see-own-window"
             checked={seeOwnWindow}
             disabled={saving}
-            onCheckedChange={setSeeOwnWindow}
+            onCheckedChange={(checked) => void toggleSwitch("seeOwnWindow", checked)}
           />
         }
       />
       <div className="flex flex-wrap items-center gap-3 py-4">
-        <Button disabled={!generalDirty || saving} onClick={() => void saveGeneral()}>
-          {saving ? "保存中…" : "保存通用设置"}
+        <Button disabled={!wsDirty || saving} onClick={() => void saveWsUrl()}>
+          {saving ? "保存中…" : "保存地址"}
         </Button>
         {notice && <span className="text-sm text-muted-foreground">{notice}</span>}
         {error && (

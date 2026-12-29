@@ -4,12 +4,38 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { WorkbenchStore } from "../store.ts";
 import { SUPER_ADMIN_AGENT_ID } from "../system-policy.ts";
 import { connectedFeishuApps, type FeishuBotApp } from "./feishu-accounts.ts";
-import { classifyLink, isMiaodaLink, MIAODA_UNREADABLE } from "./links.ts";
-import { createFeishuClient, type FeishuClient, scanFeishu } from "./scanners/feishu.ts";
+import {
+  buildAuthorizeUrl,
+  createOAuthState,
+  createPkcePair,
+  exchangeAuthorizationCode,
+  FeishuOAuthError,
+  fetchFeishuUserInfo,
+  refreshFeishuUserToken,
+} from "./feishu-oauth.ts";
+import type {
+  FeishuOAuthCallback,
+  FeishuOAuthHost,
+  FeishuOAuthReply,
+} from "./feishu-oauth-host.ts";
+import { classifyLink, feishuTarget, isMiaodaLink, MIAODA_UNREADABLE } from "./links.ts";
+import {
+  createFeishuClient,
+  type FeishuAccess,
+  FeishuApiError,
+  type FeishuAuth,
+  type FeishuClient,
+  scanFeishu,
+} from "./scanners/feishu.ts";
 import { scanFiles, scanFolder } from "./scanners/local.ts";
 import { projectMarkers, scanProject } from "./scanners/project.ts";
 import { defaultFetchText, type FetchText, scanWeb } from "./scanners/web.ts";
 import type {
+  FeishuBitableRead,
+  FeishuDocRead,
+  FeishuReadIdentity,
+  FeishuUserStatus,
+  FeishuUserToken,
   HumanMapNode,
   MapNode,
   MapQuery,
@@ -17,6 +43,8 @@ import type {
   OpenTarget,
   OrganizeDraft,
   OrganizeHighlight,
+  ReadOptions,
+  ReadResult,
   RootCandidate,
   ScanResult,
   SourceKind,
@@ -65,6 +93,10 @@ export type WarehouseDeps = {
   onOrganize?: (sourceId: string, reason: "new" | "changed") => void | Promise<void>;
   /** Reads the kernel config so Feishu apps connected via Bot settings → 渠道 can be reused. */
   readKernelConfig?: () => Record<string, unknown>;
+  /** Feishu OAuth exchange/refresh/user-info fetch; tests inject a fake. */
+  fetch?: typeof fetch;
+  /** One-shot loopback listener for the Feishu OAuth callback (hosted by the workbench process). */
+  oauthHost?: FeishuOAuthHost;
 };
 
 type StoredWarehouseSettings = {
@@ -73,6 +105,10 @@ type StoredWarehouseSettings = {
   feishuAppSecret?: string;
   /** Bot whose connected Feishu app the warehouse borrows (cleared when manual credentials are saved). */
   feishuBotId?: string;
+  /** User identity connected through 飞书 OAuth; stored only here (settings/warehouse is private). */
+  feishuUserToken?: FeishuUserToken;
+  /** Which identity reading uses; unset means: user if connected, otherwise the app credentials. */
+  feishuIdentity?: "user" | "app";
   curatorBotId?: string;
   /** Whether a newly added source starts building its directory right away (default true). */
   autoScanOnAdd?: boolean;
@@ -83,8 +119,16 @@ export type FeishuIntegration = {
   source: "connected" | "manual" | "none";
   /** The connected Bot currently borrowed, when `source` is "connected". */
   botId?: string;
+  /** App ID of the Feishu app OAuth will authorize against; safe to show (not a secret). */
+  appId?: string;
   /** Feishu apps already connected to a Bot; secrets stay on the server. */
   connected: FeishuBotApp[];
+  /** The OAuth-connected user identity; never includes any token. */
+  user: FeishuUserStatus;
+  /** Whether the user can start OAuth right now (an app to authorize against is configured). */
+  canAuthorize: boolean;
+  /** The identity reads would use right now. */
+  identity: "user" | "app";
 };
 
 const SAMPLE_TEXT_EXTENSIONS = new Set([
@@ -161,6 +205,14 @@ export class WarehouseService {
   private readonly deps: WarehouseDeps;
   private readonly refreshing = new Map<string, Promise<WarehouseSource>>();
   private readonly maps = new Map<string, WarehouseMap>();
+  private feishuRefresh?: Promise<FeishuAccess>;
+  private oauthPending?: {
+    state: string;
+    verifier: string;
+    redirectUri: string;
+    expiresAt: number;
+  };
+  private rescanAfterConnect?: Promise<void>;
 
   constructor(store: WorkbenchStore, deps: WarehouseDeps = {}) {
     this.store = store;
@@ -226,14 +278,19 @@ export class WarehouseService {
       kind = kind === "web" || kind === "miaoda" ? classified.kind : kind;
     }
 
-    if ((kind === "feishu_bitable" || kind === "feishu_doc") && !this.feishuConfigured()) {
+    if (
+      (kind === "feishu_bitable" || kind === "feishu_doc") &&
+      !this.feishuConfigured() &&
+      !this.hasFeishuUser()
+    ) {
       const stored = this.store.get<StoredWarehouseSettings>("settings", "warehouse");
-      throw new WarehouseFail(
-        400,
-        stored?.feishuBotId
-          ? "之前选的飞书应用已经断开连接，请重新选择或手动配置"
-          : "还没有配置飞书应用凭证",
-      );
+      if (stored?.feishuBotId) {
+        throw new WarehouseFail(400, "之前选的飞书应用已经断开连接，请重新选择或手动配置");
+      }
+      if (stored?.feishuUserToken) {
+        throw new WarehouseFail(400, "飞书登录已过期，请重新连接我的飞书后再添加");
+      }
+      throw new WarehouseFail(400, "还没有连接飞书，先连接我的飞书（只读）再添加飞书来源");
     }
 
     const duplicate = this.listSources().find((source) =>
@@ -582,7 +639,10 @@ export class WarehouseService {
     const current = this.organizeOf(sourceId);
     const base = current.proposal ?? current.active;
     if (!base) throw new WarehouseFail(404, "还没有可确认的整理结果");
-    const title = patch.title === undefined ? (base.title ?? source.name) : cleanTitle(patch.title, source.name);
+    const title =
+      patch.title === undefined
+        ? (base.title ?? source.name)
+        : cleanTitle(patch.title, source.name);
     const tags = patch.tags === undefined ? (base.tags ?? []) : cleanTags(patch.tags);
     const pitch = typeof patch.pitch === "string" ? patch.pitch.trim() : base.pitch;
     if (!pitch) throw new WarehouseFail(400, "一句话定位不能是空的");
@@ -721,12 +781,11 @@ export class WarehouseService {
       if (source.kind === "miaoda") {
         result.note =
           "妙搭应用需要登录飞书才能打开，地图是空的；用浏览器打开链接看内容后再提交整理结果。";
-      } else if (
-        source.kind === "web" ||
-        source.kind === "feishu_bitable" ||
-        source.kind === "feishu_doc"
-      ) {
-        result.note = "网页/飞书来源只能看地图节点；需要原文时用 warehouse_open 拿链接。";
+      } else if (source.kind === "web") {
+        result.note = "网页来源只能看地图节点；需要原文时用 warehouse_open 拿链接。";
+      } else if (source.kind === "feishu_bitable" || source.kind === "feishu_doc") {
+        result.note =
+          "飞书来源看地图节点；需要正文时用 warehouse_read 读（表格按表名读记录，文档读正文）。";
       }
       return result;
     }
@@ -791,6 +850,7 @@ export class WarehouseService {
     let status: SourceStatus = "ok";
     let result: ScanResult = { nodes: [], stats: {} };
     let error: string | undefined;
+    let feishuError: string | undefined;
     try {
       result = await this.scanSource(source);
       if (result.missed && result.missed > 0) status = "partial";
@@ -803,6 +863,12 @@ export class WarehouseService {
         status = "partial";
         error = cause instanceof Error ? cause.message : String(cause);
         result.missed = 1;
+        if (cause instanceof WarehouseFail && cause.code?.startsWith("feishu_")) {
+          feishuError = cause.code;
+          // The source card needs the failure code to show the right action button; the
+          // error itself stays a readable sentence with no token material.
+          result.meta = { ...(result.meta ?? {}), feishuError };
+        }
       }
     }
 
@@ -847,6 +913,8 @@ export class WarehouseService {
       source.name === this.defaultName(source.kind, source.locator) && title
         ? title.slice(0, 80)
         : source.name;
+    const baseMeta = { ...source.meta };
+    delete baseMeta.feishuError;
     const updated: WarehouseSource = {
       ...source,
       name,
@@ -854,7 +922,11 @@ export class WarehouseService {
       status,
       missed: result.missed ?? 0,
       stats: result.stats ?? {},
-      meta: { ...source.meta, ...(result.meta ?? {}) },
+      meta: {
+        ...baseMeta,
+        ...(result.meta ?? {}),
+        ...(feishuError ? { feishuError } : {}),
+      },
       ...(error ? { error } : { error: undefined }),
       lastScannedAt: scannedAt,
     };
@@ -1164,6 +1236,25 @@ export class WarehouseService {
       .sort((a, b) => a.addedAt.localeCompare(b.addedAt));
   }
 
+  /**
+   * Peek at a folder before it is added, so the dialog can suggest whether it looks like a
+   * code project. Read-only: nothing is registered or stored.
+   */
+  async inspectFolder(path: string): Promise<{ project: boolean; markers: string[] }> {
+    const raw = (path ?? "").trim();
+    if (!raw || !isAbsolute(raw)) throw new WarehouseFail(400, "需要一个绝对路径");
+    const target = resolve(raw);
+    let info: Awaited<ReturnType<typeof stat>>;
+    try {
+      info = await stat(target);
+    } catch {
+      throw new WarehouseFail(400, "这个文件夹不存在");
+    }
+    if (!info.isDirectory()) throw new WarehouseFail(400, "这不是一个文件夹");
+    const markers = await projectMarkers(target);
+    return { project: markers.length > 0, markers };
+  }
+
   async addRoot(path: string): Promise<WarehouseRoot> {
     const raw = (path ?? "").trim();
     if (!raw || !isAbsolute(raw)) throw new WarehouseFail(400, "需要一个目录的绝对路径");
@@ -1251,7 +1342,249 @@ export class WarehouseService {
     return candidates.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
   }
 
+  // ---- reading Feishu content -------------------------------------------------
+
+  /** Bot read: same visibility rule as map/open (source.botIds plus the super admin bypass). */
+  async readForBot(
+    botId: string,
+    sourceRef: string,
+    ref = "",
+    options: ReadOptions = {},
+  ): Promise<ReadResult> {
+    const source = this.resolveSourceRef(sourceRef);
+    if (!this.canRead(source, botId)) {
+      throw new WarehouseFail(404, "没有这个来源，或者还没授权给你");
+    }
+    return this.readSource(source, ref, options);
+  }
+
+  /** Curator read: the curator may read every source even when not granted it. */
+  async readForCurator(
+    sourceRef: string,
+    ref = "",
+    options: ReadOptions = {},
+  ): Promise<ReadResult> {
+    const source = this.resolveSourceRef(sourceRef);
+    return this.readSource(source, ref, options);
+  }
+
+  private async readSource(
+    source: WarehouseSource,
+    ref: string,
+    options: ReadOptions,
+  ): Promise<ReadResult> {
+    if (source.kind !== "feishu_bitable" && source.kind !== "feishu_doc") {
+      throw new WarehouseFail(
+        400,
+        "这个来源不是飞书来源，用 warehouse_open 拿到原件位置再读",
+        "not_feishu",
+      );
+    }
+    const target = feishuTarget(source.locator);
+    if (!target) throw new WarehouseFail(400, "这个飞书链接认不出来");
+    const client = this.readFeishuClient();
+    let kind: "feishu_bitable" | "feishu_doc";
+    let token: string;
+    if (target.type === "wiki") {
+      const node = await client.resolveWiki(target.token);
+      kind = node.type === "bitable" ? "feishu_bitable" : "feishu_doc";
+      token = node.token;
+    } else if (target.type === "base") {
+      kind = "feishu_bitable";
+      token = target.token;
+    } else {
+      kind = "feishu_doc";
+      token = target.token;
+    }
+    const readAs = await client.identity();
+    return kind === "feishu_bitable"
+      ? this.readBitable(client, source, token, ref.trim(), options, readAs)
+      : this.readDoc(client, source, token, ref.trim(), options, readAs);
+  }
+
+  private async readBitable(
+    client: FeishuClient,
+    source: WarehouseSource,
+    appToken: string,
+    ref: string,
+    options: ReadOptions,
+    readAs: FeishuReadIdentity,
+  ): Promise<FeishuBitableRead> {
+    const map = this.getMap(source.id);
+    if (!map || !map.nodes.length) {
+      throw new WarehouseFail(409, "地图还没建好，先刷新一下这个来源");
+    }
+    const tables = map.nodes.filter((node) => node.kind === "table");
+    let node: MapNode | undefined;
+    if (ref) {
+      node = map.nodes.find((entry) => entry.path === ref);
+    } else if (tables.length === 1) {
+      node = tables[0];
+    } else {
+      const names = tables
+        .slice(0, 12)
+        .map((table) => table.path)
+        .join("、");
+      throw new WarehouseFail(400, `要看哪张表？ref 填地图里的表名${names ? `（${names}）` : ""}`);
+    }
+    if (!node) throw new WarehouseFail(404, "地图里没有这一项；先用 warehouse_map 看有哪些表");
+    let defaultFields: string[] | undefined;
+    if (node.kind === "field") {
+      defaultFields = [node.title];
+      const parentPath = node.parent;
+      node = map.nodes.find((entry) => entry.path === parentPath && entry.kind === "table");
+    }
+    if (!node || node.kind !== "table") {
+      throw new WarehouseFail(404, "地图里没有这一项；先用 warehouse_map 看有哪些表");
+    }
+    const tableNode = node;
+    let tableId = typeof tableNode.meta?.table_id === "string" ? tableNode.meta.table_id : "";
+    let knownFields = map.nodes
+      .filter((entry) => entry.parent === tableNode.path && entry.kind === "field")
+      .map((entry) => entry.title);
+    if (!tableId) {
+      const listed = await client.listTables(appToken);
+      const matched = listed.find((table) => table.name === tableNode.title);
+      if (!matched) throw new WarehouseFail(404, "地图和飞书里的表对不上了，先刷新一下这个来源");
+      tableId = matched.id;
+    }
+    if (!knownFields.length) knownFields = await client.listFields(appToken, tableId);
+
+    const requested = (options.fields ?? defaultFields)
+      ?.map((field) => field.trim())
+      .filter(Boolean);
+    let selectedFields = knownFields;
+    const notes: string[] = [];
+    if (requested?.length) {
+      const unknown = requested.filter((field) => !knownFields.includes(field));
+      const matched = [...new Set(requested)].filter((field) => knownFields.includes(field));
+      if (!matched.length) {
+        throw new WarehouseFail(
+          400,
+          `表里没有这些字段：${unknown.join("、")}${
+            knownFields.length ? `（现有字段：${knownFields.join("、")}）` : ""
+          }`,
+        );
+      }
+      selectedFields = matched;
+      if (unknown.length) notes.push(`表里没有这些字段，已忽略：${unknown.join("、")}`);
+    }
+
+    const limitRaw =
+      typeof options.limit === "number" && Number.isFinite(options.limit)
+        ? Math.floor(options.limit)
+        : 50;
+    const limit = Math.min(200, Math.max(1, limitRaw));
+    const cursor = options.cursor?.trim() || undefined;
+    const page = await client.listRecords(appToken, tableId, {
+      limit,
+      ...(cursor ? { pageToken: cursor } : {}),
+    });
+    const records = page.records.map((record) => {
+      if (!selectedFields.length) {
+        return { recordId: record.recordId, fields: record.fields };
+      }
+      const fields: Record<string, unknown> = {};
+      for (const field of selectedFields) {
+        if (Object.hasOwn(record.fields, field)) fields[field] = record.fields[field];
+      }
+      return { recordId: record.recordId, fields };
+    });
+    const hasMore = page.hasMore && Boolean(page.pageToken);
+    if (hasMore) notes.push("还有更多记录，把 nextCursor 作为 cursor 再读下一页");
+    else if (page.total > records.length) {
+      notes.push(`这次返回了 ${records.length} 条，表里共有 ${page.total} 条`);
+    }
+    return {
+      sourceId: source.id,
+      name: source.name,
+      kind: "feishu_bitable",
+      readAs,
+      table: tableNode.path,
+      fields: knownFields,
+      selectedFields,
+      records,
+      total: page.total,
+      ...(hasMore ? { nextCursor: page.pageToken! } : {}),
+      ...(notes.length ? { note: notes.join("；") } : {}),
+    };
+  }
+
+  private async readDoc(
+    client: FeishuClient,
+    source: WarehouseSource,
+    docToken: string,
+    ref: string,
+    options: ReadOptions,
+    readAs: FeishuReadIdentity,
+  ): Promise<FeishuDocRead> {
+    const map = this.getMap(source.id);
+    const notes: string[] = [];
+    let sectionTitle: string | undefined;
+    if (ref) {
+      const node = map?.nodes.find((entry) => entry.path === ref || entry.title === ref);
+      if (!node) throw new WarehouseFail(404, "地图里没有这一项；先用 warehouse_map 看有哪些标题");
+      if (node.kind === "page" || node.kind === "file") sectionTitle = node.title;
+    }
+    const content = await client.docContent(docToken);
+    const full = content.text ?? "";
+    let baseStart = 0;
+    let baseEnd = full.length;
+    if (sectionTitle) {
+      const first = full.indexOf(sectionTitle);
+      if (first >= 0) {
+        baseStart = first;
+        const headings = (map?.nodes ?? [])
+          .filter((entry) => entry.kind === "page")
+          .map((entry) => entry.title);
+        const currentIndex = headings.indexOf(sectionTitle);
+        const later = currentIndex >= 0 ? headings.slice(currentIndex + 1) : headings;
+        for (const heading of later) {
+          if (heading === sectionTitle) continue;
+          const at = full.indexOf(heading, first + sectionTitle.length);
+          if (at >= 0 && at < baseEnd) {
+            baseEnd = at;
+            break;
+          }
+        }
+      } else {
+        notes.push("地图里的这段标题在正文里没找到，返回了整篇内容");
+      }
+    }
+    const offset =
+      options.cursor !== undefined && options.cursor !== "" ? Number(options.cursor) : 0;
+    if (!Number.isInteger(offset) || offset < 0) {
+      throw new WarehouseFail(400, "cursor 不对，请传上次返回的 nextCursor");
+    }
+    const region = full.slice(baseStart, baseEnd);
+    if (offset > region.length) {
+      throw new WarehouseFail(400, "cursor 超出了正文范围");
+    }
+    const DOC_CHUNK = 15_000;
+    let end = Math.min(region.length, offset + DOC_CHUNK);
+    if (end < region.length) {
+      const newline = region.lastIndexOf("\n", end);
+      if (newline > offset + Math.floor(DOC_CHUNK * 0.6)) end = newline + 1;
+    }
+    const text = region.slice(offset, end);
+    if (end < region.length) notes.push("后面还有内容，把 nextCursor 作为 cursor 继续读");
+    return {
+      sourceId: source.id,
+      name: source.name,
+      kind: "feishu_doc",
+      readAs,
+      title: content.title,
+      text,
+      ...(end < region.length ? { nextCursor: String(end) } : {}),
+      ...(notes.length ? { note: notes.join("；") } : {}),
+    };
+  }
+
   // ---- feishu credentials -----------------------------------------------------
+
+  private fetchImpl(): typeof fetch {
+    return this.deps.fetch ?? fetch;
+  }
 
   /** Feishu apps a Bot connected through Bot settings → 渠道 (secrets included; server-side only). */
   private connectedFeishuApps() {
@@ -1279,6 +1612,36 @@ export class WarehouseService {
     return Boolean(this.feishuCredentials());
   }
 
+  private putSettings(next: StoredWarehouseSettings): void {
+    this.store.put("settings", { ...next, id: "warehouse" });
+  }
+
+  /** Legacy records without a chosen identity keep their old behaviour: user when connected. */
+  private feishuIdentityMode(stored = this.warehouseSettings()): "user" | "app" {
+    if (stored.feishuIdentity === "app" || stored.feishuIdentity === "user") {
+      return stored.feishuIdentity;
+    }
+    return stored.feishuUserToken ? "user" : "app";
+  }
+
+  feishuUserStatus(): FeishuUserStatus {
+    const user = this.warehouseSettings().feishuUserToken;
+    if (!user) return { connected: false, status: "none" };
+    const expired =
+      user.status !== "ok" ||
+      (user.refreshExpiresAt !== undefined && user.refreshExpiresAt <= this.now());
+    return {
+      connected: true,
+      ...(user.name ? { name: user.name } : {}),
+      status: expired ? "expired" : "ok",
+      expiresAt: isoAt(user.expiresAt),
+    };
+  }
+
+  private hasFeishuUser(): boolean {
+    return this.feishuUserStatus().status === "ok";
+  }
+
   /** What the add-source dialog needs: whether Feishu works, and which apps it can borrow. */
   feishuIntegration(): FeishuIntegration {
     const stored = this.store.get<StoredWarehouseSettings>("settings", "warehouse");
@@ -1287,16 +1650,37 @@ export class WarehouseService {
       botName,
       appId,
     }));
+    const user = this.feishuUserStatus();
+    const canAuthorize = this.feishuConfigured();
+    const identity = this.feishuIdentityMode(stored ?? { id: "warehouse" });
     if (stored?.feishuBotId) {
       const active = connected.some((entry) => entry.botId === stored.feishuBotId);
-      return active
-        ? { configured: true, source: "connected", botId: stored.feishuBotId, connected }
-        : { configured: false, source: "none", connected };
+      const activeApp = active
+        ? connected.find((entry) => entry.botId === stored.feishuBotId)
+        : undefined;
+      return {
+        configured: active,
+        source: active ? "connected" : "none",
+        ...(active && stored.feishuBotId ? { botId: stored.feishuBotId } : {}),
+        ...(activeApp?.appId ? { appId: activeApp.appId } : {}),
+        connected,
+        user,
+        canAuthorize,
+        identity,
+      };
     }
     if (stored?.feishuAppId && stored?.feishuAppSecret) {
-      return { configured: true, source: "manual", connected };
+      return {
+        configured: true,
+        source: "manual",
+        appId: stored.feishuAppId,
+        connected,
+        user,
+        canAuthorize,
+        identity,
+      };
     }
-    return { configured: false, source: "none", connected };
+    return { configured: false, source: "none", connected, user, canAuthorize, identity };
   }
 
   /** Borrow the Feishu app of a Bot already connected through Bot settings → 渠道. */
@@ -1306,7 +1690,12 @@ export class WarehouseService {
     const app = this.connectedFeishuApps().find((entry) => entry.botId === id);
     if (!app) throw new WarehouseFail(400, "这个 Bot 还没有连接飞书");
     const current = this.store.get<StoredWarehouseSettings>("settings", "warehouse");
-    const record: StoredWarehouseSettings = { ...current, id: "warehouse", feishuBotId: id };
+    const record: StoredWarehouseSettings = {
+      ...current,
+      id: "warehouse",
+      feishuBotId: id,
+      feishuIdentity: "app",
+    };
     delete record.feishuAppId;
     delete record.feishuAppSecret;
     this.store.put("settings", record);
@@ -1322,6 +1711,7 @@ export class WarehouseService {
       id: "warehouse",
       feishuAppId: appId,
       feishuAppSecret: appSecret,
+      feishuIdentity: "app",
     };
     delete record.feishuBotId;
     this.store.put("settings", record);
@@ -1345,16 +1735,384 @@ export class WarehouseService {
     return next;
   }
 
-  private feishuClient(): FeishuClient {
+  // ---- feishu user OAuth ------------------------------------------------------
+
+  /** Start a one-shot OAuth flow; returns the Feishu authorize URL for the system browser. */
+  async startFeishuOAuth(): Promise<{ authorizeUrl: string }> {
     const credentials = this.feishuCredentials();
     if (!credentials) {
-      const stored = this.store.get<StoredWarehouseSettings>("settings", "warehouse");
-      if (stored?.feishuBotId) {
-        throw new WarehouseFail(400, "之前选的飞书应用已经断开连接，请重新选择或手动配置");
-      }
-      throw new WarehouseFail(400, "还没有配置飞书应用凭证");
+      const stored = this.warehouseSettings();
+      throw new WarehouseFail(
+        400,
+        stored.feishuBotId
+          ? "之前选的飞书应用已经断开连接，请先重新连接飞书渠道，或在「高级」里填写 App ID / App Secret"
+          : "还没有可用的飞书应用：先在 Bot 设置里连接飞书渠道，或在「高级」里填写 App ID / App Secret",
+        "feishu_app_missing",
+      );
     }
-    return createFeishuClient(credentials);
+    const host = this.deps.oauthHost;
+    if (!host) {
+      throw new WarehouseFail(
+        503,
+        "当前环境无法启动飞书登录回调，请稍后再试",
+        "feishu_oauth_unavailable",
+      );
+    }
+    const state = createOAuthState();
+    const pkce = createPkcePair();
+    const onCallback = async (query: FeishuOAuthCallback): Promise<FeishuOAuthReply> => {
+      const pending = this.oauthPending;
+      if (
+        !query.state ||
+        !pending ||
+        query.state !== pending.state ||
+        pending.expiresAt <= this.now()
+      ) {
+        if (pending && pending.expiresAt <= this.now()) this.oauthPending = undefined;
+        return {
+          ok: false,
+          title: "授权链接已失效",
+          message: "请回到 LivingBot 重新点一次「连接我的飞书」。",
+        };
+      }
+      if (query.error) {
+        this.oauthPending = undefined;
+        return query.error === "access_denied"
+          ? {
+              ok: false,
+              title: "没有完成连接",
+              message: "你取消了授权；回到 LivingBot 可以重新连接。",
+            }
+          : {
+              ok: false,
+              title: "没有完成连接",
+              message: "飞书没有同意这次授权，请回到 LivingBot 重试。",
+            };
+      }
+      if (!query.code) {
+        this.oauthPending = undefined;
+        return {
+          ok: false,
+          title: "没有完成连接",
+          message: "飞书没有返回授权码，请回到 LivingBot 重试。",
+        };
+      }
+      try {
+        await this.completeFeishuOAuth({ code: query.code, state: query.state });
+      } catch (cause) {
+        return {
+          ok: false,
+          title: "连接没有完成",
+          message:
+            cause instanceof Error
+              ? cause.message
+              : "连接我的飞书没有成功，请回到 LivingBot 重试。",
+        };
+      }
+      return {
+        ok: true,
+        title: "连接成功",
+        message: "连接成功，可以关闭此页，回到 LivingBot 继续。",
+      };
+    };
+    let redirectUri: string;
+    try {
+      ({ redirectUri } = await host.start({ onCallback }));
+    } catch (cause) {
+      throw new WarehouseFail(
+        503,
+        cause instanceof Error ? cause.message : "无法启动飞书登录回调",
+        "feishu_oauth_unavailable",
+      );
+    }
+    this.oauthPending = {
+      state,
+      verifier: pkce.verifier,
+      redirectUri,
+      expiresAt: this.now() + 5 * 60_000,
+    };
+    return {
+      authorizeUrl: buildAuthorizeUrl({
+        clientId: credentials.appId,
+        redirectUri,
+        state,
+        codeChallenge: pkce.challenge,
+      }),
+    };
+  }
+
+  /** Exchange the callback code and store the user token (one-time state enforced). */
+  async completeFeishuOAuth(input: { code: string; state: string }): Promise<FeishuUserStatus> {
+    const pending = this.oauthPending;
+    if (!pending || input.state !== pending.state || pending.expiresAt <= this.now()) {
+      throw new WarehouseFail(
+        400,
+        "授权已失效，请回到 LivingBot 重新点一次「连接我的飞书」",
+        "feishu_oauth_state",
+      );
+    }
+    this.oauthPending = undefined;
+    const credentials = this.feishuCredentials();
+    if (!credentials) {
+      throw new WarehouseFail(
+        400,
+        "飞书应用凭证已经不可用，请重新连接飞书渠道后再试",
+        "feishu_app_missing",
+      );
+    }
+    let tokens: Awaited<ReturnType<typeof exchangeAuthorizationCode>>;
+    try {
+      tokens = await exchangeAuthorizationCode(
+        { appId: credentials.appId, appSecret: credentials.appSecret },
+        { code: input.code, redirectUri: pending.redirectUri, codeVerifier: pending.verifier },
+        this.fetchImpl(),
+      );
+    } catch (cause) {
+      throw new WarehouseFail(
+        400,
+        cause instanceof FeishuOAuthError ? cause.message : "飞书授权没有通过，请重新连接我的飞书",
+        "feishu_oauth_failed",
+      );
+    }
+    const info = await fetchFeishuUserInfo(tokens.accessToken, this.fetchImpl());
+    const nowMs = this.now();
+    const userToken: FeishuUserToken = {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      expiresAt: nowMs + tokens.expiresIn * 1000,
+      ...(tokens.refreshExpiresIn !== undefined
+        ? { refreshExpiresAt: nowMs + tokens.refreshExpiresIn * 1000 }
+        : {}),
+      ...(tokens.scope ? { scope: tokens.scope } : {}),
+      ...(info.name ? { name: info.name } : {}),
+      ...(info.openId ? { openId: info.openId } : {}),
+      connectedAt: isoAt(nowMs),
+      status: "ok",
+    };
+    const current = this.warehouseSettings();
+    this.putSettings({ ...current, feishuUserToken: userToken, feishuIdentity: "user" });
+    this.feishuRefresh = undefined;
+    const rescan = this.rescanFeishuSourcesAfterConnect().catch(() => undefined);
+    this.rescanAfterConnect = rescan;
+    void rescan;
+    return this.feishuUserStatus();
+  }
+
+  /** Disconnect the Feishu user; sources go back to "未连接" until connected again. */
+  disconnectFeishuOAuth(): void {
+    const current = this.warehouseSettings();
+    const next: StoredWarehouseSettings = { ...current, feishuIdentity: "user" };
+    delete next.feishuUserToken;
+    this.putSettings(next);
+    this.oauthPending = undefined;
+    this.feishuRefresh = undefined;
+    this.deps.oauthHost?.stop();
+  }
+
+  /** Re-scan Feishu sources that failed while no usable identity was connected. */
+  async rescanFeishuSourcesAfterConnect(): Promise<void> {
+    const targets = this.listSources().filter(
+      (source) =>
+        (source.kind === "feishu_bitable" || source.kind === "feishu_doc") &&
+        (source.status === "partial" || source.status === "missing"),
+    );
+    await Promise.all(targets.map((source) => this.refresh(source.id).catch(() => undefined)));
+  }
+
+  /** Await the background rescan kicked off after a successful OAuth connection. */
+  async waitForFeishuRescan(): Promise<void> {
+    await this.rescanAfterConnect;
+  }
+
+  private markFeishuUserExpired(): void {
+    const current = this.warehouseSettings();
+    const user = current.feishuUserToken;
+    if (!user || user.status === "expired") return;
+    this.putSettings({ ...current, feishuUserToken: { ...user, status: "expired" } });
+  }
+
+  /** Default identity is the connected user; app credentials are only used when chosen explicitly. */
+  private async feishuUserAccess(forceRefresh = false): Promise<FeishuAccess> {
+    const stored = this.warehouseSettings();
+    const user = stored.feishuUserToken;
+    if (!user) {
+      throw new WarehouseFail(409, "还没有连接飞书，去资料仓库连接后再试", "feishu_not_connected");
+    }
+    if (user.status !== "ok") {
+      throw new WarehouseFail(401, "飞书登录已过期，请到资料仓库重新连接", "feishu_token_expired");
+    }
+    const nowMs = this.now();
+    if (
+      user.refreshExpiresAt !== undefined &&
+      user.refreshExpiresAt <= nowMs &&
+      user.expiresAt <= nowMs
+    ) {
+      this.markFeishuUserExpired();
+      throw new WarehouseFail(401, "飞书登录已过期，请到资料仓库重新连接", "feishu_token_expired");
+    }
+    if (!forceRefresh && user.expiresAt - nowMs > 5 * 60_000) {
+      return {
+        accessToken: user.accessToken,
+        via: "user",
+        ...(user.name ? { name: user.name } : {}),
+      };
+    }
+    if (this.feishuRefresh) return this.feishuRefresh;
+    const refresh = this.refreshFeishuUserAccess(user).finally(() => {
+      this.feishuRefresh = undefined;
+    });
+    this.feishuRefresh = refresh;
+    return refresh;
+  }
+
+  private async refreshFeishuUserAccess(user: FeishuUserToken): Promise<FeishuAccess> {
+    const credentials = this.feishuCredentials();
+    if (!credentials) {
+      this.markFeishuUserExpired();
+      throw new WarehouseFail(401, "飞书登录已过期，请到资料仓库重新连接", "feishu_token_expired");
+    }
+    try {
+      const tokens = await refreshFeishuUserToken(
+        { appId: credentials.appId, appSecret: credentials.appSecret },
+        user.refreshToken,
+        this.fetchImpl(),
+      );
+      const nowMs = this.now();
+      const next: FeishuUserToken = {
+        ...user,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken || user.refreshToken,
+        expiresAt: nowMs + tokens.expiresIn * 1000,
+        ...(tokens.refreshExpiresIn !== undefined
+          ? { refreshExpiresAt: nowMs + tokens.refreshExpiresIn * 1000 }
+          : {}),
+        ...(tokens.scope ? { scope: tokens.scope } : {}),
+        status: "ok",
+      };
+      const current = this.warehouseSettings();
+      const latest = current.feishuUserToken;
+      // The user reconnected while this refresh was in flight; keep the newer connection.
+      if (
+        latest &&
+        latest.refreshToken !== user.refreshToken &&
+        latest.accessToken !== user.accessToken
+      ) {
+        if (latest.status === "ok") {
+          return {
+            accessToken: latest.accessToken,
+            via: "user",
+            ...(latest.name ? { name: latest.name } : {}),
+          };
+        }
+      }
+      this.putSettings({ ...current, feishuUserToken: next });
+      return {
+        accessToken: next.accessToken,
+        via: "user",
+        ...(next.name ? { name: next.name } : {}),
+      };
+    } catch {
+      this.markFeishuUserExpired();
+      throw new WarehouseFail(401, "飞书登录已过期，请到资料仓库重新连接", "feishu_token_expired");
+    }
+  }
+
+  /** Turns a scanner failure into a product-level WarehouseFail with a machine code. */
+  private feishuFailure(cause: unknown): unknown {
+    if (cause instanceof WarehouseFail) return cause;
+    if (!(cause instanceof FeishuApiError)) return cause;
+    const stored = this.warehouseSettings();
+    const mode = this.feishuIdentityMode(stored);
+    if (cause.kind === "permission") {
+      if (mode === "user") {
+        const name = stored.feishuUserToken?.name;
+        return new WarehouseFail(
+          403,
+          `你的飞书账号${name ? `（${name}）` : ""}看不到这份资料`,
+          "feishu_no_permission",
+        );
+      }
+      return new WarehouseFail(403, "飞书应用没有这个文档的权限", "feishu_no_permission");
+    }
+    if (cause.kind === "auth") {
+      if (mode === "user") {
+        return new WarehouseFail(
+          401,
+          "飞书登录已过期，请到资料仓库重新连接",
+          "feishu_token_expired",
+        );
+      }
+      return new WarehouseFail(400, cause.message, "feishu_app_invalid");
+    }
+    if (cause.kind === "not_found") {
+      return new WarehouseFail(
+        404,
+        "飞书里找不到这份资料，可能已被删除或你的账号看不到",
+        "feishu_not_found",
+      );
+    }
+    return new WarehouseFail(503, cause.message, "feishu_unavailable");
+  }
+
+  private wrapFeishuClient(client: FeishuClient): FeishuClient {
+    const fail = (cause: unknown): never => {
+      const mapped = this.feishuFailure(cause);
+      throw mapped instanceof Error ? mapped : cause;
+    };
+    const guard =
+      <A extends unknown[], R>(run: (...args: A) => Promise<R>) =>
+      async (...args: A): Promise<R> => {
+        try {
+          return await run(...args);
+        } catch (cause) {
+          return fail(cause);
+        }
+      };
+    return {
+      bitable: guard((appToken: string) => client.bitable(appToken)),
+      doc: guard((docToken: string) => client.doc(docToken)),
+      resolveWiki: guard((nodeToken: string) => client.resolveWiki(nodeToken)),
+      listTables: guard((appToken: string) => client.listTables(appToken)),
+      listFields: guard((appToken: string, tableId: string) =>
+        client.listFields(appToken, tableId),
+      ),
+      listRecords: guard((appToken: string, tableId: string, options) =>
+        client.listRecords(appToken, tableId, options),
+      ),
+      docContent: guard((docToken: string) => client.docContent(docToken)),
+      identity: guard(() => client.identity()),
+    };
+  }
+
+  private feishuClient(): FeishuClient {
+    const stored = this.warehouseSettings();
+    const fetchImpl = this.fetchImpl();
+    if (this.feishuIdentityMode(stored) === "app") {
+      const credentials = this.feishuCredentials();
+      if (!credentials) {
+        if (stored.feishuBotId) {
+          throw new WarehouseFail(400, "之前选的飞书应用已经断开连接，请重新选择或手动配置");
+        }
+        throw new WarehouseFail(400, "还没有配置飞书应用凭证");
+      }
+      return this.wrapFeishuClient(createFeishuClient(credentials, fetchImpl));
+    }
+    const auth: FeishuAuth = {
+      accessToken: (forceRefresh) => this.feishuUserAccess(Boolean(forceRefresh)),
+    };
+    return this.wrapFeishuClient(createFeishuClient(auth, fetchImpl));
+  }
+
+  private readFeishuClient(): FeishuClient {
+    const stored = this.warehouseSettings();
+    const mode = this.feishuIdentityMode(stored);
+    if (mode === "app" && !this.feishuCredentials()) {
+      throw new WarehouseFail(409, "还没有连接飞书，去资料仓库连接后再试", "feishu_not_connected");
+    }
+    if (mode === "user" && !stored.feishuUserToken) {
+      throw new WarehouseFail(409, "还没有连接飞书，去资料仓库连接后再试", "feishu_not_connected");
+    }
+    return this.feishuClient();
   }
 
   /** Resolve symlinks for an existing path; used to compare project folders reliably. */

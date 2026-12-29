@@ -638,6 +638,7 @@ export function reduceThreadSnapshot(
       ...(known?.feedback !== undefined ? { feedback: known.feedback } : {}),
       ...(known?.feedbackReasons !== undefined ? { feedbackReasons: known.feedbackReasons } : {}),
       ...(known?.feedbackNote !== undefined ? { feedbackNote: known.feedbackNote } : {}),
+      ...(known?.feedbackCard !== undefined ? { feedbackCard: known.feedbackCard } : {}),
       createdAt: known?.createdAt ?? event.createdAt,
     };
     const replacedSubagentIds = new Set(

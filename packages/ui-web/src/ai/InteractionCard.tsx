@@ -79,7 +79,9 @@ export function InteractionCard({
     const plugin = prompt.pluginApproval;
     const metadata = prompt.approval;
     const operation = isPlugin
-      ? `共享群「${plugin?.groupTitle ?? "未命名群"}」· ${plugin?.botName ?? "Bot"} 请求操作`
+      ? plugin?.sharedGroup
+        ? `共享群「${plugin?.groupTitle ?? "未命名群"}」· ${plugin?.botName ?? "Bot"} 请求操作`
+        : `${plugin?.botName ?? "Bot"} 请求操作`
       : metadata?.host === "node"
         ? "运行节点命令"
         : metadata?.host === "sandbox"

@@ -1,14 +1,15 @@
 import { buildJsonPluginConfigSchema, definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import { registerAutomationsBinding } from "./automations-binding.mjs";
 import { registerBotHealth } from "./bot-health.mjs";
+import { registerChannelOwnerBind } from "./channel-owner-bind.mjs";
 import { registerConnectionCredentials } from "./connection-credentials.mjs";
 import { registerConnectionSignIn } from "./connection-sign-in.mjs";
 import { registerContextHooks } from "./context-hooks.mjs";
 import { registerFileFence } from "./file-fence.mjs";
 import { registerModelUsage } from "./model-usage.mjs";
 import { registerOfficeRouting } from "./office-routing.mjs";
-import { registerShowFigure } from "./show-figure.mjs";
 import { registerSharedGroupFiles } from "./shared-group-files.mjs";
+import { registerShowFigure } from "./show-figure.mjs";
 import { registerToolUsage } from "./tool-usage.mjs";
 import { registerVisualGuidelines } from "./visual-guidelines.mjs";
 import { registerWarehouse } from "./warehouse.mjs";
@@ -57,6 +58,7 @@ export default definePluginEntry({
     registerShowFigure(api, target, token);
     registerSharedGroupFiles(api, target, token);
     registerFileFence(api, target, token);
+    registerChannelOwnerBind(api, target, token);
     registerWarehouse(api, target, token);
     api.registerTool(
       {
@@ -126,7 +128,7 @@ export default definePluginEntry({
             name: "livingbot_admin",
             label: "Bot 管理",
             description:
-              "Manage the Bot fleet with host-checked administrator authority. Operations: list_bots; list_files/read_file/write_file/trash_file in a botId workspace; memory_search; delegate/task_result; abilities (authoritative shared inventory with scope, revision, enabled, ready and reason; check before proposing installs or sharing); skill_files/read_skill by skillKey. Use expectedDigest from read_file (text) or file_info (binary) for changes, null only to create a new file. File deletion goes to macOS Trash. No database edits or permanent deletion. Audit is read-only. Delegate returns a task; query task_result to collect the outcome.",
+              "Manage the Bot fleet with host-checked administrator authority. Operations: list_bots; list_files/read_file/write_file/trash_file in a botId workspace; memory_search; task_result; abilities (authoritative shared inventory with scope, revision, enabled, ready and reason; check before proposing installs or sharing); skill_files/read_skill by skillKey. Use expectedDigest from read_file (text) or file_info (binary) for changes, null only to create a new file. File deletion goes to macOS Trash. No database edits or permanent deletion. Audit is read-only. To hand work to another Bot, write to it with livingbot_message_bot; task_result reads a task and its final replies.",
             parameters: {
               type: "object",
               additionalProperties: false,
@@ -144,7 +146,6 @@ export default definePluginEntry({
                     "memory_search",
                     "memory_get",
                     "list_tasks",
-                    "delegate",
                     "task_result",
                     "abilities",
                     "skill_files",
@@ -166,7 +167,6 @@ export default definePluginEntry({
                   },
                 },
                 query: { type: "string" },
-                message: { type: "string" },
                 taskId: { type: "string" },
                 skillKey: { type: "string" },
               },
@@ -653,7 +653,7 @@ export default definePluginEntry({
             name: "livingbot_message_bot",
             label: "给伙伴 Bot 发消息",
             description:
-              "Write a short letter to another Bot of this owner: ask it a question (type question) or hand a task over (type handoff). Use it when the owner's message @-mentions another Bot (its id and role are in <livingbot_context>), or when another member of the same group is the one who should do part of the work. The letter wakes that Bot for one turn in its own workspace; its answer comes back later as a reply in this conversation, so do not wait for it — tell the owner what you sent and finish this turn. Only write to a Bot the owner @-mentioned in this turn or one that shares a group with you; never invent Bot ids. `to` is the Bot id (or its exact name).",
+              "Write a short letter to another Bot of this owner: ask it a question (type question) or hand a task over (type handoff). Use it whenever the owner names another Bot (an @ mention or just its name), or whenever another Bot's help is what gets the work done — you may write to any Bot of this owner, not only a groupmate. The letter wakes that Bot for one turn in its own workspace; its answer comes back later as a reply in this conversation, so do not wait for it — tell the owner what you sent and finish this turn. `to` is the Bot id (or its exact name); pick a Bot that exists, never invent an id.",
             parameters: {
               type: "object",
               additionalProperties: false,
@@ -709,6 +709,203 @@ export default definePluginEntry({
         },
       },
       { name: "livingbot_message_bot", workspaceAccess: false },
+    );
+    // Feedback-ticket tools only exist inside a hidden feedback internal conversation.
+    const feedbackSession = (context) =>
+      typeof context.sessionKey === "string" &&
+      context.sessionKey.includes(":livingbot:group:feedback-internal-");
+    const feedbackVerdicts = [
+      "提出方案",
+      "申请无法根因修复",
+      "声明无法安全复验",
+      "提交验证",
+      "需修改",
+      "同意",
+      "同意（无法根因修复）",
+      "同意（无法安全复验）",
+      "确认改动",
+      "验证通过",
+      "验证不通过",
+    ];
+    const postFeedback = async (path, payload, signal) => {
+      const response = await fetch(new URL(`/api/kernel/feedback-tickets/${path}`, target), {
+        method: "POST",
+        redirect: "error",
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+          : AbortSignal.timeout(30_000),
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      return { ok: response.ok, result };
+    };
+    api.registerTool(
+      {
+        contextVersion: 2,
+        create(context) {
+          if (!feedbackSession(context)) return null;
+          if (!context.agentId || !context.sessionKey || !context.runId) return null;
+          return {
+            name: "livingbot_feedback_letter",
+            label: "反馈处理通信",
+            description:
+              "Send or answer a letter with the other side of this feedback ticket (the downvoted Bot and the super administrator discuss only through this tool). The system advances on the verdict field, never on prose: as the downvoted Bot use 提出方案 / 申请无法根因修复 / 提交验证 (only when this ticket has no second reviewer and safe re-verification is impossible, you may first send 声明无法安全复验); as super administrator use 需修改 / 同意 / 同意（无法根因修复）/ 同意（无法安全复验）/ 确认改动 / 验证通过 / 验证不通过. Start the body by repeating the same verdict word; only send when it is your turn.",
+            parameters: {
+              type: "object",
+              additionalProperties: false,
+              required: ["verdict", "subject", "body"],
+              properties: {
+                verdict: { type: "string", enum: feedbackVerdicts },
+                subject: {
+                  type: "string",
+                  minLength: 1,
+                  description: "One short line naming the topic.",
+                },
+                body: {
+                  type: "string",
+                  minLength: 1,
+                  description:
+                    "The whole letter for the other side; no secrets or user personal data.",
+                },
+              },
+            },
+            async execute(toolCallId, args, signal) {
+              context.assertInvocationCurrent();
+              const { ok, result } = await postFeedback(
+                "letter",
+                {
+                  verdict: args.verdict,
+                  subject: args.subject,
+                  body: args.body,
+                  agentId: context.agentId,
+                  sessionKey: context.sessionKey,
+                  runId: context.runId,
+                  toolCallId,
+                },
+                signal,
+              );
+              context.assertInvocationCurrent();
+              if (!ok) throw new Error(result.error ?? "Feedback letter failed");
+              return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+            },
+          };
+        },
+      },
+      { name: "livingbot_feedback_letter", workspaceAccess: false },
+    );
+    api.registerTool(
+      {
+        contextVersion: 2,
+        create(context) {
+          if (!feedbackSession(context)) return null;
+          if (!context.agentId || !context.sessionKey || !context.runId) return null;
+          return {
+            name: "livingbot_feedback_write",
+            label: "反馈修复写入",
+            description:
+              "Create or overwrite a file in your own workspace while fixing a feedback ticket (fixing stage only). The first version of each file is archived so the user can undo this change; do not edit related files with ordinary write tools or shell commands. Use a workspace-relative path; never under feedback-evidence/. Pass expectedDigest from a previous write's digest to ensure the file did not change, or null only when creating a new file.",
+            parameters: {
+              type: "object",
+              additionalProperties: false,
+              required: ["path", "content"],
+              properties: {
+                path: {
+                  type: "string",
+                  minLength: 1,
+                  description:
+                    "Workspace-relative file path (no absolute path, no .., not feedback-evidence/).",
+                },
+                content: { type: "string", description: "Complete new content of the file." },
+                expectedDigest: {
+                  type: ["string", "null"],
+                  description:
+                    "Optional: digest returned by the previous write of this file; null only when creating a new file.",
+                },
+              },
+            },
+            async execute(toolCallId, args, signal) {
+              context.assertInvocationCurrent();
+              const { ok, result } = await postFeedback(
+                "write",
+                {
+                  path: args.path,
+                  content: args.content,
+                  ...(args.expectedDigest !== undefined
+                    ? { expectedDigest: args.expectedDigest }
+                    : {}),
+                  agentId: context.agentId,
+                  sessionKey: context.sessionKey,
+                  runId: context.runId,
+                  toolCallId,
+                },
+                signal,
+              );
+              context.assertInvocationCurrent();
+              if (!ok) throw new Error(result.error ?? "Feedback file write failed");
+              return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+            },
+          };
+        },
+      },
+      { name: "livingbot_feedback_write", workspaceAccess: false },
+    );
+    api.registerTool(
+      {
+        contextVersion: 2,
+        create(context) {
+          if (!feedbackSession(context)) return null;
+          if (!context.agentId || !context.sessionKey || !context.runId) return null;
+          return {
+            name: "livingbot_feedback_finish",
+            label: "反馈结案交付",
+            description:
+              "Submit the closing message for this feedback ticket when the system says the outcome is decided. For 已解决 the text is delivered to the user in the original conversation; for any other outcome it only appears in the feedback widget. Write in plain everyday language for a non-technical user (no internal terms, file paths or stack traces), give comparable numbers when the outcome is resolved, and attach at most one simple viz diagram when it helps: compare (before/after), steps (up to 3 short steps), or checklist (up to 10 pass/fail/skip items).",
+            parameters: {
+              type: "object",
+              additionalProperties: false,
+              required: ["text"],
+              properties: {
+                text: {
+                  type: "string",
+                  minLength: 1,
+                  maxLength: 6000,
+                  description: "The user-facing closing message.",
+                },
+                viz: {
+                  type: "object",
+                  description:
+                    "Optional diagram: {kind:'compare', title?, before:{label,value}, after:{label,value}} | {kind:'steps', title?, steps:string[] (<=3)} | {kind:'checklist', title?, items:{text,result:'pass'|'fail'|'skip',detail?}[] (<=10)}",
+                  properties: {
+                    kind: { type: "string", enum: ["compare", "steps", "checklist"] },
+                    title: { type: "string" },
+                  },
+                  additionalProperties: true,
+                },
+              },
+            },
+            async execute(toolCallId, args, signal) {
+              context.assertInvocationCurrent();
+              const { ok, result } = await postFeedback(
+                "finish",
+                {
+                  text: args.text,
+                  ...(args.viz !== undefined ? { viz: args.viz } : {}),
+                  agentId: context.agentId,
+                  sessionKey: context.sessionKey,
+                  runId: context.runId,
+                  toolCallId,
+                },
+                signal,
+              );
+              context.assertInvocationCurrent();
+              if (!ok) throw new Error(result.error ?? "Feedback finish failed");
+              return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+            },
+          };
+        },
+      },
+      { name: "livingbot_feedback_finish", workspaceAccess: false },
     );
     api.registerTool(
       {

@@ -4,26 +4,45 @@ import { localConnected, localPeerLetters } from "../lib/local-workbench";
 
 /**
  * Bot-to-Bot letters keep talking while a turn runs, so the view refreshes on a short clock
- * instead of waiting for a snapshot push. Nothing here writes: the letters are read-only.
+ * instead of waiting for a snapshot push. One shared poll feeds every reader on the page:
+ * a fresh letter has to show up while it is still waiting, not after its answer landed.
+ * Nothing here writes: the letters are read-only.
  */
-export function usePeerLetters(pollMs = 4000): PeerLetter[] {
-  const [letters, setLetters] = useState<PeerLetter[]>([]);
+const peerLetterListeners = new Set<(letters: PeerLetter[]) => void>();
+let peerLetterCache: PeerLetter[] = [];
+let peerLetterTimer: number | null = null;
+let peerLetterInFlight = false;
+
+async function pollPeerLetters(): Promise<void> {
+  if (peerLetterInFlight || !localConnected()) return;
+  peerLetterInFlight = true;
+  try {
+    const next = await localPeerLetters();
+    peerLetterCache = next;
+    for (const listener of peerLetterListeners) listener(next);
+  } catch {
+    // A transient service gap keeps the last known view; the next tick retries.
+  } finally {
+    peerLetterInFlight = false;
+  }
+}
+
+export function usePeerLetters(pollMs = 1000): PeerLetter[] {
+  const [letters, setLetters] = useState<PeerLetter[]>(peerLetterCache);
   useEffect(() => {
     if (!localConnected()) return;
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const next = await localPeerLetters();
-        if (!cancelled) setLetters(next);
-      } catch {
-        // A transient service gap keeps the last known view; the next tick retries.
-      }
-    };
-    void load();
-    const timer = window.setInterval(load, pollMs);
+    peerLetterListeners.add(setLetters);
+    setLetters(peerLetterCache);
+    if (peerLetterTimer === null) {
+      void pollPeerLetters();
+      peerLetterTimer = window.setInterval(() => void pollPeerLetters(), pollMs);
+    }
     return () => {
-      cancelled = true;
-      window.clearInterval(timer);
+      peerLetterListeners.delete(setLetters);
+      if (peerLetterListeners.size === 0 && peerLetterTimer !== null) {
+        window.clearInterval(peerLetterTimer);
+        peerLetterTimer = null;
+      }
     };
   }, [pollMs]);
   return letters;

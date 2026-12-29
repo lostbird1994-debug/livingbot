@@ -11,7 +11,7 @@ import type { CapabilityProvider } from "../../../packages/kernel-runtime/src/ca
 import { OpenClawMemory } from "../../../packages/kernel-runtime/src/memory.ts";
 import type { MemoryProvider } from "../../../packages/kernel-runtime/src/memory.ts";
 import type { Artifact, Bot, Conversation, Message, Run, ScratchpadItem, StoredFeedback, SubmissionRecord } from "../../../packages/workbench/src/contracts.ts";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { Files } from "../../../packages/workbench/src/files.ts";
@@ -691,43 +691,54 @@ test("native product guidance injects private to-dos and the scratchpad tool sta
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
-test("a private chat's composer-picked warehouse sources arrive at the end of the turn", async () => {
+test("warehouse sources sent with a private message arrive only for that message's turn", async () => {
   const nativeToken = randomBytes(32).toString("hex");
   const f = await fixture(undefined, nativeToken);
   try {
     const source = await f.warehouse.addSource({
       kind: "local_dir", locator: "/synthetic/notes", name: "随手记",
     });
-    const picked = await fetch(`${f.url}/api/warehouse/conversations/${f.conversation.id}/context`, {
-      method: "PUT",
-      headers: f.headers,
-      body: JSON.stringify({ sourceIds: [source.id] }),
-    });
-    assert.equal(picked.status, 200, await picked.text());
-    const sessionKey = f.store.engineSessionKey(f.conversation.id, f.bot.id);
-    const body = await (await fetch(`${f.url}/api/kernel/product-guidance`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${nativeToken}`, "content-type": "application/json" },
-      body: JSON.stringify({ agentId: f.bot.agentId, sessionKey, runId: "ctx-run" }),
-    })).json();
+    const send = async (submissionId: string, contextSourceIds?: string[]) => {
+      const response = await fetch(`${f.url}/api/submissions`, {
+        method: "POST",
+        headers: f.headers,
+        body: JSON.stringify({
+          submissionId,
+          conversationId: f.conversation.id,
+          botId: f.bot.id,
+          message: "看看这个",
+          ...(contextSourceIds ? { contextSourceIds } : {}),
+        }),
+      });
+      if (response.status !== 202) assert.fail(await response.text());
+      return (await response.json()) as { runId: string };
+    };
+    const guidance = async (runId: string, key = f.store.engineSessionKey(f.conversation.id, f.bot.id)) =>
+      (await (await fetch(`${f.url}/api/kernel/product-guidance`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${nativeToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ agentId: f.bot.agentId, sessionKey: key, runId }),
+      })).json());
+    const first = await send("ctx-input", [source.id]);
+    const body = await guidance(first.runId);
     assert.match(body.append, /《随手记》（文件夹）：\/synthetic\/notes/);
     assert.match(body.append, /warehouse_map/);
-    // Picking the source granted it to the Bot, so the per-turn list names it in the resident
-    // context; the "you are speaking in its context" note still stays at the end of the turn.
+    // Sending with the source granted it to the Bot, so the per-turn list names it in the
+    // resident context; the "you are speaking in its context" note stays at the end of the turn.
     assert.match(body.context, /当前授权给你的资料仓库来源（共 1 个）：\n- 《随手记》（文件夹）/);
     assert.doesNotMatch(body.append, /当前授权给你的资料仓库来源/);
-    assert.doesNotMatch(body.context, /用户在输入框里选了/);
+    assert.doesNotMatch(body.context, /用户在这条消息里选了/);
+    // The pick is spent by that message: the next turn without picks gets no context note.
+    const second = await send("ctx-input-2");
+    const later = await guidance(second.runId);
+    assert.doesNotMatch(later.append ?? "", /随手记/);
+    assert.doesNotMatch(later.append ?? "", /资仓库来源作为语境/);
     // Group turns never receive a private chat's picked context.
     const group = f.store.createConversation("group", [f.bot.id], "Synthetic group");
-    const groupBody = await (await fetch(`${f.url}/api/kernel/product-guidance`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${nativeToken}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        agentId: f.bot.agentId,
-        sessionKey: f.store.engineSessionKey(group.id, f.bot.id),
-        runId: "ctx-group",
-      }),
-    })).json();
+    const groupBody = await guidance(
+      first.runId,
+      f.store.engineSessionKey(group.id, f.bot.id),
+    );
     assert.doesNotMatch(groupBody.append ?? "", /随手记/);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
@@ -2567,4 +2578,70 @@ test("preferences saved under the upstream prefix are read back under the Living
     const updated = await (await fetch(`${f.url}/api/preferences`, { headers: f.headers })).json();
     assert.equal(updated["livingbot.uiAppearance"], "light");
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("a bot created from a template copies its kept skills, makes its schedules switched off, and gets its first turn", async () => {
+  await mkdir("local/test-fixtures", { recursive: true });
+  const root = await mkdtemp("local/test-fixtures/template-bot-");
+  const store = new WorkbenchStore(":memory:");
+  const kernel = new TestKernel();
+  const sent: Submission[] = [];
+  kernel.send = async (input) => { sent.push(input); return { runId: input.idempotencyKey, status: "started" }; };
+  const native = new Map<string, NativeRoutine>();
+  const provider: RoutineProvider = {
+    async list(agentId) { return [...native.values()].filter((row) => row.agentId === agentId); },
+    async create(definition) {
+      const job = { ...definition, id: definition.declarationKey, enabled: true, revision: "r1" };
+      native.set(job.id, job);
+      return job;
+    },
+    async get(id) { return native.get(id)!; },
+    async setEnabled(id, revision, enabled) {
+      const job = native.get(id)!;
+      assert.equal(revision, job.revision);
+      const updated = { ...job, enabled, revision: "r2" };
+      native.set(id, updated);
+      return updated;
+    },
+    async update() { throw new Error("Unused"); },
+    async history() { return { entries: [], hasMore: false }; },
+    async remove() { throw new Error("Unused"); },
+    async runNow() { throw new Error("Unused"); },
+  };
+  const service = new WorkbenchService(store, kernel, undefined, undefined, undefined, provider);
+  const workspaces = new Workspaces(resolve(root, "workspaces"));
+  const api = createWorkbenchApi({
+    service, token: "synthetic-test-token-with-at-least-32-characters",
+    botWorkspaces: workspaces,
+    agentRegistration: { async ensure() {} },
+    modelSettings: {
+      async read() { return { configured: true, id: "example", baseUrl: "https://example.invalid", api: "openai-completions",
+        model: "example", hasKey: true, input: ["text"] }; },
+      async save() { throw new Error("Not used"); },
+    },
+  });
+  const origin = await api.listen();
+  const headers = { authorization: "Bearer synthetic-test-token-with-at-least-32-characters", "content-type": "application/json" };
+  try {
+    const post = (input: unknown) => fetch(`${origin}/api/bots`, { method: "POST", headers, body: JSON.stringify(input) });
+    const created = await post({
+      name: "依赖观察", identity: "盯住依赖更新。", templateId: "dependency-updates", keptSkills: ["dependency-upgrade"],
+    });
+    assert.equal(created.status, 201);
+    const bot = await created.json() as Bot;
+    const agentId = `bot-${bot.id.replaceAll("-", "").toLowerCase()}`;
+    const skill = await readFile(resolve(root, "workspaces", agentId, "skills", "dependency-upgrade", "SKILL.md"), "utf8");
+    assert.match(skill, /name: dependency-upgrade/);
+    // The bot's four system routines are made too; the template's own schedule is the one switched off.
+    const jobs = [...native.values()].filter((job) => job.name.includes("依赖更新"));
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0]!.enabled, false);
+    const schedule = jobs[0]!.schedule;
+    assert.equal(schedule.kind, "cron");
+    if (schedule.kind === "cron") assert.equal(schedule.expr, "0 9 * * 1");
+    assert.equal(sent.length, 1);
+    assert.match(sent[0]!.message, /依赖更新/);
+    assert.match(sent[0]!.message, /dependency-upgrade/);
+    assert.equal((await post({ name: "未知模板", templateId: "no-such-template" })).status, 400);
+  } finally { await api.close(); service.detach(); store.close(); }
 });

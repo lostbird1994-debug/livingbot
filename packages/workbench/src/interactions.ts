@@ -210,7 +210,9 @@ export class Interactions {
       const task = this.store.get<Task>("tasks", run.taskId);
       if (!task || terminalTask.has(task.status)) return;
       if (kind === "plugin-approval" && pluginApproval) {
-        pluginApproval.groupTitle = this.store.get<Conversation>("conversations", task.conversationId)?.title;
+        const conversation = this.store.get<Conversation>("conversations", task.conversationId);
+        pluginApproval.groupTitle = conversation?.title;
+        pluginApproval.sharedGroup = Boolean(conversation?.sharedGroupId);
         pluginApproval.botName = this.store.get<Bot>("bots", task.botId)?.name;
       }
       this.store.put<Interaction>("interactions", {

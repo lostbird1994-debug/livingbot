@@ -7,8 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   listSources: vi.fn(),
-  readConversationContext: vi.fn(),
-  saveConversationContext: vi.fn(),
 }));
 
 vi.mock("../warehouse/api", () => api);
@@ -66,11 +64,7 @@ let container: HTMLDivElement | null = null;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   api.listSources.mockReset();
-  api.readConversationContext.mockReset();
-  api.saveConversationContext.mockReset();
   api.listSources.mockResolvedValue([folder, web]);
-  api.readConversationContext.mockResolvedValue([]);
-  api.saveConversationContext.mockImplementation(async (_id: string, ids: string[]) => ids);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -128,6 +122,12 @@ function setSearch(value: string) {
   });
 }
 
+function chips(): (string | null)[] {
+  return Array.from(container?.querySelectorAll('[data-testid="context-source-chip"]') ?? []).map(
+    (chip) => chip.textContent,
+  );
+}
+
 describe("composer context sources", () => {
   it("hides the picker until a private conversation is attached", async () => {
     await render(undefined);
@@ -135,23 +135,16 @@ describe("composer context sources", () => {
     expect(api.listSources).not.toHaveBeenCalled();
   });
 
-  it("shows pinned sources as chips, searches, pins and unpins", async () => {
-    api.readConversationContext.mockResolvedValue(["src_folder"]);
+  it("searches, selects and removes sources as one-message chips", async () => {
     await render({ conversationId: "conv-1", botId: "bot-1" });
-
-    const chips = () =>
-      Array.from(container?.querySelectorAll('[data-testid="context-source-chip"]') ?? []).map(
-        (chip) => chip.textContent,
-      );
-    expect(chips()).toEqual(["项目笔记"]);
-    expect(api.readConversationContext).toHaveBeenCalledWith("conv-1");
+    expect(chips()).toEqual([]);
 
     await click(container!.querySelector('[data-testid="context-source-trigger"]'));
     expect(container?.querySelector('[data-testid="context-source-picker"]')).not.toBeNull();
     const options = () =>
       Array.from(container?.querySelectorAll('[data-testid="context-source-option"]') ?? []);
     expect(options()).toHaveLength(2);
-    expect(options()[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(options()[0]?.getAttribute("aria-selected")).toBe("false");
     expect(options()[1]?.textContent).toContain("使用手册");
 
     // Search narrows the list by title and summary.
@@ -160,29 +153,52 @@ describe("composer context sources", () => {
     expect(options()[0]?.textContent).toContain("使用手册");
 
     await click(options()[0] ?? null);
-    expect(api.saveConversationContext).toHaveBeenLastCalledWith("conv-1", [
-      "src_folder",
-      "src_web",
-    ]);
-    expect(chips().length).toBe(2);
+    expect(chips()).toEqual(["使用手册"]);
+    expect(options()[0]?.getAttribute("aria-selected")).toBe("true");
 
     // Removing a chip unpins it without leaving the picker.
-    await click(container!.querySelector('button[aria-label="移除语境来源 项目笔记"]'));
-    expect(api.saveConversationContext).toHaveBeenLastCalledWith("conv-1", ["src_web"]);
-    expect(chips()).toEqual(["使用手册"]);
+    await click(container!.querySelector('button[aria-label="移除语境来源 使用手册"]'));
+    expect(chips()).toEqual([]);
   });
 
-  it("reverts an optimistic toggle when saving fails", async () => {
-    api.readConversationContext.mockResolvedValue(["src_folder"]);
-    api.saveConversationContext.mockRejectedValue(new Error("本机服务未连接"));
+  it("closes when clicking outside the panel, but not on the trigger", async () => {
     await render({ conversationId: "conv-1", botId: "bot-1" });
+    const trigger = container!.querySelector('[data-testid="context-source-trigger"]');
+    await click(trigger);
+    expect(container?.querySelector('[data-testid="context-source-picker"]')).not.toBeNull();
 
-    await click(container!.querySelector('[data-testid="context-source-trigger"]'));
-    await click(container!.querySelectorAll('[data-testid="context-source-option"]')[1] ?? null);
+    act(() => {
+      document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    await flush();
+    expect(container?.querySelector('[data-testid="context-source-picker"]')).toBeNull();
+  });
 
-    expect(api.saveConversationContext).toHaveBeenCalledWith("conv-1", ["src_folder", "src_web"]);
-    const chips = container?.querySelectorAll('[data-testid="context-source-chip"]') ?? [];
-    expect(Array.from(chips).map((chip) => chip.textContent)).toEqual(["项目笔记"]);
-    expect(container?.querySelector('[role="alert"]')?.textContent).toContain("本机服务未连接");
+  it("clears and restores the turn's picks", async () => {
+    function Controls() {
+      const controller = useComposerContextSources({ conversationId: "conv-1", botId: "bot-1" });
+      return (
+        <div>
+          <ContextSourceChips controller={controller} />
+          <button data-testid="pick" type="button" onClick={() => controller.selectSource(folder)}>
+            pick
+          </button>
+          <button data-testid="clear" type="button" onClick={controller.clear}>
+            clear
+          </button>
+          <button data-testid="restore" type="button" onClick={() => controller.restore(["src_folder"])}>
+            restore
+          </button>
+        </div>
+      );
+    }
+    act(() => root!.render(<Controls />));
+    await flush();
+    await click(container!.querySelector('[data-testid="pick"]'));
+    expect(chips()).toEqual(["项目笔记"]);
+    await click(container!.querySelector('[data-testid="clear"]'));
+    expect(chips()).toEqual([]);
+    await click(container!.querySelector('[data-testid="restore"]'));
+    expect(chips()).toEqual(["项目笔记"]);
   });
 });

@@ -123,6 +123,7 @@ const toolLabels: Record<string, string> = {
   sessions_send: "向其他会话发送消息", sessions_yield: "等待协作结果", subagents: "查看后台子代理", message: "发送消息",
   livingbot_conversations: "回顾对话", livingbot_deliver_file: "交付文件", livingbot_report_privately: "私聊汇报",
   livingbot_assign_group: "分派群内工作", livingbot_message_bot: "给伙伴 Bot 发消息", livingbot_background: "后台任务",
+  livingbot_feedback_letter: "反馈处理通信", livingbot_feedback_write: "反馈修复写入", livingbot_feedback_finish: "反馈结案交付",
   livingbot_ask_user: "向通话中的用户提问",
   call_user: "语音来电", end_call: "结束通话",
 };

@@ -3,10 +3,8 @@ import type {
   ActionName,
   AddSourceInput,
   MapSlice,
-  RootCandidate,
   RuntimeView,
   WarehouseFeishuIntegration,
-  WarehouseRoot,
   WarehouseSettings,
   WarehouseSource,
 } from "./types";
@@ -131,20 +129,11 @@ export async function stopSource(id: string): Promise<RuntimeView> {
   return result.runtime;
 }
 
-export async function listRoots(): Promise<WarehouseRoot[]> {
-  const result = await warehouseRequest<{ roots: WarehouseRoot[] }>("/api/warehouse/roots");
-  return result.roots ?? [];
-}
-
-export async function scanRoot(input: {
-  rootId?: string;
-  path?: string;
-}): Promise<RootCandidate[]> {
-  const result = await warehouseRequest<{ candidates: RootCandidate[] }>(
-    "/api/warehouse/roots/scan",
-    { method: "POST", body: input },
-  );
-  return result.candidates ?? [];
+export function inspectFolder(path: string): Promise<{ project: boolean; markers: string[] }> {
+  return warehouseRequest<{ project: boolean; markers: string[] }>("/api/warehouse/inspect", {
+    method: "POST",
+    body: { path },
+  });
 }
 
 export async function organizeSource(id: string, feedback?: string): Promise<WarehouseSource> {
@@ -236,4 +225,17 @@ export function selectFeishuBot(botId: string): Promise<{ feishu: WarehouseFeish
     "/api/warehouse/integrations/feishu",
     { method: "PUT", body: { botId } },
   );
+}
+
+/** Start "connect my Feishu" and return the Feishu page to open in the browser. */
+export function startFeishuOAuth(): Promise<{ authorizeUrl: string }> {
+  return warehouseRequest<{ authorizeUrl: string }>("/api/warehouse/feishu/oauth/start", {
+    method: "POST",
+  });
+}
+
+export function disconnectFeishu(): Promise<{ feishu: WarehouseFeishuIntegration }> {
+  return warehouseRequest<{ feishu: WarehouseFeishuIntegration }>("/api/warehouse/feishu/oauth", {
+    method: "DELETE",
+  });
 }

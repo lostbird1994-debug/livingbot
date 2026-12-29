@@ -3,6 +3,8 @@ import type { PeerLetter } from "../../../../packages/workbench/src/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setMotionEnabled, setMotionTrailVisible } from "../lib/motion-preference";
+import { resetPeerFlightQueueForTests } from "../lib/peer-flight-queue";
 import { PeerRequestCard } from "./peer-request-card";
 
 function letter(overrides: Partial<PeerLetter> = {}): PeerLetter {
@@ -44,6 +46,7 @@ afterEach(async () => {
   container?.remove();
   root = null;
   container = null;
+  resetPeerFlightQueueForTests();
 });
 
 async function mount(peer: PeerLetter, onOpenThread?: () => void) {
@@ -103,5 +106,132 @@ describe("PeerRequestCard", () => {
       link.click();
     });
     expect(onOpenThread).toHaveBeenCalledTimes(1);
+  });
+
+  it("flies an envelope along an arc from the pill to the peer's sidebar row and back on reply", async () => {
+    vi.useFakeTimers();
+    const row = document.createElement("button");
+    row.setAttribute("data-roster-bot-id", "legal");
+    row.getBoundingClientRect = () =>
+      ({
+        left: 12,
+        top: 220,
+        width: 200,
+        height: 48,
+        right: 212,
+        bottom: 268,
+        x: 12,
+        y: 220,
+        toJSON() {},
+      }) as DOMRect;
+    document.body.append(row);
+    try {
+      await mount(letter({ status: "sent", createdAt: Date.now(), answer: undefined }));
+      const pill = container!.querySelector("button[aria-expanded]") as HTMLButtonElement;
+      pill.getBoundingClientRect = () =>
+        ({
+          left: 500,
+          top: 120,
+          width: 320,
+          height: 32,
+          right: 820,
+          bottom: 152,
+          x: 500,
+          y: 120,
+          toJSON() {},
+        }) as DOMRect;
+      await act(async () => {
+        vi.advanceTimersByTime(80);
+      });
+      const outbound = document.body.querySelector("[data-peer-flight='send']");
+      expect(outbound).not.toBeNull();
+      expect(outbound!.querySelector(".peer-flight-trail")?.getAttribute("d")).toMatch(/Q/);
+      expect(outbound!.querySelector(".peer-flight-icon")).not.toBeNull();
+      expect(container!.querySelector(".peer-pill-send")).not.toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(4400);
+      });
+      expect(document.body.querySelector("[data-peer-flight]")).toBeNull();
+
+      await mount(letter({ status: "answered" }));
+      await act(async () => {
+        vi.advanceTimersByTime(80);
+      });
+      const inbound = document.body.querySelector("[data-peer-flight='reply']");
+      expect(inbound).not.toBeNull();
+      expect(inbound!.querySelector(".peer-flight-trail")).not.toBeNull();
+      expect(container!.querySelector(".peer-pill-reply")).not.toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(5200);
+      });
+      expect(document.body.querySelector("[data-peer-flight]")).toBeNull();
+      expect(container!.querySelector(".peer-pill-reply")).toBeNull();
+    } finally {
+      row.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it("honours the motion switch and the trail switch", async () => {
+    vi.useFakeTimers();
+    const row = document.createElement("button");
+    row.setAttribute("data-roster-bot-id", "legal");
+    row.getBoundingClientRect = () =>
+      ({
+        left: 12,
+        top: 220,
+        width: 200,
+        height: 48,
+        right: 212,
+        bottom: 268,
+        x: 12,
+        y: 220,
+        toJSON() {},
+      }) as DOMRect;
+    document.body.append(row);
+    try {
+      setMotionEnabled(false);
+      await mount(letter({ status: "sent", createdAt: Date.now(), answer: undefined }));
+      const pill = container!.querySelector("button[aria-expanded]") as HTMLButtonElement;
+      pill.getBoundingClientRect = () =>
+        ({
+          left: 500,
+          top: 120,
+          width: 320,
+          height: 32,
+          right: 820,
+          bottom: 152,
+          x: 500,
+          y: 120,
+          toJSON() {},
+        }) as DOMRect;
+      await act(async () => {
+        vi.advanceTimersByTime(80);
+      });
+      expect(document.body.querySelector("[data-peer-flight]")).toBeNull();
+      expect(container!.querySelector(".peer-pill-send")).toBeNull();
+
+      await act(async () => root!.unmount());
+      root = createRoot(container!);
+      setMotionEnabled(true);
+      setMotionTrailVisible(false);
+      await mount(letter({ id: "letter:two", status: "sent", createdAt: Date.now(), answer: undefined }));
+      (container!.querySelector("button[aria-expanded]") as HTMLButtonElement).getBoundingClientRect =
+        pill.getBoundingClientRect;
+      await act(async () => {
+        vi.advanceTimersByTime(80);
+      });
+      const flight = document.body.querySelector("[data-peer-flight='send']");
+      expect(flight).not.toBeNull();
+      expect(flight!.querySelector(".peer-flight-trail")).toBeNull();
+      expect(flight!.querySelector(".peer-flight-icon")).not.toBeNull();
+    } finally {
+      await act(async () => {
+        setMotionEnabled(true);
+        setMotionTrailVisible(true);
+      });
+      row.remove();
+      vi.useRealTimers();
+    }
   });
 });

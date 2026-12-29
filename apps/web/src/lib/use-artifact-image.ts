@@ -8,6 +8,8 @@ type ImageDownload = {
   consumers: number;
   objectUrl: string | null;
   settled: boolean;
+  /** A freshly primed picture waits for its bubble to mount; keep it until then. */
+  primedAt?: number;
 };
 
 const downloads = new Map<string, ImageDownload>();
@@ -20,10 +22,14 @@ const downloads = new Map<string, ImageDownload>();
  */
 const KEPT_IMAGES = 60;
 
+const PRIMED_GRACE_MS = 60_000;
+
 function trimDownloads(keepKey: string) {
   for (const [key, download] of downloads) {
     if (downloads.size <= KEPT_IMAGES) return;
     if (key === keepKey || download.consumers || !download.settled) continue;
+    // A just-sent picture is primed before its bubble mounts; never drop it in that gap.
+    if (download.primedAt && Date.now() - download.primedAt < PRIMED_GRACE_MS) continue;
     if (download.objectUrl) URL.revokeObjectURL(download.objectUrl);
     downloads.delete(key);
   }
@@ -53,6 +59,7 @@ function acquireDownload(target: ArtifactTarget, artifactId: string) {
   let download = downloads.get(key);
   if (download) {
     // Recent use moves the entry to the end, so trimming drops the least recently drawn one.
+    download.primedAt = undefined;
     downloads.delete(key);
     downloads.set(key, download);
   } else {
@@ -112,14 +119,32 @@ export function primeArtifactImage(target: ArtifactTarget, artifactId: string, p
     consumers: 0,
     objectUrl,
     settled: true,
+    primedAt: Date.now(),
   });
   trimDownloads(key);
+}
+
+/**
+ * Throws away a cached picture that failed to paint — a revoked or unusable object URL — so
+ * the next read downloads the bytes again instead of showing a broken image forever.
+ */
+export function forgetArtifactImage(target: ArtifactTarget, artifactId: string): void {
+  const key = imageKey(
+    "botId" in target ? target.botId : undefined,
+    "groupId" in target ? target.groupId : undefined,
+    artifactId,
+  );
+  const download = downloads.get(key);
+  if (!download) return;
+  downloads.delete(key);
+  if (download.objectUrl) URL.revokeObjectURL(download.objectUrl);
 }
 
 export function useArtifactImage(
   target: ArtifactTarget | undefined,
   artifactId: string,
   enabled = true,
+  attempt = 0,
 ) {
   const botId = target && "botId" in target ? target.botId : undefined;
   const groupId = target && "groupId" in target ? target.groupId : undefined;
@@ -132,7 +157,10 @@ export function useArtifactImage(
   useEffect(() => {
     const cached = cachedUrl(key);
     setState((prev) => (prev.key === key && prev.src === cached ? prev : { key, src: cached }));
-    if (!enabled || (!botId && !groupId)) return;
+    if (!botId && !groupId) return;
+    // A picture already in hand may already be on screen; hold a consumer for it even while
+    // it waits to become visible, so cache trimming cannot revoke the URL under an <img>.
+    if (!enabled && !cached) return;
     let cancelled = false;
     const download = acquireDownload(botId ? { botId } : { groupId: groupId! }, artifactId);
     if (!cached) {
@@ -146,6 +174,6 @@ export function useArtifactImage(
       cancelled = true;
       download.release();
     };
-  }, [key, artifactId, botId, groupId, enabled]);
+  }, [key, artifactId, botId, groupId, enabled, attempt]);
   return state.key === key ? state.src : cachedUrl(key);
 }

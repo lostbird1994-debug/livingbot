@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot } from "@livingbot/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@livingbot/ui-web";
 import { Bell, PanelLeftOpen, Plus } from "lucide-react";
 import type { ReactNode } from "react";
@@ -17,7 +16,6 @@ export function SidebarHeader({
   toggleActivityMode,
   searchSlot,
   setBotsSidebarCollapsedPref,
-  bots,
   setMobileSidebarOpen,
   setPanel,
   navigate,
@@ -32,7 +30,6 @@ export function SidebarHeader({
   /** The always-present search field that shares this row on wide sidebars. */
   searchSlot?: ReactNode;
   setBotsSidebarCollapsedPref: (collapsed: boolean) => void;
-  bots: Bot[];
   setMobileSidebarOpen: (open: boolean) => void;
   setPanel: (panel: Panel) => void;
   navigate: (path: string) => void;
@@ -116,16 +113,10 @@ export function SidebarHeader({
               className="app-no-drag w-auto gap-0 overflow-hidden p-0 data-closed:animate-none"
             >
               <BotCreatePicker
-                bots={bots}
                 onCreateBot={() => {
                   setCreateMenuOpen(false);
                   setMobileSidebarOpen(false);
                   setCreateBotOpen(true);
-                }}
-                onOpenBot={(id) => {
-                  setCreateMenuOpen(false);
-                  setMobileSidebarOpen(false);
-                  navigate(`/app/${id}`);
                 }}
                 onCreateGroup={() => {
                   setCreateMenuOpen(false);

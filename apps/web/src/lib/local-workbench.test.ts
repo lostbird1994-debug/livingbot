@@ -14,6 +14,7 @@ import {
   localConnected,
   localConnection,
   localLiveMessageEvent,
+  localQuietMessageRecord,
   localRpc,
   localUploadAttachment,
   openLocalThreadEvents,
@@ -454,6 +455,49 @@ it("asks the local service to narrow the file list instead of hiding rows it alr
     .find((candidate) => candidate.pathname === "/api/files");
   expect(list?.searchParams.get("query")).toBe("无锡");
   expect(list?.searchParams.get("kind")).toBe("sheet");
+});
+
+it("tells the composer where each output lives inside the Bot workspace", async () => {
+  const fetchMock = vi.mocked(fetch);
+  fetchMock.mockImplementation(async (input) => {
+    const path = new URL(String(input)).pathname;
+    if (path === "/api/snapshot") return Response.json({ conversations: [] });
+    return Response.json({
+      files: [
+        {
+          id: "art-1",
+          botId: "bot-1",
+          conversationId: "conversation-1",
+          taskId: "task-1",
+          name: "季度报告.pdf",
+          mediaType: "application/pdf",
+          bytes: 20,
+          createdAt: 1,
+          origin: "delivery",
+          sourcePath: "projects/q3/季度报告.pdf",
+        },
+        {
+          id: "art-2",
+          botId: "bot-1",
+          conversationId: "conversation-1",
+          taskId: "task-2",
+          name: "汇总.xlsx",
+          mediaType: "application/vnd.ms-excel",
+          bytes: 10,
+          createdAt: 2,
+          origin: "delivery",
+          sourcePath: "/Users/someone/Desktop/汇总.xlsx",
+        },
+      ],
+    });
+  });
+  const page = (await localRpc("artifacts.listSpace", { botId: "bot-1" })) as {
+    items: Array<{ id: string; workspacePath?: string }>;
+  };
+  expect(page.items.map((item) => item.workspacePath)).toEqual([
+    "projects/q3/季度报告.pdf",
+    "tasks/task-2/deliveries/art-2/汇总.xlsx",
+  ]);
 });
 
 it("routes the legacy workspace panel to the selected Bot's local workspace", async () => {
@@ -1192,6 +1236,67 @@ it("leaves journal records that are not a complete live message to the snapshot 
       target,
     ),
   ).toBeNull();
+});
+
+it("leaves quiet routine activity and empty finalized replies to the snapshot read", () => {
+  const target = { threadId: "conversation-1", botId: "bot-1" };
+  const message = {
+    id: "engine:run-1",
+    conversationId: "conversation-1",
+    botId: "bot-1",
+    role: "assistant",
+    runId: "run-1",
+    createdAt: 1760000000000,
+  };
+  const tool = { id: "tool:1", kind: "tool", name: "exec", title: "运行", phase: "result" };
+  const record = (data: Record<string, unknown>) => ({
+    cursor: 93,
+    type: "messages.changed",
+    data,
+  });
+  // A routine's in-progress tool frame is hidden by the transcript read, so it never flashes live.
+  const routineRunning = record({ ...message, routine: true, final: false, blocks: [tool] });
+  expect(localQuietMessageRecord(routineRunning, target)).toBe(true);
+  expect(localLiveMessageEvent(routineRunning, target)).toBeNull();
+  // Once the routine actually says something it streams live like any reply.
+  const routineSpeaking = record({
+    ...message,
+    routine: true,
+    final: false,
+    blocks: [tool, { id: "text:1", kind: "text", text: "体检完成" }],
+  });
+  expect(localQuietMessageRecord(routineSpeaking, target)).toBe(false);
+  expect(localLiveMessageEvent(routineSpeaking, target)).not.toBeNull();
+  // An ordinary turn still shows its running tool steps.
+  const turnRunning = record({ ...message, final: false, blocks: [tool] });
+  expect(localQuietMessageRecord(turnRunning, target)).toBe(false);
+  expect(localLiveMessageEvent(turnRunning, target)).not.toBeNull();
+  // A finalized reply with nothing to show stays hidden rather than lingering until the next read.
+  const finalizedEmpty = record({ ...message, final: true, blocks: [tool] });
+  expect(localQuietMessageRecord(finalizedEmpty, target)).toBe(true);
+  expect(localLiveMessageEvent(finalizedEmpty, target)).toBeNull();
+  // A silent NO_REPLY routine is quiet even after narration; a file still counts as a reply.
+  const silent = record({
+    ...message,
+    routine: true,
+    final: true,
+    silent: true,
+    blocks: [{ id: "text:1", kind: "text", text: "Checking the schedule" }],
+  });
+  expect(localQuietMessageRecord(silent, target)).toBe(true);
+  expect(localLiveMessageEvent(silent, target)).toBeNull();
+  const file = record({
+    ...message,
+    routine: true,
+    final: true,
+    silent: true,
+    blocks: [
+      { id: "text:1", kind: "text", text: "NO_REPLY" },
+      { id: "file:1", kind: "file", artifactId: "a", name: "report.xlsx", mediaType: "application/octet-stream" },
+    ],
+  });
+  expect(localQuietMessageRecord(file, target)).toBe(false);
+  expect(localLiveMessageEvent(file, target)).not.toBeNull();
 });
 
 it("shows a task through its newest run so an interrupted attempt never reads as waiting", async () => {

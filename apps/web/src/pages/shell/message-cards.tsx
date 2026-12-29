@@ -26,7 +26,7 @@ import { knownImageSize, rememberImageSize } from "../../lib/image-size";
 import { connectMcpOauth } from "../../lib/mcp-connect";
 import { importChunk } from "../../lib/preload-recovery";
 import { rpc } from "../../lib/rpc";
-import { useArtifactImage } from "../../lib/use-artifact-image";
+import { forgetArtifactImage, useArtifactImage } from "../../lib/use-artifact-image";
 import { errorText } from "../../lib/user-error";
 
 export function ChoiceCard({
@@ -532,8 +532,20 @@ export function ArtifactImage({
   shape?: ImageShape;
 }) {
   const [visible, setVisible] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
   const container = useRef<HTMLSpanElement>(null);
-  const src = useArtifactImage(target, artifactId, visible);
+  const src = useArtifactImage(target, artifactId, visible, attempt);
+  // A broken picture is never final: drop the cached URL that failed to paint and fetch the
+  // bytes once more, falling back to the placeholder only when the second load fails too.
+  const onImageError = () => {
+    if (attempt > 0) {
+      setFailed(true);
+      return;
+    }
+    forgetArtifactImage(target, artifactId);
+    setAttempt(1);
+  };
   // A size already learned for this picture (the composer records the picked file's own
   // pixels) lays the bubble out at its final size before the downloaded bytes decode.
   const size = knownImageSize(artifactId);
@@ -559,9 +571,10 @@ export function ArtifactImage({
 
   return (
     <MessageImage
-      src={src}
+      src={failed ? null : src}
       name={name}
       size={size}
+      onError={onImageError}
       onSize={(next) => rememberImageSize(artifactId, next)}
       shape={shape ?? (inline ? "chip" : "card")}
       containerRef={container}
@@ -641,6 +654,7 @@ export function MessageImage({
   size,
   containerRef,
   onSize,
+  onError,
 }: {
   src: string | null | undefined;
   name: string;
@@ -649,6 +663,7 @@ export function MessageImage({
   size?: ImageSize;
   containerRef?: RefObject<HTMLSpanElement | null>;
   onSize?: (size: ImageSize) => void;
+  onError?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -673,6 +688,7 @@ export function MessageImage({
           src={src}
           alt={name}
           title={name}
+          onError={onError}
           onLoad={(event) => {
             const image = event.currentTarget;
             const next = { width: image.naturalWidth, height: image.naturalHeight };
@@ -738,7 +754,7 @@ export function MessageImage({
           className="block aspect-square w-full cursor-zoom-in overflow-hidden rounded-[10px] bg-muted focus-visible:outline-2 focus-visible:outline-ring"
         >
           {src ? (
-            <img src={src} alt={name} className="size-full bg-white object-cover" />
+            <img src={src} alt={name} onError={onError} className="size-full bg-white object-cover" />
           ) : (
             <span className="block size-full" />
           )}

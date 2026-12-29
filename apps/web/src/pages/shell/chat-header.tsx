@@ -12,6 +12,7 @@ import {
   Eye,
   History,
   Menu,
+  MessageSquare,
   MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
@@ -19,8 +20,10 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { SharedGroupBadge } from "../../components/SharedGroupBadge";
+import { useState } from "react";
+import { FeedbackTicketWidget } from "../../components/feedback-tickets";
 import { peerRosterStatus, usePeerLetters } from "../../components/peer-letters";
+import { SharedGroupBadge } from "../../components/SharedGroupBadge";
 import { ChannelBadges } from "./channel-badges";
 
 /** The chat's title bar: a bare title and its rarer actions on the page background, with no rule under it. */
@@ -64,6 +67,7 @@ export function ChatHeader({
 }) {
   const { t } = useLingui();
   const peerLetters = usePeerLetters();
+  const [feedbackPanelOpen, setFeedbackPanelOpen] = useState(false);
   // Like a typing indicator: what the Bot is waiting on right now shows under the chat title.
   const peerStatus = inGroup
     ? activeGroup
@@ -72,14 +76,6 @@ export function ChatHeader({
     : active
       ? peerRosterStatus(peerLetters, "bot", active.id)
       : undefined;
-  const hasMenu = Boolean(
-    onNewSession ||
-      onAllSessions ||
-      onFind ||
-      onExportBot ||
-      onClearConversation ||
-      onShowAllMessages,
-  );
   return (
     <div className="app-drag relative z-10 flex items-center gap-2 px-3 py-2 md:px-[22px]">
       <Button
@@ -123,6 +119,7 @@ export function ChatHeader({
       </div>
       {!inGroup && active ? <ChannelBadges botId={active.id} onOpen={onOpenChannels} /> : null}
       <div className="ms-auto flex shrink-0 items-center gap-1">
+        <FeedbackTicketWidget open={feedbackPanelOpen} onOpenChange={setFeedbackPanelOpen} />
         {/* The panel owns its own collapse button; this is the way back once it is closed. */}
         <Button
           variant="ghost"
@@ -138,66 +135,66 @@ export function ChatHeader({
             <PanelRightOpen strokeWidth={1.7} className="size-[19px]" />
           )}
         </Button>
-        {hasMenu ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              data-testid="chat-more-button"
-              aria-label={t`More`}
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-lg"
-                  className="app-no-drag rounded-full text-muted-foreground hover:text-foreground"
-                />
-              }
-            >
-              <MoreHorizontal strokeWidth={1.7} className="size-[19px]" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-auto min-w-44">
-              {onNewSession ? (
-                <DropdownMenuItem onClick={onNewSession}>
-                  <Plus />
-                  新建会话
-                </DropdownMenuItem>
-              ) : null}
-              {onAllSessions ? (
-                <DropdownMenuItem onClick={onAllSessions}>
-                  <History />
-                  全部会话
-                  {sessionCount ? (
-                    <span className="ms-auto text-muted-foreground tabular-nums">
-                      {sessionCount}
-                    </span>
-                  ) : null}
-                </DropdownMenuItem>
-              ) : null}
-              {onFind ? (
-                <DropdownMenuItem onClick={onFind}>
-                  <Search />
-                  查找聊天记录
-                </DropdownMenuItem>
-              ) : null}
-              {onExportBot ? (
-                <DropdownMenuItem onClick={onExportBot}>
-                  <Download />
-                  导出此 Bot
-                </DropdownMenuItem>
-              ) : null}
-              {onShowAllMessages ? (
-                <DropdownMenuItem onClick={onShowAllMessages}>
-                  <Eye />
-                  <Trans>Show all messages</Trans>
-                </DropdownMenuItem>
-              ) : null}
-              {onClearConversation ? (
-                <DropdownMenuItem onClick={onClearConversation} className="text-destructive">
-                  <Trash2 />
-                  清空对话
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            data-testid="chat-more-button"
+            aria-label={t`More`}
+            render={
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                className="app-no-drag rounded-full text-muted-foreground hover:text-foreground"
+              />
+            }
+          >
+            <MoreHorizontal strokeWidth={1.7} className="size-[19px]" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-auto min-w-44">
+            {onNewSession ? (
+              <DropdownMenuItem onClick={onNewSession}>
+                <Plus />
+                新建会话
+              </DropdownMenuItem>
+            ) : null}
+            {onAllSessions ? (
+              <DropdownMenuItem onClick={onAllSessions}>
+                <History />
+                全部会话
+                {sessionCount ? (
+                  <span className="ms-auto text-muted-foreground tabular-nums">{sessionCount}</span>
+                ) : null}
+              </DropdownMenuItem>
+            ) : null}
+            {onFind ? (
+              <DropdownMenuItem onClick={onFind}>
+                <Search />
+                查找聊天记录
+              </DropdownMenuItem>
+            ) : null}
+            {onExportBot ? (
+              <DropdownMenuItem onClick={onExportBot}>
+                <Download />
+                导出此 Bot
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem onClick={() => setFeedbackPanelOpen(true)}>
+              <MessageSquare />
+              反馈记录
+            </DropdownMenuItem>
+            {onShowAllMessages ? (
+              <DropdownMenuItem onClick={onShowAllMessages}>
+                <Eye />
+                <Trans>Show all messages</Trans>
+              </DropdownMenuItem>
+            ) : null}
+            {onClearConversation ? (
+              <DropdownMenuItem onClick={onClearConversation} className="text-destructive">
+                <Trash2 />
+                清空对话
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   );

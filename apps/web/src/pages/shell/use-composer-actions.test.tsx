@@ -339,6 +339,31 @@ it("shows the text and its files before the upload and the send finish", async (
   });
 });
 
+it("sends a message that only quotes a warehouse source and keeps the chip on the waiting bubble", async () => {
+  let finishSend!: (value: unknown) => void;
+  rpc.threads.send.mockReturnValue(
+    new Promise((resolve) => {
+      finishSend = resolve;
+    }),
+  );
+  const refs = [{ id: "src_1", title: "项目笔记", kind: "local_dir" }];
+  let sent!: Promise<boolean>;
+  act(() => {
+    sent = latest.sendMessage("", [], "nonce-1", undefined, undefined, ["src_1"], refs);
+  });
+  await flush();
+  expect(latest.pendingSends).toHaveLength(1);
+  expect(latest.pendingSends[0]?.request.contextSourceIds).toEqual(["src_1"]);
+  expect(latest.pendingSends[0]?.request.contextSources).toEqual(refs);
+  await act(async () => {
+    finishSend({ runId: "run-1", taskId: "task-1", messageId: "input:nonce-1" });
+    await sent;
+  });
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({ contextSourceIds: ["src_1"] }),
+  );
+});
+
 it("stops showing the bubble once the accepted message is in the transcript", async () => {
   rpc.threads.send.mockResolvedValue({
     runId: "run-1",

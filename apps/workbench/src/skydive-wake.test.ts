@@ -156,6 +156,18 @@ test("an orphaned brain without an attached app still keeps the local listener r
   watcher.stop();
 });
 
+test("stop() kills the running listener so quitting LivingBot releases the microphone", async () => {
+  const { watcher, state } = harness({ "ms.saved.wakeEnabled": true });
+  await watcher.tick();
+  assert.equal(state.listeners.length, 1);
+  assert.equal(state.listeners[0]?.kills, 0);
+  watcher.stop();
+  assert.equal(state.listeners[0]?.kills, 1);
+  // A stopped watcher never brings the listener back.
+  await watcher.tick();
+  assert.equal(state.listeners.length, 1);
+});
+
 test("findWakeRuntime follows the install record and the app bundle's parent repo", async () => {
   const home = await mkdtemp(join(tmpdir(), "livingbot-wake-runtime-"));
   const repo = join(home, "Desktop/MiniSkydive");

@@ -1,4 +1,7 @@
-import { ATTACHMENT_ALLOWED_MIME_TYPES } from "@livingbot/contracts";
+import {
+  ATTACHMENT_ALLOWED_MIME_TYPES,
+  ATTACHMENT_EXTENSION_HINTS,
+} from "@livingbot/contracts";
 
 /**
  * Android's document picker can filter out CSV files when the accept attribute
@@ -7,5 +10,5 @@ import { ATTACHMENT_ALLOWED_MIME_TYPES } from "@livingbot/contracts";
  */
 export function attachmentPickerAccept(userAgent: string): string {
   if (/\bAndroid\b/i.test(userAgent)) return "*/*";
-  return [...ATTACHMENT_ALLOWED_MIME_TYPES, ".zip", ".csv", ".xls", ".xlsx"].join(",");
+  return [...ATTACHMENT_ALLOWED_MIME_TYPES, ...ATTACHMENT_EXTENSION_HINTS].join(",");
 }

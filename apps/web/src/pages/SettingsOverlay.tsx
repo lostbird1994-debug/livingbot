@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, SpaceMemoryConfig } from "@livingbot/contracts";
+import type { Bot, SpaceMemoryConfig, SpaceNavigation } from "@livingbot/contracts";
 import {
   Button,
   Dialog,
@@ -7,12 +7,13 @@ import {
   DialogTitle,
   Input,
   NativeSelect,
+  NativeSelectOptGroup,
   NativeSelectOption,
 } from "@livingbot/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ApprovalRulesSettings } from "../components/ApprovalRulesSettings";
 import { InheritanceBadge } from "../components/InheritanceBadge";
@@ -29,6 +30,7 @@ import { GlobalDailyMaintenanceSettings } from "./GlobalDailyMaintenanceSettings
 import { GlobalNotificationSettings } from "./GlobalNotificationSettings";
 import { LocalKnowledgeSettings } from "./LocalKnowledgeSettings";
 import { ModelSettingsOverlay } from "./ModelSettingsOverlay";
+import { MotionSettings } from "./MotionSettings";
 import {
   NativeAdministratorSettings,
   NativeAdvancedSettings,
@@ -100,38 +102,65 @@ function WorkspaceScope({
   );
 }
 
+/** A bot somewhere in the account, with the space it lives in so a picker can cross spaces. */
+type BotChoice = { id: string; name: string; spaceId: string; spaceName: string };
+
+function botChoicesOf(navigation: SpaceNavigation | undefined): BotChoice[] {
+  return (navigation?.spaces ?? []).flatMap((space) =>
+    space.bots.map((bot) => ({
+      id: bot.id,
+      name: bot.name,
+      spaceId: bot.spaceId ?? space.id,
+      spaceName: space.name,
+    })),
+  );
+}
+
 function BotScope({
+  bots,
   botId,
   onBotChange,
   disabled = false,
 }: {
+  bots: BotChoice[];
   botId: string | null;
   onBotChange: (botId: string) => void;
   disabled?: boolean;
 }) {
   const { t } = useLingui();
-  const queries = useSpaceQueries();
-  const botsQuery = useQuery(queries.bots.list.queryOptions());
-  const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
+  const bySpace = new Map<string, { name: string; bots: BotChoice[] }>();
+  for (const bot of bots) {
+    const group = bySpace.get(bot.spaceId) ?? { name: bot.spaceName, bots: [] };
+    group.bots.push(bot);
+    bySpace.set(bot.spaceId, group);
+  }
   return (
     <ScopeBar label={t`Editing`}>
       <NativeSelect
         aria-label={t`Bot`}
         className="max-w-64"
-        value={bots.find((bot) => bot.id === botId)?.id ?? bots[0]?.id ?? ""}
+        value={botId ?? ""}
         disabled={disabled || bots.length < 2}
         onChange={(event) => {
           if (event.target.value) onBotChange(event.target.value);
         }}
       >
-        {bots.length ? null : (
-          <NativeSelectOption value="">这个分组还没有 Bot</NativeSelectOption>
-        )}
-        {bots.map((bot) => (
-          <NativeSelectOption key={bot.id} value={bot.id}>
-            {bot.name}
-          </NativeSelectOption>
-        ))}
+        {bots.length ? null : <NativeSelectOption value="">还没有 Bot</NativeSelectOption>}
+        {bySpace.size > 1
+          ? [...bySpace.entries()].map(([spaceId, group]) => (
+              <NativeSelectOptGroup key={spaceId} label={group.name}>
+                {group.bots.map((bot) => (
+                  <NativeSelectOption key={bot.id} value={bot.id}>
+                    {bot.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelectOptGroup>
+            ))
+          : bots.map((bot) => (
+              <NativeSelectOption key={bot.id} value={bot.id}>
+                {bot.name}
+              </NativeSelectOption>
+            ))}
       </NativeSelect>
     </ScopeBar>
   );
@@ -163,6 +192,7 @@ function GlobalPages({
   if (section === "system") return <SystemSettings />;
   if (section === "rules") return <SharedRulesSettings />;
   if (section === "shortcuts") return <ShortcutSettings />;
+  if (section === "motion") return <MotionSettings />;
   if (section === "general" || section === "chat" || section === "regional") {
     return (
       <GeneralSettingsPanels
@@ -193,15 +223,17 @@ function GlobalPages({
 
 /** The memory provider the bound workspace uses. */
 function MemoryPage({
+  spaceId,
   onClose,
   onBusyChange,
 }: {
+  spaceId?: string;
   onClose: () => void;
   onBusyChange: (busy: boolean) => void;
 }) {
   void onClose;
   void onBusyChange;
-  return <LocalKnowledgeSettings />;
+  return <LocalKnowledgeSettings spaceId={spaceId} />;
 }
 
 /** Usage for the bound workspace, read on its own so switching workspaces follows along. */
@@ -276,7 +308,9 @@ function WorkspacePages({
       </div>
     );
   }
-  if (section === "memory") return <MemoryPage onClose={onClose} onBusyChange={onBusyChange} />;
+  if (section === "memory") {
+    return <MemoryPage spaceId={space?.id} onClose={onClose} onBusyChange={onBusyChange} />;
+  }
   if (section === "usage") return <UsagePage />;
   return null;
 }
@@ -309,7 +343,9 @@ function BotPages({
   const queryClient = useQueryClient();
   const botsQuery = useQuery(queries.bots.list.queryOptions());
   const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
-  const bot: Bot | undefined = bots.find((item) => item.id === botId) ?? bots[0];
+  const bot: Bot | undefined = botId
+    ? bots.find((item) => item.id === botId)
+    : bots[0];
   const memoryQuery = useQuery({
     ...queries.memory.providerConfig.queryOptions(),
     enabled: Boolean(bot),
@@ -370,9 +406,9 @@ function BotPages({
               />
             )}
           </>
-        ) : (
+        ) : botsQuery.isPending ? null : (
           <div className="space-y-1">
-            <p className="text-sm text-foreground">这个分组还没有 Bot</p>
+            <p className="text-sm text-foreground">还没有 Bot</p>
             <p className="text-[13px] text-muted-foreground">
               {t`Create a bot in the sidebar to configure it here.`}
             </p>
@@ -461,6 +497,15 @@ export function SettingsOverlay({
   const requested = oldSection[requestedSection] ?? requestedSection;
   const section = allItems.some((item) => item.id === requested) ? requested : "general";
   const panel: SettingsPanel = settingsPanelOf(section, native);
+  const queries = useSpaceQueries();
+  const navigation = useQuery(queries.spaces.list.queryOptions());
+  const botChoices = useMemo(() => botChoicesOf(navigation.data), [navigation.data]);
+  // A named bot may live in another space; with no bot named, the bound space's first bot leads.
+  const activeBot =
+    botChoices.find((bot) => bot.id === botId) ??
+    botChoices.find((bot) => bot.spaceId === space?.id) ??
+    botChoices[0] ??
+    null;
   const navItems = groups.find((group) => group.panel === panel)!.items;
   const term = settingsSearch.trim().toLocaleLowerCase();
   // The nav lists one panel at a time, so a search narrows that panel instead of jumping scope.
@@ -479,8 +524,13 @@ export function SettingsOverlay({
     return () => onBusyChange?.(false);
   }, [panelBusy, onBusyChange]);
   // Every panel acts on one target: the workspace panel binds the space it edits, the bot
-  // panel binds that space's bots, and the global panel reads account-wide.
-  const boundSpaceId = panel === "global" ? null : (space?.id ?? null);
+  // panel binds the space its bot lives in (the picker may cross spaces), the global panel reads account-wide.
+  const boundSpaceId =
+    panel === "global"
+      ? null
+      : panel === "bot"
+        ? (activeBot?.spaceId ?? space?.id ?? null)
+        : (space?.id ?? null);
 
   const sectionTitle = navItems.find((item) => item.id === section)?.label ?? panelLabels[panel];
 
@@ -615,7 +665,8 @@ export function SettingsOverlay({
                   />
                 ) : (
                   <BotScope
-                    botId={botId}
+                    bots={botChoices}
+                    botId={activeBot?.id ?? null}
                     disabled={panelBusy}
                     onBotChange={(next) => onBotChange?.(next)}
                   />
@@ -634,7 +685,7 @@ export function SettingsOverlay({
           </div>
           <SpaceRpcProvider spaceId={boundSpaceId}>
             {panel === "bot" ? (
-              <BotPages section={section} botId={botId} onBusyChange={setBusy} />
+              <BotPages section={section} botId={activeBot?.id ?? null} onBusyChange={setBusy} />
             ) : (
               <div
                 key={boundSpaceId ?? panel}

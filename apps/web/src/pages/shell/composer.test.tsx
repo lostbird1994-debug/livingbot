@@ -492,6 +492,24 @@ it("offers only the picture when the clipboard also carries an unnamed marker fi
   expect(textarea.value).toBe("");
 });
 
+it("keeps a named document that is pasted together with a picture", async () => {
+  const picked: string[] = [];
+  const onAttachmentPick = vi.fn((files: FileList | readonly File[] | null) => {
+    picked.push(...Array.from(files ?? []).map((file) => file.name));
+    return true;
+  });
+  const textarea = renderComposer(vi.fn(), { onAttachmentPick });
+  const document = new File(["docx"], "付款通知书.docx", {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  });
+  await pasteInto(textarea, {
+    files: [pngFile("image.png", "image/png"), document],
+    text: "",
+  });
+  expect(picked).toEqual(["image.png", "付款通知书.docx"]);
+  expect(textarea.value).toBe("");
+});
+
 it("recognizes a nameless picture a chat client put on the clipboard", async () => {
   const picked: File[] = [];
   const onAttachmentPick = vi.fn((files: FileList | readonly File[] | null) => {
@@ -667,7 +685,7 @@ describe("Composer", () => {
       document.dispatchEvent(new Event("selectionchange", { bubbles: true }));
     });
     act(() =>
-      container?.querySelector<HTMLButtonElement>('[role="option"][aria-label="@Bobby"]')?.click(),
+      container?.querySelector<HTMLButtonElement>('[role="option"][aria-label="Bobby"]')?.click(),
     );
     expect(textarea.value).toBe("ask @Bobby ");
     pressEnter(textarea);
@@ -690,7 +708,7 @@ describe("Composer", () => {
       });
       act(() =>
         container
-          ?.querySelector<HTMLButtonElement>('[role="option"][aria-label="@Bob Smith"]')
+          ?.querySelector<HTMLButtonElement>('[role="option"][aria-label="Bob Smith"]')
           ?.click(),
       );
       expect(textarea.value).toBe("ask @Bob Smith ");
@@ -711,7 +729,7 @@ describe("Composer", () => {
     type(textarea, `${textarea.value}ask @Bo`);
     act(() =>
       container
-        ?.querySelector<HTMLButtonElement>('[role="option"][aria-label="@Bob Smith"]')
+        ?.querySelector<HTMLButtonElement>('[role="option"][aria-label="Bob Smith"]')
         ?.click(),
     );
     act(() => {
@@ -720,7 +738,7 @@ describe("Composer", () => {
     });
     act(() =>
       container
-        ?.querySelector<HTMLButtonElement>('[role="option"][aria-label="@Bob Jones"]')
+        ?.querySelector<HTMLButtonElement>('[role="option"][aria-label="Bob Jones"]')
         ?.click(),
     );
     expect(textarea.value).toBe("@Bob ask @Bob Jones ");
@@ -1376,6 +1394,31 @@ it("keeps voice input visible with an existing draft and without calls enabled",
   const field = renderComposer(vi.fn());
   type(field, "已有草稿");
   expect(microphone().getAttribute("aria-label")).toBe("Voice input");
+});
+it("dictates into the draft like typing, without a timer bar or a separate transcript box", () => {
+  const listen = vi.spyOn(dictation, "listen").mockImplementation(async () => {});
+  try {
+    const field = renderComposer(vi.fn());
+    type(field, "先打的字");
+    act(() => {
+      field.focus();
+      field.setSelectionRange(2, 2);
+    });
+    clickMicrophone();
+    expect(container?.querySelector('[data-testid="dictation-strip"]')).toBeNull();
+    expect(field.value).toBe("先打的字");
+    expect(field.className).not.toContain("invisible");
+    act(() =>
+      (dictation as unknown as { set: (snapshot: unknown) => void }).set({
+        status: "listening",
+        transcript: "说话",
+      }),
+    );
+    expect(field.value).toBe("先打说话的字");
+    expect(field.selectionStart).toBe(4);
+  } finally {
+    listen.mockRestore();
+  }
 });
 it("inserts dictated words at the caret and never sends them automatically", () => {
   const send = vi.fn();

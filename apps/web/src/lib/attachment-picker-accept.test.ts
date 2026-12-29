@@ -18,6 +18,11 @@ describe("attachmentPickerAccept", () => {
     expect(accept).toContain("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     expect(accept).toContain(".xls");
     expect(accept).toContain(".xlsx");
+    expect(accept).toContain(".docx");
+    expect(accept).toContain(".pptx");
+    expect(accept).toContain(".heic");
+    expect(accept).toContain(".rar");
+    expect(accept).toContain(".py");
     expect(accept).not.toBe("*/*");
   });
 });

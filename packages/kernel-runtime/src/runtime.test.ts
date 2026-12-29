@@ -149,6 +149,66 @@ test("a startup deadline retains the last handshake error instead of hiding its 
   assert.equal(runtime.phase, "failed");
 });
 
+test("send retries a starting Gateway's retryable UNAVAILABLE instead of failing the turn", async (t) => {
+  const { runtime } = await fixture(t);
+  let creates = 0;
+  let sends = 0;
+  runtime.options.peerFactory = async (options) => ({
+    start() { options.onHelloOk({ server: { version: "synthetic" } }); },
+    async stopAndWait() {},
+    async request<T>(method: string) {
+      if (method === "sessions.create") {
+        creates++;
+        if (creates < 3) {
+          throw Object.assign(new Error("sessions.create unavailable during gateway startup"), {
+            code: "UNAVAILABLE", retryable: true, retryAfterMs: 10,
+          });
+        }
+        return {} as T;
+      }
+      if (method === "chat.send") {
+        sends++;
+        return { runId: "run-1", status: "started" } as T;
+      }
+      return {} as T;
+    },
+  });
+  await runtime.start();
+  const acceptance = await runtime.send({
+    sessionKey: "agent:atlas:explicit:livingbot-test",
+    sessionOwner: { agentId: "atlas", kind: "private" },
+    message: "hello", idempotencyKey: "input-1", queueMode: "followup",
+  });
+  assert.equal(acceptance.runId, "run-1");
+  assert.equal(creates, 3);
+  assert.equal(sends, 1);
+  await runtime.stop();
+});
+
+test("send surfaces a non-retryable rejection without retrying", async (t) => {
+  const { runtime } = await fixture(t);
+  let creates = 0;
+  runtime.options.peerFactory = async (options) => ({
+    start() { options.onHelloOk({ server: { version: "synthetic" } }); },
+    async stopAndWait() {},
+    async request<T>(method: string) {
+      if (method === "sessions.create") {
+        creates++;
+        throw Object.assign(new Error("invalid agent"), { code: "INVALID_REQUEST", retryable: false });
+      }
+      return {} as T;
+    },
+  });
+  await runtime.start();
+  await assert.rejects(runtime.send({
+    sessionKey: "agent:atlas:explicit:livingbot-test",
+    sessionOwner: { agentId: "atlas", kind: "private" },
+    message: "hello", idempotencyKey: "input-1", queueMode: "followup",
+  }), /invalid agent/);
+  assert.equal(creates, 1);
+  await runtime.stop();
+});
+
 test("cold startup retries a terminal credential-preparation race without restarting the Gateway", async (t) => {
   const { runtime } = await fixture(t);
   let attempts = 0;

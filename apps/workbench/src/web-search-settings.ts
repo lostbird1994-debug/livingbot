@@ -46,7 +46,6 @@ export type XaiLoginView = {
 };
 
 export type WebSearchSettingsView = {
-  showInComposer: boolean;
   mode: WebSearchMode;
   pinnedProvider: WebSearchProviderId | null;
   providers: WebSearchProviderView[];
@@ -64,7 +63,6 @@ export type WebSearchProviderInput = {
 };
 
 export type WebSearchSettingsInput = {
-  showInComposer?: boolean;
   mode?: WebSearchMode;
   pinnedProvider?: WebSearchProviderId | null;
   providers?: Partial<Record<WebSearchProviderId, WebSearchProviderInput>>;
@@ -113,7 +111,6 @@ const XAI_LOGIN_TIMEOUT_MS = 10 * 60_000;
 
 type StoredWebSearch = {
   id: string;
-  showInComposer: boolean;
   /** Keys the owner switched off, kept out of the kernel config until re-enabled. */
   disabledKeys: Partial<Record<WebSearchProviderId, string>>;
   updatedAt: number;
@@ -197,7 +194,6 @@ export class WebSearchSettings {
     }
     return {
       id: RECORD_ID,
-      showInComposer: stored?.showInComposer === true,
       disabledKeys,
       updatedAt: typeof stored?.updatedAt === "number" ? stored.updatedAt : 0,
     };
@@ -329,7 +325,6 @@ export class WebSearchSettings {
     });
 
     return {
-      showInComposer: record.showInComposer,
       mode: pinned ? "pinned" : "auto",
       pinnedProvider: pinned?.id ?? null,
       providers,
@@ -365,11 +360,6 @@ export class WebSearchSettings {
     const oauth = await this.xaiAuth(agentId);
 
     const disabledKeys = { ...record.disabledKeys };
-    let showInComposer = record.showInComposer;
-    if (input.showInComposer !== undefined) {
-      if (typeof input.showInComposer !== "boolean") throw new Error("联网搜索设置无效");
-      showInComposer = input.showInComposer;
-    }
 
     /** Desired per-plugin `webSearch` fields (before diffing against the current config). */
     const webSearchChanges = new Map<string, Record<string, unknown>>();
@@ -526,12 +516,12 @@ export class WebSearchSettings {
       }
     }
 
-    const recordChanged =
-      showInComposer !== record.showInComposer ||
-      PROVIDERS.some((spec) => (disabledKeys[spec.id] ?? "") !== (record.disabledKeys[spec.id] ?? ""));
+    const recordChanged = PROVIDERS.some(
+      (spec) => (disabledKeys[spec.id] ?? "") !== (record.disabledKeys[spec.id] ?? ""),
+    );
     if (recordChanged) {
       // Save the stash before the key leaves the kernel config so a failed write never loses it.
-      this.store.put(RECORD_KIND, { id: RECORD_ID, showInComposer, disabledKeys, updatedAt: Date.now() });
+      this.store.put(RECORD_KIND, { id: RECORD_ID, disabledKeys, updatedAt: Date.now() });
     }
     if (Object.keys(patch).length) {
       await this.applyPatch(patch);

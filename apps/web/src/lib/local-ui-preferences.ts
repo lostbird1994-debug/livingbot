@@ -16,6 +16,11 @@ export const LOCAL_UI_KEYS = [
   "livingbot.linkOpenMode",
   "livingbot.fileOpenMode",
   "livingbot.conclusionFirst",
+  "livingbot.motionEffects",
+  "livingbot.motionSpeed",
+  "livingbot.motionArc",
+  "livingbot.motionTrail",
+  "livingbot.motionSound",
   "livingbot.sharedRules",
   "livingbot.spaceRules",
 ] as const;

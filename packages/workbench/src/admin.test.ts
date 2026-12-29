@@ -77,10 +77,6 @@ test("administrator authority is host-bound, edits are versioned and deletion is
       /审计只能/,
     );
     await assert.rejects(
-      invoke({ operation: "delegate", message: "change files", toolCallId: "audit-denied" }),
-      /审计只能/,
-    );
-    await assert.rejects(
       tool.invoke({
         ...authorized,
         botId: admin.id,
@@ -92,11 +88,11 @@ test("administrator authority is host-bound, edits are versioned and deletion is
       /审计只能/,
     );
     store.put("tasks", originalTask);
-    store.updateBot(other.id, { archivedAt: Date.now() });
     await assert.rejects(
-      invoke({ operation: "delegate", message: "wake", toolCallId: "archived-denied" }),
-      /恢复归档/,
+      invoke({ operation: "delegate", path: "memory/example.md", message: "wake", toolCallId: "removed" }),
+      /未知管理员操作/,
     );
+    store.updateBot(other.id, { archivedAt: Date.now() });
     const archivedRead = (await invoke({
       operation: "read_file",
       path: "memory/example.md",
@@ -149,25 +145,5 @@ test("administrator authority is host-bound, edits are versioned and deletion is
     service.detach();
     store.close();
     await rename(root, join(trash, "fixture"));
-  }
-});
-
-test("hidden administrator delegations have an explicit task title", () => {
-  const store = new WorkbenchStore(":memory:");
-  try {
-    const bot = store.createBot({ name: "Example", agentId: "example" });
-    const chat = store.privateConversation(bot.id);
-    const { task } = store.beginSubmission({
-      submissionId: "admin-delegation:example",
-      botId: bot.id,
-      conversationId: chat.id,
-      message: "Delegated work",
-      hiddenInput: true,
-      queueMode: "followup",
-    });
-    assert.equal(task.title, "管理员分派");
-    assert.equal(store.messages(chat.id).filter((message) => message.role === "user").length, 0);
-  } finally {
-    store.close();
   }
 });

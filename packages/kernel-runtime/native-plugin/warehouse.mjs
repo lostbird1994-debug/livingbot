@@ -41,7 +41,7 @@ export function registerWarehouse(api, target, token) {
       name: "warehouse_map",
       label: "看资料地图",
       description:
-        "看某个来源的目录骨架（L0）与已有的一句话说明（L1），可按路径或关键字收窄。先用它定位到具体目录/文件/表，再 open；不要一次把整个文件夹或整张表读进来。",
+        "看某个来源的目录骨架（L0）与已有的一句话说明（L1），可按路径或关键字收窄。先用它定位到具体目录/文件/表，本地/网页来源再 open，飞书来源再 read；不要一次把整个文件夹或整张表读进来。",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -59,7 +59,7 @@ export function registerWarehouse(api, target, token) {
       name: "warehouse_open",
       label: "定位资料原件",
       description:
-        "拿到某个节点的原件位置：本地绝对路径，或网页/飞书链接；返回 how=local 时用你自己的文件能力读，how=web 时用网页或飞书能力打开。只取你要的部分。",
+        "拿到某个节点的原件位置：本地绝对路径，或网页链接；返回 how=local 时用你自己的文件能力读，how=web 时用网页能力打开。飞书来源不要用它读正文，改用 warehouse_read。只取你要的部分。",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -67,6 +67,41 @@ export function registerWarehouse(api, target, token) {
         properties: {
           source: { type: "string", description: "来源的 id 或名字。" },
           ref: { type: "string", description: "地图里的 path（表格用 表名 或 表名.字段）。" },
+        },
+      },
+    },
+    {
+      operation: "read",
+      name: "warehouse_read",
+      label: "读资料正文",
+      description:
+        "读飞书来源（飞书表格/飞书文档/知识库）的正文：表格按表名返回字段和记录（默认 50 条，可用 fields 选字段，cursor 翻页）；文档返回标题和纯文本（单次约 1.5 万字，用 nextCursor 继续）。读飞书资料只能用这个，不要用你自己的飞书工具、浏览器或 exec 去读。本地/网页/项目来源仍用 warehouse_open。",
+      parameters: {
+        type: "object",
+        additionalProperties: false,
+        required: ["source"],
+        properties: {
+          source: { type: "string", description: "来源的 id 或名字。" },
+          ref: {
+            type: "string",
+            description:
+              "地图里的节点 path：表格填表名（或 表名.字段 表示默认只看该字段）；文档可填某个标题节点，不填读全文。",
+          },
+          fields: {
+            type: "array",
+            items: { type: "string" },
+            description: "表格要读的字段名（可选；默认全部）。",
+          },
+          limit: {
+            type: "integer",
+            minimum: 1,
+            maximum: 200,
+            description: "表格一次最多读多少条记录，默认 50。",
+          },
+          cursor: {
+            type: "string",
+            description: "上次返回的 nextCursor，翻下一页（可选）。",
+          },
         },
       },
     },
@@ -106,7 +141,8 @@ export function registerWarehouse(api, target, token) {
           tags: {
             type: "array",
             items: { type: "string" },
-            description: "3~5 个短标签（如 财务、看板、存货），用于分类和搜索；只写长期成立的类别词。",
+            description:
+              "3~5 个短标签（如 财务、看板、存货），用于分类和搜索；只写长期成立的类别词。",
           },
           pitch: { type: "string", description: "一句话说清这是什么（40 字以内）。" },
           guide: {
@@ -156,7 +192,19 @@ export function registerWarehouse(api, target, token) {
                 { ...args, operation: tool.operation },
                 signal,
               );
-              return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+              // Tool details stay a compact summary: full text/records are only in the
+              // model-facing content, never duplicated into the transcript metadata.
+              let details = result;
+              if (tool.operation === "read") {
+                if (Array.isArray(result.records)) {
+                  const { records, ...rest } = result;
+                  details = { ...rest, count: records.length };
+                } else if (typeof result.text === "string") {
+                  const { text, ...rest } = result;
+                  details = { ...rest, chars: text.length };
+                }
+              }
+              return { content: [{ type: "text", text: JSON.stringify(result) }], details };
             },
           };
         },

@@ -12,13 +12,7 @@ import {
   Terminal,
   Type,
 } from "lucide-react";
-import type {
-  MapNode,
-  MapNodeKind,
-  OrganizeDraft,
-  SourceKind,
-  WarehouseSource,
-} from "./types";
+import type { MapNode, MapNodeKind, OrganizeDraft, SourceKind, WarehouseSource } from "./types";
 
 export type KindVisual = {
   label: string;
@@ -214,6 +208,25 @@ export function cardStatus(source: WarehouseSource): CardStatus {
   return "updated";
 }
 
+export type FeishuIssue = "not_connected" | "no_permission" | "token_expired" | "unavailable";
+
+/** Why a Feishu source failed its last refresh, or null when it's not a Feishu failure. */
+export function feishuIssue(source: WarehouseSource): FeishuIssue | null {
+  const code = typeof source.meta?.feishuError === "string" ? source.meta.feishuError : "";
+  switch (code) {
+    case "feishu_not_connected":
+      return "not_connected";
+    case "feishu_no_permission":
+      return "no_permission";
+    case "feishu_token_expired":
+      return "token_expired";
+    case "feishu_unavailable":
+      return "unavailable";
+    default:
+      return null;
+  }
+}
+
 export type FactRow = {
   icon: keyof typeof FACT_ICONS;
   name: string;
@@ -291,9 +304,7 @@ import { readableError, warehouseCopy } from "../../lib/readable-error";
 /** Turn raw organizer failures (gateway not connected…) into something a person can act on. */
 export function organizeErrorText(error: string | undefined): string {
   // The workbench wraps submit failures as 派给「X」整理失败：<raw kernel text> for the toast.
-  const text = (error ?? "")
-    .trim()
-    .replace(/^派给「[^」]+」整理失败[：:]\s*/, "");
+  const text = (error ?? "").trim().replace(/^派给「[^」]+」整理失败[：:]\s*/, "");
   const failed = warehouseCopy("This source couldn't be organized. Try again.");
   if (!text) return failed;
   if (

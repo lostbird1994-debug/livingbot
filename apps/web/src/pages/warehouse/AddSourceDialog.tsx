@@ -1,14 +1,14 @@
 import type { Bot } from "@livingbot/contracts";
 import { BotAvatar, Button, Input, toast } from "@livingbot/ui-web";
-import { Code2, Link2, Loader2, Upload } from "lucide-react";
-import { type DragEvent, useState } from "react";
-import { selectFeishuBot, addSource, saveFeishuCredentials } from "./api";
+import { Loader2, Upload } from "lucide-react";
+import { type ClipboardEvent, type DragEvent, useState } from "react";
+import { addSource, inspectFolder, saveFeishuCredentials, selectFeishuBot } from "./api";
+import { FeishuAccess } from "./FeishuAccess";
 import { errorText, SOURCE_KINDS } from "./format";
 import { SourceIcon } from "./icons";
 import { classifyLinkInput } from "./link-input";
 import { Modal } from "./Modal";
 import { baseName, chooseDirectoryPath, pathForFile } from "./picker";
-import { ScanProjects } from "./ScanProjects";
 import type { AddSourceInput, SourceKind, WarehouseSource } from "./types";
 import { useWarehouseIntegrations } from "./useWarehouse";
 
@@ -19,10 +19,21 @@ type Draft = {
   link?: string;
   paths?: string[];
   feishu?: boolean;
+  /** Markers found in a dropped folder (.git, package.json…), kept only to explain the guess. */
+  markers?: string[];
 };
 
 function kindLabel(kind: SourceKind): string {
   return SOURCE_KINDS[kind]?.label ?? "";
+}
+
+/** A pasted URL, including when it comes wrapped in share text; null for ordinary words. */
+function extractUrl(text: string): string | null {
+  const match = /https?:\/\/[^\s<>"']+/i.exec(text);
+  if (match) return match[0];
+  const trimmed = text.trim();
+  if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(trimmed)) return trimmed;
+  return null;
 }
 
 /** Two-step add flow: pick or paste something, then name it and pick who may use it. */
@@ -35,7 +46,7 @@ export function AddSourceDialog({
   onClose: () => void;
   onAdded: (source?: WarehouseSource) => Promise<void> | void;
 }) {
-  const [step, setStep] = useState<"pick" | "configure" | "projects">("pick");
+  const [step, setStep] = useState<"pick" | "configure">("pick");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [name, setName] = useState("");
   const [selectedBots, setSelectedBots] = useState<string[]>([]);
@@ -51,20 +62,32 @@ export function AddSourceDialog({
   const [savingCred, setSavingCred] = useState(false);
   const [usingBot, setUsingBot] = useState<string | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const feishu = Boolean(draft?.feishu);
   const integrations = useWarehouseIntegrations(step === "configure" && feishu);
   const feishuIntegration = integrations.data?.feishu;
-  const needsCredentials = feishu && feishuIntegration?.configured === false;
   const connectedApps = feishuIntegration?.connected ?? [];
   const showManualForm = manualOpen || connectedApps.length === 0;
 
-  function configureFolder(path: string) {
+  /**
+   * Open a local folder in the confirm step. Inspecting only suggests a kind; the user sees
+   * the guess and may switch it back to a plain folder (or up to a project) before adding.
+   */
+  async function openFolder(path: string) {
     const clean = path.trim();
     if (!clean) return;
     setError("");
     setManual(null);
-    setDraft({ kind: "local_dir", name: baseName(clean) || "本地文件夹", locator: clean });
-    setName(baseName(clean) || "本地文件夹");
+    let markers: string[] = [];
+    try {
+      markers = (await inspectFolder(clean)).markers;
+    } catch {
+      // The guess is optional; a bad path still reaches the server and gets its own message.
+    }
+    const kind: SourceKind = markers.length ? "project" : "local_dir";
+    const label = baseName(clean) || kindLabel(kind);
+    setDraft({ kind, name: label, locator: clean, markers });
+    setName(label);
     setSelectedBots([]);
     setStep("configure");
   }
@@ -91,7 +114,7 @@ export function AddSourceDialog({
       setManual("folder");
       return;
     }
-    if (picked.path) configureFolder(picked.path);
+    if (picked.path) await openFolder(picked.path);
   }
 
   function handleDrop(event: DragEvent<HTMLElement>) {
@@ -111,15 +134,15 @@ export function AddSourceDialog({
       return;
     }
     if (files.length === 1 && firstEntry?.isDirectory) {
-      configureFolder(paths[0]!);
+      void openFolder(paths[0]!);
       return;
     }
     configureFiles(paths);
   }
 
-  function identifyLink() {
+  function identifyLink(raw: string) {
     setError("");
-    const guess = classifyLinkInput(linkInput);
+    const guess = classifyLinkInput(raw);
     if (!guess.ok) {
       setError(guess.error);
       return;
@@ -127,12 +150,32 @@ export function AddSourceDialog({
     setDraft({
       kind: guess.kind,
       name: guess.name,
-      link: linkInput.trim(),
+      link: raw.trim(),
       feishu: guess.kind === "feishu_bitable" || guess.kind === "feishu_doc",
     });
     setName(guess.name);
     setSelectedBots([]);
     setStep("configure");
+  }
+
+  /** Pasting a link moves straight to the confirm step; ordinary words paste normally. */
+  function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
+    const pasted = event.clipboardData?.getData("text") ?? "";
+    const link = extractUrl(pasted);
+    if (!link) return;
+    event.preventDefault();
+    setLinkInput(link);
+    identifyLink(link);
+  }
+
+  function switchKind(kind: "local_dir" | "project") {
+    setDraft((current) => (current ? { ...current, kind } : current));
+  }
+
+  function backToPick() {
+    setError("");
+    setDraft(null);
+    setStep("pick");
   }
 
   async function chooseFeishuBot(botId: string, botName: string) {
@@ -201,19 +244,23 @@ export function AddSourceDialog({
     );
   }
 
-  const title = step === "projects" ? "扫描本机项目" : "添加路径";
+  const isFolderDraft =
+    Boolean(draft?.locator) && (draft?.kind === "local_dir" || draft?.kind === "project");
 
   return (
     <Modal
-      title={title}
+      title="添加资料"
       onClose={onClose}
       footer={
         step === "pick" ? (
           <Button variant="ghost" onClick={onClose}>
             取消
           </Button>
-        ) : step === "configure" ? (
+        ) : (
           <>
+            <Button variant="ghost" onClick={backToPick}>
+              返回
+            </Button>
             <Button variant="ghost" onClick={onClose}>
               取消
             </Button>
@@ -222,7 +269,7 @@ export function AddSourceDialog({
               添加
             </Button>
           </>
-        ) : undefined
+        )
       }
     >
       {step === "pick" ? (
@@ -246,7 +293,9 @@ export function AddSourceDialog({
               strokeWidth={1.6}
             />
             <span>把文件夹或文件拖到这里</span>
-            <small className="text-[11.5px] text-muted-foreground">原地登记，不会移动文件</small>
+            <small className="text-[11.5px] text-muted-foreground">
+              或点击选择文件夹 · 原地登记，不会移动文件
+            </small>
           </button>
 
           <div className="my-3.5 flex items-center gap-2.5 text-xs text-muted-foreground">
@@ -270,7 +319,7 @@ export function AddSourceDialog({
                     variant="outline"
                     size="sm"
                     disabled={!manualPath.trim()}
-                    onClick={() => configureFolder(manualPath)}
+                    onClick={() => void openFolder(manualPath)}
                   >
                     确定
                   </Button>
@@ -301,48 +350,25 @@ export function AddSourceDialog({
             </div>
           ) : null}
 
-          <div className="mt-2 flex gap-2">
+          <div className="mt-2">
             <input
-              aria-label="飞书链接"
-              placeholder="贴链接：飞书文档、多维表格、任意网页都行"
+              aria-label="链接"
+              placeholder="贴链接：飞书文档、多维表格、网页，粘进来就识别"
               value={linkInput}
-              onChange={(event) => setLinkInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  identifyLink();
-                }
+              onChange={(event) => {
+                setLinkInput(event.target.value);
+                if (error) setError("");
               }}
-              className="h-[34px] min-w-0 flex-1 rounded-[10px] border border-border bg-background px-3 text-[13px] outline-none placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_3px_rgba(30,134,252,0.13)]"
+              onPaste={handlePaste}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                const link = extractUrl(linkInput) ?? linkInput.trim();
+                if (link) identifyLink(link);
+              }}
+              className="h-[34px] w-full min-w-0 rounded-[10px] border border-border bg-background px-3 text-[13px] outline-none placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_3px_rgba(30,134,252,0.13)]"
             />
-            <Button variant="outline" onClick={identifyLink}>
-              <Link2 className="size-4" />
-              识别
-            </Button>
           </div>
-
-          <div className="my-3.5 flex items-center gap-2.5 text-xs text-muted-foreground">
-            <span aria-hidden="true" className="h-px flex-1 bg-border" />
-            或者
-            <span aria-hidden="true" className="h-px flex-1 bg-border" />
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setError("");
-              setStep("projects");
-            }}
-            className="flex w-full flex-col items-center gap-[5px] rounded-xl border-[1.5px] border-dashed border-border bg-muted/40 px-4 py-3.5 text-[13px] text-muted-foreground transition hover:bg-muted/70"
-          >
-            <span className="flex items-center gap-2 font-medium text-foreground">
-              <Code2 aria-hidden="true" className="size-[18px]" strokeWidth={1.7} />
-              扫代码目录，把本机项目收进来
-            </span>
-            <small className="text-center text-[11.5px] text-muted-foreground">
-              选一个放代码的目录（也可以是项目本身的文件夹），自动找出带 .git 的项目，你勾选要收哪些
-            </small>
-          </button>
 
           {error ? (
             <p role="alert" className="mt-3 text-sm text-destructive">
@@ -350,16 +376,6 @@ export function AddSourceDialog({
             </p>
           ) : null}
         </div>
-      ) : null}
-
-      {step === "projects" ? (
-        <ScanProjects
-          onClose={onClose}
-          onAdded={async (count) => {
-            await onAdded();
-            toast.success(`已收进 ${count} 个项目，正在读分支和说明…`);
-          }}
-        />
       ) : null}
 
       {step === "configure" && draft ? (
@@ -372,10 +388,47 @@ export function AddSourceDialog({
               onChange={(event) => setName(event.target.value)}
               className="h-[30px] min-w-0 flex-1 border-0 bg-transparent px-1 text-[13.5px] font-medium shadow-none focus-visible:ring-0"
             />
-            <span className="shrink-0 whitespace-nowrap rounded-full bg-muted px-2 py-[3px] text-[11.5px] text-muted-foreground">
-              {kindLabel(draft.kind)}
-            </span>
+            {isFolderDraft ? (
+              // biome-ignore lint/a11y/useSemanticElements: 这一组是分段切换按钮，用 fieldset 会带进默认表单样式。
+              <div
+                role="group"
+                aria-label="收录方式"
+                className="inline-flex shrink-0 rounded-full bg-muted p-[2px] text-[11.5px]"
+              >
+                {(["local_dir", "project"] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={draft.kind === option}
+                    onClick={() => switchKind(option)}
+                    className={`h-[22px] rounded-full px-2 transition ${
+                      draft.kind === option
+                        ? "bg-background font-medium text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {kindLabel(option)}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-muted px-2 py-[3px] text-[11.5px] text-muted-foreground">
+                {kindLabel(draft.kind)}
+              </span>
+            )}
           </div>
+
+          {isFolderDraft ? (
+            <p className="mb-0 mt-2.5 text-xs leading-relaxed text-muted-foreground">
+              {draft.kind === "project"
+                ? draft.markers?.length
+                  ? `认出 ${draft.markers.slice(0, 3).join("、")}，按本机项目收：多读分支和启动命令，卡片上可以一键启动。`
+                  : "按本机项目收：会读分支和启动命令；没看到 .git 或 package.json，可能认不出启动命令。"
+                : draft.markers?.length
+                  ? `只当资料读，不启动。这里面看起来是个代码项目（有 ${draft.markers[0]}），想启动就切到「本机项目」。`
+                  : "只当资料读：Bot 能翻目录、看文件，不会启动任何东西。"}
+            </p>
+          ) : null}
 
           {draft.kind === "miaoda" ? (
             <div className="mt-3 rounded-xl border border-border bg-muted/40 p-3">
@@ -385,78 +438,101 @@ export function AddSourceDialog({
             </div>
           ) : null}
 
-          {needsCredentials ? (
-            <div className="mt-3 rounded-xl border border-border bg-muted/40 p-3">
-              <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-                {connectedApps.length
-                  ? "还没配置飞书应用凭证。直接用已连接飞书的 Bot 的应用就行："
-                  : "还没配置飞书应用凭证。到任意 Bot 的设置 → 渠道 里连接飞书，这里就能直接选用它的飞书应用；也可以手动填写 App ID 和 App Secret。"}
-              </p>
-              {connectedApps.length ? (
-                <div className="mt-2 flex flex-col gap-1.5">
-                  {connectedApps.map((app) => (
-                    <button
-                      key={app.botId}
-                      type="button"
-                      aria-label={`用 ${app.botName} 的飞书应用`}
-                      disabled={usingBot !== null}
-                      onClick={() => void chooseFeishuBot(app.botId, app.botName)}
-                      className="flex h-9 items-center gap-2 rounded-lg border border-border bg-background px-2.5 text-left text-[13px] transition hover:border-foreground/25 disabled:opacity-60"
-                    >
-                      <span className="min-w-0 flex-1 truncate font-medium">{app.botName}</span>
-                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                        {app.appId}
-                      </span>
-                      <span className="shrink-0 text-[12.5px] text-primary">
-                        {usingBot === app.botId ? "选用中…" : "用这个"}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {connectedApps.length ? (
+          {draft.feishu ? (
+            <>
+              <div className="mt-3 rounded-xl border border-border bg-muted/40 p-3">
+                <FeishuAccess
+                  integration={feishuIntegration}
+                  onChanged={async () => {
+                    await integrations.refetch();
+                  }}
+                  missingAppHint="还没有可用的飞书应用：先到任意 Bot 的设置 → 渠道 里连接飞书，或展开下面「高级 · 用应用身份访问」填写 App ID / App Secret。"
+                />
+              </div>
+              <div className="mt-2 rounded-xl border border-border bg-muted/40 p-3">
                 <button
                   type="button"
-                  onClick={() => setManualOpen((open) => !open)}
-                  className="mt-2 text-xs text-muted-foreground underline-offset-2 hover:underline"
+                  aria-expanded={advancedOpen}
+                  onClick={() => setAdvancedOpen((open) => !open)}
+                  className="text-xs text-muted-foreground underline-offset-2 hover:underline"
                 >
-                  {manualOpen ? "▾" : "▸"} 手动填写 App ID / App Secret
+                  {advancedOpen ? "▾" : "▸"} 高级 · 用应用身份访问
                 </button>
-              ) : null}
-              {showManualForm ? (
-                <div className="mt-2 flex gap-2">
-                  <input
-                    aria-label="App ID"
-                    placeholder="App ID"
-                    value={appId}
-                    onChange={(event) => setAppId(event.target.value)}
-                    className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-background px-2.5 text-sm outline-none focus:border-ring"
-                  />
-                  <input
-                    aria-label="App Secret"
-                    placeholder="App Secret"
-                    type="password"
-                    value={appSecret}
-                    onChange={(event) => setAppSecret(event.target.value)}
-                    className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-background px-2.5 text-sm outline-none focus:border-ring"
-                  />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={savingCred}
-                    onClick={() => void saveCredentials()}
-                  >
-                    {savingCred ? <Loader2 className="size-3.5 animate-spin" /> : null}
-                    保存凭证
-                  </Button>
-                </div>
-              ) : null}
-              {credError ? (
-                <p role="alert" className="mt-2 text-sm text-destructive">
-                  {credError}
-                </p>
-              ) : null}
-            </div>
+                {advancedOpen ? (
+                  <>
+                    <p className="mb-0 mt-2 text-xs leading-relaxed text-muted-foreground">
+                      用飞书应用自己的身份读，能读到哪些文档取决于应用被授权了哪些；不用登录你的飞书账号。
+                    </p>
+                    {connectedApps.length ? (
+                      <div className="mt-2 flex flex-col gap-1.5">
+                        {connectedApps.map((app) => (
+                          <button
+                            key={app.botId}
+                            type="button"
+                            aria-label={`用 ${app.botName} 的飞书应用`}
+                            disabled={usingBot !== null}
+                            onClick={() => void chooseFeishuBot(app.botId, app.botName)}
+                            className="flex h-9 items-center gap-2 rounded-lg border border-border bg-background px-2.5 text-left text-[13px] transition hover:border-foreground/25 disabled:opacity-60"
+                          >
+                            <span className="min-w-0 flex-1 truncate font-medium">
+                              {app.botName}
+                            </span>
+                            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                              {app.appId}
+                            </span>
+                            <span className="shrink-0 text-[12.5px] text-primary">
+                              {usingBot === app.botId ? "选用中…" : "用这个"}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                    {connectedApps.length ? (
+                      <button
+                        type="button"
+                        onClick={() => setManualOpen((open) => !open)}
+                        className="mt-2 text-xs text-muted-foreground underline-offset-2 hover:underline"
+                      >
+                        {manualOpen ? "▾" : "▸"} 手动填写 App ID / App Secret
+                      </button>
+                    ) : null}
+                    {showManualForm ? (
+                      <div className="mt-2 flex gap-2">
+                        <input
+                          aria-label="App ID"
+                          placeholder="App ID"
+                          value={appId}
+                          onChange={(event) => setAppId(event.target.value)}
+                          className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-background px-2.5 text-sm outline-none focus:border-ring"
+                        />
+                        <input
+                          aria-label="App Secret"
+                          placeholder="App Secret"
+                          type="password"
+                          value={appSecret}
+                          onChange={(event) => setAppSecret(event.target.value)}
+                          className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-background px-2.5 text-sm outline-none focus:border-ring"
+                        />
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={savingCred}
+                          onClick={() => void saveCredentials()}
+                        >
+                          {savingCred ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                          保存凭证
+                        </Button>
+                      </div>
+                    ) : null}
+                    {credError ? (
+                      <p role="alert" className="mt-2 text-sm text-destructive">
+                        {credError}
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            </>
           ) : null}
 
           <p className="mb-0 mt-4 text-xs text-muted-foreground">谁能用</p>

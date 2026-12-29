@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Block, Conversation, Message, ResultNotification, Run, Task } from "./contracts.ts";
+import type { Artifact, Block, Conversation, Message, ResultNotification, Run, Task } from "./contracts.ts";
 import { WorkbenchStore } from "./store.ts";
 import { EngineProjector } from "./projector.ts";
 
@@ -637,6 +637,37 @@ test("a sidebar preview follows its conversation instead of repeating an earlier
   const snapshot = store.snapshot();
   assert.equal(snapshot.lastMessages[conversation.id]?.text, "Later answer");
   assert.equal(snapshot.lastMessageSeq[conversation.id], 1);
+  store.close();
+});
+
+test("a sidebar preview updates when its newest message or a superseding artifact changes", () => {
+  const { store, bot, conversation } = setup();
+  assert.equal(store.snapshot().lastMessages[conversation.id]?.text, "Synthetic task");
+  const now = Date.now() + 10;
+  store.put<Message>("messages", {
+    id: "file-only", conversationId: conversation.id, botId: bot.id, role: "assistant",
+    blocks: [{ id: "file:one", kind: "file", artifactId: "one", name: "Old report", mediaType: "application/pdf" }],
+    final: true, createdAt: now, updatedAt: now,
+  });
+  assert.equal(store.snapshot().lastMessages[conversation.id]?.text, "Old report");
+  assert.equal(store.snapshot().lastMessageSeq[conversation.id], 1);
+  // A newer delivery that supersedes the file hides the message from the transcript.
+  store.put<Artifact>("artifacts", {
+    id: "two", botId: bot.id, conversationId: conversation.id, name: "New report",
+    path: "/tmp/two", mediaType: "application/pdf", bytes: 1, digest: "d2", createdAt: now + 1,
+    supersedesId: "one",
+  });
+  assert.equal(store.snapshot().lastMessages[conversation.id]?.text, "Synthetic task");
+  assert.equal(store.snapshot().lastMessageSeq[conversation.id], 0);
+  // Removing the newest message takes it out of the preview as well.
+  store.put<Message>("messages", {
+    id: "later-reply", conversationId: conversation.id, role: "assistant",
+    blocks: [{ kind: "text", text: "Later answer" }], final: true, createdAt: now + 2,
+  });
+  assert.equal(store.snapshot().lastMessages[conversation.id]?.text, "Later answer");
+  store.remove("messages", "later-reply");
+  assert.equal(store.snapshot().lastMessages[conversation.id]?.text, "Synthetic task");
+  assert.equal(store.snapshot().lastMessageSeq[conversation.id], 0);
   store.close();
 });
 

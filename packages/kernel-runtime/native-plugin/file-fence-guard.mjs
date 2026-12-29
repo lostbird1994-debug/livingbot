@@ -47,17 +47,72 @@ export function kindOfPath(resolved, raw, hint) {
 
 function rootsOf(policy, grants) {
   const workspace = resolve(policy.workspace);
-  const allowed = [{ path: workspace, kind: "dir" }];
+  const external = policy.tier === "external";
+  const allowed = [];
+  if (!external) allowed.push({ path: workspace, kind: "dir" });
+  if (external && typeof policy.scratch === "string" && policy.scratch) {
+    allowed.push({ path: resolve(policy.scratch), kind: "dir" });
+  }
   for (const entry of Array.isArray(policy.allowedPaths) ? policy.allowedPaths : []) {
     if (!entry || typeof entry.path !== "string" || !entry.path) continue;
     if (!isAbsolute(entry.path)) continue;
+    if (external) continue; // warehouse folders are read-only for external sessions
     allowed.push({ path: resolve(entry.path), kind: entry.kind === "file" ? "file" : "dir" });
   }
   for (const entry of Array.isArray(grants) ? grants : []) {
     if (!entry || typeof entry.path !== "string" || !entry.path) continue;
     allowed.push({ path: resolve(entry.path), kind: entry.kind === "file" ? "file" : "dir" });
   }
-  return { workspace, allowed };
+  // Built-in skill packs (e.g. the local-office skills) are app-owned and read-only for Bots.
+  const readable = [...allowed];
+  if (external) readable.push({ path: workspace, kind: "dir" });
+  for (const entry of Array.isArray(policy.allowedPaths) ? policy.allowedPaths : []) {
+    if (!entry || typeof entry.path !== "string" || !entry.path) continue;
+    if (!isAbsolute(entry.path)) continue;
+    if (external) readable.push({ path: resolve(entry.path), kind: entry.kind === "file" ? "file" : "dir" });
+  }
+  for (const entry of Array.isArray(policy.readOnlyPaths) ? policy.readOnlyPaths : []) {
+    if (!entry || typeof entry.path !== "string" || !entry.path) continue;
+    if (!isAbsolute(entry.path)) continue;
+    readable.push({ path: resolve(entry.path), kind: entry.kind === "file" ? "file" : "dir" });
+  }
+  return { workspace, allowed, readable };
+}
+
+/** Bot memory and private state that external sessions must never read or write. */
+export function isPrivateBotPath(workspace, target) {
+  if (!inside(workspace, target)) return false;
+  const rel = relative(workspace, target).split(sep);
+  const top = (rel[0] ?? "").toLowerCase();
+  if (top === "memory" || top === ".openclaw") return true;
+  return rel.length === 1 && (top === "memory.md" || top === "user.md");
+}
+
+function blocked(reason, category) {
+  return { action: "block", reason: clip(reason, 200), ...(category ? { category } : {}) };
+}
+
+const BLOCKED_EXTERNAL_TOOLS = new Set([
+  "sessions_spawn", "subagents", "sessions_send", "automations", "cron", "gateway", "nodes",
+  "plugins", "create_goal", "update_goal", "skill_workshop",
+]);
+
+/** Whether a path (logical or symlink-resolved) lands inside any of the given roots. */
+function insideAny(entries, raw, baseDir) {
+  const logical = resolve(baseDir, expandHome(stripQuotes(raw)));
+  if (isCovered(entries, logical)) return true;
+  const resolved = resolveReal(stripQuotes(raw), baseDir);
+  return Boolean(resolved && isCovered(entries, resolved));
+}
+
+/** System paths are allowed by their literal path or their symlink target. */
+function isSystemLocation(raw, baseDir) {
+  const token = expandHome(stripQuotes(raw));
+  if (isSystemPath(token)) return true;
+  const logical = resolve(baseDir, token);
+  if (isSystemPath(logical)) return true;
+  const resolved = resolveReal(token, baseDir);
+  return Boolean(resolved && isSystemPath(resolved));
 }
 
 function allow(params) {
@@ -259,16 +314,72 @@ function findOutsideTokens(command, baseDir, roots) {
     if (!token || token === "/") continue;
     // URLs are not file paths: skip "https://…" and any token that starts with "//".
     if (token.includes("://") || token.startsWith("//")) continue;
+    if (isSystemLocation(token, baseDir)) continue;
+    if (insideAny(roots.readable, token, baseDir)) continue;
     const expanded = expandHome(token);
-    if (expanded.startsWith("/") && isSystemPath(expanded)) continue;
     const resolved = resolveReal(expanded, baseDir);
-    if (!resolved) {
-      outside.push({ raw, resolved: undefined });
-      continue;
-    }
-    if (!isCovered(roots.allowed, resolved)) outside.push({ raw, resolved });
+    outside.push({ raw, resolved: resolved ?? resolve(baseDir, expanded) });
   }
   return outside;
+}
+
+/**
+ * Heredoc bodies (`python - <<'EOF' … EOF`) are script text, not shell arguments.
+ * Scanning them as shell syntax turns expressions like `D(days)/D(360)` into a
+ * bogus `/D` path and produces false approvals.
+ */
+function heredocDelimiters(line) {
+  const found = [];
+  let quote = "";
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (ch !== "<" || line[i + 1] !== "<" || line[i + 2] === "<") continue;
+    let j = i + 2;
+    let tabs = false;
+    if (line[j] === "-") {
+      tabs = true;
+      j += 1;
+    }
+    while (line[j] === " " || line[j] === "\t") j += 1;
+    if (line[j] === "'" || line[j] === '"') j += 1;
+    let k = j;
+    while (k < line.length && /[A-Za-z0-9_]/.test(line[k])) k += 1;
+    const id = line.slice(j, k);
+    if (!id) continue;
+    found.push({ id, tabs });
+    i = k - 1;
+  }
+  return found;
+}
+
+export function stripHeredocBodies(command) {
+  const lines = command.split("\n");
+  const kept = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    kept.push(line);
+    const delimiters = heredocDelimiters(line);
+    if (!delimiters.length) continue;
+    i += 1;
+    for (const delimiter of delimiters) {
+      while (i < lines.length) {
+        const bodyLine = lines[i];
+        i += 1;
+        const candidate = delimiter.tabs ? bodyLine.replace(/^\t+/, "") : bodyLine;
+        if (candidate === delimiter.id) break;
+      }
+    }
+    i -= 1;
+  }
+  return kept.join("\n");
 }
 
 function targetOfToken(raw, resolved, access, hint) {
@@ -283,7 +394,8 @@ function classifyExec(params, policy, roots) {
   if (!command.trim()) return allow();
   const summary = clip(command.replace(/\s+/g, " "), 280);
   const shortRef = summary.length <= 120 ? `\n命令：${summary}` : "";
-  const program = firstProgram(command);
+  const scanned = stripHeredocBodies(command);
+  const program = firstProgram(scanned);
   const programName = program.name || "命令";
 
   // Ordinary commands run freely: the fence only guards files outside the Bot's
@@ -292,7 +404,7 @@ function classifyExec(params, policy, roots) {
   const workdir = typeof params?.workdir === "string" ? params.workdir.trim() : "";
   if (workdir && workdir !== ".") {
     const resolved = resolveReal(workdir, roots.workspace);
-    if (!resolved || !isCovered(roots.allowed, resolved)) {
+    if (!insideAny(roots.readable, workdir, roots.workspace)) {
       return approve({
         category: "exec",
         title: `${bot} 想进入工作区外的文件夹执行命令`,
@@ -302,11 +414,11 @@ function classifyExec(params, policy, roots) {
           : { grantKeys: [`exec:${programName}`] }),
       });
     }
-    baseDir = resolved;
+    baseDir = resolved ?? roots.workspace;
   }
 
   // 1) Output redirections must stay inside the allowed roots.
-  const redirects = [...command.matchAll(/(?<![<>])>{1,2}(?!&)\s*([^\s;|&<>]+)/g)];
+  const redirects = [...scanned.matchAll(/(?<![<>])>{1,2}(?!&)\s*([^\s;|&<>]+)/g)];
   for (const match of redirects) {
     const token = stripQuotes(match[1]);
     if (!token || token.startsWith("&") || /^\d+$/.test(token) || token === "/dev/null") continue;
@@ -330,7 +442,7 @@ function classifyExec(params, policy, roots) {
   }
 
   // 2) Walk commands: write-like operations reaching outside need approval.
-  for (const segment of segments(command)) {
+  for (const segment of segments(scanned)) {
     const list = words(segment);
     let index = 0;
     while (index < list.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(list[index])) index += 1;
@@ -346,7 +458,7 @@ function classifyExec(params, policy, roots) {
       const target = args[0] ?? "";
       if (!target) continue;
       const resolved = resolveReal(expandHome(stripQuotes(target)), baseDir);
-      if (!resolved || !isCovered(roots.allowed, resolved)) {
+      if (!insideAny(roots.readable, target, baseDir)) {
         return approve({
           category: "exec",
           title: `${bot} 想进入工作区外的文件夹`,
@@ -356,7 +468,7 @@ function classifyExec(params, policy, roots) {
             : { grantKeys: ["exec:cd"] }),
         });
       }
-      baseDir = resolved;
+      baseDir = resolved ?? baseDir;
       continue;
     }
     if (
@@ -458,7 +570,7 @@ function classifyExec(params, policy, roots) {
   }
 
   // 3) Any path-like token outside the allowed roots needs approval.
-  const outside = findOutsideTokens(command, baseDir, roots);
+  const outside = findOutsideTokens(scanned, baseDir, roots);
   if (outside.length) {
     const first = outside[0];
     return approve({
@@ -508,7 +620,15 @@ function pathList(params, keys) {
 function outsideDecision(raw, baseDir, access, policy, roots, options = {}) {
   const bot = clip(policy.botName ?? "Bot", 20);
   const resolved = resolveReal(raw, baseDir);
-  if (resolved && isCovered(roots.allowed, resolved)) return undefined;
+  if (policy.tier === "external" && resolved && isPrivateBotPath(roots.workspace, resolved)) {
+    return blocked("外部会话不能读取或修改 Bot 的记忆和私密文件", "memory-blocked");
+  }
+  if (access === "write") {
+    if (resolved && isCovered(roots.allowed, resolved)) return undefined;
+    if (!resolved && isCovered(roots.allowed, resolve(baseDir, expandHome(raw)))) return undefined;
+  } else if (insideAny(roots.readable, raw, baseDir)) {
+    return undefined;
+  }
   const verb = access === "write" ? "修改" : "读取";
   return approve({
     category: access === "write" ? "write-outside" : "read-outside",
@@ -543,9 +663,10 @@ function classifyPatch(params, policy, roots) {
   return allow();
 }
 
-export function classifyFenceCall({ toolName, params, policy, derivedPaths, grants }) {
+function classifyFenceCallInner({ toolName, params, policy, derivedPaths, grants }) {
   const roots = rootsOf(policy, grants);
   if (policy.unrestricted === true) return allow();
+  const tier = policy.tier === "external" ? "external" : policy.tier === "automation" ? "automation" : "owner";
   const name = typeof toolName === "string" ? toolName : "";
   const base = name.includes(":") ? name.slice(name.lastIndexOf(":") + 1) : name;
   const args = params && typeof params === "object" && !Array.isArray(params) ? { ...params } : {};
@@ -569,6 +690,17 @@ export function classifyFenceCall({ toolName, params, policy, derivedPaths, gran
       policy,
       grants,
     });
+  }
+
+  // External sessions (channel guests): no escape hatches, no memory tools, no memory files.
+  if (tier === "external") {
+    if (base === "tool_search" || base === "tool_describe") return allow();
+    if (BLOCKED_EXTERNAL_TOOLS.has(base) || base.startsWith("sessions_spawn") || base.startsWith("automations")) {
+      return blocked("外部会话不允许使用这个工具", "blocked-tool");
+    }
+    if (/^memory[_.]/i.test(base) || /memory.*(write|save|store|delete|forget|update)/i.test(base)) {
+      return blocked("外部会话不能读取或修改 Bot 的记忆", "memory-blocked");
+    }
   }
 
   // Non-file capabilities keep working as in a normal private chat.
@@ -639,4 +771,21 @@ export function classifyFenceCall({ toolName, params, policy, derivedPaths, gran
 
   // Unknown tools are not file tools of this product; leave them to their own owners.
   return allow();
+}
+
+/** Prefix approvals from external sessions with their origin so the owner knows who asks. */
+export function classifyFenceCall(input) {
+  const decision = classifyFenceCallInner(input);
+  if (decision?.action === "approve" && input?.policy?.tier === "external") {
+    const label =
+      typeof input.policy.sourceLabel === "string" && input.policy.sourceLabel
+        ? input.policy.sourceLabel
+        : "外部会话";
+    return {
+      ...decision,
+      title: clip(`【${clip(label, 24)}】${decision.title}`, 80),
+      description: clip(`来源：${label}\n${decision.description}`, 512),
+    };
+  }
+  return decision;
 }

@@ -389,6 +389,10 @@ export const CreateBotInput = z.object({
   /** Organic body family (0-9); the server picks a matching id unless one is reserved. */
   avatarFamily: z.number().int().min(0).max(9).optional(),
   computerMode: ComputerModeSchema.default("team"),
+  /** Built-in template the bot starts from: its skills and schedules are copied once on creation. */
+  templateId: z.string().trim().min(1).max(80).optional(),
+  /** Template skills to install; omitted installs every skill of the template. */
+  keptSkills: z.array(z.string().trim().min(1).max(80)).max(32).optional(),
   /** Idempotency key within a space (unique with spaceId). */
   spawnKey: z.string().trim().min(1).max(120).optional(),
 });
@@ -1147,6 +1151,8 @@ export const ArtifactSchema = z.object({
   createdAt: z.string(),
   /** Where this Mac keeps the bytes. Only the local service has one. */
   localPath: z.string().nullable().optional(),
+  /** Path inside the Bot's workspace, relative to its root. Local service only. */
+  workspacePath: z.string().nullable().optional(),
 });
 
 export type Artifact = z.infer<typeof ArtifactSchema>;
@@ -1357,6 +1363,7 @@ export const QueuedMessageSchema = z.object({
   replyToMessageId: Id.optional(),
   replyQuote: z.string().optional(),
   attachmentIds: z.array(Id).optional(),
+  contextSourceIds: z.array(Id).optional(),
   attachments: z.array(QueuedAttachmentSchema).optional(),
   imageHandling: z.enum(["confirm", "file"]).optional(),
   draftText: z.string().optional(),

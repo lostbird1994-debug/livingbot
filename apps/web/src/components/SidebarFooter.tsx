@@ -18,14 +18,84 @@ import {
   ScrollText,
   Settings,
   SquareKanban,
+  Subtitles,
   UserPlus,
   UserRound,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { localVoiceFetch } from "../lib/local-workbench";
 import type { SettingsPanel } from "../pages/settings-nav";
 import { useSidebarUpdate } from "./DesktopUpdates";
 import { IconTooltip } from "./IconTooltip";
+
+type SkydiveUiState = "off" | "starting" | "idle" | "active" | "error";
+type SkydiveActivity = "idle" | "listening" | "hearing" | "thinking" | "speaking";
+type SkydiveControl = "place-captions" | "open-settings" | "stop";
+
+const SKYDIVE_AVAILABLE_KEY = "livingbot.skydive.available";
+
+function normalizeSkydiveState(value: unknown): SkydiveUiState {
+  return value === "starting" || value === "idle" || value === "active" || value === "error"
+    ? value
+    : "off";
+}
+
+function normalizeSkydiveActivity(value: unknown): SkydiveActivity {
+  return value === "listening" || value === "hearing" || value === "thinking" || value === "speaking"
+    ? value
+    : "idle";
+}
+
+/** The icon itself tells the story: logo at rest, spinner while booting, bars while talking,
+ * dots while thinking, and a warning mark when something failed. */
+function SkydiveGlyph({
+  state,
+  activity,
+}: {
+  state: SkydiveUiState;
+  activity: SkydiveActivity;
+}) {
+  if (state === "starting") {
+    return (
+      <span aria-hidden="true" className="skydive-glyph skydive-glyph-busy">
+        <span className="skydive-spinner" />
+      </span>
+    );
+  }
+  if (state === "error") {
+    return (
+      <span aria-hidden="true" className="skydive-glyph skydive-glyph-error">
+        !
+      </span>
+    );
+  }
+  if (state === "active") {
+    if (activity === "thinking") {
+      return (
+        <span aria-hidden="true" className="skydive-glyph skydive-glyph-active">
+          <span className="skydive-dots">
+            <i />
+            <i />
+            <i />
+          </span>
+        </span>
+      );
+    }
+    const wave = activity === "speaking" || activity === "hearing" ? activity : "listening";
+    return (
+      <span aria-hidden="true" className="skydive-glyph skydive-glyph-active">
+        <span className={`skydive-wave skydive-wave-${wave}`}>
+          <i />
+          <i />
+          <i />
+          <i />
+        </span>
+      </span>
+    );
+  }
+  return <img src="/miniskydive.png" alt="" className="size-[20px] shrink-0 rounded-[5px]" />;
+}
 
 type Props = {
   mini?: boolean;
@@ -73,34 +143,164 @@ export function SidebarFooter({
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
-  const [skydiveAvailable, setSkydiveAvailable] = useState(false);
+  const [skydiveAvailable, setSkydiveAvailable] = useState(() => {
+    try {
+      return localStorage.getItem(SKYDIVE_AVAILABLE_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [skydiveState, setSkydiveState] = useState<SkydiveUiState>("off");
+  const [skydiveActivity, setSkydiveActivity] = useState<SkydiveActivity>("idle");
   const [skydiveBusy, setSkydiveBusy] = useState(false);
+  const [skydiveMenu, setSkydiveMenu] = useState<{ left: number; top: number } | null>(null);
+  const skydiveButtonRef = useRef<HTMLButtonElement | null>(null);
+  const skydiveMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const refreshSkydiveStatus = useCallback(async () => {
+    try {
+      const response = await localVoiceFetch("/api/skydive/status", { method: "GET" });
+      if (!response.ok) return;
+      const status = (await response.json()) as {
+        available?: boolean;
+        state?: string;
+        activity?: string;
+      } | null;
+      const available = Boolean(status?.available);
+      setSkydiveAvailable(available);
+      try {
+        localStorage.setItem(SKYDIVE_AVAILABLE_KEY, available ? "1" : "0");
+      } catch {
+        // Storage can be unavailable in private shells; showing the entry is still safe.
+      }
+      setSkydiveState(available ? normalizeSkydiveState(status?.state) : "off");
+      setSkydiveActivity(available ? normalizeSkydiveActivity(status?.activity) : "idle");
+    } catch {
+      // Keep the last known state; the next poll retries.
+    }
+  }, []);
+
   useEffect(() => {
     let alive = true;
-    localVoiceFetch("/api/skydive/status", { method: "GET" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((status: { available?: boolean } | null) => {
-        if (alive) setSkydiveAvailable(Boolean(status?.available));
-      })
-      .catch(() => undefined);
+    const poll = () => {
+      if (alive && !document.hidden) void refreshSkydiveStatus();
+    };
+    void refreshSkydiveStatus();
+    const timer = window.setInterval(poll, 500);
+    const onVisibility = () => {
+      if (!document.hidden) void refreshSkydiveStatus();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
-  async function launchSkydive() {
+  }, [refreshSkydiveStatus]);
+
+  useEffect(() => {
+    if (!skydiveMenu) return;
+    const first = skydiveMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+    first?.focus();
+    const onPointerDown = (event: PointerEvent) => {
+      const menu = skydiveMenuRef.current;
+      if (menu && event.target instanceof Node && menu.contains(event.target)) return;
+      setSkydiveMenu(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [skydiveMenu]);
+
+  function skydiveButtonElement(): HTMLButtonElement | null {
+    return (
+      skydiveButtonRef.current ??
+      document.querySelector<HTMLButtonElement>('[data-testid="skydive-button"]')
+    );
+  }
+
+  function openSkydiveMenu() {
+    const button = skydiveButtonElement();
+    if (!button) return;
+    const rect = button.getBoundingClientRect();
+    const width = 184;
+    const height = 84;
+    const compact = rect.width < 72;
+    const left = compact
+      ? Math.min(rect.right + 8, Math.max(8, window.innerWidth - width - 8))
+      : Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
+    const top = compact
+      ? Math.min(Math.max(8, rect.top), Math.max(8, window.innerHeight - height - 8))
+      : Math.max(8, rect.top - height - 8);
+    setSkydiveMenu({ left, top });
+  }
+
+  useEffect(() => {
+    if (!skydiveMenu) return;
+    const close = () => setSkydiveMenu(null);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [skydiveMenu]);
+
+  async function postSkydiveControl(action: SkydiveControl) {
+    const response = await localVoiceFetch("/api/skydive/control", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    if (!response.ok) throw new Error(String(response.status));
+  }
+
+  async function sendSkydiveControl(action: "place-captions" | "open-settings") {
+    setSkydiveMenu(null);
+    try {
+      await postSkydiveControl(action);
+      void refreshSkydiveStatus();
+    } catch {
+      toast.error("没能打开 MiniSkydive，确认它还在本机后再试一次");
+    }
+  }
+
+  async function activateSkydive() {
     if (skydiveBusy) return;
     setSkydiveBusy(true);
     try {
-      const response = await localVoiceFetch("/api/skydive/open", { method: "POST" });
-      if (!response.ok) throw new Error(String(response.status));
+      if (skydiveState === "active") {
+        await postSkydiveControl("stop");
+      } else {
+        const response = await localVoiceFetch("/api/skydive/wake", { method: "POST" });
+        if (!response.ok) throw new Error(String(response.status));
+      }
+      void refreshSkydiveStatus();
     } catch {
       toast.error("没能打开 MiniSkydive，确认它还在本机后再试一次");
     } finally {
       setSkydiveBusy(false);
     }
   }
+
   const [failedImage, setFailedImage] = useState<string | null>(null);
-  const skydiveLabel = t`Wake MiniSkydive to control this Mac by voice or typing`;
+  const skydiveStatusText =
+    skydiveState === "active"
+      ? skydiveActivity === "thinking"
+        ? t`正在思考，点击停止`
+        : skydiveActivity === "speaking"
+          ? t`正在回答，点击停止`
+          : skydiveActivity === "hearing"
+            ? t`正在听你说，点击停止`
+            : t`正在听，点击停止`
+      : skydiveState === "starting"
+        ? t`正在启动…`
+        : skydiveState === "error"
+          ? t`出错了，点击重试`
+          : t`叫 Sky 开始对话`;
+  const skydiveLabel = `MiniSkydive · ${skydiveStatusText}`;
+  const skydiveButtonClass = mini
+    ? "grid size-9 shrink-0 place-items-center"
+    : "flex h-9 min-w-0 flex-1 items-center justify-center gap-2 px-2.5 text-sm font-medium";
   return (
     <div
       data-testid="sidebar-footer"
@@ -236,33 +436,98 @@ export function SidebarFooter({
       </Popover>
       )}
       {skydiveAvailable ? (
-        <IconTooltip label={skydiveLabel}>
-          {mini ? (
-            <button
-              type="button"
-              data-testid="skydive-button"
-              aria-label={skydiveLabel}
-              disabled={skydiveBusy}
-              onClick={() => void launchSkydive()}
-              className="grid size-9 shrink-0 place-items-center rounded-full border border-[color-mix(in_srgb,var(--status-working)_28%,transparent)] bg-[color-mix(in_srgb,var(--status-working)_14%,transparent)] outline-none transition-colors hover:border-[color-mix(in_srgb,var(--status-working)_42%,transparent)] hover:bg-[color-mix(in_srgb,var(--status-working)_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-            >
-              <img src="/miniskydive.png" alt="" className="size-[20px] rounded-[5px]" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              data-testid="skydive-button"
-              aria-label={skydiveLabel}
-              disabled={skydiveBusy}
-              onClick={() => void launchSkydive()}
-              className="flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--status-working)_28%,transparent)] bg-[color-mix(in_srgb,var(--status-working)_14%,transparent)] px-2.5 text-sm font-medium text-status-working outline-none transition-colors hover:border-[color-mix(in_srgb,var(--status-working)_42%,transparent)] hover:bg-[color-mix(in_srgb,var(--status-working)_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-            >
-              <img src="/miniskydive.png" alt="" className="size-[18px] shrink-0 rounded-[5px]" />
-              <span className="truncate">MiniSkydive</span>
-            </button>
-          )}
+        <IconTooltip label={skydiveStatusText}>
+          <button
+            ref={skydiveButtonRef}
+            type="button"
+            data-testid="skydive-button"
+            data-skydive-state={skydiveState}
+            data-skydive-activity={skydiveState === "active" ? skydiveActivity : undefined}
+            aria-label={skydiveLabel}
+            aria-haspopup="menu"
+            aria-expanded={skydiveMenu ? true : undefined}
+            aria-busy={skydiveBusy || skydiveState === "starting"}
+            title={t`右键：摆放字幕或设置`}
+            onClick={() => void activateSkydive()}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              openSkydiveMenu();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                event.preventDefault();
+                openSkydiveMenu();
+              }
+            }}
+            className={`skydive-entry skydive-entry-${skydiveState} relative outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+              mini ? "rounded-full" : "rounded-lg"
+            } border border-[color-mix(in_srgb,var(--status-working)_28%,transparent)] bg-[color-mix(in_srgb,var(--status-working)_14%,transparent)] text-status-working hover:border-[color-mix(in_srgb,var(--status-working)_42%,transparent)] hover:bg-[color-mix(in_srgb,var(--status-working)_20%,transparent)] ${skydiveButtonClass}`}
+          >
+            <SkydiveGlyph state={skydiveState} activity={skydiveActivity} />
+            {mini ? null : <span className="truncate">MiniSkydive</span>}
+          </button>
         </IconTooltip>
       ) : null}
+      {skydiveMenu
+        ? createPortal(
+            <div
+              ref={skydiveMenuRef}
+              role="menu"
+              aria-label="MiniSkydive"
+              data-testid="skydive-menu"
+              className="fixed z-50 min-w-40 rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none"
+              style={{ left: skydiveMenu.left, top: skydiveMenu.top }}
+              onKeyDown={(event) => {
+                const items = [
+                  ...(skydiveMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ??
+                    []),
+                ];
+                const index = items.indexOf(document.activeElement as HTMLElement);
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setSkydiveMenu(null);
+                  window.setTimeout(() => skydiveButtonElement()?.focus(), 0);
+                } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault();
+                  const step = event.key === "ArrowDown" ? 1 : -1;
+                  items[(index + step + items.length) % items.length]?.focus();
+                } else if (event.key === "Tab") {
+                  setSkydiveMenu(null);
+                }
+              }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="skydive-menu-place-captions"
+                className="flex w-full cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-hidden select-none hover:bg-accent focus:bg-accent focus:text-accent-foreground"
+                onClick={() => void sendSkydiveControl("place-captions")}
+              >
+                <Subtitles
+                  className="size-4 text-muted-foreground"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                {t`摆放字幕…`}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="skydive-menu-settings"
+                className="flex w-full cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-hidden select-none hover:bg-accent focus:bg-accent focus:text-accent-foreground"
+                onClick={() => void sendSkydiveControl("open-settings")}
+              >
+                <Settings
+                  className="size-4 text-muted-foreground"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                {t`设置…`}
+              </button>
+            </div>,
+            document.body,
+          )
+        : null}
       {update.available ? (
         <IconTooltip label={t`Install update`}>
           <Button

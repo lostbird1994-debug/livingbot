@@ -1110,3 +1110,328 @@ html[data-rk-backdrop] .text-muted-foreground {
     transition: none;
   }
 }
+
+/* MiniSkydive entry: the icon slot itself becomes a tiny status display.
+   Logo at rest; spinner while booting; voice bars while listening, hearing or answering;
+   bouncing dots while thinking; an alert mark on failure. No expanding ripple, no changing
+   button size, and every animation is opacity/transform only. */
+.skydive-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 5px;
+  line-height: 1;
+}
+.skydive-glyph-active {
+  background: linear-gradient(
+    140deg,
+    color-mix(in srgb, var(--status-working) 88%, white),
+    color-mix(in srgb, var(--status-working) 78%, #0b1220)
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, white 22%, transparent);
+}
+.skydive-glyph-busy {
+  background: color-mix(in srgb, var(--status-working) 14%, transparent);
+}
+.skydive-glyph-error {
+  background: color-mix(in srgb, var(--destructive) 90%, #111);
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+}
+.skydive-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  border: 1.8px solid color-mix(in srgb, var(--status-working) 25%, transparent);
+  border-top-color: var(--status-working);
+  animation: skydive-spin 0.8s linear infinite;
+}
+@keyframes skydive-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.skydive-wave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5px;
+  width: 100%;
+  height: 100%;
+}
+.skydive-wave i {
+  display: block;
+  width: 2px;
+  height: 11px;
+  border-radius: 9999px;
+  background: #fff;
+  opacity: 0.95;
+}
+@keyframes skydive-bar {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.skydive-wave-listening i {
+  animation: skydive-bar 1.9s ease-in-out infinite;
+}
+.skydive-wave-listening i:nth-child(1) {
+  animation-delay: -0.15s;
+  animation-duration: 2.1s;
+}
+.skydive-wave-listening i:nth-child(2) {
+  animation-delay: -0.55s;
+  animation-duration: 1.7s;
+}
+.skydive-wave-listening i:nth-child(3) {
+  animation-delay: -0.9s;
+  animation-duration: 2.3s;
+}
+.skydive-wave-listening i:nth-child(4) {
+  animation-delay: -0.35s;
+  animation-duration: 1.8s;
+}
+.skydive-wave-hearing i {
+  animation: skydive-bar 0.72s ease-in-out infinite;
+}
+.skydive-wave-hearing i:nth-child(1) {
+  animation-delay: 0s;
+  animation-duration: 0.68s;
+}
+.skydive-wave-hearing i:nth-child(2) {
+  animation-delay: -0.24s;
+  animation-duration: 0.76s;
+}
+.skydive-wave-hearing i:nth-child(3) {
+  animation-delay: -0.12s;
+  animation-duration: 0.7s;
+}
+.skydive-wave-hearing i:nth-child(4) {
+  animation-delay: -0.36s;
+  animation-duration: 0.8s;
+}
+.skydive-wave-speaking i {
+  animation: skydive-bar 0.95s ease-in-out infinite;
+}
+.skydive-wave-speaking i:nth-child(1) {
+  animation-delay: -0.1s;
+  animation-duration: 0.88s;
+}
+.skydive-wave-speaking i:nth-child(2) {
+  animation-delay: -0.45s;
+  animation-duration: 1.02s;
+}
+.skydive-wave-speaking i:nth-child(3) {
+  animation-delay: -0.25s;
+  animation-duration: 0.92s;
+}
+.skydive-wave-speaking i:nth-child(4) {
+  animation-delay: -0.6s;
+  animation-duration: 1.05s;
+}
+.skydive-dots {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+}
+.skydive-dots i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
+  background: #fff;
+  animation: skydive-dot 1.15s ease-in-out infinite;
+}
+.skydive-dots i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.skydive-dots i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+@keyframes skydive-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(1px);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-2px);
+    opacity: 1;
+  }
+}
+.skydive-entry[data-skydive-state="active"] {
+  border-color: color-mix(in srgb, var(--status-working) 55%, transparent);
+}
+.skydive-entry[data-skydive-state="error"] {
+  border-color: color-mix(in srgb, var(--destructive) 55%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .skydive-spinner,
+  .skydive-wave i,
+  .skydive-dots i {
+    animation: none;
+  }
+}
+
+/* Bot-to-Bot letters: a small envelope crosses the request pill when a letter is sent,
+   and comes back the other way when the peer's answer arrives. */
+.peer-pill-send {
+  animation: peer-pill-send 4s ease-out;
+}
+.peer-pill-reply {
+  animation: peer-pill-reply 4.8s ease-out;
+}
+@keyframes peer-pill-send {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 42%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+@keyframes peer-pill-reply {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 48%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+/* The letter flies a high arc across the window — from the request pill to the peer's
+   sidebar row when sent, and back the same arc when the peer's answer arrives. */
+.peer-flight {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  --flight-color: var(--primary);
+  /* The trail and the envelope share duration and easing, so the line is drawn exactly
+     up to the envelope and never races ahead of it. */
+  --flight-ease: cubic-bezier(0.32, 0.04, 0.22, 1);
+}
+.peer-flight-reply {
+  --flight-color: var(--success);
+}
+.peer-flight-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.peer-flight-trail {
+  stroke: var(--flight-color);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--flight-color) 35%, transparent));
+  animation: peer-flight-trail var(--peer-flight-duration, 4000ms) var(--flight-ease)
+    forwards;
+}
+@keyframes peer-flight-trail {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.55;
+  }
+  80% {
+    opacity: 0.55;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+.peer-flight-icon {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  /* offset-path already anchors the element's center on the path; extra margins would
+     shift the envelope off the trail. */
+  place-items: center;
+  border-radius: 9999px;
+  background: var(--flight-color);
+  color: #fff;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--flight-color) 38%, transparent);
+  offset-distance: 0%;
+  animation: peer-flight-move var(--peer-flight-duration, 4000ms) var(--flight-ease)
+    forwards;
+}
+.peer-flight-mail {
+  width: 14px;
+  height: 14px;
+}
+@keyframes peer-flight-move {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  86% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+/* Sidebar row: a small envelope wiggles while a letter to or from that chat is in flight. */
+.peer-mail-badge {
+  animation: peer-mail-nudge 1.8s ease-in-out infinite;
+}
+@keyframes peer-mail-nudge {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-2px) rotate(-10deg);
+  }
+  55% {
+    transform: translateY(0) rotate(6deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .peer-pill-send,
+  .peer-pill-reply,
+  .peer-mail-badge,
+  .peer-flight-trail,
+  .peer-flight-icon {
+    animation: none;
+  }
+  .peer-flight {
+    display: none;
+  }
+}
+/* Global 动效 switch: the preference can also turn motion off for all these cues. */
+html[data-motion="off"] .peer-pill-send,
+html[data-motion="off"] .peer-pill-reply,
+html[data-motion="off"] .peer-mail-badge {
+  animation: none;
+}
+html[data-motion="off"] .peer-flight {
+  display: none;
+}

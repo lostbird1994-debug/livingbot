@@ -401,11 +401,6 @@ msgstr "{title}，保存为 {savedAs}"
 msgid "{toolCount, plural, one {# tool} other {# tools}}"
 msgstr "{toolCount, plural, one {# 个工具} other {# 个工具}}"
 
-#. placeholder {0}: mention.name
-#: src/pages/shell/composer.tsx
-msgid "@{0}"
-msgstr "@{0}"
-
 #: src/components/integrations/space-availability.tsx
 msgid "1 space"
 msgstr "1 个工作区"
@@ -2228,6 +2223,10 @@ msgstr "无法更新电脑"
 msgid "Could not verify computer setup ({failureMessage}). Fix the connection, then check again."
 msgstr "无法确认电脑是否就绪（{failureMessage}）。请修复连接后再检查一次。"
 
+#: src/pages/shell/composer.tsx
+msgid "Couldn't load outputs"
+msgstr "无法加载产出"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Couldn't read this image"
 msgstr "无法读取这张图"
@@ -3583,6 +3582,7 @@ msgstr "正在加载语音提供方…"
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/PeerMessagesOverlay.tsx
 #: src/pages/RoutineRunHistory.tsx
+#: src/pages/shell/composer-mentions.tsx
 #: src/pages/shell/transcript.tsx
 #: src/pages/WebSearchSettings.tsx
 msgid "Loading…"
@@ -3742,7 +3742,7 @@ msgstr "记忆范围"
 msgid "MEMORY.md loads on every run. Other documents are listed in the prompt and read only when the bot needs them."
 msgstr "MEMORY.md 每次运行都会加载；其他文档只列在提示词里，Bot 需要时才读。"
 
-#: src/pages/shell/composer.tsx
+#: src/pages/shell/composer-mentions.tsx
 msgid "Mentions"
 msgstr "提及"
 
@@ -4097,6 +4097,14 @@ msgstr "此部署未配置托管应用目录。"
 msgid "No matching models"
 msgstr "没有匹配的模型"
 
+#: src/pages/shell/composer.tsx
+msgid "No matching outputs"
+msgstr "没有匹配的产出"
+
+#: src/pages/shell/composer.tsx
+msgid "No matching sources"
+msgstr "没有匹配的资料"
+
 #: src/pages/GroupPanel.tsx
 msgid "No members yet"
 msgstr "还没有成员"
@@ -4137,6 +4145,10 @@ msgstr "未找到 OpenClaw、Hermes 或 Agent 文档。"
 msgid "No organization runs yet"
 msgstr "暂无整理记录"
 
+#: src/pages/shell/composer.tsx
+msgid "No outputs yet"
+msgstr "还没有产出"
+
 #: src/components/ArtifactFileCard.tsx
 #: src/pages/shell/document-panel.tsx
 msgid "No preview for this file type. Download it to open it in another app."
@@ -4156,6 +4168,10 @@ msgstr "没有找到远程 MCP 服务器"
 #: src/pages/SpaceSearch.tsx
 msgid "No results"
 msgstr "无结果"
+
+#: src/pages/shell/composer.tsx
+msgid "No routines"
+msgstr "没有例行任务"
 
 #: src/pages/RoutineEditor.tsx
 msgid "No routines yet"
@@ -4282,10 +4298,6 @@ msgstr "OAuth 已连接"
 #: src/pages/PluginsOverlay.tsx
 msgid "OAuth expired"
 msgstr "OAuth 已过期"
-
-#: src/pages/WebSearchSettings.tsx
-msgid "Off by default. Turning it on shows a web search toggle next to every message box; turning it off does not turn web search off."
-msgstr "默认关闭。打开后，每个输入框旁边会出现联网搜索开关；关掉这个开关不会关闭联网搜索功能。"
 
 #: src/components/ComputerDeviceSettings.tsx
 msgid "Offline"
@@ -4480,6 +4492,10 @@ msgstr "其他模型…"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Output"
 msgstr "输出"
+
+#: src/pages/shell/composer.tsx
+msgid "Outputs"
+msgstr "产出"
 
 #: src/lib/identity-display.ts
 msgid "Owner"
@@ -5136,6 +5152,7 @@ msgstr "例行任务"
 
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/agent-import.tsx
+#: src/pages/shell/composer.tsx
 msgid "Routines"
 msgstr "例行任务"
 
@@ -5560,10 +5577,6 @@ msgstr "显示密码"
 #: src/pages/GroupPanel.tsx
 msgid "Show selected"
 msgstr "显示已选"
-
-#: src/pages/WebSearchSettings.tsx
-msgid "Show the search button in the message box"
-msgstr "在输入框中显示联网搜索按钮"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Show thinking and tool activity"
@@ -6613,26 +6626,17 @@ msgstr "等待中…"
 msgid "Wake"
 msgstr "唤醒"
 
-#: src/components/SidebarFooter.tsx
-msgid "Wake MiniSkydive to control this Mac by voice or typing"
-msgstr "唤醒 MiniSkydive，直接说话或打字操控这台电脑"
-
 #: src/pages/settings-nav.ts
 msgid "Wallet"
 msgstr "钱包"
 
-#: src/pages/settings-nav.ts
 #: src/pages/shell/composer.tsx
+msgid "Warehouse sources"
+msgstr "资料仓库"
+
+#: src/pages/settings-nav.ts
 msgid "Web search"
 msgstr "联网搜索"
-
-#: src/pages/shell/composer.tsx
-msgid "Web search is off for this conversation"
-msgstr "本会话已关闭联网搜索"
-
-#: src/pages/shell/composer.tsx
-msgid "Web search is on for this conversation"
-msgstr "本会话已开启联网搜索"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Webhook"
@@ -6814,9 +6818,45 @@ msgstr "你的语音提供方额度已用完。"
 msgid "Your voice provider key was rejected."
 msgstr "你的语音提供方拒绝了该密钥。"
 
+#: src/components/SidebarFooter.tsx
+msgid "出错了，点击重试"
+msgstr "出错了，点击重试"
+
+#: src/components/SidebarFooter.tsx
+msgid "叫 Sky 开始对话"
+msgstr "叫 Sky 开始对话"
+
+#: src/components/SidebarFooter.tsx
+msgid "右键：摆放字幕或设置"
+msgstr "右键：摆放字幕或设置"
+
+#: src/components/SidebarFooter.tsx
+msgid "摆放字幕…"
+msgstr "摆放字幕…"
+
 #: src/pages/shell/composer-usage.tsx
 msgid "模型请求耗时"
 msgstr "模型请求耗时"
+
+#: src/components/SidebarFooter.tsx
+msgid "正在听，点击停止"
+msgstr "正在听，点击停止"
+
+#: src/components/SidebarFooter.tsx
+msgid "正在听你说，点击停止"
+msgstr "正在听你说，点击停止"
+
+#: src/components/SidebarFooter.tsx
+msgid "正在启动…"
+msgstr "正在启动…"
+
+#: src/components/SidebarFooter.tsx
+msgid "正在回答，点击停止"
+msgstr "正在回答，点击停止"
+
+#: src/components/SidebarFooter.tsx
+msgid "正在思考，点击停止"
+msgstr "正在思考，点击停止"
 
 #: src/pages/settings-nav.ts
 msgid "渠道"
@@ -6825,3 +6865,7 @@ msgstr "渠道"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "留空使用官方地址"
 msgstr "留空使用官方地址"
+
+#: src/components/SidebarFooter.tsx
+msgid "设置…"
+msgstr "设置…"

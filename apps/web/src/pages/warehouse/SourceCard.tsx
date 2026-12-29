@@ -18,11 +18,12 @@ import {
   Trash2,
 } from "lucide-react";
 import { type MouseEvent, useEffect, useState } from "react";
-import { FloatingPanel } from "./Float";
 import { readableError } from "../../lib/readable-error";
+import { FloatingPanel } from "./Float";
 import {
   cardStatus,
   displayTitle,
+  feishuIssue,
   organizeErrorText,
   SOURCE_KINDS,
   statsLine,
@@ -30,7 +31,7 @@ import {
 import { SourceIcon } from "./icons";
 import { type OrganizePatch, ReviewPanel } from "./OrganizeReview";
 import { TagChips } from "./Tags";
-import type { ActionName, WarehouseSource } from "./types";
+import type { ActionName, WarehouseFeishuIntegration, WarehouseSource } from "./types";
 
 export type CardCallbacks = {
   onPrimary(source: WarehouseSource): void;
@@ -47,6 +48,8 @@ export type CardCallbacks = {
   onOrganize(source: WarehouseSource, feedback?: string): void;
   onConfirm(source: WarehouseSource, patch?: OrganizePatch): void;
   onTag(source: WarehouseSource, tag: string): void;
+  /** Start "connect my Feishu" when a Feishu source is waiting for the person to log in. */
+  onConnectFeishu?: () => void;
 };
 
 function rectOf(element: Element): DOMRect {
@@ -252,9 +255,7 @@ function FailedNotice({ source }: { source: WarehouseSource }) {
   const logs = (runtime.logs ?? []).slice(-4);
   return (
     <div className="mt-2.5 rounded-lg bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
-      <div className="font-medium">
-        启动失败：{readableError(runtime.error, "进程提前退出了")}
-      </div>
+      <div className="font-medium">启动失败：{readableError(runtime.error, "进程提前退出了")}</div>
       {logs.length ? (
         <pre className="mt-1 max-h-24 overflow-hidden whitespace-pre-wrap break-all font-mono text-[11px] opacity-80">
           {logs.join("\n")}
@@ -267,17 +268,89 @@ function FailedNotice({ source }: { source: WarehouseSource }) {
 function StatusLine({
   source,
   status,
+  feishuName,
+  feishuIdentity,
   onRefresh,
   onRelocate,
   onPrimary,
+  onConnect,
 }: {
   source: WarehouseSource;
   status: ReturnType<typeof cardStatus>;
+  feishuName?: string;
+  feishuIdentity?: WarehouseFeishuIntegration["identity"];
   onRefresh: (source: WarehouseSource) => void;
   onRelocate: (source: WarehouseSource) => void;
   onPrimary: (source: WarehouseSource) => void;
+  onConnect?: () => void;
 }) {
   const stop = (event: MouseEvent) => event.stopPropagation();
+  if (status === "partial") {
+    const issue = feishuIssue(source);
+    const userMode = feishuIdentity === "user";
+    if (issue === "not_connected" || issue === "token_expired") {
+      const expired = issue === "token_expired";
+      return (
+        <span
+          className={`inline-flex min-w-0 items-center gap-1 ${expired ? "text-[#aa6300]" : "text-muted-foreground"}`}
+          title={readableError(source.error) || undefined}
+        >
+          <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="shrink-0">{expired ? "飞书登录已过期" : "还没连接飞书"}</span>
+          <button
+            type="button"
+            onClick={(event) => {
+              stop(event);
+              onConnect?.();
+            }}
+            className="shrink-0 font-medium underline underline-offset-2"
+          >
+            {expired ? "重新连接" : "连接我的飞书"}
+          </button>
+        </span>
+      );
+    }
+    if (issue === "no_permission" || issue === "unavailable") {
+      return (
+        <span
+          className="inline-flex min-w-0 items-center gap-1 text-[#aa6300]"
+          title={readableError(source.error) || undefined}
+        >
+          <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="truncate">
+            {issue === "unavailable"
+              ? "飞书暂时没响应"
+              : userMode
+                ? `你的飞书账号${feishuName ? `（${feishuName}）` : ""}看不到这份资料`
+                : "飞书应用没有这份资料的权限"}
+          </span>
+          {issue === "unavailable" || userMode ? (
+            <button
+              type="button"
+              onClick={(event) => {
+                stop(event);
+                onRefresh(source);
+              }}
+              className="shrink-0 font-medium underline underline-offset-2"
+            >
+              重试
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={(event) => {
+                stop(event);
+                onConnect?.();
+              }}
+              className="shrink-0 font-medium underline underline-offset-2"
+            >
+              连接我的飞书
+            </button>
+          )}
+        </span>
+      );
+    }
+  }
   switch (status) {
     case "scanning":
       return (
@@ -377,6 +450,7 @@ export function SourceCard({
   curatorName,
   menuOpen,
   whoOpen,
+  feishu,
   actions,
 }: {
   source: WarehouseSource;
@@ -384,6 +458,7 @@ export function SourceCard({
   curatorName: string;
   menuOpen: boolean;
   whoOpen: boolean;
+  feishu?: WarehouseFeishuIntegration;
   actions: CardCallbacks;
 }) {
   const status = cardStatus(source);
@@ -433,9 +508,12 @@ export function SourceCard({
           <StatusLine
             source={source}
             status={status}
+            feishuName={feishu?.user?.name}
+            feishuIdentity={feishu?.identity}
             onRefresh={actions.onRefresh}
             onRelocate={actions.onRelocate}
             onPrimary={actions.onPrimary}
+            onConnect={actions.onConnectFeishu}
           />
         </div>
         <div className="flex shrink-0 items-center gap-0.5">

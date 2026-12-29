@@ -40,6 +40,9 @@ vi.mock("@livingbot/ui-web", () => ({
   NativeSelectOption: ({ children, ...props }: React.ComponentProps<"option">) => (
     <option {...props}>{children}</option>
   ),
+  NativeSelectOptGroup: ({ children, ...props }: React.ComponentProps<"optgroup">) => (
+    <optgroup {...props}>{children}</optgroup>
+  ),
 }));
 
 vi.mock("./LocalKnowledgeSettings", () => ({
@@ -90,16 +93,43 @@ vi.mock("../lib/rpc", () => ({
   selectedSpaceId: () => null,
 }));
 
-const { bots } = vi.hoisted(() => ({
+const { bots, navigation } = vi.hoisted(() => ({
   bots: [
     { id: "bot-1", name: "小K", archivedAt: null },
     { id: "bot-2", name: "Scout", archivedAt: null },
   ],
+  navigation: {
+    current: {
+      id: "space-a",
+      name: "Acme",
+      bots: [],
+      groups: [],
+      externalConversations: [],
+      botSections: [],
+    },
+    spaces: [
+      {
+        id: "space-a",
+        name: "Acme",
+        bots: [{ id: "bot-1", name: "小K", spaceId: "space-a", color: "#000" }],
+      },
+      {
+        id: "space-b",
+        name: "Beta",
+        bots: [{ id: "bot-2", name: "Scout", spaceId: "space-b", color: "#000" }],
+      },
+    ],
+  },
 }));
 
 vi.mock("../lib/query", () => ({
   useSpaceQueries: () => ({
     bots: { list: { queryOptions: () => ({ queryKey: ["bots"], queryFn: async () => bots }) } },
+    spaces: {
+      list: {
+        queryOptions: () => ({ queryKey: ["spaces"], queryFn: async () => navigation }),
+      },
+    },
     memory: {
       providerConfig: { queryOptions: () => ({ queryKey: ["memory"], queryFn: async () => null }) },
     },
@@ -387,6 +417,11 @@ it("opens the bot panel with a bot picker and that bot's pages", async () => {
       (option) => option.textContent,
     );
     expect(options).toEqual(["小K", "Scout"]);
+    // Bots from every space are offered, grouped by their space.
+    const groups = [...container.querySelectorAll('[data-testid="settings-scope"] optgroup')].map(
+      (group) => group.getAttribute("label"),
+    );
+    expect(groups).toEqual(["Acme", "Beta"]);
     expect(container.querySelector('[data-testid="bot-page-role"]')?.textContent).toBe("小K");
   } finally {
     await cleanup();
@@ -436,6 +471,26 @@ it("switches the bot from inside the panel", async () => {
     });
     expect(onBotChange).toHaveBeenCalledWith("bot-2");
     expect(container.querySelector('[data-testid="bot-page-voice"]')).not.toBeNull();
+  } finally {
+    await cleanup();
+  }
+});
+
+it("opens a bot that belongs to another space from the bot panel", async () => {
+  const { container, cleanup } = await render({
+    requestedSection: "bot-role",
+    space: acme,
+    spaces,
+    botId: "bot-2",
+  });
+  try {
+    await flush();
+    await flush();
+    const select = container.querySelector<HTMLSelectElement>(
+      '[data-testid="settings-scope"] select',
+    );
+    expect(select?.value).toBe("bot-2");
+    expect(container.querySelector('[data-testid="bot-page-role"]')?.textContent).toBe("Scout");
   } finally {
     await cleanup();
   }

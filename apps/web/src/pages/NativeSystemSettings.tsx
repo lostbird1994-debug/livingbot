@@ -190,6 +190,16 @@ export function NativeMemorySettings({ onBusyChange }: { onBusyChange?: (busy: b
   }, [state.data]);
   const patch = (value: Partial<MemoryPreferencesInput>) =>
     setDraft((current) => current && { ...current, ...value });
+  // Switches and the recall select read as "it is on now", so they save on the spot; only the
+  // schedule fields (cadence, weekday, time) wait for the explicit button.
+  const savePatch = async (value: Partial<MemoryPreferencesInput>) => {
+    if (!draft) return;
+    const previous = draft;
+    const next = { ...draft, ...value };
+    setDraft(next);
+    const saved = await state.save(next);
+    if (!saved) setDraft(previous);
+  };
   return (
     <div className="max-w-[760px] space-y-6">
       <div className="min-h-5">{state.feedback}</div>
@@ -206,7 +216,7 @@ export function NativeMemorySettings({ onBusyChange }: { onBusyChange?: (busy: b
                   id="memory-dreaming"
                   checked={draft.enabled}
                   disabled={busy}
-                  onCheckedChange={(enabled) => patch({ enabled })}
+                  onCheckedChange={(enabled) => void savePatch({ enabled })}
                 />
               }
             />
@@ -225,7 +235,9 @@ export function NativeMemorySettings({ onBusyChange }: { onBusyChange?: (busy: b
                   value={draft.recallMode}
                   disabled={busy}
                   onChange={(event) =>
-                    patch({ recallMode: event.target.value as MemoryPreferences["recallMode"] })
+                    void savePatch({
+                      recallMode: event.target.value as MemoryPreferences["recallMode"],
+                    })
                   }
                 >
                   <NativeSelectOption value="escalate">按需检索</NativeSelectOption>
@@ -241,13 +253,15 @@ export function NativeMemorySettings({ onBusyChange }: { onBusyChange?: (busy: b
                   id="memory-flush"
                   checked={draft.flushBeforeCompaction}
                   disabled={busy}
-                  onCheckedChange={(flushBeforeCompaction) => patch({ flushBeforeCompaction })}
+                  onCheckedChange={(flushBeforeCompaction) =>
+                    void savePatch({ flushBeforeCompaction })
+                  }
                 />
               }
             />
           </SettingsGroup>
           <Button disabled={busy} onClick={() => void state.save(draft)}>
-            {state.busy ? "正在保存…" : "保存"}
+            {state.busy ? "正在保存…" : "保存计划时间"}
           </Button>
           <SettingsGroup title="运行记录">
             <SettingsRow
@@ -376,6 +390,15 @@ export function NativeAdvancedSettings({
   }, [state.data]);
   const patch = (value: Partial<AuditSettingsInput>) =>
     setDraft((current) => current && { ...current, ...value });
+  // The switch takes effect right away; the schedule fields below still use the button.
+  const savePatch = async (value: Partial<AuditSettingsInput>) => {
+    if (!draft) return;
+    const previous = draft;
+    const next = { ...draft, ...value };
+    setDraft(next);
+    const saved = await state.save(next);
+    if (!saved) setDraft(previous);
+  };
   return (
     <div className="max-w-[760px] space-y-6">
       <div className="min-h-5">{state.feedback}</div>
@@ -393,7 +416,7 @@ export function NativeAdvancedSettings({
                   id="ability-audit"
                   checked={draft.enabled}
                   disabled={busy}
-                  onCheckedChange={(enabled) => patch({ enabled })}
+                  onCheckedChange={(enabled) => void savePatch({ enabled })}
                 />
               }
             />
@@ -420,7 +443,7 @@ export function NativeAdvancedSettings({
             />
           </details>
           <Button disabled={busy} onClick={() => void state.save(draft)}>
-            {busy ? "正在保存…" : "保存"}
+            {busy ? "正在保存…" : "保存计划时间"}
           </Button>
           {state.data?.routine?.error && (
             <p role="alert" className="text-sm text-destructive">

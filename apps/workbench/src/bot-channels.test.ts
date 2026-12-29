@@ -474,6 +474,57 @@ test("loginStart: feishu renders a QR and loginWait writes the account on succes
   }
 });
 
+test("loginStart: feishu scan records the scanner as the channel owner", async () => {
+  const store = new WorkbenchStore(":memory:");
+  const bot = store.createBot({ name: "Bot A", agentId: "agent-a" });
+  const kernel = new FakeKernel();
+  const service = { store, kernel } as unknown as WorkbenchService;
+  const recorded: [string, string, string | undefined][] = [];
+  const channelOwners = {
+    recordOwner: async (channel: string, senderId: string, _name?: string, how?: string) => {
+      recorded.push([channel, senderId, how]);
+      return true;
+    },
+    ownerInfo: async () => undefined,
+  };
+  const channels = new BotChannels(service, { stateDir: tempStateDir, channelOwners });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (_input: any, init?: any) => {
+    const body = new URLSearchParams(String(init.body));
+    if (body.get("action") === "begin") {
+      return new Response(
+        JSON.stringify({
+          device_code: "dev-owner",
+          user_code: "ABCD-EFGH",
+          verification_uri_complete: "https://open.feishu.cn/page/launcher?user_code=ABCD-EFGH",
+          expires_in: 600,
+          interval: 5,
+        }),
+        { status: 200 },
+      );
+    }
+    if (body.get("action") === "poll") {
+      return new Response(
+        JSON.stringify({
+          client_id: "cli_owner",
+          client_secret: "secret_owner",
+          user_info: { open_id: "ou_owner_1", tenant_brand: "feishu" },
+        }),
+      );
+    }
+    throw new Error(`unexpected fetch ${String(_input)}`);
+  }) as typeof fetch;
+  try {
+    await channels.loginStart(bot.id, "feishu");
+    assert.equal((await channels.loginWait(bot.id, "feishu")).status, "done");
+    assert.deepEqual(recorded, [["feishu", "ou_owner_1", "scan"]]);
+    const card = (await channels.cards(bot.id)).find((entry) => entry.channel === "feishu")!;
+    assert.equal(card.status, "connected");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("loginStart: weixin surfaces the gateway QR and completes once the background wait resolves", async () => {
   const { bot, kernel, channels } = setup();
   let resolveWait: ((value: any) => void) | undefined;

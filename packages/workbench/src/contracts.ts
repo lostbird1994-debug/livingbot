@@ -1,4 +1,4 @@
-export const fileLimits = { bytes: 25 * 1024 * 1024, attachments: 10 } as const;
+export const fileLimits = { bytes: 100 * 1024 * 1024, attachments: 10 } as const;
 
 export type Bot = {
   id: string;
@@ -70,6 +70,8 @@ export type Conversation = {
   sharedGroupId?: string;
   /** The hidden inbox a Bot wakes in when a peer Bot writes to it; never shown in navigation. */
   peerInboxFor?: string;
+  /** Hidden conversation for one down-vote feedback ticket; never shown in navigation. */
+  feedbackTicketFor?: string;
   /** 资料仓库来源 ids the user pinned in this private conversation's composer as its context. */
   contextSourceIds?: string[];
   /** Per-conversation web search switch. Absent means the default (on once a provider is configured). */
@@ -79,7 +81,7 @@ export type Conversation = {
 export type PeerLetterType = "question" | "handoff";
 export type PeerLetterStatus = "sent" | "answered" | "failed" | "cancelled";
 /** Why a Bot wrote to another Bot: a @ in a group reply, or the explicit tool in any chat. */
-export type PeerLetterSource = "tool" | "group-mention";
+export type PeerLetterSource = "tool" | "group-mention" | "feedback-ticket";
 
 /**
  * A letter one Bot sends another: it wakes the receiver for one turn and the reply comes back
@@ -156,6 +158,8 @@ export type Task = {
   dailyReview?: DailyReviewBatch;
   /** Marks a super-admin review run started by the idle detector. */
   idleReview?: { reviewId: string };
+  /** Marks a turn that belongs to a down-vote feedback ticket and which side it plays. */
+  feedbackTicket?: { ticketId: string; role: "owner" | "reviewer" };
   processes?: TaskProcess[];
 };
 
@@ -271,6 +275,12 @@ export type Block = (
     }
 ) & { native?: { messageId: string; seq?: number } };
 
+export type ContextSourceRef = {
+  id: string;
+  title: string;
+  kind?: string;
+};
+
 export type Message = {
   id: string;
   conversationId: string;
@@ -281,6 +291,10 @@ export type Message = {
   turnSeq?: number;
   runId?: string;
   blocks: Block[];
+  /** 资料仓库 sources this user message was sent with, so its bubble can still name them. */
+  contextSources?: ContextSourceRef[];
+  /** Bots this user message named with @, so its bubble can draw them as mentions. */
+  botMentions?: { id: string; name: string }[];
   final: boolean;
   /** Native whole-reply silence; execution evidence remains stored. */
   silent?: boolean;
@@ -306,6 +320,8 @@ export type Message = {
   clientMsgId?: string;
   /** Stable per-conversation sequence for shared-group messages; never reassigned. */
   seq?: number;
+  /** Structured diagram delivered with a feedback-ticket result (rendered by the client). */
+  feedbackCard?: FeedbackOutcomeCard;
 };
 
 export type MessageAuthor = {
@@ -407,6 +423,8 @@ export type SubmissionRecord = {
   engineRunId?: string;
   createdAt: number;
   attachmentIds?: string[];
+  /** 资料仓库 sources this turn was sent with; they apply only to this turn. */
+  contextSourceIds?: string[];
   groupSubmissionId?: string;
   initialReportConversationId?: string;
   originBotId?: string;
@@ -431,6 +449,12 @@ export type GroupInput = {
   replyToMessageId?: string;
   replyQuote?: string;
   attachmentIds?: string[];
+  /** 资料仓库 sources picked in the composer for this one turn. */
+  contextSourceIds?: string[];
+  /** Display names of those sources, kept on the one visible group input. */
+  contextSources?: ContextSourceRef[];
+  /** Bots the composer named with @ on this message. */
+  botMentions?: { id: string; name: string }[];
   queueMode?: "followup" | "steer";
 };
 
@@ -468,6 +492,12 @@ export type QueuedMessage = {
   replyToMessageId?: string;
   replyQuote?: string;
   attachmentIds?: string[];
+  /** 资料仓库 sources picked with this message, applied when it is dispatched. */
+  contextSourceIds?: string[];
+  /** Display names of those sources, so the message bubble can show them once delivered. */
+  contextSources?: ContextSourceRef[];
+  /** Bots this message named with @, kept for the delivered bubble's mention styling. */
+  botMentions?: { id: string; name: string }[];
   attachments?: QueuedAttachment[];
   imageHandling?: "confirm" | "file";
   /** Raw composer draft and bindings, restored when the reader takes the message back. */
@@ -602,6 +632,144 @@ export type StoredFeedback = {
   updatedAt: number;
 };
 
+// ---- Down-vote feedback tickets (点踩反馈处理单) ----
+
+/** A small structured diagram attached to what the user is told; drawn by the client. */
+export type FeedbackViz =
+  | {
+      kind: "compare";
+      title?: string;
+      before: { label: string; value: string };
+      after: { label: string; value: string };
+    }
+  | { kind: "steps"; title?: string; steps: string[] }
+  | {
+      kind: "checklist";
+      title?: string;
+      items: { text: string; result: "pass" | "fail" | "skip"; detail?: string }[];
+    };
+
+export type FeedbackOutcomeCard = { ticketId: string; viz?: FeedbackViz };
+
+/** What the owner Bot or the super admin declares with each letter; the system only reads this field. */
+export type FeedbackVerdict =
+  | "提出方案"
+  | "申请无法根因修复"
+  | "声明无法安全复验"
+  | "提交验证"
+  | "需修改"
+  | "同意"
+  | "同意（无法根因修复）"
+  | "同意（无法安全复验）"
+  | "确认改动"
+  | "验证通过"
+  | "验证不通过";
+
+export const OWNER_FEEDBACK_VERDICTS = [
+  "提出方案",
+  "申请无法根因修复",
+  "声明无法安全复验",
+  "提交验证",
+] as const satisfies readonly FeedbackVerdict[];
+export const ADMIN_FEEDBACK_VERDICTS = [
+  "需修改",
+  "同意",
+  "同意（无法根因修复）",
+  "同意（无法安全复验）",
+  "确认改动",
+  "验证通过",
+  "验证不通过",
+] as const satisfies readonly FeedbackVerdict[];
+export const FEEDBACK_VERDICTS = [...OWNER_FEEDBACK_VERDICTS, ...ADMIN_FEEDBACK_VERDICTS] as const;
+
+export type FeedbackLetter = {
+  id: string;
+  ticketId: string;
+  role: "owner" | "reviewer";
+  fromBotId: string;
+  fromBotName: string;
+  toBotId: string;
+  toBotName: string;
+  verdict: FeedbackVerdict;
+  subject: string;
+  body: string;
+  round: number;
+  createdAt: number;
+};
+
+export type FeedbackTicketStage = "discussion" | "fixing" | "verifying" | "delivering" | "closed";
+
+export type FeedbackTicketOutcome =
+  | "resolved"
+  | "not_root_fixable"
+  | "unverifiable"
+  | "unresolved"
+  | "no_agreement";
+
+export type FeedbackTicketChange = {
+  id: string;
+  /** Workspace-relative path of the file the Bot changed through the dedicated write tool. */
+  path: string;
+  /** Content before this ticket first touched the file; null when the file was created. */
+  before: string | null;
+  after: string;
+  changedAt: number;
+  undone?: boolean;
+  undoneAt?: number;
+};
+
+export type FeedbackTicketLogEntry = {
+  at: number;
+  text: string;
+  tone?: "info" | "ok" | "warn";
+};
+
+export type FeedbackOutcomeMessage = {
+  text: string;
+  viz?: FeedbackViz;
+  updatedAt: number;
+  messageId?: string;
+};
+
+export type FeedbackTicket = {
+  id: string;
+  messageId: string;
+  conversationId: string;
+  botId: string;
+  botName: string;
+  adminBotId: string;
+  adminBotName: string;
+  /** No second person reviewed this ticket (the downvoted Bot is the super admin itself). */
+  noSecondReview?: boolean;
+  reasons: FeedbackReasonCode[];
+  note?: string;
+  stage: FeedbackTicketStage;
+  /** Set once the outcome is determined (before the final message is written). */
+  outcome?: FeedbackTicketOutcome;
+  /** Which side the system is waiting for; absent once closed. */
+  awaiting?: "owner" | "reviewer";
+  /** Proposal letters sent by the owner; one Bot letter plus one admin reply = one round. */
+  round: number;
+  reworkCount: number;
+  /** Super admin agreed the verification cannot be re-run safely. */
+  allowUnverified?: boolean;
+  internalConversationId: string;
+  plan?: string;
+  evidenceDir?: string;
+  changes: FeedbackTicketChange[];
+  log: FeedbackTicketLogEntry[];
+  delivery?: FeedbackOutcomeMessage;
+  notice?: FeedbackOutcomeMessage;
+  deliveredMessageId?: string;
+  dismissedAt?: number;
+  reopenCount?: number;
+  /** Note the user added while the reviewer was reading; shown in the owner's next turn. */
+  pendingUserUpdate?: { reasons: FeedbackReasonCode[]; note?: string; at: number };
+  createdAt: number;
+  updatedAt: number;
+  closedAt?: number;
+};
+
 export type QuestionField = {
   id: string;
   header: string;
@@ -660,6 +828,8 @@ export type Interaction = {
     toolName?: string;
     groupTitle?: string;
     botName?: string;
+    /** True only for approvals that came from a shared-group session. */
+    sharedGroup?: boolean;
   };
   questions: QuestionField[];
   decisions: ("allow-once" | "allow-always" | "deny")[];
@@ -1207,7 +1377,6 @@ export type ToolUsageRecord = {
   at: number;
   recordedAt: number;
 };
-
 
 // ---------------------------------------------------------------------------
 // Remote collaboration (shared groups across LivingBot installations)

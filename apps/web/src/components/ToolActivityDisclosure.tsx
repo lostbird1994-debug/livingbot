@@ -154,7 +154,7 @@ export function ToolSteps({
                   className="shrink-0 text-muted-foreground"
                 />
                 <span
-                  className={`flex min-w-0 flex-1 items-center gap-2 text-[15px] leading-7 ${
+                  className={`flex min-w-0 flex-1 items-center gap-2 text-body2 ${
                     running ? "text-foreground" : "text-muted-foreground"
                   }`}
                   title={step.detail ? `${step.label}: ${step.detail}` : step.label}
@@ -231,7 +231,7 @@ export function ToolActivityDisclosure({
       data-live={live || undefined}
       className="group"
     >
-      <CollapsibleTrigger className="flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded-md py-0.5 pe-1.5 text-[15px] text-muted-foreground outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+      <CollapsibleTrigger className="flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded-md py-0.5 pe-1.5 text-body2 text-muted-foreground outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
         {live ? (
           <span className="flex items-center gap-2">
             <span className="text-shimmer">
@@ -312,7 +312,7 @@ export function ReasoningActivity({ text, live }: { text: string; live: boolean 
   }, [text, live, open]);
   return (
     <Collapsible open={open} onOpenChange={setOpen} data-testid="reasoning-activity">
-      <CollapsibleTrigger className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-1 rounded-md text-start text-[15px] leading-7 text-muted-foreground outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring">
+      <CollapsibleTrigger className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-1 rounded-md text-start text-body2 text-muted-foreground outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring">
         <span className={`shrink-0 ${live ? "text-shimmer" : ""}`}>
           <Trans>Deep thought</Trans>
         </span>
@@ -371,7 +371,7 @@ function ToolOperationGroup({ steps, live }: { steps: readonly ToolStep[]; live:
   const Icon = FAMILY_ICON[toolFamily(steps[0]?.tool)];
   return (
     <Collapsible open={open} onOpenChange={setOpen} data-testid="tool-operation-group">
-      <CollapsibleTrigger className="flex w-full min-w-0 items-center gap-2 rounded-sm text-start text-[15px] leading-7 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      <CollapsibleTrigger className="flex w-full min-w-0 items-center gap-2 rounded-sm text-start text-body2 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
         <Icon aria-hidden size={14} strokeWidth={1.6} className="shrink-0" />
         <span className="min-w-0 truncate">
           {representatives.map((step, index) => {

@@ -47,6 +47,8 @@ export type WakeWatcherOptions = {
   cooldownMs?: number;
   /** How long a freshly launched MiniSkydive gets to connect and accept the wake. */
   wakeWaitMs?: number;
+  /** Wait after LivingBot opens before the first reconciliation, so the UI never fights the listener for disk and CPU. */
+  initialDelayMs?: number;
   fetch?: typeof fetch;
   findRuntime?: () => Promise<WakeRuntime | null>;
   openApp?: () => Promise<void>;
@@ -205,6 +207,15 @@ function spawnDefaultListener(
       } catch {
         // already gone
       }
+      // A wedged child must not outlive the app that owns it.
+      const force = setTimeout(() => {
+        try {
+          if (child.exitCode === null) child.kill("SIGKILL");
+        } catch {
+          // already gone
+        }
+      }, 1500);
+      force.unref?.();
     },
   };
 }
@@ -219,6 +230,7 @@ export class SkydiveWakeWatcher {
   private readonly pollMs: number;
   private readonly cooldownMs: number;
   private readonly wakeWaitMs: number;
+  private readonly initialDelayMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly findRuntime: () => Promise<WakeRuntime | null>;
   private readonly openApp: () => Promise<void>;
@@ -227,6 +239,7 @@ export class SkydiveWakeWatcher {
   private listener: WakeListenerHandle | null = null;
   private listeningWord = "";
   private timer: NodeJS.Timeout | null = null;
+  private kickoff: NodeJS.Timeout | null = null;
   private closed = false;
   private ticking = false;
   private launching = false;
@@ -243,6 +256,7 @@ export class SkydiveWakeWatcher {
     this.pollMs = options.pollMs ?? 2500;
     this.cooldownMs = options.cooldownMs ?? 6000;
     this.wakeWaitMs = options.wakeWaitMs ?? 30000;
+    this.initialDelayMs = options.initialDelayMs ?? 3000;
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.findRuntime =
       options.findRuntime ??
@@ -252,15 +266,26 @@ export class SkydiveWakeWatcher {
   }
 
   start(): void {
-    if (this.timer || this.closed) return;
+    if (this.timer || this.kickoff || this.closed) return;
     process.once("exit", this.exitHook);
-    this.timer = setInterval(() => void this.tick(), this.pollMs);
-    this.timer.unref?.();
-    void this.tick();
+    // Let the window paint first: a Python listener starting at the same instant competes
+    // with the first screen for disk and CPU and makes LivingBot look slow to open.
+    const kickoff = setTimeout(() => {
+      if (this.closed || this.timer) return;
+      this.timer = setInterval(() => void this.tick(), this.pollMs);
+      this.timer.unref?.();
+      void this.tick();
+    }, this.initialDelayMs);
+    kickoff.unref?.();
+    this.kickoff = kickoff;
   }
 
   stop(): void {
     this.closed = true;
+    if (this.kickoff) {
+      clearTimeout(this.kickoff);
+      this.kickoff = null;
+    }
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;

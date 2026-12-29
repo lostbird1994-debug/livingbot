@@ -157,14 +157,25 @@ it("private chats do not offer the Bot you are already talking to as a peer ment
         ),
       ),
     );
-  await render({ ...f.props, bots: roster, activeBotId: "bot-1" });
+  // A private chat spans spaces: Bots from another space are offered too, minus the one in chat.
+  const remoteRoster = [
+    { id: "bot-1", name: "Bot 1" },
+    { id: "bot-other-space", name: "Elsewhere" },
+  ] as Bot[];
+  await render({
+    ...f.props,
+    bots: roster,
+    mentionBots: [...roster, ...remoteRoster],
+    activeBotId: "bot-1",
+  });
   expect(
     latest.composerMentionTargets.filter((target) => target.kind === "bot").map((t) => t.id),
-  ).toEqual(["bot-0", "bot-2"]);
+  ).toEqual(["bot-0", "bot-2", "bot-other-space"]);
   // In a group only its own members are offered; a Bot outside the group never appears.
   await render({
     ...f.props,
     bots: roster,
+    mentionBots: [...roster, ...remoteRoster],
     inGroup: true,
     groupId: "group-1",
     groups: [

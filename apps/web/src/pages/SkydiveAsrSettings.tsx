@@ -141,9 +141,8 @@ export function SkydiveAsrSettings({ view, onView }: Props) {
       />
       {mode === "bailian" && (
         <p className="pb-3 text-xs text-muted-foreground">
-          百炼原生格式（multimodal-generation）。地址填服务根地址或兼容地址即可（如
-          https://dashscope.aliyuncs.com），会自动拼出原生接口。注意：想边说边出字请用流式模型（如
-          qwen-audio-3.0-asr-flash-streaming）；其他模型只能等你说完后整段识别。
+          流式模型（如 qwen-audio-3.0-asr-flash-streaming）走实时 WebSocket，边说边出字；
+          其他模型走原生 HTTP 接口，说完后整段识别。地址填服务根地址、工作空间地址或兼容地址均可，会自动推导接口地址。
         </p>
       )}
       {remote && (

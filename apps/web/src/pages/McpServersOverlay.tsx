@@ -146,14 +146,25 @@ export function McpServersOverlay({
       return testingIds.size > 0 || installing ? INSTALL_POLL_MS : false;
     },
   });
-  const botsOptions = queries.bots.list.queryOptions();
+  // Bot access spans the whole account, not just the open space, so a grant to another
+  // space's bot stays visible and is never dropped when this server's access is edited.
+  const botsOptions = queries.spaces.list.queryOptions();
   const botsQuery = useQuery(botsOptions);
   const assignmentsOptions = queries.mcp.assignments.all.queryOptions();
   const assignmentsQuery = useQuery(assignmentsOptions);
   const servers = serversQuery.data ?? [];
   const spaceCount = useOwnSpaces().length;
   const bots = useMemo(
-    () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
+    () =>
+      (botsQuery.data?.spaces ?? []).flatMap((space) =>
+        space.bots.map((bot) => ({
+          id: bot.id,
+          name: bot.name,
+          color: bot.color,
+          avatarSet: bot.avatarSet,
+          spaceId: bot.spaceId ?? space.id,
+        })),
+      ),
     [botsQuery.data],
   );
   const botAssignments = useMemo(() => {

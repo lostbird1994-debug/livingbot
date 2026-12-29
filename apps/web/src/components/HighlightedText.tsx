@@ -12,7 +12,7 @@ export function HighlightedText({ text, query }: { text: string; query: string }
         index % 2 ? (
           <mark
             key={`${index}:${part}`}
-            className="rounded-sm bg-accent font-medium text-accent-foreground underline decoration-primary/40 underline-offset-2"
+            className="rounded-[3px] bg-amber-200 px-0.5 font-medium text-foreground dark:bg-amber-400/30"
           >
             {part}
           </mark>

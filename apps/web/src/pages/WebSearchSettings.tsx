@@ -8,7 +8,7 @@ import type {
   WebSearchSettingsInput,
   WebSearchSettingsView,
 } from "../../../../apps/workbench/src/web-search-settings.ts";
-import { publishWebSearchSettings, webSearchApi } from "../lib/web-search-api";
+import { webSearchApi } from "../lib/web-search-api";
 import { desktopBridge } from "../lib/desktop";
 import { SettingsGroup, SettingsRow } from "../components/SettingsRows";
 
@@ -59,7 +59,6 @@ export function WebSearchSettings() {
 
   function applyView(next: WebSearchSettingsView) {
     setView(next);
-    publishWebSearchSettings(next);
   }
 
   useEffect(() => {
@@ -234,10 +233,6 @@ export function WebSearchSettings() {
       return;
     }
     await save({ mode: "pinned", pinnedProvider: value as WebSearchProviderId }, "mode");
-  }
-
-  async function setShowInComposer(next: boolean) {
-    await save({ showInComposer: next }, "composer");
   }
 
   if (loadError) {
@@ -488,18 +483,6 @@ export function WebSearchSettings() {
                   </NativeSelectOption>
                 ))}
             </NativeSelect>
-          }
-        />
-        <SettingsRow
-          label={t`Show the search button in the message box`}
-          description={t`Off by default. Turning it on shows a web search toggle next to every message box; turning it off does not turn web search off.`}
-          control={
-            <Switch
-              id="web-search-show-in-composer"
-              checked={view.showInComposer}
-              disabled={busy !== null}
-              onCheckedChange={(checked) => void setShowInComposer(checked)}
-            />
           }
         />
       </SettingsGroup>

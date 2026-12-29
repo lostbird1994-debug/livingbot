@@ -81,7 +81,7 @@ it("shows only the selected session's cached usage, including after a remount", 
   }
 });
 
-it("refreshes a running session and retains its cached data when the refresh fails", async () => {
+it("refreshes once a run finishes and never polls while idle", async () => {
   vi.useFakeTimers();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const read = vi.fn().mockRejectedValue(new Error("offline"));
@@ -96,35 +96,43 @@ it("refreshes a running session and retains its cached data when the refresh fai
   client.setQueryData(queries.usage.thread.queryKey({ input: { botId: "bot" } }), usage("cached"));
   const container = document.createElement("div");
   const root = createRoot(container);
-  function Probe({ running }: { running: boolean }) {
+  function Probe({ running, revision }: { running: boolean; revision?: string }) {
     const result = useConversationUsage({
       queries,
       target: { botId: "bot" },
       enabled: true,
       running,
+      revision,
     });
     return <span>{result.data?.threadId}</span>;
   }
-  async function render(running: boolean) {
+  async function render(running: boolean, revision?: string) {
     await act(async () =>
       root.render(
         <QueryClientProvider client={client}>
-          <Probe running={running} />
+          <Probe running={running} revision={revision} />
         </QueryClientProvider>,
       ),
     );
   }
   try {
-    await render(false);
+    await render(false, "run-1:completed");
     expect(read).not.toHaveBeenCalled();
-    await render(true);
+    // Idle time passes without any background request.
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(read).not.toHaveBeenCalled();
+    // A new run starts: nothing to recompute yet.
+    await render(true, "run-2:running");
+    expect(read).not.toHaveBeenCalled();
+    // Still running: no polling.
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(read).not.toHaveBeenCalled();
+    // The run finishes: recompute once, keeping the last known numbers on failure.
+    await render(false, "run-2:completed");
     expect(read).toHaveBeenCalledTimes(1);
-    await act(async () => vi.advanceTimersByTimeAsync(5_000));
-    expect(read).toHaveBeenCalledTimes(2);
     expect(container.textContent).toBe("cached");
-    await render(false);
-    expect(read).toHaveBeenCalledTimes(3);
-    expect(container.textContent).toBe("cached");
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(read).toHaveBeenCalledTimes(1);
   } finally {
     act(() => root.unmount());
   }

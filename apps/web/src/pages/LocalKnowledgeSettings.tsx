@@ -9,10 +9,13 @@ import "./local-knowledge-settings.css";
 /** Reuse the existing native-service views inside the selected product shell. */
 export function LocalKnowledgeSettings({
   botId,
+  spaceId,
   view = "memory",
   onBusyChange,
 }: {
   botId?: string;
+  /** Limits a workspace page to the bots of this space; absent on account-wide pages. */
+  spaceId?: string;
   view?: "memory" | "connections";
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -62,7 +65,12 @@ export function LocalKnowledgeSettings({
       {view === "memory" && client && snapshot && (
         <MemoryCenter
           client={client}
-          bots={snapshot.bots.filter((bot) => !bot.archivedAt && (!botId || bot.id === botId))}
+          bots={snapshot.bots.filter(
+            (bot) =>
+              !bot.archivedAt &&
+              (!botId || bot.id === botId) &&
+              (!spaceId || (bot.spaceId ?? "local") === spaceId),
+          )}
           conversations={snapshot.conversations}
           initialBotId={botId}
           onBusyChange={onBusyChange}

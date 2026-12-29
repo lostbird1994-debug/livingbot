@@ -39,6 +39,8 @@ export type WarehouseSource = {
     markers?: string[];
     title?: string;
     error?: string;
+    /** Feishu failure code from the last scan, e.g. feishu_no_permission / feishu_token_expired. */
+    feishuError?: string;
     [key: string]: unknown;
   };
   error?: string;
@@ -65,22 +67,6 @@ export type MapSlice = {
   nodes: MapNode[];
   total: number;
   truncated: boolean;
-};
-
-export type RootCandidate = {
-  path: string;
-  name: string;
-  markers: string[];
-  branch?: string;
-  dirtyCount?: number;
-  startCommand?: string;
-};
-
-export type WarehouseRoot = {
-  id: string;
-  path: string;
-  addedAt: string;
-  lastScanAt?: string;
 };
 
 export type ActionName = "open" | "reveal" | "editor" | "terminal" | "browser";
@@ -127,10 +113,24 @@ export type AddSourceInput = {
   botIds?: string[];
 };
 
+/** The person's own Feishu login; reads inherit what that account can already open. */
+export type FeishuUserStatus = {
+  connected: boolean;
+  name?: string;
+  status: "ok" | "expired" | "none";
+  expiresAt?: string;
+};
+
 /** Feishu apps a Bot already connected through Bot settings → 渠道 can be borrowed. */
 export type WarehouseFeishuIntegration = {
   configured: boolean;
   source: "connected" | "manual" | "none";
   botId?: string;
+  /** Feishu App ID OAuth will use (not a secret), so the guide can point at the right app. */
+  appId?: string;
   connected: Array<{ botId: string; botName: string; appId: string }>;
+  user: FeishuUserStatus;
+  /** False when no Feishu app credentials exist yet, so logging in cannot start. */
+  canAuthorize: boolean;
+  identity: "user" | "app";
 };

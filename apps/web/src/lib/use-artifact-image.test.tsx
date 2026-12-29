@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ArtifactTarget } from "./artifact-open";
 import { rpc } from "./rpc";
-import { primeArtifactImage, useArtifactImage } from "./use-artifact-image";
+import { forgetArtifactImage, primeArtifactImage, useArtifactImage } from "./use-artifact-image";
 
 vi.mock("./rpc", () => ({ rpc: { artifacts: { get: vi.fn() } } }));
 
@@ -139,4 +139,54 @@ it("paints a primed picture at once without fetching the server copy", async () 
   // Another chat's copy of the same id still downloads its own bytes.
   await act(async () => root.render(<Image target={{ botId: "other" }} id="just-sent" />));
   expect(rpc.artifacts.get).toHaveBeenCalledOnce();
+});
+
+it("keeps a just-sent picture through its grace period and drops it once the grace ends", () => {
+  const now = vi.spyOn(Date, "now");
+  try {
+    createObjectURL.mockReturnValueOnce("blob:fresh");
+    now.mockReturnValue(1_000);
+    primeArtifactImage({ botId: "grace" }, "fresh", new Blob(["x"], { type: "image/png" }));
+    // More pictures pour in before the bubble mounts; the fresh one is still waiting for it.
+    now.mockReturnValue(31_000);
+    for (let index = 0; index < 60; index += 1) {
+      primeArtifactImage({ botId: "grace" }, `later-${index}`, new Blob(["x"], { type: "image/png" }));
+    }
+    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:fresh");
+    // Once the grace is over the same entry is ordinary idle weight and is let go.
+    now.mockReturnValue(62_000);
+    primeArtifactImage({ botId: "grace" }, "last", new Blob(["x"], { type: "image/png" }));
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:fresh");
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it("holds a consumer for a loaded picture that leaves the viewport", async () => {
+  createObjectURL.mockReturnValueOnce("blob:held");
+  await act(async () => root.render(<Image target={{ botId: "hold" }} id="held" />));
+  expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:held");
+  // Scrolled out of view: the picture keeps its bytes so it cannot be revoked under the img.
+  await act(async () => root.render(<Image target={{ botId: "hold" }} id="held" enabled={false} />));
+  for (let index = 0; index < 61; index += 1) {
+    await act(async () =>
+      root.render(
+        <>
+          <Image target={{ botId: "hold" }} id="held" enabled={false} />
+          <Image key={`pile-${index}`} target={{ botId: "pile" }} id={`pile-${index}`} />
+        </>,
+      ),
+    );
+  }
+  await act(async () => root.render(<Image target={{ botId: "hold" }} id="held" enabled={false} />));
+  expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:held");
+});
+
+it("forgets a cached picture so the next read fetches its bytes again", async () => {
+  primeArtifactImage({ botId: "forget" }, "broken", new Blob(["x"], { type: "image/png" }));
+  forgetArtifactImage({ botId: "forget" }, "broken");
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:photo");
+  await act(async () => root.render(<Image target={{ botId: "forget" }} id="broken" />));
+  expect(rpc.artifacts.get).toHaveBeenCalledOnce();
+  expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:photo");
 });

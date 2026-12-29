@@ -3,7 +3,16 @@ import type { CronLabels } from "./cron.js";
 import { ENGLISH_CRON_LABELS, formatCron } from "./cron.js";
 import { displayName } from "./display-name.js";
 
-export const COMPOSER_MENTION_KINDS = ["bot", "group", "routine", "connector", "everyone"] as const;
+export const COMPOSER_MENTION_KINDS = [
+  "bot",
+  "group",
+  "routine",
+  "connector",
+  "everyone",
+  "file",
+  "artifact",
+  "source",
+] as const;
 
 export type ComposerMentionKind = (typeof COMPOSER_MENTION_KINDS)[number];
 
@@ -24,6 +33,14 @@ export type ComposerMention = {
   /** Connected connection row id when kind is connector + connected. */
   connectionId?: string;
   authStatus?: "connected" | "needs_auth";
+  /** Workspace file chips: whether the referenced path is a file or a folder. */
+  fileKind?: "file" | "dir";
+  /** Output (产出) chips: MIME type used to pick the file-type icon. */
+  mimeType?: string;
+  /** Output (产出) chips: workspace-relative path where the delivered file lives. */
+  workspacePath?: string;
+  /** Warehouse source chips: source kind, for the kind-specific icon. */
+  sourceKind?: string;
 };
 
 export type MentionPickerBot = {
@@ -222,15 +239,21 @@ export function partitionComposerMentions(mentions: readonly ComposerMention[]) 
   const groups: ComposerMention[] = [];
   const routines: ComposerMention[] = [];
   const connectors: ComposerMention[] = [];
+  const files: ComposerMention[] = [];
+  const artifacts: ComposerMention[] = [];
+  const sources: ComposerMention[] = [];
   let everyone = false;
   for (const mention of mentions) {
     if (mention.kind === "bot") bots.push(mention);
     else if (mention.kind === "group") groups.push(mention);
     else if (mention.kind === "routine") routines.push(mention);
     else if (mention.kind === "connector") connectors.push(mention);
+    else if (mention.kind === "file") files.push(mention);
+    else if (mention.kind === "artifact") artifacts.push(mention);
+    else if (mention.kind === "source") sources.push(mention);
     else if (mention.kind === "everyone") everyone = true;
   }
-  return { bots, groups, routines, connectors, everyone };
+  return { bots, groups, routines, connectors, files, artifacts, sources, everyone };
 }
 
 /** Payload entries for `threads/send` mentions (legacy bare bot ids still accepted). */
@@ -278,6 +301,65 @@ export function needsAuthConnectorNames(mentions: readonly ComposerMention[]): s
 
 export function appendConnectorIntent(text: string, names: readonly string[]): string {
   const line = connectorIntentLine(names);
+  if (!line) return text.trim();
+  const trimmed = text.trim();
+  return trimmed ? `${trimmed}\n\n${line}` : line;
+}
+
+/** Explicit workspace paths for file/folder chips, so the model does not have to guess. */
+export function workspaceFileReferenceLine(mentions: readonly ComposerMention[]): string {
+  const paths = [
+    ...new Set(
+      mentions
+        .filter((mention) => mention.kind === "file")
+        .map((mention) => {
+          const path = (mention.id || mention.name).trim();
+          return mention.fileKind === "dir" && !path.endsWith("/") ? `${path}/` : path;
+        })
+        .filter(Boolean),
+    ),
+  ];
+  if (paths.length === 0) return "";
+  return `Referenced workspace paths (relative to your workspace): ${paths
+    .map((path) => `"${path}"`)
+    .join(", ")}.`;
+}
+
+export function appendWorkspaceFileReferences(
+  text: string,
+  mentions: readonly ComposerMention[],
+): string {
+  const line = workspaceFileReferenceLine(mentions);
+  if (!line) return text.trim();
+  const trimmed = text.trim();
+  return trimmed ? `${trimmed}\n\n${line}` : line;
+}
+
+/**
+ * Outputs (产出) the owner picked: delivered files the Bot already made earlier. Naming the
+ * workspace path lets the model read the exact file instead of guessing what a title meant.
+ */
+export function artifactReferenceLine(mentions: readonly ComposerMention[]): string {
+  const entries = [
+    ...new Set(
+      mentions
+        .filter((mention) => mention.kind === "artifact")
+        .map((mention) => {
+          const path = (mention.workspacePath ?? "").trim();
+          const name = mention.name.trim();
+          return path ? `"${name}" → "${path}"` : `"${name}"`;
+        }),
+    ),
+  ];
+  if (entries.length === 0) return "";
+  return `Referenced outputs from 产出 (files delivered in earlier turns; paths are relative to your workspace): ${entries.join(", ")}.`;
+}
+
+export function appendArtifactReferences(
+  text: string,
+  mentions: readonly ComposerMention[],
+): string {
+  const line = artifactReferenceLine(mentions);
   if (!line) return text.trim();
   const trimmed = text.trim();
   return trimmed ? `${trimmed}\n\n${line}` : line;
@@ -395,6 +477,8 @@ export function resolveComposerSendPlan(input: {
   text: string;
   mentions: readonly ComposerMention[];
   hasAttachments: boolean;
+  /** Warehouse sources pinned as this turn's context; they are content even without words. */
+  hasContextSources?: boolean;
 }): {
   trimmed: string;
   routineIds: string[];
@@ -408,13 +492,21 @@ export function resolveComposerSendPlan(input: {
 } {
   const parts = partitionComposerMentions(input.mentions);
   const mentionedGroup = parts.groups[0];
-  let trimmed = stripMentionKinds(input.text, input.mentions, ["group", "routine", "connector"]);
+  let trimmed = stripMentionKinds(input.text, input.mentions, [
+    "group",
+    "routine",
+    "connector",
+    "source",
+  ]);
   trimmed = appendConnectorIntent(trimmed, needsAuthConnectorNames(input.mentions));
   if (!trimmed && parts.connectors.length) {
     trimmed = parts.connectors.map((mention) => `@${mention.name}`).join(" ");
   }
+  trimmed = appendWorkspaceFileReferences(trimmed, input.mentions);
+  trimmed = appendArtifactReferences(trimmed, input.mentions);
   const routineIds = [...new Set(parts.routines.map((routine) => routine.id))];
-  const shouldSend = Boolean(trimmed) || input.hasAttachments;
+  const shouldSend =
+    Boolean(trimmed) || input.hasAttachments || Boolean(input.hasContextSources);
   const shouldOpenGroup = Boolean(mentionedGroup);
   const shouldRunRoutines = routineIds.length > 0;
   return {

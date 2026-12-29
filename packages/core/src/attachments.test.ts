@@ -158,6 +158,59 @@ describe("attachment helpers", () => {
     expect(inferAttachmentMimeType("notes.md", "application/pdf")).toBe("application/pdf");
   });
 
+  it.each([
+    ["doc", "application/msword"],
+    ["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["wps", "application/msword"],
+    ["rtf", "application/rtf"],
+    ["ppt", "application/vnd.ms-powerpoint"],
+    ["pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    ["heic", "image/heic"],
+    ["heif", "image/heif"],
+    ["bmp", "image/bmp"],
+    ["tif", "image/tiff"],
+    ["tiff", "image/tiff"],
+    ["svg", "image/svg+xml"],
+    ["mov", "video/quicktime"],
+    ["webm", "video/webm"],
+    ["rar", "application/vnd.rar"],
+    ["7z", "application/x-7z-compressed"],
+    ["tar", "application/x-tar"],
+    ["gz", "application/gzip"],
+    ["tgz", "application/gzip"],
+    ["py", "text/plain"],
+    ["ts", "text/plain"],
+    ["tsx", "text/plain"],
+    ["js", "text/plain"],
+    ["yaml", "text/plain"],
+    ["xml", "text/plain"],
+    ["sql", "text/plain"],
+    ["sh", "text/plain"],
+    ["log", "text/plain"],
+    ["toml", "text/plain"],
+  ])("accepts a %s attachment", (extension, mimeType) => {
+    for (const reported of [undefined, "", "application/octet-stream"]) {
+      expect(inferAttachmentMimeType(`file.${extension}`, reported)).toBe(mimeType);
+      expect(inferAttachmentMimeType(`FILE.${extension.toUpperCase()}`, reported)).toBe(mimeType);
+    }
+    expect(() => validateAttachmentMimeType(mimeType)).not.toThrow();
+  });
+
+  it("treats a tar.gz as gzip and keeps its name", () => {
+    expect(inferAttachmentMimeType("archive.tar.gz", "")).toBe("application/gzip");
+    expect(inferAttachmentMimeType("archive.tar.gz", "application/x-gzip")).toBe(
+      "application/gzip",
+    );
+  });
+
+  it("keeps non-vision pictures out of image blocks", () => {
+    expect(messageBlockForArtifact({ id: "a1", name: "IMG_0001.HEIC", mimeType: "image/heic", size: 9 }))
+      .toMatchObject({ kind: "file", artifactId: "a1", name: "IMG_0001.HEIC" });
+    expect(
+      messageBlockForArtifact({ id: "a2", name: "photo.png", mimeType: "image/png", size: 9 }),
+    ).toMatchObject({ kind: "image" });
+  });
+
   it("keeps a CSV a CSV when Windows reports it as an Excel file", () => {
     expect(inferAttachmentMimeType("sales.csv", "application/vnd.ms-excel")).toBe("text/csv");
     expect(inferAttachmentMimeType("SALES.CSV", "application/vnd.ms-excel")).toBe("text/csv");

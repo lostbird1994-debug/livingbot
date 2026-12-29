@@ -143,10 +143,9 @@ async function fixture(initial: Config = {}) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 25));
 
-test("defaults: nothing configured, composer chip hidden, automatic mode", async () => {
+test("defaults: nothing configured, automatic mode", async () => {
   const { settings } = await fixture();
   const view = await settings.read();
-  assert.equal(view.showInComposer, false);
   assert.equal(view.mode, "auto");
   assert.equal(view.pinnedProvider, null);
   assert.equal(view.configured, false);
@@ -227,16 +226,6 @@ test("pinned mode writes the kernel provider id, automatic mode removes it, and 
   assert.equal(auto.mode, "auto");
 
   await assert.rejects(settings.save({ mode: "pinned", pinnedProvider: "deepseek" }), /请先启用 DeepSeek/);
-});
-
-test("composer visibility is a workbench preference and never touches the kernel config", async () => {
-  const { kernel, settings } = await fixture();
-  const before = kernel.requests.filter((call) => call.method === "config.patch").length;
-  const view = await settings.save({ showInComposer: true });
-  assert.equal(view.showInComposer, true);
-  assert.equal(kernel.requests.filter((call) => call.method === "config.patch").length, before);
-  const back = await settings.save({ showInComposer: false });
-  assert.equal(back.showInComposer, false);
 });
 
 test("clearing a key forgets the stash too", async () => {

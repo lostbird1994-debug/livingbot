@@ -1096,3 +1096,25 @@ test("a quoted send survives a replay of its pending submission", async () => {
     assert.match(sent, /合并范围是无锡 15 家/u);
   } finally { f.service.detach(); f.store.close(); }
 });
+
+test("reconcile replays a pending submission beyond the stored list page", async () => {
+  const f = fixture();
+  try {
+    // Recovery once walked the oldest 1000 submissions, so a newer pending input never replayed.
+    for (let index = 0; index < 1000; index++) {
+      f.store.put<SubmissionRecord>("submissions", {
+        id: `old-${index}`, taskId: `old-task-${index}`,
+        sessionKey: "agent:atlas:explicit:livingbot-old",
+        message: "old", state: "rejected", createdAt: 1,
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    f.kernel.handler = async () => { throw new Error("gateway request timeout for sessions.create"); };
+    await assert.rejects(f.service.submit(f.input), /sessions\.create/);
+    assert.equal(f.store.get<SubmissionRecord>("submissions", f.input.submissionId)?.state, "pending");
+    assert.ok(!f.store.list<SubmissionRecord>("submissions").some((entry) => entry.id === f.input.submissionId));
+    f.kernel.handler = undefined;
+    await f.service.reconcile();
+    assert.equal(f.store.get<SubmissionRecord>("submissions", f.input.submissionId)?.state, "accepted");
+  } finally { f.service.detach(); f.store.close(); }
+});

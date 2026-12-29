@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 
-import { ORGANIC_AVATAR_LOOKS } from "@livingbot/core";
+import { botTemplate } from "@livingbot/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CreateBotDialogInput } from "./create-bot-dialog";
+import type { CreateBotDialogInput, CreateBotPreset } from "./create-bot-dialog";
 
 vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
@@ -37,9 +37,20 @@ afterEach(() => {
   container.remove();
 });
 
-async function render(onCreate: (input: CreateBotDialogInput) => Promise<void>) {
+async function render(
+  onCreate: (input: CreateBotDialogInput) => Promise<void>,
+  options: { preset?: CreateBotPreset; existingNames?: string[]; onOpenTemplates?: () => void } = {},
+) {
   await act(async () => {
-    root.render(<CreateBotDialog onCancel={() => undefined} onCreate={onCreate} />);
+    root.render(
+      <CreateBotDialog
+        onCancel={() => undefined}
+        onCreate={onCreate}
+        preset={options.preset}
+        existingNames={options.existingNames}
+        onOpenTemplates={options.onOpenTemplates}
+      />,
+    );
   });
 }
 
@@ -51,11 +62,21 @@ function button(name: string) {
   return found;
 }
 
-async function typeName(value: string) {
-  const input = document.querySelector<HTMLInputElement>('input[placeholder="Name your Bot"]')!;
+function nameInput() {
+  return document.querySelector<HTMLInputElement>('input[aria-label="名字"]')!;
+}
+
+function purposeInput() {
+  return document.querySelector<HTMLTextAreaElement>('textarea[aria-label="它是谁、做什么"]')!;
+}
+
+async function typeInto(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")?.set?.call(
+      element,
+      value,
+    );
+    element.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
@@ -67,124 +88,85 @@ async function click(element: HTMLElement) {
 
 describe("CreateBotDialog", () => {
   it("creates only once the name is not blank", async () => {
-    const onCreate = vi.fn(async () => undefined);
-    await render(onCreate);
-    expect(button("Create").disabled).toBe(true);
-    await typeName("   ");
-    expect(button("Create").disabled).toBe(true);
-    await typeName("  Scout  ");
-    expect(button("Create").disabled).toBe(false);
-  });
-
-  it("defaults new bots to the Original set with the family the preview draws", async () => {
     const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
     await render(onCreate);
-    expect(button("Original").getAttribute("aria-selected")).toBe("true");
-    const family = Number(
-      document.querySelector(".livingbot-organic-avatar")?.getAttribute("data-shape-family"),
+    const submit = document.querySelector<HTMLButtonElement>('[data-testid="create-bot-submit"]')!;
+    expect(submit.disabled).toBe(false);
+    await click(submit);
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("请填写名字");
+    await typeInto(nameInput(), "   ");
+    await click(submit);
+    expect(onCreate).not.toHaveBeenCalled();
+    await typeInto(nameInput(), "  Scout  ");
+    await click(submit);
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Scout", avatarSet: "organic" }),
     );
-    await typeName("Scout");
-    await click(button("Create"));
-    expect(onCreate.mock.lastCall?.[0]).toMatchObject({
-      name: "Scout",
-      avatarSet: "organic",
-      avatarFamily: family,
-    });
     expect(onCreate.mock.lastCall?.[0]).not.toHaveProperty("id");
   });
 
-  it("sends the LivingBot preview id without an organic family", async () => {
+  it("sends the typed identity as instructions", async () => {
     const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
     await render(onCreate);
-    await click(button("LivingBot"));
-    await typeName("Scout");
-    await click(button("Create"));
-    const input = onCreate.mock.lastCall![0];
-    const preview = document.querySelector(".livingbot-logo-avatar")!;
-    expect(input).toMatchObject({ name: "Scout", avatarSet: "livingbot" });
-    expect(input).not.toHaveProperty("avatarFamily");
-    expect(input.id).toMatch(/^c[a-z0-9]{24}$/);
-    expect(input.color?.toUpperCase()).toBe(preview.getAttribute("data-color")?.toUpperCase());
-  });
-
-  it("preserves an explicitly chosen LivingBot colour through a failed create and retry", async () => {
-    const onCreate = vi
-      .fn(async (_input: CreateBotDialogInput) => undefined)
-      .mockRejectedValueOnce(new Error("Try again"));
-    await render(onCreate);
-    await click(button("LivingBot"));
-    await click(button("Color #10B981"));
-    await typeName("Scout");
-    await click(button("Create"));
-    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ avatarSet: "livingbot", color: "#10B981" });
-    await click(button("Create"));
-    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ avatarSet: "livingbot", color: "#10B981" });
-  });
-
-  it("sends the organic family the preview draws", async () => {
-    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
-    await render(onCreate);
-    await click(button("Shape 2"));
-    await click(button("Color #10B981"));
-    const preview = document.querySelector(".livingbot-organic-avatar");
-    const family = Number(preview?.getAttribute("data-shape-family"));
-    await typeName("Scout");
-    await click(button("Create"));
-    expect(onCreate).toHaveBeenCalledWith({
+    await typeInto(nameInput(), "Scout");
+    await typeInto(purposeInput(), "帮我跟踪每天的发布");
+    await click(document.querySelector<HTMLButtonElement>('[data-testid="create-bot-submit"]')!);
+    expect(onCreate.mock.lastCall?.[0]).toMatchObject({
       name: "Scout",
-      color: "#10B981",
-      avatarFamily: family,
-      avatarSet: "organic",
+      instructions: "帮我跟踪每天的发布",
     });
-    expect(family).toBe(ORGANIC_AVATAR_LOOKS[1]);
   });
 
-  it("sends a studio shape without an organic family", async () => {
+  it("prefills a template's bot name, identity and skills", async () => {
     const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
-    await render(onCreate);
-    await click(button("Color #F97316"));
-    await click(button("wedge"));
-    await typeName("Scout");
-    await click(button("Create"));
-    expect(onCreate).toHaveBeenCalledWith({
-      name: "Scout",
-      color: "#F97316::shape_1",
-      avatarSet: "organic",
+    const template = botTemplate("pr-review")!;
+    await render(onCreate, { preset: { templateId: template.id } });
+    expect(nameInput().value).toBe(template.name);
+    expect(purposeInput().value).toContain(template.does);
+    expect(document.querySelector('[data-testid="bot-template-parts"]')?.textContent).toContain(
+      "1 个技能",
+    );
+    await click(document.querySelector<HTMLButtonElement>('[data-testid="create-bot-submit"]')!);
+    expect(onCreate.mock.lastCall?.[0]).toMatchObject({
+      name: template.name,
+      templateId: template.id,
+      keptSkills: [...template.skills],
+      color: template.color,
     });
+  });
+
+  it("avoids a name another bot already has when starting from a template", async () => {
+    const template = botTemplate("pr-review")!;
+    await render(async () => undefined, {
+      preset: { templateId: template.id },
+      existingNames: [template.name],
+    });
+    expect(nameInput().value).toBe(`${template.name} 2`);
+  });
+
+  it("carries a purpose preset into the identity box", async () => {
+    await render(async () => undefined, { preset: { purpose: "整理每周反馈" } });
+    expect(purposeInput().value).toBe("整理每周反馈");
   });
 
   it("shows the error and stays open when creating fails", async () => {
     await render(async () => {
       throw new Error("Bot limit reached");
     });
-    await typeName("Scout");
-    await click(button("Create"));
+    await typeInto(nameInput(), "Scout");
+    await click(document.querySelector<HTMLButtonElement>('[data-testid="create-bot-submit"]')!);
     expect(document.querySelector('[data-testid="create-bot-error"]')?.textContent).toBe(
       "Bot limit reached",
     );
     expect(document.querySelector('[data-testid="create-bot-dialog"]')).not.toBeNull();
   });
-});
 
-it("retains the preview identity and colour through rerenders, set toggles and a retry", async () => {
-  const onCreate = vi
-    .fn(async (_input: CreateBotDialogInput) => undefined)
-    .mockRejectedValueOnce(new Error("Try again"));
-  await render(onCreate);
-  await click(button("LivingBot"));
-  const colour = document.querySelector(".livingbot-logo-avatar")!.getAttribute("data-color");
-  await typeName("First name");
-  await render(onCreate);
-  expect(document.querySelector(".livingbot-logo-avatar")!.getAttribute("data-color")).toBe(colour);
-  await click(button("Original"));
-  await click(button("LivingBot"));
-  await click(button("Create"));
-  const first = onCreate.mock.lastCall![0];
-  await typeName("Retry name");
-  await click(button("Create"));
-  const second = onCreate.mock.lastCall![0];
-  expect(first.id).toMatch(/^c[a-z0-9]{24}$/);
-  expect(second.id).toBe(first.id);
-  expect(second.color).toBe(first.color);
-  expect(second.color?.toUpperCase()).toBe(colour?.toUpperCase());
+  it("offers the template library only before anything is typed", async () => {
+    const onOpenTemplates = vi.fn();
+    await render(async () => undefined, { onOpenTemplates });
+    expect(button("模板").textContent).toContain("模板");
+    await typeInto(nameInput(), "Scout");
+    expect(() => button("模板")).toThrow();
+  });
 });

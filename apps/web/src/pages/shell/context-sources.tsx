@@ -1,11 +1,7 @@
 import { Button } from "@livingbot/ui-web";
 import { Check, FolderOpen, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  listSources,
-  readConversationContext,
-  saveConversationContext,
-} from "../warehouse/api";
+import { listSources } from "../warehouse/api";
 import { displayTitle, matchesQuery, SOURCE_KIND_ORDER, SOURCE_KINDS } from "../warehouse/format";
 import type { SourceKind, WarehouseSource } from "../warehouse/types";
 import { ComposerChip } from "./composer-mentions";
@@ -20,7 +16,11 @@ function pitchOf(source: WarehouseSource): string {
   );
 }
 
-/** The 资料仓库 sources pinned in the private composer, kept in sync with the backend. */
+/**
+ * The 资料仓库 sources chosen for the next message. They live only in the composer: sending
+ * attaches them to that one turn (contextSourceIds), then the chips clear so the next message
+ * starts fresh.
+ */
 export function useComposerContextSources(target: ContextSourceTarget | undefined) {
   const conversationId = target?.conversationId;
   const [sources, setSources] = useState<WarehouseSource[]>([]);
@@ -29,73 +29,86 @@ export function useComposerContextSources(target: ContextSourceTarget | undefine
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<SourceKind | "all">("all");
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const activeConversation = useRef<string | undefined>(conversationId);
-  activeConversation.current = conversationId;
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     setOpen(false);
     setQuery("");
     setKind("all");
     setError(null);
-    // Another chat's pins must not linger while this chat's own are on the way.
+    // Another chat's picks must not linger; they belong to one message only.
     setSelectedIds([]);
     if (!conversationId) {
       setSources([]);
+      setLoading(false);
       return;
     }
     let cancelled = false;
-    Promise.all([listSources(), readConversationContext(conversationId)])
-      .then(([all, ids]) => {
+    setLoading(true);
+    listSources()
+      .then((all) => {
         if (cancelled) return;
         setSources(all);
-        setSelectedIds(ids);
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
         setError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
   }, [conversationId]);
 
-  const persist = async (nextIds: string[]) => {
-    if (!conversationId) return;
-    const conversation = conversationId;
-    const previous = selectedIds;
-    setSelectedIds(nextIds);
-    setError(null);
-    setSaving(true);
-    try {
-      const saved = await saveConversationContext(conversation, nextIds);
-      if (activeConversation.current === conversation) setSelectedIds(saved);
-    } catch (cause: unknown) {
-      if (activeConversation.current === conversation) {
-        setSelectedIds(previous);
-        setError(cause instanceof Error ? cause.message : String(cause));
-      }
-    } finally {
-      if (activeConversation.current === conversation) setSaving(false);
-    }
+  const toggleSource = (source: WarehouseSource) => {
+    setSelectedIds((current) =>
+      current.includes(source.id)
+        ? current.filter((id) => id !== source.id)
+        : [...current, source.id],
+    );
   };
 
-  const toggleSource = (source: WarehouseSource) => {
-    const next = selectedIds.includes(source.id)
-      ? selectedIds.filter((id) => id !== source.id)
-      : [...selectedIds, source.id];
-    void persist(next);
+  /** Adds a source without toggling it off when it is already selected. */
+  const selectSource = (source: WarehouseSource) => {
+    setSelectedIds((current) => (current.includes(source.id) ? current : [...current, source.id]));
   };
 
   const removeSource = (id: string) => {
-    if (!selectedIds.includes(id)) return;
-    void persist(selectedIds.filter((entry) => entry !== id));
+    setSelectedIds((current) => current.filter((entry) => entry !== id));
+  };
+
+  /** Drops the turn's picks once the message is sent; the next message starts clean. */
+  const clear = () => {
+    setSelectedIds([]);
+    setOpen(false);
+    setQuery("");
+    setKind("all");
+  };
+
+  /** Puts a failed send's picks back into the composer. */
+  const restore = (ids: readonly string[]) => {
+    if (!ids.length) return;
+    setSelectedIds((current) => {
+      const merged = [...current];
+      for (const id of ids) if (!merged.includes(id)) merged.push(id);
+      return merged;
+    });
   };
 
   const toggleOpen = () => {
     if (!conversationId) return;
-    if (!open) void listSources().then(setSources).catch(() => undefined);
-    setError(null);
+    if (!open) {
+      setError(null);
+      setLoading(true);
+      void listSources()
+        .then(setSources)
+        .catch((cause: unknown) => {
+          setError(cause instanceof Error ? cause.message : String(cause));
+        })
+        .finally(() => setLoading(false));
+    }
     setOpen(!open);
   };
 
@@ -118,13 +131,16 @@ export function useComposerContextSources(target: ContextSourceTarget | undefine
     kind,
     setKind,
     error,
-    saving,
+    loading,
     sources,
     selectedIds,
     selectedSources,
     toggleOpen,
     close,
+    clear,
+    restore,
     toggleSource,
+    selectSource,
     removeSource,
   };
 }
@@ -175,7 +191,7 @@ export function ContextSourceTrigger({
       data-testid="context-source-trigger"
       aria-label="选择资料仓库来源作为对话语境"
       title="选择资料仓库来源作为对话语境"
-      aria-haspopup="listbox"
+      aria-haspopup="dialog"
       aria-expanded={controller.open}
       onClick={controller.toggleOpen}
       className={`size-8 shrink-0 rounded-full border transition-colors hover:bg-accent hover:text-foreground ${
@@ -204,22 +220,35 @@ function ContextSourcePickerPanel({
 }: {
   controller: ContextSourcesController;
 }) {
-  const { sources, query, kind, selectedIds } = controller;
+  const { sources, query, kind, selectedIds, loading, error } = controller;
+  const panelRef = useRef<HTMLDivElement>(null);
+  const { close } = controller;
   const kinds = SOURCE_KIND_ORDER.filter((entry) => sources.some((source) => source.kind === entry));
   const visible = sources.filter(
     (source) =>
       (kind === "all" || source.kind === kind) && matchesQuery(source, query),
   );
+  // Click anywhere outside the panel (or its trigger, which toggles itself) to dismiss it.
+  useEffect(() => {
+    const onMouseDown = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (!target || panelRef.current?.contains(target)) return;
+      if (target.closest?.('[data-testid="context-source-trigger"]')) return;
+      close();
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    return () => document.removeEventListener("mousedown", onMouseDown);
+  }, [close]);
   return (
     <div
+      ref={panelRef}
       data-testid="context-source-picker"
-      role="listbox"
-      aria-label="资料仓库来源"
-      aria-multiselectable="true"
+      role="dialog"
+      aria-label="选择资料仓库来源"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.stopPropagation();
-          controller.close();
+          close();
         }
       }}
       className="mb-2 overflow-hidden rounded-[14px] border border-border bg-background shadow-sm"
@@ -236,31 +265,19 @@ function ContextSourcePickerPanel({
           className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
         />
       </div>
-      {kinds.length > 1 ? (
-        <div className="flex flex-wrap gap-1 border-b border-border px-2.5 py-1.5">
-          {(["all", ...kinds] as Array<SourceKind | "all">).map((entry) => {
-            const label = entry === "all" ? "全部" : SOURCE_KINDS[entry].label;
-            const active = kind === entry;
-            return (
-              <button
-                key={entry}
-                type="button"
-                aria-pressed={active}
-                onClick={() => controller.setKind(entry)}
-                className={`rounded-full px-2.5 py-0.5 text-[12px] transition-colors ${
-                  active
-                    ? "bg-accent text-foreground"
-                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-      <div className="max-h-64 overflow-y-auto p-1.5">
-        {visible.length ? (
+      <div
+        role="listbox"
+        aria-label="资料仓库来源"
+        aria-multiselectable="true"
+        className="max-h-64 overflow-y-auto p-1.5"
+      >
+        {error ? (
+          <p role="alert" className="px-2.5 py-3 text-[12.5px] text-destructive">
+            {error}
+          </p>
+        ) : loading && sources.length === 0 ? (
+          <p className="px-2.5 py-3 text-[12.5px] text-muted-foreground">正在读取资料仓库…</p>
+        ) : visible.length ? (
           visible.map((source) => {
             const visual = SOURCE_KINDS[source.kind];
             const Icon = visual.icon;
@@ -303,10 +320,33 @@ function ContextSourcePickerPanel({
           })
         ) : (
           <p className="px-2.5 py-3 text-[12.5px] text-muted-foreground">
-            {sources.length ? "没有匹配的来源" : "资料仓库里还没有来源，先去「资料仓库」添加路径"}
+            {sources.length ? "没有匹配的来源" : "资料仓库里还没有来源，先去「资料仓库」添加资料"}
           </p>
         )}
       </div>
+      {kinds.length > 1 ? (
+        <div className="flex flex-wrap gap-1 border-t border-border bg-muted/40 px-2.5 py-1.5">
+          {(["all", ...kinds] as Array<SourceKind | "all">).map((entry) => {
+            const label = entry === "all" ? "全部" : SOURCE_KINDS[entry].label;
+            const active = kind === entry;
+            return (
+              <button
+                key={entry}
+                type="button"
+                aria-pressed={active}
+                onClick={() => controller.setKind(entry)}
+                className={`rounded-full px-2.5 py-0.5 text-[12px] transition-colors ${
+                  active
+                    ? "bg-accent text-foreground"
+                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       {controller.error ? (
         <p role="alert" className="border-t border-border px-3 py-2 text-[12px] text-destructive">
           {controller.error}

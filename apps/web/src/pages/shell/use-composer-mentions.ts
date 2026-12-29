@@ -13,6 +13,9 @@ import type { SpaceQueries } from "../../lib/query";
 import { queryClient } from "../../lib/query";
 import type { createSpaceRpc } from "../../lib/rpc";
 
+/** What an @ row needs from a Bot, whether it comes from this space or another one. */
+export type MentionRosterBot = Pick<Bot, "id" | "name" | "color" | "avatarSet">;
+
 function routineListData(results: Array<{ data?: Routine[] }>) {
   return results.map((result) => result.data);
 }
@@ -28,6 +31,7 @@ export function useComposerMentions({
   rpc,
   queries,
   bots,
+  mentionBots,
   groups,
   inGroup,
   groupId,
@@ -38,6 +42,11 @@ export function useComposerMentions({
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
   bots: Bot[];
+  /**
+   * Every Bot the reader may @ here. A private chat spans spaces, so another space's Bot is
+   * still one message away; defaults to this space's roster.
+   */
+  mentionBots?: MentionRosterBot[];
   groups: Group[];
   inGroup: boolean;
   groupId: string | undefined;
@@ -128,7 +137,7 @@ export function useComposerMentions({
         query: "",
         includeEveryone: inGroup,
         currentGroupId: groupId,
-        bots: bots
+        bots: (mentionBots ?? bots)
           .filter((bot) =>
             groupMemberIds ? groupMemberIds.has(bot.id) : inGroup || bot.id !== activeBotId,
           )
@@ -161,6 +170,7 @@ export function useComposerMentions({
       groups,
       i18n.locale,
       inGroup,
+      mentionBots,
       mentionConnectors,
       mentionRoutines,
     ],

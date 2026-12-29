@@ -1,5 +1,6 @@
 const SETTINGS_SECTIONS = [
   "general",
+  "motion",
   "chat",
   "notifications",
   "regional",

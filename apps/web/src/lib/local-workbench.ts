@@ -28,8 +28,10 @@ import {
   callIdFromClientNonce,
   createRefreshCoalescer,
   linksInText,
+  plainTextFromMarkdown,
   previewMessageText,
   runThreadSubscription,
+  snippetAroundMatch,
   truncatedPlainText,
 } from "@livingbot/core";
 import { toast } from "@livingbot/ui-web";
@@ -50,10 +52,13 @@ import type {
   InteractionAnswer,
   Message,
   PeerLetter,
+  FeedbackLetter,
+  FeedbackTicket,
   Run as NativeRun,
   Task,
 } from "../../../../packages/workbench/src/contracts";
 import type { Routine as NativeRoutine } from "../../../../packages/workbench/src/routines";
+import { isQuietAssistantMessage } from "../../../../packages/workbench/src/reply-content";
 import { setBotsSidebarDensity } from "./bots-sidebar-density-pref";
 import { setChatAvatarVisible } from "./chat-avatar-preference";
 import { setComposerEnterToSend } from "./composer-enter-to-send-pref";
@@ -69,6 +74,14 @@ import { applySidebarGroupOrder } from "./sidebar-group-order";
 import type { FileOpenMode, LinkOpenMode } from "./opening-prefs";
 import { setFileOpenMode, setLinkOpenMode } from "./opening-prefs";
 import { readableStatusText } from "./readable-error";
+import type { MotionArc, MotionSpeed } from "./motion-preference";
+import {
+  setMotionArc,
+  setMotionEnabled,
+  setMotionSoundEnabled,
+  setMotionSpeed,
+  setMotionTrailVisible,
+} from "./motion-preference";
 import type { AppTextSize, ChatWidth } from "./reading-prefs";
 import { setAppTextSize, setChatWidth } from "./reading-prefs";
 import { setRemoteImagesPreference } from "./remote-images-preference";
@@ -109,8 +122,29 @@ export async function localVoiceHeaders(headers?: HeadersInit): Promise<Headers>
 let pending: Promise<Connection | null> | undefined;
 let resolved: Connection | null = null;
 const interactions = new Map<string, Interaction>();
-type LocalHistory = { messages: LocalMessage[]; artifacts?: Artifact[]; cursor: number };
+const HISTORY_CACHE_SIZE = 24;
+/** Newest messages fetched with one snapshot; older ones arrive a page at a time. */
+const THREAD_PAGE_SIZE = 80;
+type LocalHistory = {
+  messages: LocalMessage[];
+  artifacts?: Artifact[];
+  cursor: number;
+  /** Index of `messages[0]` in the conversation's whole visible transcript. */
+  pageStart: number;
+  /** `before` value that fetches the page above these messages, when any exist. */
+  olderBefore: number | null;
+};
+type LocalHistoryDelta = Pick<LocalHistory, "messages" | "cursor"> & {
+  artifacts?: Artifact[];
+  pageStart?: number;
+  olderBefore?: number | null;
+  reset?: boolean;
+  removedMessageIds?: string[];
+};
 const histories = new Map<string, { value?: LocalHistory; pending?: Promise<LocalHistory> }>();
+/** Target resolutions kept briefly, so one switch does not re-ask for the whole inventory. */
+const resolvedTargets = new Map<string, { at: number; value: ResolvedTarget }>();
+const TARGET_CACHE_MS = 30_000;
 /** Latest artifact rows per conversation, so a live message renders file cards without a snapshot. */
 const conversationArtifacts = new Map<string, Artifact[]>();
 const productMessages = new WeakMap<
@@ -151,7 +185,7 @@ async function threadHistory(
   if (!cached) {
     cached = {};
     histories.set(key, cached);
-    if (histories.size > 4) histories.delete(histories.keys().next().value!);
+    if (histories.size > HISTORY_CACHE_SIZE) histories.delete(histories.keys().next().value!);
   }
   if (cached.pending) {
     await cached.pending;
@@ -159,23 +193,26 @@ async function threadHistory(
   }
   const entry = cached;
   const previous = entry.value;
-  entry.pending = request<LocalHistory & { reset?: boolean; removedMessageIds?: string[] }>(
+  // The first read asks for the newest page only; later reads take the delta the server
+  // marks with `cursor`, so a live turn never resends the whole transcript.
+  entry.pending = request<LocalHistoryDelta>(
     connection,
-    `/api/conversations/${encodeURIComponent(conversationId)}/messages${previous ? `?after=${previous.cursor}` : ""}`,
+    `/api/conversations/${encodeURIComponent(conversationId)}/messages${
+      previous ? `?after=${previous.cursor}` : `?limit=${THREAD_PAGE_SIZE}`
+    }`,
   )
     .then((delta) => {
-      const rows = new Map(
-        (delta.reset === false ? (previous?.messages ?? []) : []).map((message) => [
-          message.id,
-          message,
-        ]),
-      );
+      const base = delta.reset === false ? previous : undefined;
+      const rows = new Map((base?.messages ?? []).map((message) => [message.id, message]));
       for (const id of delta.removedMessageIds ?? []) rows.delete(id);
       for (const message of delta.messages) rows.set(message.id, message);
-      const value = {
+      const value: LocalHistory = {
         messages: [...rows.values()].sort(compareTranscriptOrder),
         artifacts: delta.artifacts ?? previous?.artifacts,
         cursor: delta.cursor,
+        pageStart: delta.pageStart ?? base?.pageStart ?? 0,
+        olderBefore:
+          delta.olderBefore !== undefined ? delta.olderBefore : (base?.olderBefore ?? null),
       };
       entry.value = value;
       return value;
@@ -184,6 +221,28 @@ async function threadHistory(
       entry.pending = undefined;
     });
   return entry.pending;
+}
+
+/** One older or centred page, read without touching the cached tail the chat keeps open. */
+async function threadPage(
+  connection: Connection,
+  conversationId: string,
+  query: { before?: number; around?: string },
+): Promise<LocalHistory> {
+  const params = new URLSearchParams({ limit: String(THREAD_PAGE_SIZE) });
+  if (query.before !== undefined) params.set("before", String(query.before));
+  if (query.around !== undefined) params.set("around", query.around);
+  const delta = await request<LocalHistoryDelta>(
+    connection,
+    `/api/conversations/${encodeURIComponent(conversationId)}/messages?${params}`,
+  );
+  return {
+    messages: [...delta.messages].sort(compareTranscriptOrder),
+    artifacts: delta.artifacts,
+    cursor: delta.cursor,
+    pageStart: delta.pageStart ?? 0,
+    olderBefore: delta.olderBefore ?? null,
+  };
 }
 
 export function localInteraction(id: string): Interaction | undefined {
@@ -281,6 +340,7 @@ export function forgetConnection(): void {
   pending = undefined;
   interactions.clear();
   histories.clear();
+  resolvedTargets.clear();
   try {
     window.sessionStorage.removeItem(STORAGE_KEY);
   } catch {
@@ -404,6 +464,29 @@ export async function localPeerLetters(roomId?: string): Promise<PeerLetter[]> {
   const query = roomId ? `?roomId=${encodeURIComponent(roomId)}` : "";
   const result = await request<{ letters?: PeerLetter[] }>(connection, `/api/peer-letters${query}`);
   return result.letters ?? [];
+}
+
+/** Feedback tickets (down-vote follow-ups) and their Bot-to-admin letters. */
+export type LocalFeedbackTickets = { tickets: FeedbackTicket[]; letters: FeedbackLetter[] };
+
+export async function localFeedbackTickets(): Promise<LocalFeedbackTickets> {
+  const connection = await localConnection();
+  if (!connection) return { tickets: [], letters: [] };
+  const result = await request<Partial<LocalFeedbackTickets>>(connection, "/api/feedback-tickets");
+  return { tickets: result.tickets ?? [], letters: result.letters ?? [] };
+}
+
+export async function localFeedbackTicketAction(
+  ticketId: string,
+  action: "resend" | "undo" | "dismiss",
+): Promise<unknown> {
+  const connection = await localConnection();
+  if (!connection) throw new Error("本机服务未连接");
+  return request<unknown>(
+    connection,
+    `/api/feedback-tickets/${encodeURIComponent(ticketId)}/${action}`,
+    { method: "POST" },
+  );
 }
 
 /** `[Bot: name](bot:<id>)` is how a selected peer is stored; readers see `@name`. */
@@ -616,7 +699,12 @@ async function privateSessions(connection: Connection, botId: string): Promise<T
     .filter((entry) => entry.id !== main)
     // The Bot's built-in sub-agent helpers live in a hidden conversation; they belong in
     // the background-task list (livingbot_background), never in the user's session list.
-    .filter((entry) => entry.helperFor === undefined && entry.peerInboxFor === undefined)
+    .filter(
+      (entry) =>
+        entry.helperFor === undefined &&
+        entry.peerInboxFor === undefined &&
+        entry.feedbackTicketFor === undefined,
+    )
     .sort(
       (a, b) =>
         Number(Boolean(a.archivedAt)) - Number(Boolean(b.archivedAt)) ||
@@ -703,11 +791,36 @@ async function mainConversationId(connection: Connection, botId: string): Promis
  * fall back to the Bot's main conversation.
  */
 type ThreadTargetInput = { botId?: string; groupId?: string; taskSessionId?: string };
+type ResolvedTarget = { conversationId: string; botId: string; groupId?: string };
 
+/**
+ * Resolving a Bot or group target costs a whole inventory snapshot, and one switch makes
+ * several calls with the same target. Remember the answer briefly instead of paying again.
+ */
 async function resolveTarget(
   connection: Connection,
   input: ThreadTargetInput,
-): Promise<{ conversationId: string; botId: string; groupId?: string }> {
+): Promise<ResolvedTarget> {
+  const key = [
+    connection.origin,
+    selectedLocalSpaceId(connection),
+    input.botId ?? "",
+    input.groupId ?? "",
+    input.taskSessionId ?? "",
+  ].join("|");
+  const cached = resolvedTargets.get(key);
+  if (cached && Date.now() - cached.at < TARGET_CACHE_MS) return cached.value;
+  const value = await resolveTargetUncached(connection, input);
+  resolvedTargets.delete(key);
+  resolvedTargets.set(key, { at: Date.now(), value });
+  if (resolvedTargets.size > 64) resolvedTargets.delete(resolvedTargets.keys().next().value!);
+  return value;
+}
+
+async function resolveTargetUncached(
+  connection: Connection,
+  input: ThreadTargetInput,
+): Promise<ResolvedTarget> {
   const groupId = input.groupId ? String(input.groupId) : undefined;
   if (groupId) {
     const snapshot = await request<LocalSnapshot>(
@@ -1082,6 +1195,8 @@ function productMessage(
     ...(callIdFromClientNonce(message.clientNonce) ? { callId: callIdFromClientNonce(message.clientNonce) } : {}),
     role: message.role === "assistant" ? "bot" : message.role,
     blocks,
+    ...(message.contextSources?.length ? { contextSources: message.contextSources } : {}),
+    ...(message.botMentions?.length ? { botMentions: message.botMentions } : {}),
     ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
     ...(message.replyQuote ? { replyQuote: message.replyQuote } : {}),
     ...(parent ? { replyPreview: replyPreviewOf(parent, artifacts) } : {}),
@@ -1097,6 +1212,7 @@ function productMessage(
           ...(feedback.note ? { feedbackNote: feedback.note } : {}),
         }
       : {}),
+    ...(message.feedbackCard ? { feedbackCard: message.feedbackCard } : {}),
     createdAt: new Date(message.createdAt).toISOString(),
   };
 }
@@ -1105,7 +1221,22 @@ function questionsActions(question: Interaction["questions"][number] | undefined
   return question?.options.map((option) => ({ id: option.value, label: option.label }));
 }
 
+/**
+ * Where the delivered file sits inside the Bot's workspace. A relative source path is where the
+ * Bot itself wrote it; otherwise fall back to the stored receipt under tasks/ (or inbox/ for an
+ * attachment), which the model can always read.
+ */
+function artifactWorkspacePath(file: Artifact): string | undefined {
+  const source = file.sourcePath?.trim();
+  if (source && !source.startsWith("/") && !source.startsWith("~") && !/^[a-zA-Z]:[\\/]/.test(source))
+    return source;
+  if (file.taskId) return `tasks/${file.taskId}/deliveries/${file.id}/${file.name}`;
+  if (file.origin === "attachment") return `inbox/${file.id}/${file.name}`;
+  return undefined;
+}
+
 function productArtifact(file: Artifact, groupId?: string) {
+  const workspacePath = artifactWorkspacePath(file);
   return {
     id: file.id,
     botId: groupId ? null : file.botId,
@@ -1117,6 +1248,7 @@ function productArtifact(file: Artifact, groupId?: string) {
     size: file.bytes,
     version: 1,
     createdAt: new Date(file.createdAt).toISOString(),
+    ...(workspacePath ? { workspacePath } : {}),
   };
 }
 
@@ -1198,10 +1330,11 @@ export async function localUploadAttachment(
 async function threadSnapshot(
   connection: Connection,
   target: { conversationId: string; botId: string; groupId?: string },
+  options?: { page?: LocalHistory; includeInteractions?: boolean },
 ): Promise<ThreadSnapshot> {
   const { conversationId, botId, groupId } = target;
   const [history, snapshot] = await Promise.all([
-    threadHistory(connection, conversationId),
+    options?.page ?? threadHistory(connection, conversationId),
     request<LocalSnapshot>(
       connection,
       `/api/snapshot?conversationId=${encodeURIComponent(conversationId)}`,
@@ -1228,19 +1361,21 @@ async function threadSnapshot(
     // A question stands on its own only while it waits: the reply that asked it keeps growing, so
     // a card left behind after answering would sit under content that came later and read as a new
     // reply. What was chosen stays visible in the run's own ask step.
-    ...(snapshot.interactions ?? [])
-      .filter(
-        (prompt) =>
-          prompt.conversationId === conversationId &&
-          prompt.createdAt >= clearedAt &&
-          (prompt.status === "pending" || prompt.status === "answering"),
-      )
-      .map((prompt) =>
-        interactionMessage(
-          prompt,
-          snapshot.tasks.find((task) => task.id === prompt.taskId)?.botId ?? botId,
-        ),
-      ),
+    ...(options?.includeInteractions === false
+      ? []
+      : (snapshot.interactions ?? [])
+          .filter(
+            (prompt) =>
+              prompt.conversationId === conversationId &&
+              prompt.createdAt >= clearedAt &&
+              (prompt.status === "pending" || prompt.status === "answering"),
+          )
+          .map((prompt) =>
+            interactionMessage(
+              prompt,
+              snapshot.tasks.find((task) => task.id === prompt.taskId)?.botId ?? botId,
+            ),
+          )),
   ].sort(compareTranscriptOrder);
   const group = groupId
     ? snapshot.conversations.find((entry) => entry.id === groupId && entry.kind === "group")
@@ -1256,6 +1391,12 @@ async function threadSnapshot(
       { sentiment: entry.sentiment, reasons: entry.reasons ?? [], note: entry.note ?? "" },
     ]),
   );
+  // Sequence numbers are absolute positions in the whole transcript: the read boundary the
+  // service stores stays aligned with what is on screen after older pages are loaded.
+  const seqById = new Map(
+    history.messages.map((message, index) => [message.id, history.pageStart + index]),
+  );
+  let nextSeq = history.pageStart + history.messages.length;
   return {
     threadId: conversationId,
     ...(groupId ? { groupId } : { botId }),
@@ -1263,8 +1404,9 @@ async function threadSnapshot(
       ? { groupName: group.title, members: productGroup(group, snapshot.bots).members }
       : {}),
     cursor: history.cursor,
-    olderCursor: null,
-    messages: messages.map((message, index) => {
+    olderCursor: history.olderBefore,
+    messages: messages.map((message) => {
+      const seq = seqById.get(message.id) ?? nextSeq++;
       const parent = message.replyToMessageId ? localById.get(message.replyToMessageId) : undefined;
       const feedback = verdicts.get(message.id);
       const feedbackKey = feedback
@@ -1273,16 +1415,16 @@ async function threadSnapshot(
       const cached = productMessages.get(message);
       if (
         cached &&
-        cached.seq === index &&
+        cached.seq === seq &&
         cached.botId === botId &&
         cached.artifacts === artifactRevision &&
         cached.parent === parent &&
         cached.feedbackKey === feedbackKey
       )
         return cached.value;
-      const value = productMessage(message, index, botId, artifacts, parent, feedback);
+      const value = productMessage(message, seq, botId, artifacts, parent, feedback);
       productMessages.set(message, {
-        seq: index,
+        seq,
         botId,
         artifacts: artifactRevision,
         parent,
@@ -1547,6 +1689,16 @@ async function bootstrap(
         setLinkOpenMode(value as LinkOpenMode);
       if (key === "livingbot.fileOpenMode" && ["preview", "system"].includes(value))
         setFileOpenMode(value as FileOpenMode);
+      if (key === "livingbot.motionEffects" && ["on", "off"].includes(value))
+        setMotionEnabled(value === "on");
+      if (key === "livingbot.motionSpeed" && ["slow", "normal", "fast"].includes(value))
+        setMotionSpeed(value as MotionSpeed);
+      if (key === "livingbot.motionArc" && ["low", "normal", "high"].includes(value))
+        setMotionArc(value as MotionArc);
+      if (key === "livingbot.motionTrail" && ["on", "off"].includes(value))
+        setMotionTrailVisible(value === "on");
+      if (key === "livingbot.motionSound" && ["on", "off"].includes(value))
+        setMotionSoundEnabled(value === "on");
     },
     () => toast.error("设置未保存，请重试"),
     preferenceRevision,
@@ -1615,8 +1767,8 @@ async function bootstrap(
       phoneCallsEnabled: true,
       navLinks: [],
       isDeploymentOwner: false,
-      maxUploadSizeBytes: 26_214_400,
-      maxAttachmentsPerMessage: 8,
+      maxUploadSizeBytes: 104_857_600,
+      maxAttachmentsPerMessage: 10,
       ...modelDefaults,
       hostCredentialProvider: null,
       hostCredentialSource: null,
@@ -1975,7 +2127,9 @@ export async function localRpc(
           (conversation) =>
             (conversation.spaceId ?? "local") === spaceId &&
             // A Bot's hidden background-task or peer-inbox conversation is not a sidebar session.
-            conversation.helperFor === undefined && conversation.peerInboxFor === undefined,
+            conversation.helperFor === undefined &&
+            conversation.peerInboxFor === undefined &&
+            conversation.feedbackTicketFor === undefined,
         )
         .map((conversation) => conversation.id),
     );
@@ -2052,11 +2206,15 @@ export async function localRpc(
         .join("\n");
       if (mode === "messages") {
         if (!text || (terms.length && !hit(text))) continue;
+        // The preview reads prose, not markdown source, and keeps the words the reader searched for
+        // in view instead of the first characters of a long reply.
+        const plain =
+          plainTextFromMarkdown(text, { maxSource: 20_000 }) || text.replace(/\s+/g, " ").trim();
         items.push({
           ...common,
           kind: "message",
           id: message.id,
-          snippet: text.slice(0, 400),
+          snippet: snippetAroundMatch(plain, terms[0] ?? "", 200),
         });
       } else if (mode === "links") {
         for (const [index, link] of linksInText(text).entries()) {
@@ -2845,6 +3003,7 @@ export async function localRpc(
       replyToMessageId?: string;
       replyQuote?: string;
       mentions?: unknown[];
+      contextSourceIds?: string[];
       imageHandling?: "confirm" | "file";
       draftText?: string;
       draftBindings?: unknown[];
@@ -2897,6 +3056,7 @@ export async function localRpc(
           botIds: [],
           message: body.text ?? "",
           attachmentIds: body.artifactIds,
+          ...(body.contextSourceIds ? { contextSourceIds: body.contextSourceIds } : {}),
           queueMode: path === "threads.followUp" ? "steer" : body.queueMode,
           ...draftFields,
           ...(body.replyToMessageId ? { replyToMessageId: body.replyToMessageId } : {}),
@@ -2949,6 +3109,7 @@ export async function localRpc(
         message: body.text ?? "",
         voicePlayback: body.voicePlayback,
         attachmentIds: body.artifactIds,
+        contextSourceIds: body.contextSourceIds,
         queueMode: path === "threads.followUp" ? "steer" : body.queueMode,
         ...draftFields,
         ...(body.replyToMessageId ? { replyToMessageId: body.replyToMessageId } : {}),
@@ -3003,10 +3164,25 @@ export async function localRpc(
       const head = await request<{ cursor: number }>(connection, "/api/snapshot?head=1");
       return { threadId: target.conversationId, cursor: head.cursor };
     }
-    const snapshot = await threadSnapshot(connection, target);
-    if (path === "threads.messages")
-      return { threadId: snapshot.threadId, messages: snapshot.messages, olderCursor: null };
-    return snapshot;
+    if (path === "threads.messages") {
+      const pageQuery: { before?: number; around?: string } = {};
+      if (typeof body.before === "number") pageQuery.before = body.before;
+      else if (body.around?.messageId) pageQuery.around = String(body.around.messageId);
+      // A page request reads only that slice: no cached tail is touched, and the
+      // conversation snapshot still supplies feedback, artifacts and run cards.
+      const snapshot = pageQuery.before !== undefined || pageQuery.around !== undefined
+        ? await threadSnapshot(connection, target, {
+            page: await threadPage(connection, target.conversationId, pageQuery),
+            includeInteractions: false,
+          })
+        : await threadSnapshot(connection, target);
+      return {
+        threadId: snapshot.threadId,
+        messages: snapshot.messages,
+        olderCursor: snapshot.olderCursor,
+      };
+    }
+    return threadSnapshot(connection, target);
   }
   if (path === "threads.nameTurns") {
     // Naming runs against the model the kernel is configured with; the answer is the titles
@@ -3329,6 +3505,7 @@ export function localLiveMessageEvent(
   if (data.removedAt !== undefined || !Array.isArray(data.blocks)) return null;
   if (data.role !== "user" && data.role !== "assistant" && data.role !== "system") return null;
   const message = data as LocalMessage;
+  if (isQuietAssistantMessage(message)) return null;
   const artifacts = conversationArtifacts.get(target.threadId) ?? [];
   const converted = productMessage(message, 0, target.botId ?? message.botId ?? "", artifacts);
   return {
@@ -3358,6 +3535,23 @@ export function localLiveMessageEvent(
       ...(converted.senderName ? { senderName: converted.senderName } : {}),
     },
   };
+}
+
+/**
+ * A live journal message record the transcript read would hide anyway: a quiet routine's
+ * in-progress activity, or a finalized reply with nothing to show. The feed advances its
+ * cursor without re-reading the snapshot for every streamed frame of such a message.
+ */
+export function localQuietMessageRecord(
+  stored: { cursor: number; type: string; data: Record<string, unknown> },
+  target: { threadId: string; botId?: string },
+): boolean {
+  if (stored.type !== "messages.changed") return false;
+  const data = stored.data as Partial<LocalMessage> | undefined;
+  if (!data || typeof data.id !== "string" || data.conversationId !== target.threadId) return false;
+  if (data.removedAt !== undefined || !Array.isArray(data.blocks)) return false;
+  if (data.role !== "assistant") return false;
+  return isQuietAssistantMessage(data as LocalMessage);
 }
 
 /**

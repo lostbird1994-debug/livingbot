@@ -1,4 +1,4 @@
-import type { ReplyPreview, ThreadMessage } from "@livingbot/contracts";
+import type { ContextSourceRef, ReplyPreview, ThreadMessage } from "@livingbot/contracts";
 import type { ThreadItem } from "@livingbot/core";
 
 /** An attachment the bubble shows while its upload is still in flight. */
@@ -27,6 +27,10 @@ export type PendingSendRequest = {
   replyToMessageId?: string;
   replyQuote?: string;
   routineIds?: string[];
+  /** 资料仓库 sources picked for this one turn; they apply only to this send. */
+  contextSourceIds?: string[];
+  /** Display names of those sources so the waiting bubble can show them before it lands. */
+  contextSources?: ContextSourceRef[];
   /** The composer's own draft, kept with a queued message so its pencil can restore it. */
   draftText?: string;
   draftBindings?: unknown[];

@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { AgentImportSetupItemSchema } from "./agent-import-setup.js";
 import { botSecretDestinationSchema, LoginFieldLabels } from "./bot-secrets.js";
-import { FeedbackReasonSchema, FeedbackSentimentSchema } from "./feedback.js";
+import { FeedbackCardSchema, FeedbackReasonSchema, FeedbackSentimentSchema } from "./feedback.js";
 import { Id, ThinkingLevelSchema } from "./ids.js";
 import { McpTransportSchema } from "./mcp.js";
 
@@ -558,6 +558,13 @@ export const TaskResultSchema = z.object({
   title: z.string(),
   status: z.enum(["completed", "failed", "cancelled"]),
 });
+export const ContextSourceRefSchema = z.object({
+  id: Id,
+  title: z.string(),
+  kind: z.string().optional(),
+});
+export type ContextSourceRef = z.infer<typeof ContextSourceRefSchema>;
+
 export const ThreadMessageSchema = z.object({
   taskResult: TaskResultSchema.optional(),
   id: Id,
@@ -567,6 +574,10 @@ export const ThreadMessageSchema = z.object({
   /** Original send identity, so a live message can replace its optimistic bubble before the receipt. */
   clientNonce: z.string().optional(),
   blocks: z.array(MessageBlock),
+  /** 资料仓库 sources attached to this user message, drawn as chips in its bubble. */
+  contextSources: z.array(ContextSourceRefSchema).optional(),
+  /** Bots this message named with @, drawn as mentions in its bubble. */
+  botMentions: z.array(z.object({ id: Id, name: z.string() })).optional(),
   botId: Id.optional(),
   replyToMessageId: Id.optional(),
   replyQuote: z.string().optional(),
@@ -590,6 +601,8 @@ export const ThreadMessageSchema = z.object({
   /** The reasons and note a thumbs-down carried, so reopening the panel shows them again. */
   feedbackReasons: z.array(FeedbackReasonSchema).optional(),
   feedbackNote: z.string().optional(),
+  /** Structured diagram delivered with a feedback-ticket resolution. */
+  feedbackCard: FeedbackCardSchema.optional(),
   createdAt: z.string(),
 });
 export type ThreadMessage = z.infer<typeof ThreadMessageSchema>;

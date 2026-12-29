@@ -28,6 +28,7 @@ import {
   Volume2,
   Wallet,
   Wrench,
+  Zap,
 } from "lucide-react";
 import type { ComponentType } from "react";
 import type { SettingsSection } from "./shell-overlay";
@@ -48,6 +49,7 @@ export type SettingsNavItem = {
 const PANEL_SECTIONS: Record<SettingsPanel, readonly SettingsSection[]> = {
   global: [
     "general",
+    "motion",
     "models",
     "voice",
     "web-search",
@@ -111,7 +113,7 @@ function navGroups(): Record<SettingsPanel, readonly NavGroupSpec[]> {
     global: [
       {
         label: t`Preferences`,
-        sections: ["general", "chat", "notifications", "regional", "system", "rules", "shortcuts"],
+        sections: ["general", "motion", "chat", "notifications", "regional", "system", "rules", "shortcuts"],
       },
       {
         label: t`Capabilities`,
@@ -171,6 +173,7 @@ const NEEDS: Partial<Record<SettingsSection, keyof SettingsAvailability>> = {
 
 const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   general: Settings,
+  motion: Zap,
   chat: MessageCircle,
   notifications: Bell,
   regional: Settings,
@@ -236,6 +239,7 @@ export function useSettingsNavItems(
   const { t } = useLingui();
   const labels: Record<SettingsSection, string> = {
     general: t`Appearance`,
+    motion: "动效",
     chat: t`Chat`,
     notifications: t`Notifications`,
     regional: t`Language and region`,
@@ -286,6 +290,7 @@ export function useSettingsNavItems(
     panel === "global"
       ? [
           "general",
+          "motion",
           "chat",
           "notifications",
           "regional",
@@ -321,6 +326,7 @@ export function useSettingsNavItems(
   // Search terms, never shown: both languages so the settings search answers either way.
   const keywords: Partial<Record<SettingsSection, string>> = {
     general: "外观 主题 深色 浅色 侧栏 密度 appearance theme density",
+    motion: "动效 动画 速度 飞行 轨迹 弧线 信封 motion animation speed flight",
     chat: "聊天 回车 流式 思考 执行过程 图片 streaming thinking",
     notifications: "通知 完成后通知 系统通知 桌面通知 提醒 完成 notify notification notifications alert",
     regional: "语言 时区 地区 language timezone locale",

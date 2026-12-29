@@ -49,10 +49,19 @@ export function validateComposerMentionBindings(
     )
       continue;
     const mention: ComposerMention = { kind: source.kind, id: source.id, name: source.name };
-    for (const key of ["subtitle", "color", "botId", "connectionId"] as const)
+    for (const key of [
+      "subtitle",
+      "color",
+      "botId",
+      "connectionId",
+      "mimeType",
+      "workspacePath",
+      "sourceKind",
+    ] as const)
       if (typeof source[key] === "string") mention[key] = source[key];
     if (source.authStatus === "connected" || source.authStatus === "needs_auth")
       mention.authStatus = source.authStatus;
+    if (source.fileKind === "file" || source.fileKind === "dir") mention.fileKind = source.fileKind;
     const binding = { start: item.start, end: item.end, mention };
     if (validBinding(text, binding)) bindings.push(binding);
   }

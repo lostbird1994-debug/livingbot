@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
-import { WarehouseService } from "../../../packages/workbench/src/warehouse/index.ts";
+import {
+  type FeishuOAuthCallback,
+  type FeishuOAuthHost,
+  type FeishuOAuthReply,
+  WarehouseService,
+} from "../../../packages/workbench/src/warehouse/index.ts";
 import { createWarehouseHttp, type WarehouseCurator } from "./warehouse-http.ts";
 import { assertStartCommand, WarehouseRuntime } from "./warehouse-runtime.ts";
 
@@ -14,9 +19,11 @@ const TOOL_TOKEN = "tool-token-".padEnd(40, "b");
 
 class HttpError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -43,7 +50,7 @@ function setup(
     send: (_response, status, value) => {
       captured = { status, value };
     },
-    fail: (status, message) => new HttpError(status, message),
+    fail: (status, message, code) => new HttpError(status, message, code),
   });
   let captured: { status: number; value: unknown } | undefined;
   const call = async (
@@ -323,6 +330,49 @@ test("http: roots scan lists project candidates and excludes collected ones", as
     store.close();
     await rm(dataDir, { recursive: true, force: true });
     await rm(rootDir, { recursive: true, force: true });
+  }
+});
+
+test("http: inspect only suggests project markers and registers nothing", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "lb-wh-inspect-"));
+  const codeDir = await mkdtemp(join(tmpdir(), "lb-wh-inspect-code-"));
+  const plainDir = await mkdtemp(join(tmpdir(), "lb-wh-inspect-plain-"));
+  const store = new WorkbenchStore(join(dataDir, "test.sqlite"));
+  try {
+    await mkdir(join(codeDir, ".git"), { recursive: true });
+    await writeFile(join(codeDir, "package.json"), JSON.stringify({ name: "demo" }));
+    const { call } = setup(store);
+
+    const code = await call("POST", "/api/warehouse/inspect", {
+      token: APP_TOKEN,
+      body: { path: codeDir },
+    });
+    assert.equal(code.status, 200);
+    assert.equal(code.value.project, true);
+    assert.ok(code.value.markers.includes(".git"));
+    assert.ok(code.value.markers.includes("package.json"));
+
+    const plain = await call("POST", "/api/warehouse/inspect", {
+      token: APP_TOKEN,
+      body: { path: plainDir },
+    });
+    assert.equal(plain.value.project, false);
+    assert.deepEqual(plain.value.markers, []);
+
+    await assert.rejects(
+      () =>
+        call("POST", "/api/warehouse/inspect", { token: APP_TOKEN, body: { path: "relative" } }),
+      (error: unknown) => error instanceof HttpError && error.status === 400,
+    );
+    const roots = await call("GET", "/api/warehouse/roots", { token: APP_TOKEN });
+    assert.equal(roots.value.roots.length, 0);
+    const sources = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+    assert.equal(sources.value.sources.length, 0);
+  } finally {
+    store.close();
+    await rm(dataDir, { recursive: true, force: true });
+    await rm(codeDir, { recursive: true, force: true });
+    await rm(plainDir, { recursive: true, force: true });
   }
 });
 
@@ -692,7 +742,8 @@ test("http: private chat context pins warehouse sources, grants the bot and clea
     const listed = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
     assert.deepEqual(listed.value.sources[0].botIds, [bot.id]);
     assert.deepEqual(
-      store.get<{ contextSourceIds?: string[] }>("conversations", conversation.id)?.contextSourceIds,
+      store.get<{ contextSourceIds?: string[] }>("conversations", conversation.id)
+        ?.contextSourceIds,
       [id],
     );
 
@@ -713,7 +764,8 @@ test("http: private chat context pins warehouse sources, grants the bot and clea
     });
     assert.deepEqual(cleared.value.sourceIds, []);
     assert.deepEqual(
-      store.get<{ contextSourceIds?: string[] }>("conversations", conversation.id)?.contextSourceIds,
+      store.get<{ contextSourceIds?: string[] }>("conversations", conversation.id)
+        ?.contextSourceIds,
       undefined,
     );
 
@@ -723,7 +775,8 @@ test("http: private chat context pins warehouse sources, grants the bot and clea
     });
     await call("DELETE", `/api/warehouse/sources/${id}`, { token: APP_TOKEN });
     assert.equal(
-      store.get<{ contextSourceIds?: string[] }>("conversations", conversation.id)?.contextSourceIds,
+      store.get<{ contextSourceIds?: string[] }>("conversations", conversation.id)
+        ?.contextSourceIds,
       undefined,
     );
     const after = await call("GET", `/api/warehouse/conversations/${conversation.id}/context`, {
@@ -734,5 +787,245 @@ test("http: private chat context pins warehouse sources, grants the bot and clea
     store.close();
     await rm(dataDir, { recursive: true, force: true });
     await rm(sourceDir, { recursive: true, force: true });
+  }
+});
+
+test("http: Feishu OAuth routes, warehouse_read and its private-chat fence", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "lb-wh-read-"));
+  const store = new WorkbenchStore(join(dataDir, "test.sqlite"));
+  try {
+    const bot = store.createBot({ name: "测试员", agentId: "tester" });
+    const respond = (payload: unknown, status = 200) =>
+      new Response(JSON.stringify(payload), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    let apiError: { status: number; code?: number; msg?: string } | null = null;
+    const recordSearches: string[] = [];
+    const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.hostname === "accounts.feishu.cn") {
+        return respond({
+          code: 0,
+          access_token: "u-http",
+          refresh_token: "r-http",
+          expires_in: 7200,
+        });
+      }
+      if (url.pathname === "/open-apis/authen/v1/user_info") {
+        return respond({ code: 0, data: { name: "张三" } });
+      }
+      if (url.pathname === "/open-apis/auth/v3/tenant_access_token/internal") {
+        return respond({ code: 0, tenant_access_token: "t-http", expire: 7200 });
+      }
+      if (apiError) {
+        return respond({ code: apiError.code ?? 0, msg: apiError.msg ?? "error" }, apiError.status);
+      }
+      if (url.pathname.endsWith("/tables")) {
+        return respond({
+          code: 0,
+          data: { items: [{ table_id: "tbl_http", name: "明细" }], has_more: false },
+        });
+      }
+      if (url.pathname.endsWith("/fields")) {
+        return respond({
+          code: 0,
+          data: { items: [{ field_name: "名称" }, { field_name: "金额" }], has_more: false },
+        });
+      }
+      if (url.pathname.endsWith("/records")) {
+        recordSearches.push(url.search);
+        return respond({
+          code: 0,
+          data: {
+            items: [
+              { record_id: "r1", fields: { 名称: "项目A", 金额: 100 } },
+              { record_id: "r2", fields: { 名称: "项目B", 金额: 200 } },
+            ],
+            total: 2,
+            has_more: false,
+          },
+        });
+      }
+      return respond({ code: 404, msg: `unhandled ${url.pathname}` }, 404);
+    }) as typeof fetch;
+
+    let onCallback: ((query: FeishuOAuthCallback) => Promise<FeishuOAuthReply>) | undefined;
+    const oauthHost: FeishuOAuthHost = {
+      start: async (options) => {
+        onCallback = options.onCallback;
+        return { redirectUri: "http://127.0.0.1:17890/callback" };
+      },
+      stop: () => {
+        onCallback = undefined;
+      },
+      active: () => Boolean(onCallback),
+    };
+
+    const { warehouse, call } = setup(store, undefined, {
+      fetch: fakeFetch,
+      oauthHost,
+      readKernelConfig: () => ({}),
+    });
+
+    const before = await call("GET", "/api/warehouse/integrations", { token: APP_TOKEN });
+    assert.deepEqual(before.value.feishu.user, { connected: false, status: "none" });
+    assert.equal(before.value.feishu.canAuthorize, false);
+    assert.equal(before.value.feishu.identity, "app");
+
+    await assert.rejects(
+      () => call("POST", "/api/warehouse/feishu/oauth/start", { token: APP_TOKEN }),
+      (error: unknown) =>
+        error instanceof HttpError && error.status === 400 && error.code === "feishu_app_missing",
+    );
+
+    const saved = await call("PUT", "/api/warehouse/integrations/feishu", {
+      token: APP_TOKEN,
+      body: { appId: "cli_http", appSecret: "secret-http" },
+    });
+    assert.equal(saved.value.feishu.canAuthorize, true);
+    assert.equal(saved.value.feishu.identity, "app");
+
+    // App identity cannot see the base: the source lands partial with a machine code.
+    apiError = { status: 403, code: 131006, msg: "permission denied" };
+    const added = await call("POST", "/api/warehouse/sources", {
+      token: APP_TOKEN,
+      body: { link: "https://acme.feishu.cn/base/AbC123", botIds: [bot.id] },
+    });
+    assert.equal(added.status, 201);
+    const sourceId: string = added.value.source.id;
+    await warehouse.refresh(sourceId);
+    const list = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+    assert.equal(list.value.sources[0].status, "partial");
+    assert.equal(list.value.sources[0].meta.feishuError, "feishu_no_permission");
+
+    // OAuth start → Feishu callback → user connected → source was re-scanned.
+    const started = await call("POST", "/api/warehouse/feishu/oauth/start", { token: APP_TOKEN });
+    const state = new URL(started.value.authorizeUrl).searchParams.get("state") ?? "";
+    assert.ok(state);
+    apiError = null;
+    const reply = await onCallback?.({ code: "http-code", state });
+    assert.equal(reply?.ok, true);
+    await warehouse.waitForFeishuRescan();
+    const connected = await call("GET", "/api/warehouse/integrations", { token: APP_TOKEN });
+    assert.equal(connected.value.feishu.user.connected, true);
+    assert.equal(connected.value.feishu.user.name, "张三");
+    assert.equal(connected.value.feishu.identity, "user");
+    const serialized = JSON.stringify(connected.value);
+    assert.ok(!serialized.includes("u-http"));
+    assert.ok(!serialized.includes("r-http"));
+    assert.ok(!serialized.includes("secret-http"));
+
+    const after = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+    assert.equal(after.value.sources[0].status, "ok");
+    assert.equal(after.value.sources[0].meta.feishuError, undefined);
+
+    // warehouse_read through the kernel endpoint returns the records as the user.
+    const read = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: {
+        operation: "read",
+        source: sourceId,
+        fields: ["名称"],
+        limit: 10,
+        agentId: "tester",
+        sessionKey: "s",
+        runId: "r",
+      },
+    });
+    assert.equal(read.status, 200);
+    assert.equal(read.value.kind, "feishu_bitable");
+    assert.deepEqual(read.value.readAs, { via: "user", name: "张三" });
+    assert.deepEqual(read.value.records[0], { recordId: "r1", fields: { 名称: "项目A" } });
+    assert.equal(recordSearches[recordSearches.length - 1], "?page_size=10");
+
+    // Group chats and shared groups cannot borrow the human's Feishu identity.
+    for (const sessionKey of [
+      "agent:tester:livingbot:group:conv-1",
+      "agent:tester:livingbot:shared:grp-1:bot-1:e1",
+    ]) {
+      await assert.rejects(
+        () =>
+          call("POST", "/api/kernel/warehouse", {
+            token: TOOL_TOKEN,
+            body: {
+              operation: "read",
+              source: sourceId,
+              agentId: "tester",
+              sessionKey,
+              runId: "r",
+            },
+          }),
+        (error: unknown) =>
+          error instanceof HttpError && error.status === 403 && error.code === "group_forbidden",
+      );
+    }
+
+    // Invalid inputs and missing grants keep their HTTP status and machine code.
+    await assert.rejects(
+      () =>
+        call("POST", "/api/kernel/warehouse", {
+          token: TOOL_TOKEN,
+          body: {
+            operation: "read",
+            source: sourceId,
+            limit: "ten",
+            agentId: "tester",
+            sessionKey: "s",
+            runId: "r",
+          },
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 400,
+    );
+    await assert.rejects(
+      () =>
+        call("POST", "/api/kernel/warehouse", {
+          token: TOOL_TOKEN,
+          body: {
+            operation: "read",
+            source: "missing-source",
+            agentId: "tester",
+            sessionKey: "s",
+            runId: "r",
+          },
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 404,
+    );
+
+    // Opening a Feishu source points the Bot at warehouse_read instead of its own tools.
+    const opened = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: {
+        operation: "open",
+        source: sourceId,
+        ref: "明细",
+        agentId: "tester",
+        sessionKey: "s",
+        runId: "r",
+      },
+    });
+    assert.match(opened.value.hint, /warehouse_read/);
+
+    // Disconnecting drops the token and reads explain that Feishu is not connected.
+    const dropped = await call("DELETE", "/api/warehouse/feishu/oauth", { token: APP_TOKEN });
+    assert.equal(dropped.value.feishu.user.connected, false);
+    await assert.rejects(
+      () =>
+        call("POST", "/api/kernel/warehouse", {
+          token: TOOL_TOKEN,
+          body: {
+            operation: "read",
+            source: sourceId,
+            agentId: "tester",
+            sessionKey: "s",
+            runId: "r",
+          },
+        }),
+      (error: unknown) =>
+        error instanceof HttpError && error.status === 409 && error.code === "feishu_not_connected",
+    );
+  } finally {
+    store.close();
+    await rm(dataDir, { recursive: true, force: true });
   }
 });

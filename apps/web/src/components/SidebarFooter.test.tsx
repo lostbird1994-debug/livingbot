@@ -20,12 +20,13 @@ vi.mock("../lib/local-workbench", () => ({ localVoiceFetch: vi.fn() }));
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
+  localStorage.clear();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   vi.mocked(localVoiceFetch).mockImplementation(async (path) =>
     path === "/api/skydive/status"
-      ? Response.json({ available: true })
+      ? Response.json({ available: true, state: "idle" })
       : Response.json({ ok: true }),
   );
 });
@@ -72,6 +73,9 @@ async function render(
   );
   await act(async () => {
     await Promise.resolve();
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 function bridge(phase: DesktopUpdateState["phase"]) {
@@ -170,12 +174,116 @@ it("does not offer upstream mobile binaries as LivingBot downloads", async () =>
   ).toBe(false);
 });
 
-it("offers the MiniSkydive entry and wakes the capsule on click", async () => {
+it("offers the MiniSkydive entry and starts a conversation on click", async () => {
   await render();
   const button = host.querySelector<HTMLButtonElement>('[data-testid="skydive-button"]')!;
   expect(button.textContent).toContain("MiniSkydive");
+  expect(button.getAttribute("data-skydive-state")).toBe("idle");
   await act(async () => button.click());
-  expect(vi.mocked(localVoiceFetch)).toHaveBeenCalledWith("/api/skydive/open", { method: "POST" });
+  expect(vi.mocked(localVoiceFetch)).toHaveBeenCalledWith("/api/skydive/wake", { method: "POST" });
+});
+
+it("renders the MiniSkydive entry before the status check resolves", async () => {
+  vi.mocked(localVoiceFetch).mockImplementation(() => new Promise(() => {}));
+  await render();
+  expect(host.querySelector('[data-testid="skydive-button"]')).not.toBeNull();
+});
+
+it("shows the live activity in the icon and stops the conversation on click", async () => {
+  vi.mocked(localVoiceFetch).mockImplementation(async (path) =>
+    path === "/api/skydive/status"
+      ? Response.json({ available: true, state: "active", activity: "speaking" })
+      : Response.json({ ok: true }),
+  );
+  await render();
+  const button = host.querySelector<HTMLButtonElement>('[data-testid="skydive-button"]')!;
+  expect(button.getAttribute("data-skydive-state")).toBe("active");
+  expect(button.getAttribute("data-skydive-activity")).toBe("speaking");
+  expect(button.getAttribute("aria-label")).toContain("正在回答");
+  expect(button.querySelector(".skydive-wave-speaking")).not.toBeNull();
+  await act(async () => button.click());
+  expect(vi.mocked(localVoiceFetch)).toHaveBeenCalledWith("/api/skydive/control", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "stop" }),
+  });
+});
+
+it("shows listening bars and thinking dots for live activities", async () => {
+  for (const [activity, label, selector] of [
+    ["listening", "正在听", ".skydive-wave-listening"],
+    ["hearing", "正在听你说", ".skydive-wave-hearing"],
+    ["thinking", "正在思考", ".skydive-dots"],
+  ] as const) {
+    vi.mocked(localVoiceFetch).mockImplementation(async (path) =>
+      path === "/api/skydive/status"
+        ? Response.json({ available: true, state: "active", activity })
+        : Response.json({ ok: true }),
+    );
+    await render();
+    const button = host.querySelector<HTMLButtonElement>('[data-testid="skydive-button"]')!;
+    expect(button.getAttribute("data-skydive-activity")).toBe(activity);
+    expect(button.getAttribute("aria-label")).toContain(label);
+    expect(button.querySelector(selector)).not.toBeNull();
+    await act(async () => root.unmount());
+    host.remove();
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  }
+});
+
+it("opens caption placement and settings from the right-click menu", async () => {
+  await render();
+  const button = host.querySelector<HTMLButtonElement>('[data-testid="skydive-button"]')!;
+  await act(async () => {
+    button.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  const place = document.querySelector<HTMLButtonElement>(
+    '[data-testid="skydive-menu-place-captions"]',
+  )!;
+  expect(place).not.toBeNull();
+  expect(document.activeElement).toBe(place);
+  await act(async () => place.click());
+  expect(vi.mocked(localVoiceFetch)).toHaveBeenCalledWith("/api/skydive/control", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "place-captions" }),
+  });
+  expect(document.querySelector('[data-testid="skydive-menu"]')).toBeNull();
+
+  await act(async () => {
+    button.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  const settings = document.querySelector<HTMLButtonElement>(
+    '[data-testid="skydive-menu-settings"]',
+  )!;
+  await act(async () => settings.click());
+  expect(vi.mocked(localVoiceFetch)).toHaveBeenCalledWith("/api/skydive/control", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "open-settings" }),
+  });
+});
+
+it("opens the MiniSkydive menu from the keyboard and closes it with Escape", async () => {
+  await render();
+  const button = host.querySelector<HTMLButtonElement>('[data-testid="skydive-button"]')!;
+  await act(async () => {
+    button.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  const menu = document.querySelector<HTMLDivElement>('[data-testid="skydive-menu"]')!;
+  expect(menu).not.toBeNull();
+  await act(async () => {
+    menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(document.querySelector('[data-testid="skydive-menu"]')).toBeNull();
+  expect(button.isConnected).toBe(true);
 });
 
 it("hides the MiniSkydive entry when the companion is not installed", async () => {

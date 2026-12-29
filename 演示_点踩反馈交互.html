@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>点踩反馈处理交互演示 · LivingBot</title>
+<style>
+  :root{
+    --bg:#f6f6f3;
+    --surface:#ffffff;
+    --text:#1b1b1f;
+    --muted:#74747c;
+    --border:#e7e6e1;
+    --soft:#f4f3ef;
+    --accent:#17171a;
+    --ok:#15803d;
+    --ok-bg:#ecf7ef;
+    --warn:#b45309;
+    --warn-bg:#fff7ea;
+    --blue:#2b5fd9;
+    --blue-bg:#eff4ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;}
+  button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+  .app{display:flex;height:100vh;overflow:hidden}
+
+  /* ---------- sidebar ---------- */
+  .sidebar{width:232px;flex:0 0 232px;background:#fbfaf7;border-right:1px solid var(--border);padding:14px 10px;display:flex;flex-direction:column;gap:4px}
+  .brand{font-size:13px;font-weight:700;letter-spacing:.02em;padding:6px 10px 12px;color:#3a3a40}
+  .side-item{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:9px;font-size:13px;color:#4a4a52}
+  .side-item.active{background:#eceae4;color:var(--text);font-weight:600}
+  .side-avatar{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:#e8e4d8;color:#5a5647;flex:0 0 auto}
+  .side-avatar.admin{background:#e7eaf3;color:#3c4a6b}
+  .side-avatar.user{background:#e8efe6;color:#3d5a3a}
+  .sidebar .foot{margin-top:auto;font-size:11px;color:#9a9a98;padding:8px 10px;line-height:1.5}
+
+  /* ---------- main ---------- */
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--surface)}
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .chat-title{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:650}
+  .chat-title .role{font-size:11px;font-weight:500;color:var(--muted);border:1px solid var(--border);padding:1px 7px;border-radius:99px}
+  .demo-bar{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+  .demo-bar button{padding:4px 10px;border-radius:99px;border:1px solid var(--border);background:#fff;font-size:12px;color:#4a4a52}
+  .demo-bar button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .demo-bar .sep{width:1px;height:14px;background:var(--border);margin:0 4px}
+
+  .transcript{flex:1;overflow-y:auto;padding:26px 22px 30px}
+  .thread{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+  .day{align-self:center;font-size:11px;color:#a0a09c}
+
+  .row{display:flex;gap:10px}
+  .row.user{justify-content:flex-end}
+  .avatar{width:30px;height:30px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:2px}
+  .avatar.bot{background:#efe7d4;color:#6a5622}
+  .avatar.user{background:#e4efe6;color:#35603c}
+  .msg{min-width:0;max-width:min(86%,640px)}
+  .msg-head{display:flex;align-items:baseline;gap:8px;margin-bottom:4px;font-size:12px;color:var(--muted)}
+  .msg-head b{font-size:13px;color:var(--text);font-weight:650}
+  .bubble{font-size:14px;line-height:1.68;white-space:pre-wrap;color:#232327}
+  .row.user .bubble{background:#f1f0eb;padding:10px 14px;border-radius:14px;display:inline-block}
+  .bubble ul{margin:6px 0;padding-left:18px}
+  .bubble li{margin:2px 0}
+  .file-chip{display:inline-flex;align-items:center;gap:8px;margin-top:10px;padding:7px 11px;border:1px solid var(--border);border-radius:10px;font-size:12.5px;color:#3b3b42;background:#fcfcfa}
+  .file-chip .ico{width:24px;height:24px;border-radius:6px;background:#e8f2ea;color:#2f7a45;display:grid;place-items:center;font-size:10px;font-weight:700}
+
+  .actions{display:flex;align-items:center;gap:2px;margin-top:6px}
+  .icon-btn{width:28px;height:28px;display:grid;place-items:center;border-radius:7px;color:var(--muted);transition:background .15s,color .15s}
+  .icon-btn:hover{background:var(--soft);color:var(--text)}
+  .icon-btn.active{color:var(--text)}
+  .icon-btn.active svg{fill:currentColor}
+  .icon-btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .icon-btn .fav{color:#e0a400}
+  .actions .hint{font-size:11.5px;color:#8a8a86;margin-left:6px}
+
+  .composer{margin:0 auto 16px;width:min(760px,calc(100% - 44px));border:1px solid var(--border);border-radius:14px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;color:#a5a5a1;font-size:13px;background:#fcfcfa}
+  .composer .send{width:28px;height:28px;border-radius:8px;background:#eceae4;display:grid;place-items:center;color:#9a9a96;font-size:14px}
+
+  /* ---------- modal ---------- */
+  .overlay{position:fixed;inset:0;background:rgba(20,20,22,.34);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px;animation:fade .16s ease}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  .modal{width:min(480px,100%);background:#fff;border-radius:16px;padding:20px 20px 16px;box-shadow:0 24px 70px rgba(0,0,0,.22);animation:pop .18s ease}
+  @keyframes pop{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
+  .modal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
+  .modal-head h2{margin:0;font-size:16px;font-weight:680;letter-spacing:-.01em}
+  .modal-sub{font-size:12px;color:var(--muted);margin:0 0 14px}
+  .reason-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+  .reason{padding:9px 10px;border:1px solid var(--border);border-radius:10px;font-size:13px;text-align:left;color:#5a5a60;background:#fff;transition:.12s}
+  .reason:hover{background:#faf9f6}
+  .reason.on{border-color:var(--accent);background:#faf9f6;color:var(--text);font-weight:600}
+  .modal textarea{width:100%;border:1px solid var(--border);border-radius:10px;padding:10px 12px;font:inherit;font-size:13px;line-height:1.55;resize:none;outline:none;color:var(--text)}
+  .modal textarea:focus{border-color:#b9b8b2}
+  .modal-hint{font-size:12px;line-height:1.6;color:var(--muted);margin:10px 0 14px}
+  .modal-actions{display:flex;justify-content:flex-end;gap:8px}
+  .btn{padding:8px 16px;border-radius:9px;font-size:13px;font-weight:600}
+  .btn.ghost{color:#5a5a60}
+  .btn.ghost:hover{background:var(--soft)}
+  .btn.primary{background:var(--accent);color:#fff}
+  .btn.primary:disabled{background:#d7d6d0;color:#9d9c97;cursor:not-allowed}
+
+  /* ---------- topbar feedback capsule + dropdown panel ---------- */
+  .topbar-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+  .widget{position:relative;display:inline-flex;align-items:center}
+  .widget.hidden{display:none}
+  .pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:99px;border:1px solid var(--border);background:#fff;font-size:12px;font-weight:550;color:#3c3c43;transition:background .12s,border-color .12s}
+  .pill:hover{background:var(--soft)}
+  .pill .chev{font-size:10px;opacity:.6;margin-left:1px}
+  .pill.active{border-color:#d7d6d0;background:#faf9f6;color:var(--text)}
+  .pill.ok{border-color:#bfe3c8;background:var(--ok-bg);color:var(--ok)}
+  .pill.warn{border-color:#f3e2c3;background:var(--warn-bg);color:var(--warn)}
+  .spinner{width:12px;height:12px;border-radius:50%;border:2px solid rgba(23,23,26,.18);border-top-color:#3c3c43;animation:spin .9s linear infinite;flex:0 0 auto}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .pill .okdot{width:14px;height:14px;border-radius:50%;background:#34a15c;display:grid;place-items:center;font-size:9px;color:#fff;font-weight:800}
+  .pill .warndot{width:14px;height:14px;border-radius:50%;background:#e09b1a;display:grid;place-items:center;font-size:10px;color:#fff;font-weight:800}
+  .pill.attention{animation:pulse 1.6s ease 2}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(224,155,26,0)}50%{box-shadow:0 0 0 6px rgba(224,155,26,.18)}}
+
+  .panel{position:absolute;right:0;top:calc(100% + 8px);z-index:60;width:min(420px,calc(100vw - 24px));max-height:min(70vh,600px);overflow-y:auto;background:#fff;border:1px solid var(--border);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.18);display:none;font-size:13px;text-align:left}
+  .panel.open{display:block;animation:pop .18s ease}
+  .panel-head{position:sticky;top:0;background:#fff;z-index:2;display:flex;justify-content:space-between;gap:10px;padding:14px 16px 10px;border-bottom:1px solid #f1f0ec}
+  .panel-title{font-size:14px;font-weight:680}
+  .panel-quote{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.5}
+  .close-x{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:#8b8b88;font-size:16px;line-height:1}
+  .close-x:hover{background:var(--soft);color:var(--text)}
+
+  .steps{display:flex;gap:0;padding:14px 16px 4px}
+  .step{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;font-size:11px;color:#a3a39f}
+  .step .dot{width:10px;height:10px;border-radius:50%;background:#e2e1dc;position:relative;z-index:1;border:2px solid #fff;box-shadow:0 0 0 1px #e2e1dc}
+  .step:not(:first-child)::before{content:"";position:absolute;top:4px;right:50%;width:100%;height:1.5px;background:#e9e8e3}
+  .step.done{color:#43434a}
+  .step.done .dot{background:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+  .step.done::before{background:var(--accent)}
+  .step.active{color:var(--text);font-weight:650}
+  .step.active .dot{background:#fff;box-shadow:0 0 0 2px var(--accent);animation:breath 1.4s ease infinite}
+  @keyframes breath{50%{box-shadow:0 0 0 4px rgba(23,23,26,.12)}}
+  .step.skipped{opacity:.45}
+
+  .panel-section{padding:12px 16px 4px}
+  .sec-title{font-size:11px;font-weight:700;letter-spacing:.04em;color:#8e8e8a;margin-bottom:8px}
+  .notice{margin:10px 16px 2px;padding:10px 12px;border-radius:10px;font-size:12.5px;line-height:1.6}
+  .notice.warn{background:var(--warn-bg);border:1px solid #f3e2c3;color:#7a4a08}
+  .notice b{display:block;font-size:13px;margin-bottom:2px}
+
+  .letter{border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:#fcfcfa}
+  .letter.admin{background:#f6f9ff;border-color:#dce6f8}
+  .letter-head{display:flex;align-items:center;gap:7px;font-size:11.5px;color:#75757c;margin-bottom:6px;flex-wrap:wrap}
+  .letter-head b{color:var(--text);font-size:12px}
+  .letter-head .lav{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:800;background:#efe7d4;color:#6a5622}
+  .letter.admin .lav{background:#dfe7f7;color:#3a5185}
+  .letter-kind{margin-left:auto;color:#8a8a86}
+  .letter-body{font-size:12.5px;line-height:1.62;color:#3c3c43}
+  .letter-foot{margin-top:7px}
+  .v-badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700}
+  .v-badge.agree{background:var(--ok-bg);color:var(--ok)}
+  .v-badge.needs{background:#fff1e6;color:#b45309}
+  .v-badge.neutral{background:#eef0f4;color:#4a5568}
+  .history-btn{padding:4px 10px;border-radius:99px;border:1px solid var(--border);background:#fff;font-size:12px;color:#4a4a52}
+  .history-btn:hover{background:var(--soft)}
+  .history-btn[hidden]{display:none}
+
+  .viz{margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fcfcfa;font-size:12px;line-height:1.5;color:#3c3c43;white-space:normal}
+  .viz-title{font-size:11.5px;font-weight:700;color:#6a6a70;margin-bottom:6px}
+  .viz-row{display:flex;align-items:center;gap:8px;margin:4px 0}
+  .viz-row .lab{flex:0 0 54px;color:#6a6a70}
+  .viz-row .track{flex:1;height:9px;border-radius:99px;background:#eceae4;overflow:hidden;display:block}
+  .viz-row .fill{height:100%;border-radius:99px;background:#c9c7bf;display:block}
+  .viz-row.after .fill{background:#34a15c}
+  .viz-row .val{flex:0 0 auto;font-weight:650;font-variant-numeric:tabular-nums}
+  .viz-note{margin-top:6px;color:#6a6a70;font-size:11.5px}
+
+  .waiting{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px dashed #dcdbd5;border-radius:10px;font-size:12px;color:#77777d;margin-bottom:8px}
+  .waiting button{color:var(--blue);font-weight:600;font-size:12px}
+  .waiting button:hover{text-decoration:underline}
+
+  .exec-item{display:flex;gap:8px;font-size:12px;line-height:1.55;color:#4a4a50;padding:3px 0}
+  .exec-item .t{color:#a3a39f;flex:0 0 40px;font-variant-numeric:tabular-nums}
+
+  .check-item{display:flex;gap:8px;align-items:flex-start;padding:5px 0;font-size:12.5px;line-height:1.5}
+  .check-box{width:16px;height:16px;border-radius:50%;flex:0 0 auto;margin-top:1px;display:grid;place-items:center;font-size:9px;font-weight:800;border:1.5px solid #d7d6d0;color:transparent}
+  .check-item.pass .check-box{background:var(--ok);border-color:var(--ok);color:#fff}
+  .check-item.fail .check-box{background:var(--warn);border-color:var(--warn);color:#fff}
+  .check-item.skip .check-box{background:#eceae4;border-color:#d7d6d0;color:#8a8a86}
+  .check-item .detail{color:var(--muted);font-size:11.5px;margin-left:auto;white-space:nowrap;padding-left:8px}
+
+  .change-box{margin:4px 0 8px;padding:9px 11px;border:1px solid var(--border);border-radius:10px;background:#fcfcfa;font-size:12px;line-height:1.55;color:#3c3c43}
+  .change-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .change-row .name{font-weight:600}
+  .change-row .sub{color:var(--muted);font-size:11.5px;margin-top:2px}
+  .mini-btn{font-size:11.5px;font-weight:600;padding:4px 9px;border:1px solid var(--border);border-radius:7px;background:#fff;color:#3c3c43;flex:0 0 auto}
+  .mini-btn:hover{background:var(--soft)}
+  .mini-btn:disabled{color:#9d9c97;background:#f5f4f0;cursor:default}
+
+  .result-box{margin:10px 16px 4px;padding:10px 12px;border-radius:10px;background:var(--soft);font-size:12.5px;line-height:1.6;color:#38383e}
+  .panel-foot{display:flex;justify-content:flex-end;padding:10px 16px 14px}
+  .link-btn{font-size:12px;font-weight:600;color:var(--text);padding:6px 12px;border:1px solid var(--border);border-radius:8px;background:#fff}
+  .link-btn:hover{background:var(--soft)}
+
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1e1e22;color:#fff;font-size:12.5px;padding:8px 14px;border-radius:99px;z-index:80;opacity:0;pointer-events:none;transition:opacity .2s}
+  .toast.show{opacity:1}
+
+  @media (max-width:860px){
+    .sidebar{display:none}
+    .transcript{padding:18px 14px 24px}
+    .topbar{padding:10px 14px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">LivingBot</div>
+    <div class="side-item"><span class="side-avatar admin">管</span>超级管理员</div>
+    <div class="side-item"><span class="side-avatar">C</span>Echo | 开发经理</div>
+    <div class="side-item active"><span class="side-avatar">C</span>Crying | 财务经理</div>
+    <div class="side-item"><span class="side-avatar">D</span>David | 财务总监</div>
+    <div class="foot">交互演示 · 点踩后的完整处理流程<br>对应《方案_点踩反馈处理流程.md》修订版</div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="chat-title">Crying | 财务经理 <span class="role">Bot</span></div>
+      <div class="topbar-right">
+        <div class="demo-bar" id="demoBar">
+          <span>演示：</span>
+          <button data-scenario="A" class="on">修复并验证通过</button>
+          <button data-scenario="B">无法根因修复</button>
+          <button data-scenario="C">无法安全复验</button>
+          <button data-scenario="D">重做仍不过</button>
+          <span class="sep"></span>
+          <button id="resetBtn">重新演示</button>
+          <button id="historyBtn" class="history-btn" hidden>反馈记录 · 1</button>
+        </div>
+        <div class="widget hidden" id="widget">
+          <button class="pill" id="pill"></button>
+          <div class="panel" id="panel"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="transcript" id="transcript">
+      <div class="thread" id="thread">
+        <div class="day">今天</div>
+
+        <div class="row user">
+          <div class="msg">
+            <div class="msg-head"><b>你</b><span>10:57</span></div>
+            <div class="bubble">下载一下12月的MB51，之前有下过，再更新一下</div>
+          </div>
+          <div class="avatar user">我</div>
+        </div>
+
+        <div class="row" id="targetRow">
+          <div class="avatar bot">C</div>
+          <div class="msg">
+            <div class="msg-head"><b>Crying | 财务经理</b><span>12:05</span></div>
+            <div class="bubble">已按更新后的口令登录 SAP，并重新导出 12 月 MB51，覆盖到正式目录：<br>
+              <code style="font-size:12px;background:#f4f3ef;padding:2px 6px;border-radius:5px">…/04-1 存货（sap）/MB51_202612.XLSX</code><br><br>
+              · 2,708 行 × 86 列（上一版为 1,064 行，本次新增 1,644 行）<br>
+              · 过账日期覆盖 2026-12-01 至 2026-12-29，共 1,077 张物料凭证<br>
+              · 数量合计 −16,099.760；以本币计的金额合计 410,913,647.77 元<br>
+              · 24 行没有公司代码，属于合计类行，和往常一样剔除
+            </div>
+            <div class="file-chip"><span class="ico">XLS</span>MB51_202612.XLSX · 2,708 行</div>
+            <div class="actions" id="targetActions">
+              <button class="icon-btn" title="复制" onclick="toast('（演示）已复制')">
+                <svg viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              </button>
+              <button class="icon-btn" title="有帮助" onclick="toast('（演示）已点赞')">
+                <svg viewBox="0 0 24 24"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg>
+              </button>
+              <button class="icon-btn" id="downBtn" title="没帮助" aria-label="没帮助">
+                <svg viewBox="0 0 24 24"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></svg>
+              </button>
+              <button class="icon-btn" title="重试" onclick="toast('（演示）重试')">
+                <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+              </button>
+              <span class="hint" id="actionHint">点踩这条回复开始演示</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="deliverySlot"></div>
+      </div>
+    </div>
+
+    <div class="composer">
+      <span>给 Crying 发消息…</span>
+      <span class="send">↑</span>
+    </div>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  const $ = (s, r=document) => r.querySelector(s);
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+  const S = {
+    scenario: 'A',
+    phase: 'idle',        // idle | propose | discuss | fix | selfverify | review | deliver
+    outcome: null,        // null | resolved | not_root_fixable | unverifiable | unresolved
+    round: 1,
+    letters: [],
+    exec: [],
+    checklist: [],
+    changed: [],
+    undone: false,
+    notice: null,
+    result: '',
+    waiting: false,
+    resent: false,
+    panelOpen: false,
+    dismissed: false,
+    hasFeedback: false,
+    runId: 0,
+  };
+
+  const REASONS = ['太慢了','没理解我的问题','用错了上下文','回答太含糊','不够专业','重复犯错','忘了之前说的','其他'];
+  let pickedReasons = new Set();
+  let noteText = '';
+
+  /* ---------------- helpers ---------------- */
+  let toastTimer = null;
+  window.toast = function(msg){
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+  };
+
+  function resetState(scenario){
+    S.runId++;
+    S.scenario = scenario || S.scenario;
+    S.phase = 'idle';
+    S.outcome = null;
+    S.round = 1;
+    S.letters = [];
+    S.exec = [];
+    S.checklist = [];
+    S.changed = [];
+    S.undone = false;
+    S.notice = null;
+    S.result = '';
+    S.waiting = false;
+    S.resent = false;
+    S.panelOpen = false;
+    S.dismissed = false;
+    S.hasFeedback = false;
+    pickedReasons = new Set();
+    noteText = '';
+    $('#deliverySlot').innerHTML = '';
+    $('#modalRoot').innerHTML = '';
+    $('#downBtn').classList.remove('active');
+    $('#actionHint').style.display = '';
+    render();
+  }
+
+  /* ---------------- modal ---------------- */
+  function openModal(){
+    if (S.phase !== 'idle'){
+      // 已提交过：重新打开悬浮窗查看过程
+      S.dismissed = false;
+      S.panelOpen = true;
+      render();
+      return;
+    }
+    pickedReasons = new Set();
+    noteText = '';
+    $('#modalRoot').innerHTML = `
+      <div class="overlay" id="overlay">
+        <div class="modal" role="dialog" aria-modal="true" aria-label="反馈问题">
+          <div class="modal-head">
+            <h2>这条回复哪里不满意？</h2>
+            <button class="close-x" id="modalX" aria-label="关闭">×</button>
+          </div>
+          <p class="modal-sub">Crying | 财务经理 · 12:05 的回复</p>
+          <div class="reason-grid" id="reasonGrid">
+            ${REASONS.map(r => `<button class="reason" data-reason="${r}">${r}</button>`).join('')}
+          </div>
+          <textarea id="fbNote" rows="3" maxlength="300" placeholder="也可以用自己的话补充（可选），比如：应该 2 分钟就完成"></textarea>
+          <p class="modal-hint">提交后会由 Crying 提出修复方案，经超级管理员复核后修复并验证；进度和结果会显示在顶栏右侧的反馈胶囊里，点开可看处理过程（收起后也能从「反馈记录」再打开）。</p>
+          <div class="modal-actions">
+            <button class="btn ghost" id="modalCancel">取消</button>
+            <button class="btn primary" id="fbSubmit" disabled>提交反馈</button>
+          </div>
+        </div>
+      </div>`;
+
+    const overlay = $('#overlay');
+    const submit = $('#fbSubmit');
+    const note = $('#fbNote');
+
+    function refreshSubmit(){
+      submit.disabled = pickedReasons.size === 0 && note.value.trim().length === 0;
+    }
+
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+    $('#modalX').onclick = closeModal;
+    $('#modalCancel').onclick = closeModal;
+
+    $('#reasonGrid').addEventListener('click', (e) => {
+      const btn = e.target.closest('.reason');
+      if (!btn) return;
+      const r = btn.dataset.reason;
+      if (pickedReasons.has(r)) { pickedReasons.delete(r); btn.classList.remove('on'); }
+      else { pickedReasons.add(r); btn.classList.add('on'); }
+      refreshSubmit();
+    });
+    note.addEventListener('input', () => { noteText = note.value; refreshSubmit(); });
+
+    submit.onclick = () => {
+      if (submit.disabled) return;
+      S.hasFeedback = true;
+      $('#downBtn').classList.add('active');
+      $('#actionHint').style.display = 'none';
+      closeModal();
+      play();
+    };
+    note.focus();
+  }
+
+  function closeModal(){
+    $('#modalRoot').innerHTML = '';
+  }
+
+  /* ---------------- rendering ---------------- */
+  const VERDICTS = {
+    propose:    { label:'提出方案', tone:'neutral' },
+    notroot:    { label:'申请无法根因修复', tone:'neutral' },
+    submit:     { label:'提交验证', tone:'neutral' },
+    needs:      { label:'需修改', tone:'needs' },
+    agree:      { label:'同意', tone:'agree' },
+    agreeRoot:  { label:'同意（无法根因修复）', tone:'agree' },
+    agreeNover: { label:'同意（无法安全复验）', tone:'agree' },
+    pass:       { label:'验证通过', tone:'agree' },
+    fail:       { label:'验证不通过', tone:'needs' },
+    confirm:    { label:'确认改动', tone:'agree' },
+  };
+
+  function pillInfo(){
+    if (S.outcome === 'resolved') return { done:true, text:'反馈结果：已解决' };
+    if (S.outcome === 'not_root_fixable') return { warn:true, text:'反馈结果：无法根因修复' };
+    if (S.outcome === 'unverifiable') return { warn:true, text:'反馈结果：已修改，未能验证' };
+    if (S.outcome === 'unresolved') return { warn:true, text:'反馈结果：未能解决' };
+    switch (S.phase){
+      case 'propose': return { busy:true, text:'反馈处理中 · 提出方案' };
+      case 'discuss': return { busy:true, text:`反馈处理中 · 讨论方案 ${Math.min(S.round,3)}/3` };
+      case 'fix': return { busy:true, text:'反馈处理中 · 修复中' };
+      case 'selfverify': return { busy:true, text:'反馈处理中 · 自验' };
+      case 'review': return { busy:true, text:'反馈处理中 · 待复核' };
+      case 'deliver': return { busy:true, text:'反馈处理中 · 交付中' };
+      default: return null;
+    }
+  }
+
+  function stepIndex(){
+    switch (S.phase){
+      case 'propose': return 0;
+      case 'discuss': return 1;
+      case 'fix': return 2;
+      case 'selfverify': case 'review': return 3;
+      case 'deliver': return 4;
+      default: return -1;
+    }
+  }
+
+  function letterHtml(l){
+    const isBot = l.from === 'bot';
+    const from = isBot ? 'Crying | 财务经理' : '超级管理员';
+    const to = isBot ? '超级管理员' : 'Crying | 财务经理';
+    const v = l.verdict ? VERDICTS[l.verdict] : null;
+    const badge = v ? `<span class="v-badge ${v.tone}">${v.label}</span>` : '';
+    return `<div class="letter ${isBot ? 'bot' : 'admin'}">
+      <div class="letter-head">
+        <span class="lav">${isBot ? 'C' : '管'}</span>
+        <span><b>${from}</b> → ${to}</span>
+        <span class="letter-kind">${l.kind} · ${l.time}</span>
+      </div>
+      <div class="letter-body">${l.body.replace(/\n/g, '<br>')}</div>
+      ${badge ? `<div class="letter-foot">${badge}</div>` : ''}
+    </div>`;
+  }
+
+  let panelScrollKey = '';
+  function renderPanel(){
+    const p = $('#panel');
+    if (!S.hasFeedback || S.dismissed){ p.classList.remove('open'); panelScrollKey = ''; return; }
+    p.classList.toggle('open', S.panelOpen);
+
+    const labels = ['提方案','讨论','修复','验证','交付'];
+    const active = stepIndex();
+    const stepsHtml = labels.map((label, i) => {
+      let cls = '';
+      if (S.outcome === 'resolved') cls = 'done';
+      else if (S.outcome === 'not_root_fixable') cls = i <= 1 ? 'done' : 'skipped';
+      else if (S.outcome === 'unverifiable' || S.outcome === 'unresolved') cls = i <= 3 ? 'done' : 'skipped';
+      else if (i < active) cls = 'done';
+      else if (i === active) cls = 'active';
+      return `<div class="step ${cls}"><span class="dot"></span><span>${label}</span></div>`;
+    }).join('');
+
+    const noticeHtml = S.notice
+      ? `<div class="notice ${S.notice.kind}"><b>${S.notice.title}</b>${S.notice.text}</div>` : '';
+
+    const lettersHtml = S.letters.length
+      ? S.letters.map(letterHtml).join('')
+      : `<div class="waiting"><span>正在整理问题与上下文…</span></div>`;
+
+    const waitingText = S.phase === 'review' ? '等待超级管理员验证'
+      : S.phase === 'fix' ? '等待 Crying 修复与自验'
+      : '等待超级管理员回复';
+    const waitingHtml = S.waiting
+      ? `<div class="waiting"><span>${waitingText}…</span>
+           <button data-action="resend">${S.resent ? '已重新发送 ✓' : '重新发送'}</button></div>` : '';
+
+    const execHtml = S.exec.length
+      ? S.exec.map(e => `<div class="exec-item"><span class="t">${e.t}</span><span>${e.text}</span></div>`).join('')
+      : `<div class="exec-item"><span class="t">—</span><span style="color:#a3a39f">暂无执行动作</span></div>`;
+
+    const emptyCheck = S.outcome === 'not_root_fixable'
+      ? '不适用：判定无法根因修复，未做补丁式修复'
+      : (S.phase === 'propose' || S.phase === 'discuss'
+          ? '方案通过后按验收清单逐条验证'
+          : '修复并自验后逐条打勾');
+    const checkHtml = S.checklist.length
+      ? S.checklist.map(c => `<div class="check-item ${c.state}">
+            <span class="check-box">${c.state === 'pass' ? '✓' : (c.state === 'skip' ? '–' : (c.state === 'fail' ? '×' : ''))}</span>
+            <span>${c.text}</span>
+            <span class="detail">${c.detail && c.state !== 'pending' ? c.detail : ''}</span>
+          </div>`).join('')
+      : `<div class="check-item"><span class="check-box" style="border-style:dashed"></span><span style="color:#8a8a86">${emptyCheck}</span></div>`;
+
+    const changeHtml = S.changed.length
+      ? `<div class="panel-section">
+          <div class="sec-title">改动与撤销</div>
+          ${S.changed.map(c => `<div class="change-box">
+            <div class="change-row">
+              <div>
+                <div class="name">${c.name}</div>
+                <div class="sub">${S.undone ? '已撤销 · 已恢复为修改前的版本' : '改前已自动留档，可一键撤销'}</div>
+              </div>
+              <button class="mini-btn" data-action="undo" ${S.undone ? 'disabled' : ''}>${S.undone ? '已撤销' : '撤销这次修改'}</button>
+            </div>
+          </div>`).join('')}
+        </div>` : '';
+
+    const resultHtml = S.result
+      ? `<div class="result-box">${S.result}</div>` : '';
+
+    p.innerHTML = `
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">反馈处理 · Crying | 财务经理</div>
+          <div class="panel-quote">“${noteText.trim() || [...pickedReasons].join('、') || '这条回复我不满意'}”</div>
+        </div>
+        <button class="close-x" data-action="collapse" aria-label="收起">×</button>
+      </div>
+      <div class="steps">${stepsHtml}</div>
+      ${noticeHtml}
+      <div class="panel-section">
+        <div class="sec-title">BOT ↔ 超管 通信记录（内部）</div>
+        ${lettersHtml}
+        ${waitingHtml}
+      </div>
+      <div class="panel-section">
+        <div class="sec-title">执行过程</div>
+        ${execHtml}
+      </div>
+      ${changeHtml}
+      <div class="panel-section">
+        <div class="sec-title">验收清单</div>
+        ${checkHtml}
+      </div>
+      ${resultHtml}
+      ${S.outcome
+        ? `<div class="panel-foot"><button class="link-btn" data-action="dismiss">知道了</button></div>` : ''}
+    `;
+    const key = `${S.phase}|${S.outcome}|${S.panelOpen}|${S.runId}|${S.undone}`;
+    if (key !== panelScrollKey){
+      panelScrollKey = key;
+      p.scrollTop = 0;
+    }
+  }
+
+  function render(){
+    const info = pillInfo();
+    const widget = $('#widget');
+    const pill = $('#pill');
+    const hist = $('#historyBtn');
+    hist.hidden = !(S.hasFeedback && S.dismissed);
+    if (!S.hasFeedback || S.dismissed || !info){
+      widget.classList.add('hidden');
+      return;
+    }
+    widget.classList.remove('hidden');
+    const icon = info.busy ? '<span class="spinner"></span>'
+      : info.done ? '<span class="okdot">✓</span>'
+      : '<span class="warndot">!</span>';
+    pill.className = 'pill' + (info.busy ? ' active' : info.done ? ' ok' : ' warn')
+      + (!!S.outcome && !S.panelOpen ? ' attention' : '');
+    pill.innerHTML = `${icon}<span>${info.text}</span><span class="chev">${S.panelOpen ? '▾' : '▴'}</span>`;
+    renderPanel();
+  }
+
+  function vizHtml(){
+    return `<div class="viz">
+      <div class="viz-title">同一条请求，修改前后对比</div>
+      <div class="viz-row"><span class="lab">修改前</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="val">68 分钟</span></div>
+      <div class="viz-row after"><span class="lab">修改后</span><span class="track"><span class="fill" style="width:6%"></span></span><span class="val">2 分 05 秒</span></div>
+      <div class="viz-note">验收清单 3/3 通过 · 复跑全程没有权限或密码绕路</div>
+    </div>`;
+  }
+
+  function appendDelivery(){
+    const body = `你说应该 2 分钟就完成——这个反馈我认。<br><br>
+      之前重新导出 MB51 用了 68 分钟，慢不在导出本身（真正导出只用了约 3 分钟），而是我把时间耗在了绕权限和反复试密码上。<br><br>
+      我已经修改了自己的 SAP 导出技能：<br>
+      · 只要求更新某个月某一类数据时，直接走「单类快速重导」近路，不再跑十类全量流程；<br>
+      · 遇到权限被拒或口令报错，立刻停下并告诉你，不再反复尝试。<br><br>
+      验证结果：用同一条请求在临时目录复跑了一遍，全程没有权限或密码绕路，行数核对与旧文件一致。${vizHtml()}<br>
+      下一条消息起生效，你不需要做什么。`;
+
+    const html = `
+      <div class="row">
+        <div class="avatar bot">C</div>
+        <div class="msg">
+          <div class="msg-head"><b>Crying | 财务经理</b><span>刚刚</span></div>
+          <div class="bubble">${body}</div>
+        </div>
+      </div>`;
+    const wrap = document.createElement('div');
+    wrap.className = 'delivery-msg';
+    wrap.innerHTML = html;
+    $('#deliverySlot').appendChild(wrap);
+    requestAnimationFrame(() => {
+      $('#transcript').scrollTo({ top: $('#transcript').scrollHeight, behavior: 'smooth' });
+    });
+  }
+
+  /* ---------------- scenarios ---------------- */
+  async function play(){
+    const id = ++S.runId;
+    const alive = () => id === S.runId;
+    if (S.scenario === 'A') await playFixFlow(alive);
+    else if (S.scenario === 'B') await playNoRootCause(alive);
+    else if (S.scenario === 'C') await playUnverifiable(alive);
+    else await playUnresolved(alive);
+  }
+
+  async function playFixFlow(alive){
+    S.phase = 'propose'; render();
+    await sleep(1100); if (!alive()) return;
+
+    // 第 1 轮
+    S.phase = 'discuss'; S.round = 1; S.waiting = true;
+    S.letters.push({ from:'bot', round:1, time:'14:36', kind:'修复方案 v1', verdict:'propose',
+      body:'<b>根因：</b>重导时走了十类批量流程，并卡在权限绕路上；真正导出只占约 3 分钟。<br><b>修复：</b>在 SAP 导出技能新增「单类快速重导」近路，以及「权限 / 口令异常立即停」规则。<br><b>验收清单：</b>① 同一请求复跑总耗时 ≤ 2 分钟；② 复跑中无权限 / 密码绕路步骤；③ 交付文件行数核对与旧文件一致。<br><b>安全边界：</b>只读、临时目录、不对外发送、不覆盖正式文件。' });
+    S.exec.push({ t:'14:36', text:'读取被点踩回复与本次任务运行记录' });
+    render();
+    await sleep(1300); if (!alive()) return;
+
+    S.waiting = false;
+    S.letters.push({ from:'admin', round:1, time:'14:37', kind:'回复', verdict:'needs',
+      body:'需修改：方案方向可以，但清单要可判定——把“响应更快”改成明确门槛，并把“无法安全复跑时怎么处理”写进方案。' });
+    render();
+    await sleep(1300); if (!alive()) return;
+
+    // 第 2 轮
+    S.round = 2; S.waiting = true;
+    S.letters.push({ from:'bot', round:2, time:'14:38', kind:'修复方案 v2', verdict:'propose',
+      body:'已按意见修正：<br>· 验收门槛明确为「同一请求复跑总耗时 ≤ 2 分钟」（对照用户原话）；<br>· 安全边界补充：做不到安全复跑时在方案中声明，经你同意后走无复验路径；<br>· 复跑只写临时目录，不覆盖正式交付文件。' });
+    render();
+    await sleep(1200); if (!alive()) return;
+
+    S.waiting = false;
+    S.letters.push({ from:'admin', round:2, time:'14:39', kind:'回复', verdict:'agree',
+      body:'同意。按此方案与验收清单执行。' });
+    render();
+    await sleep(1100); if (!alive()) return;
+
+    // 修复
+    S.phase = 'fix'; render();
+    await sleep(1000); if (!alive()) return;
+    S.exec.push({ t:'14:40', text:'通过专用写入工具更新 SAP 导出技能：新增「单类快速重导」与「权限 / 口令异常立即停」' });
+    S.changed = [{ name:'SAP 导出技能（SKILL.md）' }];
+    render();
+    await sleep(800); if (!alive()) return;
+
+    // 自验
+    S.phase = 'selfverify';
+    S.checklist = [
+      { text:'同一请求复跑总耗时 ≤ 2 分钟', detail:'实测 2 分 05 秒', state:'pending' },
+      { text:'复跑中无权限 / 密码绕路步骤', detail:'0 次', state:'pending' },
+      { text:'交付文件行数核对与旧文件一致', detail:'2,708 行一致', state:'pending' },
+    ];
+    render();
+    await sleep(700); if (!alive()) return;
+    for (let i = 0; i < S.checklist.length; i++){
+      if (!alive()) return;
+      S.checklist[i].state = 'pass';
+      render();
+      await sleep(650);
+    }
+    if (!alive()) return;
+    S.exec.push({ t:'14:42', text:'复跑同一请求（临时目录、只读，不覆盖正式文件），证据写入反馈证据目录' });
+    render();
+    await sleep(700); if (!alive()) return;
+
+    // 超管验证
+    S.phase = 'review'; S.waiting = true; render();
+    await sleep(1300); if (!alive()) return;
+    S.waiting = false;
+    S.letters.push({ from:'admin', round:2, time:'14:43', kind:'验证结果', verdict:'pass',
+      body:'验证通过：已核对复跑证据与运行记录，验收清单 3/3 达标，改动命中根因、未做表面修补。准予交付。' });
+    render();
+    await sleep(1000); if (!alive()) return;
+
+    // 交付
+    S.phase = 'deliver'; render();
+    await sleep(600); if (!alive()) return;
+    appendDelivery();
+    S.phase = 'done'; S.outcome = 'resolved'; S.panelOpen = false;
+    S.result = '已验证：同一请求复跑 2 分 05 秒（原来 68 分钟），验收清单 3/3 通过。已由 Crying 在原对话告知你。';
+    render();
+  }
+
+  async function playNoRootCause(alive){
+    S.phase = 'propose'; render();
+    await sleep(1000); if (!alive()) return;
+
+    S.phase = 'discuss'; S.round = 1; S.waiting = true;
+    S.letters.push({ from:'bot', round:1, time:'14:36', kind:'方案评估', verdict:'notroot',
+      body:'<b>查证结论：</b>这次慢的主因是平台层对执行权限的限制，不在我自己的技能或流程里。<br><b>判断：</b>我这边无法做根因修复；按规则不做补丁式修复（比如往技能里加绕行规则）。<br><b>给用户的说明：</b>这是平台权限层面的问题，我这边改不了；已记录并转交平台处理，你不需要做什么。' });
+    S.exec.push({ t:'14:36', text:'核对运行记录：损耗集中在平台层权限限制，非 Bot 流程' });
+    render();
+    await sleep(1300); if (!alive()) return;
+
+    S.waiting = false;
+    S.letters.push({ from:'admin', round:1, time:'14:37', kind:'回复', verdict:'agreeRoot',
+      body:'同意（无法根因修复）：证据属实，属平台层问题，不做补丁修复，按结案说明告知用户。' });
+    render();
+    await sleep(1000); if (!alive()) return;
+
+    S.outcome = 'not_root_fixable'; S.panelOpen = true;
+    S.notice = { kind:'warn', title:'无法根因修复 · 已如实告知',
+      text:'这是平台权限层面的问题，不在 Crying 自己能改的范围，所以这次没有做任何改动，也没有做表面修补。已经记录并转交平台处理。<br>你不需要做什么；平台修好之前再遇到同样的卡顿，可以把当时的报错直接发给 Crying。' };
+    S.result = '结案：无法根因修复。按约定只通过浮窗告知，不在原对话发消息、不做绿色通过展示。';
+    render();
+  }
+
+  async function playUnverifiable(alive){
+    S.phase = 'propose'; render();
+    await sleep(1000); if (!alive()) return;
+
+    S.phase = 'discuss'; S.round = 1; S.waiting = true;
+    S.letters.push({ from:'bot', round:1, time:'15:02', kind:'修复方案 v1', verdict:'propose',
+      body:'<b>根因：</b>整理客户对账单时套用了旧模板，抬头公司名写错。<br><b>修复：</b>更新对账技能里的抬头校验规则。<br><b>验收清单：</b>① 新生成的对账单抬头与客户档案一致；② 其余字段与旧版一致。<br><b>安全边界：</b>无法在本地安全复跑验证——复跑会真的给 12 位客户发送对账单邮件，属于对外发送，按边界不能做。' });
+    S.exec.push({ t:'15:02', text:'查证：确认复跑验证会真的给客户发邮件，不能安全执行' });
+    render();
+    await sleep(1300); if (!alive()) return;
+
+    S.waiting = false;
+    S.letters.push({ from:'admin', round:1, time:'15:03', kind:'回复', verdict:'agreeNover',
+      body:'同意（无法安全复验）：声明属实，不做复跑；按方案修复后交我核对改动本身，结案按「已修改，未能验证」告知用户。' });
+    render();
+    await sleep(1100); if (!alive()) return;
+
+    S.phase = 'fix'; render();
+    await sleep(900); if (!alive()) return;
+    S.exec.push({ t:'15:04', text:'通过专用写入工具更新对账技能：抬头改为从客户档案读取并校验' });
+    S.changed = [{ name:'客户对账单技能（SKILL.md）' }];
+    render();
+    await sleep(700); if (!alive()) return;
+
+    S.phase = 'selfverify';
+    S.checklist = [
+      { text:'新生成的对账单抬头与客户档案一致', detail:'无法复跑，只核对规则', state:'skip' },
+      { text:'其余字段与旧版一致', detail:'改动只涉及抬头', state:'skip' },
+    ];
+    render();
+    await sleep(800); if (!alive()) return;
+
+    S.phase = 'review'; S.waiting = true; render();
+    await sleep(1200); if (!alive()) return;
+    S.waiting = false;
+    S.letters.push({ from:'admin', round:1, time:'15:05', kind:'验证结果', verdict:'confirm',
+      body:'确认改动：改动与方案一致、未越界，证据自洽。因无法安全复跑，本单按「已修改，未能验证」结案。' });
+    render();
+    await sleep(1000); if (!alive()) return;
+
+    S.outcome = 'unverifiable'; S.panelOpen = true;
+    S.notice = { kind:'warn', title:'已修改，但没法验证效果',
+      text:'对账单抬头的问题已经改好，但没法说“验证过了”：验证需要真的给客户发一遍邮件，这不能做。<br>你可以自己生成一份对账单看一眼抬头；如果不对，再点踩告诉我。' };
+    S.result = '结案：未验证（已修改、未验证效果）。不显示绿色通过，不在原对话发消息。';
+    render();
+  }
+
+  async function playUnresolved(alive){
+    S.phase = 'propose'; render();
+    await sleep(900); if (!alive()) return;
+
+    S.phase = 'discuss'; S.round = 1; S.waiting = true;
+    S.letters.push({ from:'bot', round:1, time:'15:10', kind:'修复方案 v1', verdict:'propose',
+      body:'<b>根因：</b>汇总报表生成时排序字段取错，导致没有按金额排序。<br><b>修复：</b>修正报表技能里的排序字段。<br><b>验收清单：</b>① 同一请求复跑总耗时 ≤ 2 分钟；② 复跑生成的报表按金额从高到低排序。<br><b>安全边界：</b>只读、临时目录、不对外发送、不覆盖正式文件。' });
+    render();
+    await sleep(1100); if (!alive()) return;
+
+    S.waiting = false;
+    S.letters.push({ from:'admin', round:1, time:'15:11', kind:'回复', verdict:'agree',
+      body:'同意。按此方案与验收清单执行。' });
+    render();
+    await sleep(900); if (!alive()) return;
+
+    S.phase = 'fix'; render();
+    await sleep(700); if (!alive()) return;
+    S.exec.push({ t:'15:12', text:'修改汇总报表技能：调整排序字段' });
+    S.changed = [{ name:'汇总报表技能（SKILL.md）' }];
+    render();
+    await sleep(600); if (!alive()) return;
+
+    S.phase = 'selfverify';
+    S.checklist = [
+      { text:'同一请求复跑总耗时 ≤ 2 分钟', detail:'实测 1 分 40 秒', state:'pass' },
+      { text:'复跑报表按金额从高到低排序', detail:'个别行仍乱序', state:'fail' },
+    ];
+    render();
+    await sleep(700); if (!alive()) return;
+
+    S.phase = 'review'; S.waiting = true; render();
+    await sleep(900); if (!alive()) return;
+    S.waiting = false;
+    S.letters.push({ from:'admin', round:1, time:'15:14', kind:'验证结果', verdict:'fail',
+      body:'验证不通过：第 2 条不过——复跑报表里仍有个别行乱序，排序改动没覆盖空值行。请重做（已重做 1/2）。' });
+    render();
+    await sleep(900); if (!alive()) return;
+
+    // 重做 1
+    S.phase = 'fix'; render();
+    await sleep(600); if (!alive()) return;
+    S.exec.push({ t:'15:16', text:'重做 1/2：补齐空值行排序规则，重新自验' });
+    render();
+    await sleep(500); if (!alive()) return;
+    S.phase = 'review'; S.waiting = true; render();
+    await sleep(900); if (!alive()) return;
+    S.waiting = false;
+    S.letters.push({ from:'admin', round:1, time:'15:18', kind:'验证结果', verdict:'fail',
+      body:'验证不通过：换了一份数据复跑，名次并列的两行顺序又错了，改动只在样例上成立。请重做（已重做 2/2）。' });
+    render();
+    await sleep(900); if (!alive()) return;
+
+    // 重做 2
+    S.phase = 'fix'; render();
+    await sleep(600); if (!alive()) return;
+    S.exec.push({ t:'15:20', text:'重做 2/2：调整并列名次的排序规则后重新自验' });
+    render();
+    await sleep(500); if (!alive()) return;
+    S.phase = 'review'; S.waiting = true; render();
+    await sleep(900); if (!alive()) return;
+    S.waiting = false;
+    S.letters.push({ from:'admin', round:1, time:'15:22', kind:'验证结果', verdict:'fail',
+      body:'验证不通过：重做次数已用完（2/2），本次按未解决结案，不再继续返工。' });
+    render();
+    await sleep(900); if (!alive()) return;
+
+    S.outcome = 'unresolved'; S.panelOpen = true;
+    S.checklist[1] = { text:'复跑报表按金额从高到低排序', detail:'未通过：并列名次仍乱序', state:'fail' };
+    S.notice = { kind:'warn', title:'这次没能修好',
+      text:'报表排序的问题我试了两次都没修彻底：普通数据对了，遇到金额并列的行还是会乱。已经停手，不再继续折腾你的文件。<br>目前的改动仍然保留、也可以撤销；你也可以直接跟我说，我按这次的记录换个思路处理。' };
+    S.result = '结案：未解决（重做 2 次仍不通过）。不显示绿色通过，不在原对话发消息。';
+    render();
+  }
+
+  /* ---------------- events ---------------- */
+  $('#downBtn').addEventListener('click', openModal);
+
+  $('#pill').addEventListener('click', () => {
+    if (S.phase === 'idle') return;
+    S.panelOpen = !S.panelOpen;
+    render();
+  });
+
+  $('#historyBtn').addEventListener('click', () => {
+    if (!S.hasFeedback) return;
+    S.dismissed = false;
+    S.panelOpen = true;
+    render();
+  });
+
+  $('#panel').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const act = btn.dataset.action;
+    if (act === 'collapse'){ S.panelOpen = false; render(); }
+    if (act === 'dismiss'){ S.dismissed = true; S.panelOpen = false; render(); }
+    if (act === 'resend'){
+      S.resent = true; render();
+      setTimeout(() => { S.resent = false; render(); }, 1800);
+    }
+    if (act === 'undo'){
+      if (S.undone) return;
+      S.undone = true;
+      S.exec.push({ t:'刚刚', text:'按你的操作恢复修改前的文件（已撤销）' });
+      render();
+      toast('已撤销这次修改，文件恢复原样');
+    }
+  });
+
+  $('#demoBar').addEventListener('click', (e) => {
+    const sc = e.target.closest('[data-scenario]');
+    if (sc){
+      document.querySelectorAll('#demoBar [data-scenario]').forEach(b => b.classList.toggle('on', b === sc));
+      resetState(sc.dataset.scenario);
+      toast('已切换场景，点这条回复的 👎 重新演示');
+      return;
+    }
+    if (e.target.id === 'resetBtn'){
+      resetState(S.scenario);
+      toast('已重置，点这条回复的 👎 重新演示');
+    }
+  });
+
+  let pointerDownInsideWidget = false;
+  document.addEventListener('pointerdown', (e) => {
+    pointerDownInsideWidget = !!(e.target && e.target.closest && e.target.closest('#widget, #historyBtn, #downBtn, #overlay'));
+  }, true);
+
+  document.addEventListener('click', (e) => {
+    if (!S.panelOpen) return;
+    if (pointerDownInsideWidget) return;
+    if (e.target && e.target.closest && e.target.closest('#widget, #historyBtn, #downBtn, #overlay')) return;
+    S.panelOpen = false;
+    render();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if ($('#overlay')) closeModal();
+    else if (S.panelOpen){
+      S.panelOpen = false;
+      render();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

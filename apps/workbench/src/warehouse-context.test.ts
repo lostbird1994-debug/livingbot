@@ -1,19 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Conversation } from "../../../packages/workbench/src/contracts.ts";
 import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { WarehouseService } from "../../../packages/workbench/src/warehouse/index.ts";
 import {
   authorizedSourcesGuidance,
+  contextSourceRefs,
+  contextSourcesForIds,
   contextSourcesGuidance,
-  conversationContextSources,
 } from "./warehouse-context.ts";
 
-function conversation(overrides: Partial<Conversation>): Conversation {
-  return { id: "c1", kind: "private", title: "", botIds: ["b1"], createdAt: 1, ...overrides };
-}
-
-test("context sources guidance names pinned sources and skips removed or foreign ones", async () => {
+test("context sources guidance names the turn's picked sources and skips removed or foreign ones", async () => {
   const store = new WorkbenchStore(":memory:");
   try {
     const warehouse = new WarehouseService(store);
@@ -40,28 +36,61 @@ test("context sources guidance names pinned sources and skips removed or foreign
         botIds: [],
       },
     });
-    const chosen = conversation({ contextSourceIds: [web.id, notes.id, "src_gone"] });
-
-    const guidance = contextSourcesGuidance(warehouse, chosen);
+    const guidance = contextSourcesGuidance(warehouse, [web.id, notes.id, "src_gone"]);
     assert.match(guidance, /《手册》（网页）：https:\/\/example\.com\/docs/);
     assert.match(guidance, /《项目笔记》（文件夹）：\/synthetic\/notes——每周会议纪要/);
     assert.match(guidance, /warehouse_map/);
     // Light context only: the guide stays in the warehouse, and removed ids are skipped.
     assert.doesNotMatch(guidance, /很长的说明书/);
     assert.doesNotMatch(guidance, /src_gone/);
-    // Only private chats carry composer context; groups and empty selections stay silent.
-    assert.equal(
-      contextSourcesGuidance(warehouse, conversation({ kind: "group", contextSourceIds: [notes.id] })),
-      "",
-    );
-    assert.equal(contextSourcesGuidance(warehouse, conversation({})), "");
-    assert.equal(contextSourcesGuidance(undefined, chosen), "");
+    // No picks, no warehouse, or no surviving source stays silent.
+    assert.equal(contextSourcesGuidance(warehouse, []), "");
+    assert.equal(contextSourcesGuidance(warehouse, undefined), "");
+    assert.equal(contextSourcesGuidance(undefined, [notes.id]), "");
 
     warehouse.removeSource(web.id);
     assert.deepEqual(
-      conversationContextSources(warehouse, chosen).map((source) => source.id),
+      contextSourcesForIds(warehouse, [web.id, notes.id, "src_gone"]).map((source) => source.id),
       [notes.id],
     );
+  } finally {
+    store.close();
+  }
+});
+
+test("quoted source refs carry the display title and kind for the message bubble", async () => {
+  const store = new WorkbenchStore(":memory:");
+  try {
+    const warehouse = new WarehouseService(store);
+    const notes = await warehouse.addSource({
+      kind: "local_dir",
+      locator: "/synthetic/notes",
+      name: "随手记",
+    });
+    const web = await warehouse.addSource({
+      kind: "web",
+      locator: "https://example.com/docs",
+      name: "手册",
+    });
+    store.put("warehouseOrganizes", {
+      id: notes.id,
+      sourceId: notes.id,
+      status: "ok",
+      active: {
+        title: "项目笔记",
+        tags: [],
+        pitch: "",
+        guide: "",
+        highlights: [],
+        botIds: [],
+      },
+    });
+    assert.deepEqual(contextSourceRefs(warehouse, [notes.id, web.id, notes.id, "src_gone"]), [
+      { id: notes.id, title: "项目笔记", kind: "local_dir" },
+      { id: web.id, title: "手册", kind: "web" },
+    ]);
+    assert.deepEqual(contextSourceRefs(warehouse, []), []);
+    assert.deepEqual(contextSourceRefs(undefined, [notes.id]), []);
   } finally {
     store.close();
   }

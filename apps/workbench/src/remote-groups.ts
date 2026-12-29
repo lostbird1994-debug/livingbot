@@ -26,6 +26,11 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  materializeSandboxProfile,
+  pruneSandboxProfiles,
+  sandboxExecAvailable,
+} from "./sandbox-profile.ts";
 import { resolveGroupTargets } from "../../../packages/core/src/group-mentions.ts";
 import type {
   Artifact,
@@ -1580,6 +1585,14 @@ export class RemoteGroups {
     readFolders: string[];
     outbox: string;
     scratch: string;
+    tier: "external";
+    sourceLabel: string;
+    sandbox: {
+      tier: "external";
+      profilePath: string | null;
+      readableRoots: string[];
+      network: boolean;
+    };
   }> {
     const { group, botId, bot } = this.guestContext({
       agentId: input.agentId,
@@ -1599,6 +1612,37 @@ export class RemoteGroups {
       const real = await realpath(folder).catch(() => undefined);
       if (real) readFolders.push(real);
     }
+    const privatePaths = await Promise.all(
+      ["MEMORY.md", "USER.md", "memory", ".openclaw"].map(async (name) => {
+        const raw = join(workspace, name);
+        return realpath(raw).catch(() => raw);
+      }),
+    );
+    let profilePath: string | null = null;
+    if (sandboxExecAvailable()) {
+      const profilesDir = join(this.root, "sandbox-profiles");
+      try {
+        const profile = await materializeSandboxProfile(profilesDir, {
+          tier: "external",
+          readable: [
+            { path: workspace, kind: "dir" },
+            ...readFolders.map((folder) => ({ path: folder, kind: "dir" as const })),
+            { path: outbox, kind: "dir" },
+            { path: scratch, kind: "dir" },
+          ],
+          writable: [
+            { path: outbox, kind: "dir" },
+            { path: scratch, kind: "dir" },
+          ],
+          denyRead: privatePaths,
+          network: false,
+        });
+        profilePath = profile.path;
+        void pruneSandboxProfiles(profilesDir);
+      } catch {
+        profilePath = null;
+      }
+    }
     return {
       groupId: group.id,
       groupTitle: group.title,
@@ -1608,6 +1652,14 @@ export class RemoteGroups {
       readFolders,
       outbox,
       scratch,
+      tier: "external",
+      sourceLabel: `共享群「${group.title}」`,
+      sandbox: {
+        tier: "external",
+        profilePath,
+        readableRoots: [workspace, outbox, scratch, ...readFolders],
+        network: false,
+      },
     };
   }
 

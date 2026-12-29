@@ -879,10 +879,16 @@ function SpaceShell() {
     (botId: string | undefined) => memberName(transcriptMembers, botId),
     [transcriptMembers],
   );
+  const allRosterBots = useMemo(
+    () => sidebarSpaces.flatMap((space) => space.bots),
+    [sidebarSpaces],
+  );
   const { composerMentionTargets, setFooterLogos } = useComposerMentions({
     rpc,
     queries,
     bots,
+    // A private chat can reach every Bot the reader owns, not just this space's roster.
+    mentionBots: allRosterBots,
     groups,
     inGroup,
     groupId,
@@ -890,6 +896,24 @@ function SpaceShell() {
     integrationsOpen: overlay?.kind === "integrations",
     initialBotsLoaded,
   });
+  const artifactLister = useMemo(() => {
+    if (inGroup || !active) return undefined;
+    const botId = active.id;
+    return async (query: string) => {
+      const page = await rpc.artifacts.listSpace({
+        botId,
+        ...(query ? { query } : {}),
+        limit: 60,
+      });
+      return page.items.map((item) => ({
+        id: item.id,
+        name: item.name,
+        mimeType: item.mimeType,
+        size: item.size,
+        ...(item.workspacePath ? { workspacePath: item.workspacePath } : {}),
+      }));
+    };
+  }, [active, inGroup, rpc]);
   const shellReady =
     initialBotsLoaded &&
     !initialLoadFailed &&
@@ -1035,10 +1059,6 @@ function SpaceShell() {
     restoreRoutine,
     leaveRoutine,
   });
-  const allRosterBots = useMemo(
-    () => sidebarSpaces.flatMap((space) => space.bots),
-    [sidebarSpaces],
-  );
   const rosterDrop = useRosterDrop({
     rpc,
     bots: allRosterBots,
@@ -1294,7 +1314,8 @@ function SpaceShell() {
     const isFirstBot = botsRef.current.length === 0;
     const bot = await rpc.bots.create({ ...input, notifyOnFinish: true });
     openCreatedBot(bot);
-    dialogs.setCreateBotOpen(false);
+    dialogs.closeCreateBot();
+    dialogs.setTemplatesOpen(false);
     await composer.startFocusPrompt(bot.id, isFirstBot);
     await refreshBots().catch(() => undefined);
   }
@@ -1552,7 +1573,7 @@ function SpaceShell() {
           ) : (
             <WorkspaceModules
               view={view}
-              bots={bots}
+              bots={allRosterBots}
               agentSkills={agentSkills}
               navigate={navigate}
               openIntegrations={() =>
@@ -1776,7 +1797,6 @@ function SpaceShell() {
               />
               <Composer
                 draftKey={inGroup ? `group:${groupId}` : `bot:${active?.id}`}
-                webSearchConversationId={composerThreadId}
                 contextSourceTarget={
                   !inGroup && active && composerThreadId
                     ? { conversationId: composerThreadId, botId: active.id }
@@ -1829,6 +1849,7 @@ function SpaceShell() {
                 replyTargetName={replyTargetName}
                 onClearReply={composer.clearReply}
                 mentionTargets={composerMentionTargets}
+                listArtifacts={artifactLister}
                 agentSkills={agentSkills}
                 onSlashOpen={refreshAgentSkills}
                 onSlashAction={(action) => {
@@ -1923,13 +1944,15 @@ function SpaceShell() {
         minCompanionWidth={view === "deliveries" ? FILES_LIST_MIN_WIDTH : undefined}
         rpc={rpc}
         spaceName={spaces.find((space) => space.id === active?.spaceId)?.name}
+        // The shelf's panel holds open files and forms only; a chat's panel must not dock beside the list.
         panel={
-          workspaceOpen &&
-          view !== "deliveries" &&
-          panel !== "create-group" &&
-          panel !== "import-agent"
-            ? null
-            : panel
+          view === "deliveries"
+            ? panel === "document" || panel === "create-group" || panel === "import-agent"
+              ? panel
+              : null
+            : workspaceOpen && panel !== "create-group" && panel !== "import-agent"
+              ? null
+              : panel
         }
         setPanel={setPanel}
         active={active}

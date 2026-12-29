@@ -98,6 +98,63 @@ export type OpenTarget = {
 
 export type FeishuCredentials = { appId: string; appSecret: string };
 
+/** The user identity connected through 飞书 OAuth; stored only in the private settings record. */
+export type FeishuUserToken = {
+  accessToken: string;
+  refreshToken: string;
+  /** Epoch ms when the access token stops working. */
+  expiresAt: number;
+  /** Epoch ms when the refresh token expires (Feishu rotates it on every refresh). */
+  refreshExpiresAt?: number;
+  scope?: string;
+  name?: string;
+  openId?: string;
+  connectedAt: string;
+  status: "ok" | "expired";
+};
+
+/** What the UI sees about the connected Feishu user; never includes any token. */
+export type FeishuUserStatus = {
+  connected: boolean;
+  name?: string;
+  status: "ok" | "expired" | "none";
+  expiresAt?: string;
+};
+
+/** Which Feishu identity the warehouse used for one read. */
+export type FeishuReadIdentity = { via: "user"; name?: string } | { via: "app" };
+
+export type FeishuBitableRead = {
+  sourceId: string;
+  name: string;
+  kind: "feishu_bitable";
+  readAs: FeishuReadIdentity;
+  table: string;
+  /** Every field the table has, so the Bot knows what it may ask for next time. */
+  fields: string[];
+  /** Fields actually included in each record. */
+  selectedFields: string[];
+  records: Array<{ recordId: string; fields: Record<string, unknown> }>;
+  total?: number;
+  nextCursor?: string;
+  note?: string;
+};
+
+export type FeishuDocRead = {
+  sourceId: string;
+  name: string;
+  kind: "feishu_doc";
+  readAs: FeishuReadIdentity;
+  title: string;
+  text: string;
+  nextCursor?: string;
+  note?: string;
+};
+
+export type ReadResult = FeishuBitableRead | FeishuDocRead;
+
+export type ReadOptions = { fields?: string[]; limit?: number; cursor?: string };
+
 /** Curating is done by a Bot; the human confirms or edits its answer. */
 export type OrganizeStatus = "idle" | "organizing" | "review" | "ok" | "failed";
 
@@ -164,9 +221,12 @@ export type RootCandidate = {
 /** A domain failure whose `status` the HTTP layer copies onto the response. */
 export class WarehouseFail extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** Machine-readable reason (e.g. `feishu_not_connected`) when the caller should branch on it. */
+  readonly code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 

@@ -16,6 +16,7 @@ import { artifactKind, isArtifactKind } from "./artifact-kind.ts";
 
 export const maxFileBytes = fileLimits.bytes;
 export const maxAttachments = fileLimits.attachments;
+const fileLimitLabel = `${fileLimits.bytes / (1024 * 1024)} MB`;
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 const textMediaTypes: Record<string, string> = {
@@ -196,7 +197,7 @@ export class Files {
     if (!/^[a-zA-Z0-9-]{16,80}$/.test(input.id)) throw new Error("Invalid file identity");
     if (!input.name || input.name !== basename(input.name) || /[\\/\u0000-\u001f]/.test(input.name) ||
       input.name === "." || input.name === ".." || input.name.length > 240) throw new Error("Invalid file name");
-    if (input.bytes.byteLength > maxFileBytes) throw new Error("File exceeds 25 MB");
+    if (input.bytes.byteLength > maxFileBytes) throw new Error(`File exceeds ${fileLimitLabel}`);
     if (!/^[a-zA-Z0-9!#$&^_.+-]+\/[a-zA-Z0-9!#$&^_.+-]+$/.test(input.mediaType)) throw new Error("Invalid file media type");
     const hash = digest(input.bytes);
     const prior = this.writes.get(input.id);
@@ -264,7 +265,7 @@ export class Files {
     const files = ids.map((id) => {
       return this.store.attachment(id, botId, conversationId);
     });
-    if (files.reduce((total, file) => total + file.bytes, 0) > maxFileBytes) throw new Error("Files exceed 25 MB per message");
+    if (files.reduce((total, file) => total + file.bytes, 0) > maxFileBytes) throw new Error(`Files exceed ${fileLimitLabel} per message`);
     return files;
   }
 
@@ -282,7 +283,7 @@ export class Files {
     if (isAbsolute(source)) {
       const info = await stat(source).catch(() => undefined);
       if (!info?.isFile()) throw new Error("Nothing to deliver at that path");
-      if (info.size > maxFileBytes) throw new Error("File exceeds 25 MB");
+      if (info.size > maxFileBytes) throw new Error(`File exceeds ${fileLimitLabel}`);
       return { bytes: await readFile(source), source };
     }
     if (!/^(tasks|projects)\//.test(source) ||

@@ -10,50 +10,59 @@ type Recording = { locked: true; startedAt: number } | null;
 /** After the tap stops, give the recognizer this long to hand back a transcript. */
 const STOP_WATCHDOG_MS = 20_000;
 
-/** Dictation only edits the draft. Sending remains a separate user action. */
+/**
+ * Dictation only edits the draft: interim words land where the caret was, exactly like
+ * typing, and sending remains a separate user action.
+ */
 export function useClickDictation({
   transcribe,
   disabled,
   sessionKey,
   onStart,
+  onLive,
   onText,
 }: {
   transcribe?: boolean;
   disabled?: boolean;
   sessionKey: string;
   onStart?: () => void;
+  onLive?: (text: string) => void;
   onText: (text: string) => void;
 }) {
   const { t } = useLingui();
   const [recording, setRecording] = useState<Recording>(null);
   const [transcribing, setTranscribing] = useState(false);
-  const [transcript, setTranscript] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const active = useRef(false);
   const generation = useRef(0);
   const stopping = useRef(false);
+  /** The interim text currently shown in the draft, so an abandoned session can take it back. */
+  const liveText = useRef("");
+  const committed = useRef(false);
   /** Cleared on any hand-back: a transcription that never answers must not wedge the bar. */
   const stoppingTimer = useRef(0);
-  const latest = useRef({ sessionKey, onText, onStart });
-  latest.current = { sessionKey, onText, onStart };
+  const latest = useRef({ sessionKey, onText, onStart, onLive });
+  latest.current = { sessionKey, onText, onStart, onLive };
 
   const cancel = useCallback(() => {
     window.clearTimeout(stoppingTimer.current);
     generation.current += 1;
+    const hadLive = active.current && liveText.current !== "";
     if (active.current) dictation.stop("cancel");
     active.current = false;
     stopping.current = false;
+    liveText.current = "";
+    committed.current = false;
     setRecording(null);
     setTranscribing(false);
-    setTranscript("");
     setNotice(null);
+    if (hadLive) latest.current.onLive?.("");
   }, []);
 
   useEffect(
     () =>
       dictation.subscribe((snapshot) => {
         if (!active.current) return;
-        setTranscript(snapshot.transcript);
         setTranscribing(snapshot.status === "transcribing" || stopping.current);
         if (snapshot.status === "idle") {
           window.clearTimeout(stoppingTimer.current);
@@ -62,6 +71,19 @@ export function useClickDictation({
           setRecording(null);
           setTranscribing(false);
           setNotice(snapshot.error ?? null);
+          const pending = liveText.current;
+          liveText.current = "";
+          // `finish` reports idle just before handing over the final words; the commit
+          // runs in the same task, so only an empty or abandoned session takes the text back.
+          queueMicrotask(() => {
+            if (!committed.current && pending) latest.current.onLive?.("");
+            committed.current = false;
+          });
+          return;
+        }
+        if (snapshot.transcript !== liveText.current) {
+          liveText.current = snapshot.transcript;
+          latest.current.onLive?.(snapshot.transcript);
         }
       }),
     [],
@@ -106,8 +128,9 @@ export function useClickDictation({
     const key = latest.current.sessionKey;
     latest.current.onStart?.();
     active.current = true;
+    liveText.current = "";
+    committed.current = false;
     setNotice(null);
-    setTranscript("");
     setRecording({ locked: true, startedAt: Date.now() });
     void dictation
       .listen({
@@ -118,6 +141,8 @@ export function useClickDictation({
           generation.current += 1;
           active.current = false;
           stopping.current = false;
+          committed.current = true;
+          liveText.current = "";
           setRecording(null);
           setTranscribing(false);
           latest.current.onText(text);
@@ -130,43 +155,10 @@ export function useClickDictation({
       });
   }, [disabled, submit, transcribe, cancel, t]);
 
-  return { recording, transcribing, transcript, notice, toggle, submit, cancel };
+  return { recording, transcribing, notice, toggle, submit, cancel };
 }
 
 type Talk = ReturnType<typeof useClickDictation>;
-
-export function DictationStrip({ talk }: { talk: Talk }) {
-  const { t } = useLingui();
-  const [now, setNow] = useState(Date.now);
-  const since = talk.recording?.startedAt;
-  useEffect(() => {
-    if (since === undefined) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(timer);
-  }, [since]);
-  if (since === undefined) return null;
-  const seconds = Math.max(0, Math.floor((now - since) / 1000));
-  return (
-    <div
-      data-testid="dictation-strip"
-      className="pointer-events-none absolute inset-0 flex min-w-0 items-center gap-2.5 text-sm"
-    >
-      <span className="shrink-0 tabular-nums text-foreground/80">
-        {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-      </span>
-      <span
-        aria-live="polite"
-        dir="auto"
-        className={cn("truncate", talk.transcript ? "text-foreground" : "text-muted-foreground")}
-      >
-        {talk.transcribing
-          ? t`Transcribing…`
-          : talk.transcript || t`Listening… Click the bars to finish.`}
-      </span>
-    </div>
-  );
-}
 
 /** One bar per strand; the shared CSS animation staggers them into a voice wave. */
 function RecordingWave() {

@@ -37,6 +37,7 @@ vi.mock("@lingui/react/macro", () => ({
     (value === 1 ? one : other).replace("#", String(value)),
   useLingui: () => ({
     t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
+    i18n: { locale: "en" },
   }),
 }));
 
@@ -133,6 +134,94 @@ function renderView(
     ),
   );
 }
+
+function renderUserMessage(
+  message: Partial<ThreadMessage> & { blocks: ThreadMessage["blocks"] },
+  props: Partial<ComponentProps<typeof MessageView>> = {},
+) {
+  const full: ThreadMessage = {
+    id: "message",
+    threadId: "thread",
+    seq: 1,
+    createdAt: new Date().toISOString(),
+    role: "user",
+    ...message,
+  };
+  act(() =>
+    root.render(
+      <MessageView
+        artifactTarget={{ botId: "parent" }}
+        canAnswer={false}
+        canDismiss={false}
+        message={full}
+        onAnswer={vi.fn()}
+        onOpenBot={vi.fn()}
+        onOpenPeerMessages={vi.fn()}
+        peerBot={existingBot}
+        onRefresh={vi.fn()}
+        onBotChanged={vi.fn()}
+        onAddRoutine={vi.fn()}
+        voiceReady={false}
+        speaking={false}
+        onSpeak={vi.fn()}
+        onOpenComputer={vi.fn()}
+        showToolActivity={false}
+        onReply={vi.fn()}
+        onFeedback={vi.fn()}
+        {...props}
+      />,
+    ),
+  );
+}
+
+it("shows the warehouse sources quoted by a user message as chips above its text", () => {
+  renderUserMessage({
+    blocks: [{ kind: "text", text: "看看这份资料" }],
+    contextSources: [{ id: "src_1", title: "项目笔记", kind: "local_dir" }],
+  });
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]');
+  expect(bubble?.textContent).toContain("看看这份资料");
+  const sources = bubble?.querySelector('[data-testid="message-context-sources"]');
+  expect(sources?.textContent).toContain("项目笔记");
+  const chip = sources?.querySelector('[data-testid="message-context-source"]');
+  expect(chip?.querySelector(".lucide-folder")).not.toBeNull();
+});
+
+it("gives a quoted-source user message a bubble even without written text", () => {
+  renderUserMessage({
+    blocks: [],
+    contextSources: [{ id: "src_1", title: "项目笔记", kind: "local_dir" }],
+  });
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]');
+  expect(bubble?.querySelectorAll('[data-testid="message-context-source"]')).toHaveLength(1);
+  expect(bubble?.textContent).toContain("项目笔记");
+});
+
+it("styles an @Bot mention in the user bubble and opens that Bot when clicked", () => {
+  const onOpenBot = vi.fn();
+  const peerBot: PeerBot = (id) =>
+    id === "bot-2" ? { name: "Planner", color: "orange" } : undefined;
+  renderUserMessage(
+    {
+      blocks: [{ kind: "text", text: "请 @Planner 看一下今天的安排" }],
+      botMentions: [{ id: "bot-2", name: "Planner" }],
+    },
+    { peerBot, onOpenBot },
+  );
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
+  const mention = bubble.querySelector('[data-testid="bot-mention"]');
+  expect(mention?.textContent).toBe("@Planner");
+  expect(bubble.textContent).toContain("今天的安排");
+  act(() => (mention as HTMLElement).click());
+  expect(onOpenBot).toHaveBeenCalledWith("bot-2");
+});
+
+it("leaves an @ word alone when the message did not mention a Bot", () => {
+  renderUserMessage({ blocks: [{ kind: "text", text: "@someone is not a bot here" }] });
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
+  expect(bubble.querySelector('[data-testid="bot-mention"]')).toBeNull();
+  expect(bubble.textContent).toContain("@someone is not a bot here");
+});
 
 it("shows image and image-file attachments as previews above the literal text", () => {
   renderView("user", [

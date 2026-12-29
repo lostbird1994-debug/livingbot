@@ -51,7 +51,7 @@ export function GlobalDailyMaintenanceSettings({ spaceId }: { spaceId?: string }
   const rpc = useSpaceRpc();
   const queries = useSpaceQueries();
   const cache = useQueryClient();
-  const botsQuery = useQuery(queries.bots.list.queryOptions());
+  const botsQuery = useQuery(queries.spaces.list.queryOptions());
   const revision = useSyncExternalStore(
     subscribeDailyMaintenance,
     dailyMaintenanceRevision,
@@ -96,9 +96,10 @@ export function GlobalDailyMaintenanceSettings({ spaceId }: { spaceId?: string }
     setError(null);
     write();
     try {
-      const bots = (botsQuery.data ?? []).filter(
-        (bot) =>
-          !bot.archivedAt && (!groupScope || (bot.spaceId ?? "local") === spaceId),
+      const bots = (botsQuery.data?.spaces ?? []).flatMap((space) =>
+        space.bots
+          .map((bot) => ({ id: bot.id, spaceId: bot.spaceId ?? space.id }))
+          .filter((bot) => !groupScope || bot.spaceId === spaceId),
       );
       const routineLists = await Promise.all(
         bots.map(async (bot) => ({

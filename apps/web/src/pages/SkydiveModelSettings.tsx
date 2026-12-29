@@ -116,6 +116,43 @@ function ModelSyncSection() {
     };
   }, []);
 
+  async function applyMode(nextMode: Mode) {
+    if (!view) return;
+    if (nextMode === view.mode) {
+      // Back to what is stored (e.g. switching on "follow" after only peeking at custom fields).
+      setMode(nextMode);
+      setError("");
+      setNotice("");
+      return;
+    }
+    if (nextMode === "custom" && !(view.custom.baseUrl && view.custom.model && view.custom.hasKey)) {
+      // Nothing saved to switch to yet: reveal the fields and let the form's save validate them.
+      setMode("custom");
+      setError("");
+      setNotice("");
+      return;
+    }
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await nativeModelRequest<SkydiveModelView>("/api/skydive/model-settings", {
+        method: "POST",
+        body:
+          nextMode === "follow"
+            ? { mode: "follow" }
+            : { mode: "custom", baseUrl: view.custom.baseUrl, model: view.custom.model },
+      });
+      applyView(result, true);
+      setNotice(nextMode === "follow" ? "已切换为跟随全局模型" : "已切换为单独设置");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function save() {
     if (saving) return;
     setSaving(true);
@@ -191,6 +228,8 @@ function ModelSyncSection() {
       (baseUrl.trim() !== view.custom.baseUrl ||
         model.trim() !== view.custom.model ||
         apiKey.trim() !== ""));
+  const customReady =
+    Boolean(baseUrl.trim()) && Boolean(model.trim()) && (Boolean(apiKey.trim()) || view.custom.hasKey);
 
   return (
     <>
@@ -203,11 +242,7 @@ function ModelSyncSection() {
               id="skydive-follow-global"
               checked={mode === "follow"}
               disabled={saving}
-              onCheckedChange={(checked) => {
-                setMode(checked ? "follow" : "custom");
-                setError("");
-                setNotice("");
-              }}
+              onCheckedChange={(checked) => void applyMode(checked ? "follow" : "custom")}
             />
           }
         />
@@ -277,7 +312,10 @@ function ModelSyncSection() {
           </>
         )}
         <div className="flex flex-wrap items-center gap-3 py-4">
-          <Button disabled={!dirty || saving} onClick={() => void save()}>
+          <Button
+            disabled={!dirty || saving || (mode === "custom" && !customReady)}
+            onClick={() => void save()}
+          >
             {saving ? "应用中…" : mode === "follow" ? "使用全局模型" : "保存并应用"}
           </Button>
           {mode === "custom" && (

@@ -20,12 +20,22 @@ import {
   Spinner,
 } from "@livingbot/ui-web";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { ChevronDown, ExternalLink, Link2, Locate, Play, Search, X } from "lucide-react";
+import {
+  CalendarDays,
+  ChevronDown,
+  ExternalLink,
+  Link2,
+  Locate,
+  Play,
+  Search,
+  X,
+} from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { FileTypeIcon, fileTypeColor } from "../../components/FileTypeIcon";
 import { HighlightedText } from "../../components/HighlightedText";
 import { ImageLightbox } from "../../components/ImageLightbox";
+import { UserAvatar } from "../../components/UserAvatar";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { documentFormat, previewsInPanel } from "../../lib/document-format";
 import { useOpenDocument } from "../../lib/document-tabs";
@@ -33,6 +43,8 @@ import { getFileOpenMode } from "../../lib/opening-prefs";
 import { useSpaceQueries } from "../../lib/query";
 import type { createSpaceRpc } from "../../lib/rpc";
 import { useArtifactImage } from "../../lib/use-artifact-image";
+import { useUserProfile } from "../../lib/user-profile";
+import type { UserProfile } from "../../lib/user-profile";
 import { errorText } from "../../lib/user-error";
 
 type Rpc = ReturnType<typeof createSpaceRpc>;
@@ -73,6 +85,12 @@ const EMPTY: Record<Tab, string> = {
   media: "这段对话里还没有收发过图片或视频",
   links: "这段对话里还没有出现过链接",
 };
+const UNIT: Record<Tab, string> = {
+  all: "条聊天记录",
+  files: "个文件",
+  media: "个图片或视频",
+  links: "条链接",
+};
 const initial: Filters = { query: "", sender: "all", from: "", to: "" };
 const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
 
@@ -88,17 +106,43 @@ function dateLabel(from: string, to: string) {
   if (from && to && from !== to) return `${dayLabel(from)} – ${dayLabel(to)}`;
   return dayLabel(from || to);
 }
-/** Right-hand stamps read like the list they sit in: a time today, a weekday this week, a date before. */
+function clock(iso: string) {
+  return new Date(iso).toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+const sameDay = (a: Date, b: Date) =>
+  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+/** A row under a day heading only needs the minute; a lone row (links) carries its own date. */
 function stamp(iso: string) {
   const at = new Date(iso);
   const now = new Date();
-  if (at.toDateString() === now.toDateString())
-    return at.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
-  const days = Math.floor((now.getTime() - at.getTime()) / 86_400_000);
-  if (days >= 0 && days < 7) return `星期${WEEKDAYS[(at.getDay() + 6) % 7]}`;
+  if (at.toDateString() === now.toDateString()) return clock(iso);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(at, yesterday)) return `昨天 ${clock(iso)}`;
   if (at.getFullYear() === now.getFullYear())
-    return at.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" });
-  return at.toLocaleDateString("zh-CN", { year: "numeric", month: "numeric", day: "numeric" });
+    return `${at.getMonth() + 1}月${at.getDate()}日 ${clock(iso)}`;
+  return `${at.getFullYear()}年${at.getMonth() + 1}月${at.getDate()}日`;
+}
+function dayKey(iso: string) {
+  const at = new Date(iso);
+  return `${at.getFullYear()}-${at.getMonth() + 1}-${at.getDate()}`;
+}
+/** The heading above a day's results: today, yesterday, then the dated weekday. */
+function dayHeading(iso: string) {
+  const at = new Date(iso);
+  const now = new Date();
+  if (sameDay(at, now)) return "今天";
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(at, yesterday)) return "昨天";
+  const weekday = `星期${WEEKDAYS[(at.getDay() + 6) % 7]}`;
+  if (at.getFullYear() === now.getFullYear())
+    return `${at.getMonth() + 1}月${at.getDate()}日 ${weekday}`;
+  return `${at.getFullYear()}年${at.getMonth() + 1}月${at.getDate()}日`;
 }
 function fullStamp(iso: string) {
   return new Date(iso).toLocaleString("zh-CN", {
@@ -148,6 +192,7 @@ export function ConversationFindPanel({
   onOpenLink?(url: string): void;
 }) {
   const queries = useSpaceQueries();
+  const userProfile = useUserProfile();
   const [tab, setTab] = useState<Tab>("all");
   const [byTab, setByTab] = useState<Record<Tab, Filters>>({
     all: { ...initial },
@@ -208,6 +253,19 @@ export function ConversationFindPanel({
   });
   const items = result.data?.pages.flatMap((page) => page.items) ?? [];
   const busy = result.isFetching || debouncing;
+  // The record reads newest first; a day heading every time the date changes keeps the row
+  // stamps to the minute the message was said.
+  const groups: {
+    key: string;
+    label: string;
+    entries: { item: ConversationFindItem; index: number }[];
+  }[] = [];
+  for (const [index, item] of items.entries()) {
+    const key = dayKey(item.createdAt);
+    const last = groups.at(-1);
+    if (last?.key === key) last.entries.push({ item, index });
+    else groups.push({ key, label: dayHeading(item.createdAt), entries: [{ item, index }] });
+  }
 
   async function jump(messageId: string) {
     setJumpError("");
@@ -329,32 +387,36 @@ export function ConversationFindPanel({
         </div>
 
         <div className="flex shrink-0 items-end gap-6 border-b border-border/60 px-5">
-          {TABS.map((entry) => (
-            <button
-              key={entry.tab}
-              type="button"
-              aria-current={tab === entry.tab ? "page" : undefined}
-              onClick={() => {
-                setTab(entry.tab);
-                setJumpError("");
-              }}
-              className={cn(
-                "relative -mb-px h-10 text-[15px] transition-colors",
-                tab === entry.tab
-                  ? "font-medium text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {entry.label}
-              {tab === entry.tab ? (
-                <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-foreground" />
-              ) : null}
-            </button>
-          ))}
-          <DateFilter filters={filters} onApply={(from, to) => update({ from, to })} />
+          <div className="flex items-end gap-6">
+            {TABS.map((entry) => (
+              <button
+                key={entry.tab}
+                type="button"
+                aria-current={tab === entry.tab ? "page" : undefined}
+                onClick={() => {
+                  setTab(entry.tab);
+                  setJumpError("");
+                }}
+                className={cn(
+                  "relative -mb-px h-10 text-[15px] transition-colors",
+                  tab === entry.tab
+                    ? "font-medium text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {entry.label}
+                {tab === entry.tab ? (
+                  <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-foreground" />
+                ) : null}
+              </button>
+            ))}
+          </div>
+          <div className="ms-auto self-center pb-1.5">
+            <DateFilter filters={filters} onApply={(from, to) => update({ from, to })} />
+          </div>
         </div>
 
-        <div className="rk-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2" aria-busy={busy}>
+        <div className="rk-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-5 pt-2" aria-busy={busy}>
           {jumpError ? (
             <p role="alert" className="mb-2 px-2 text-sm text-destructive">
               {jumpError}
@@ -384,6 +446,13 @@ export function ConversationFindPanel({
           {!debouncing && !result.isPending && !result.isError && !items.length ? (
             <Notice text={result.hasNextPage ? "暂未找到匹配，可以继续查找较早记录" : EMPTY[tab]} />
           ) : null}
+          {!debouncing && !result.isPending && !result.isError && items.length ? (
+            <p className="px-2 pb-1 pt-1 text-[12px] text-muted-foreground">
+              {result.hasNextPage
+                ? `已显示 ${items.length} ${UNIT[tab]}，可继续查找更早记录`
+                : `共 ${items.length} ${UNIT[tab]}`}
+            </p>
+          ) : null}
 
           {!debouncing ? (
             tab === "media" ? (
@@ -406,62 +475,78 @@ export function ConversationFindPanel({
                 )}
               </ul>
             ) : (
-              <ul className="divide-y divide-border/50">
-                {items.map((item, index) =>
-                  item.kind === "message" ? (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        disabled={jumping === item.messageId}
-                        aria-label={`查看原消息：${item.snippet.slice(0, 32)}`}
-                        data-selected={index === cursor || undefined}
-                        onMouseEnter={() => setCursor(index)}
-                        onClick={() => void jump(item.messageId)}
-                        className={cn(
-                          "flex w-full gap-2.5 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-accent/60 data-[selected]:bg-accent/60",
-                          "focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
-                        )}
-                      >
-                        <SenderFace
-                          role={item.role}
-                          botId={item.botId}
-                          name={item.senderName}
-                          people={people}
-                          size={36}
-                          onFilter={filterFaces}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-baseline justify-between gap-3">
-                            <span className="truncate text-[13px] text-muted-foreground">
-                              {item.senderName}
+              groups.map((group) => (
+                <section key={group.key}>
+                  <p className="px-2 pb-1 pt-4 text-[12px] font-medium text-muted-foreground">
+                    {group.label}
+                  </p>
+                  <ul className="divide-y divide-border/50">
+                    {group.entries.map(({ item, index }) =>
+                      item.kind === "message" ? (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            disabled={jumping === item.messageId}
+                            aria-label={`查看原消息：${item.snippet.slice(0, 32)}`}
+                            data-selected={index === cursor || undefined}
+                            onMouseEnter={() => setCursor(index)}
+                            onClick={() => void jump(item.messageId)}
+                            className={cn(
+                              "group/row flex w-full gap-2.5 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-accent data-[selected]:bg-accent",
+                              "focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+                            )}
+                          >
+                            <SenderFace
+                              role={item.role}
+                              botId={item.botId}
+                              name={item.senderName}
+                              people={people}
+                              userProfile={userProfile}
+                              size={36}
+                              onFilter={filterFaces}
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-baseline justify-between gap-3">
+                                <span className="truncate text-[13px] text-muted-foreground">
+                                  {item.role === "user"
+                                    ? userProfile.name.trim() || item.senderName
+                                    : item.senderName}
+                                </span>
+                                <span className="flex shrink-0 items-center gap-1.5">
+                                  <Locate
+                                    aria-hidden="true"
+                                    className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover/row:opacity-70 group-focus-visible/row:opacity-70"
+                                  />
+                                  <time
+                                    className="text-[12px] tabular-nums text-muted-foreground"
+                                    dateTime={item.createdAt}
+                                    title={fullStamp(item.createdAt)}
+                                  >
+                                    {clock(item.createdAt)}
+                                  </time>
+                                </span>
+                              </span>
+                              <span className="mt-1 line-clamp-2 break-words text-[14px] leading-5 text-foreground">
+                                <HighlightedText text={item.snippet} query={query} />
+                              </span>
                             </span>
-                            <time
-                              className="shrink-0 text-[12px] tabular-nums text-muted-foreground"
-                              dateTime={item.createdAt}
-                              title={fullStamp(item.createdAt)}
-                            >
-                              {stamp(item.createdAt)}
-                            </time>
-                          </span>
-                          <span className="mt-1 line-clamp-2 block break-words text-[14px] leading-5 text-foreground">
-                            <HighlightedText text={item.snippet} query={query} />
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                  ) : item.kind === "file" ? (
-                    <FileRow
-                      key={item.id}
-                      item={item}
-                      rpc={rpc}
-                      target={target}
-                      query={query}
-                      locating={jumping === item.messageId}
-                      onLocate={() => void jump(item.messageId)}
-                    />
-                  ) : null,
-                )}
-              </ul>
+                          </button>
+                        </li>
+                      ) : item.kind === "file" ? (
+                        <FileRow
+                          key={item.id}
+                          item={item}
+                          rpc={rpc}
+                          target={target}
+                          query={query}
+                          locating={jumping === item.messageId}
+                          onLocate={() => void jump(item.messageId)}
+                        />
+                      ) : null,
+                    )}
+                  </ul>
+                </section>
+              ))
             )
           ) : null}
 
@@ -485,12 +570,13 @@ function Notice({ text }: { text: string }) {
   return <p className="py-16 text-center text-sm leading-6 text-muted-foreground">{text}</p>;
 }
 
-/** The face doubles as the sender filter, the one control the row needs. */
+/** The face doubles as the sender filter: the user's own picture for their rows, the Bot's for replies. */
 function SenderFace({
   role,
   botId,
   name,
   people,
+  userProfile,
   size,
   onFilter,
 }: {
@@ -498,6 +584,7 @@ function SenderFace({
   botId?: string;
   name: string;
   people: FindPerson[];
+  userProfile: Pick<UserProfile, "name" | "avatar">;
   size: number;
   onFilter(sender: "user" | "bot"): void;
 }) {
@@ -513,20 +600,22 @@ function SenderFace({
       className="shrink-0 cursor-pointer"
       style={{ width: size, height: size }}
     >
-      {role === "user" || !person ? (
-        <span
-          aria-hidden="true"
-          className="flex h-full w-full items-center justify-center rounded-full bg-muted text-[13px] font-medium text-muted-foreground"
-        >
-          {role === "user" ? "我" : name.slice(0, 1)}
-        </span>
-      ) : (
+      {role === "user" ? (
+        <UserAvatar profile={userProfile} size={size} />
+      ) : person ? (
         <BotAvatar
           color={person.color ?? "#7c8aff"}
           avatarSet={person.avatarSet}
           identity={person.id}
           size={size}
         />
+      ) : (
+        <span
+          aria-hidden="true"
+          className="flex h-full w-full items-center justify-center rounded-full bg-muted text-[13px] font-medium text-muted-foreground"
+        >
+          {name.slice(0, 1)}
+        </span>
       )}
     </span>
   );
@@ -585,19 +674,17 @@ function DateFilter({
             type="button"
             aria-label="按日期筛选"
             className={cn(
-              "relative -mb-px inline-flex h-10 items-center gap-0.5 text-[15px] transition-colors",
+              "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors",
               active
-                ? "font-medium text-foreground"
-                : "text-muted-foreground hover:text-foreground",
+                ? "border-foreground/25 bg-secondary font-medium text-foreground"
+                : "border-border text-muted-foreground hover:bg-accent hover:text-foreground",
             )}
           />
         }
       >
-        日期
-        <ChevronDown className="size-3.5 opacity-60" />
-        {active ? (
-          <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-foreground" />
-        ) : null}
+        <CalendarDays aria-hidden="true" className="size-3.5" />
+        {active ? dateLabel(filters.from, filters.to) : "日期"}
+        <ChevronDown aria-hidden="true" className="size-3.5 opacity-60" />
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={6} className="w-[19.5rem] p-3">
         <div className="mb-2 flex items-baseline justify-between gap-2">
@@ -837,7 +924,7 @@ function LinkRow({
           event.preventDefault();
           onOpen();
         }}
-        className="flex gap-2.5 rounded-lg px-2 py-2.5 transition-colors hover:bg-accent/60"
+        className="flex gap-2.5 rounded-lg px-2 py-2.5 transition-colors hover:bg-accent"
       >
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground">
           <Link2 className="size-4" />
@@ -853,7 +940,7 @@ function LinkRow({
               {stamp(item.createdAt)}
             </time>
           </span>
-          <span className="mt-0.5 line-clamp-2 block break-words text-[14px] leading-5 text-foreground">
+          <span className="mt-0.5 line-clamp-2 break-words text-[14px] leading-5 text-foreground">
             <HighlightedText text={item.title} query={query} />
           </span>
           <span className="mt-0.5 flex items-center gap-1 text-[12px] text-muted-foreground">
@@ -954,7 +1041,7 @@ function FileRow({
         disabled={busy}
         title={fileName}
         onClick={() => void open()}
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
       >
         <span
           className={cn(
@@ -978,7 +1065,7 @@ function FileRow({
           dateTime={item.createdAt}
           title={fullStamp(item.createdAt)}
         >
-          {stamp(item.createdAt)}
+          {clock(item.createdAt)}
         </time>
       </button>
       <button

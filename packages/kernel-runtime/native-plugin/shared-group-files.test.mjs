@@ -95,12 +95,14 @@ test("allowed reads, writes and the group tool pass without prompting", async ()
   }
 });
 
-test("writes outside the fence and memory writes are blocked and audited without approval", async () => {
+test("writes outside the fence ask the owner, memory writes and escape tools are blocked and audited", async () => {
   const f = fixture();
   try {
     const outsideWrite = await f.call("write", { params: { path: join(f.policy.workspace, "..", "outside", "x.txt") } });
-    assert.equal(outsideWrite.block, true);
-    assert.equal(outsideWrite.requireApproval, undefined);
+    assert.ok(outsideWrite.requireApproval);
+    assert.equal(outsideWrite.block, undefined);
+    const workspaceWrite = await f.call("write", { params: { path: join(f.policy.workspace, "SOUL.md") } });
+    assert.ok(workspaceWrite.requireApproval);
     const readonly = await f.call("edit", { params: { path: join(f.policy.readFolders[0], "notes.md") } });
     assert.equal(readonly.block, true);
     const memory = await f.call("write", { params: { path: join(f.policy.workspace, "MEMORY.md") } });
@@ -108,7 +110,7 @@ test("writes outside the fence and memory writes are blocked and audited without
     const spawn = await f.call("sessions_spawn", { params: {} });
     assert.equal(spawn.block, true);
     const denied = f.calls.filter((url) => url.endsWith("/api/kernel/shared-group-denied"));
-    assert.equal(denied.length, 4);
+    assert.equal(denied.length, 3);
   } finally {
     f.restore();
   }

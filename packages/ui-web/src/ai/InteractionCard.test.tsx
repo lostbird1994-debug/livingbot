@@ -264,3 +264,22 @@ it("lets the other answer be picked by clicking its row and dropped by clicking 
   expect(draft).toEqual({ other: { folder: "" }, answers: { folder: [] } });
   expect(button("继续")?.disabled).toBe(true);
 });
+
+it("does not label a private-chat fence approval as a shared group", async () => {
+  await render({
+    ...prompt,
+    kind: "plugin-approval",
+    title: "David 想访问工作区外的位置",
+    pluginApproval: {
+      title: "David 想访问工作区外的位置",
+      description: "涉及的位置：/tmp/example",
+      toolName: "exec",
+      groupTitle: "David | 财务总监",
+      botName: "David | 财务总监",
+      sharedGroup: false,
+    },
+  });
+  const header = container.querySelector("header")?.textContent ?? "";
+  expect(header).toContain("David | 财务总监 请求操作");
+  expect(header).not.toContain("共享群");
+});

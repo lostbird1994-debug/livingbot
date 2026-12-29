@@ -1,0 +1,178 @@
+import type { ContextSourceRef } from "@livingbot/contracts";
+import { LinkifiedText } from "@livingbot/chat-ui/web";
+import type { BotAvatarSet } from "@livingbot/contracts";
+import { BotAvatar, cn, resolvePersonaColorDef } from "@livingbot/ui-web";
+import { UserRound } from "lucide-react";
+import { Fragment } from "react";
+import { SOURCE_KINDS } from "../warehouse/format";
+import type { SourceKind } from "../warehouse/types";
+
+export type UserMessageBotMention = { id: string; name: string };
+export type UserMessageBotVisual = { color: string; avatarSet?: BotAvatarSet };
+
+type Segment =
+  | { kind: "text"; text: string }
+  | { kind: "mention"; id: string; name: string };
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Split a user message into plain text and the @Bot names it contains. Longest names win so
+ * "@Research Bot" is not cut short by "@Research".
+ */
+export function splitUserMessageMentions(
+  text: string,
+  mentions: readonly UserMessageBotMention[],
+): Segment[] {
+  const byName = new Map<string, string>();
+  for (const mention of mentions) {
+    const name = mention.name.trim();
+    if (name && !byName.has(name)) byName.set(name, mention.id);
+  }
+  const names = [...byName.keys()].sort((a, b) => b.length - a.length);
+  if (!names.length) return [{ kind: "text", text }];
+  const pattern = new RegExp(`@(?:${names.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}_-])`, "gu");
+  const segments: Segment[] = [];
+  let last = 0;
+  for (const match of text.matchAll(pattern)) {
+    const index = match.index ?? 0;
+    if (index > last) segments.push({ kind: "text", text: text.slice(last, index) });
+    const name = match[0].slice(1);
+    segments.push({ kind: "mention", id: byName.get(name) ?? "", name });
+    last = index + match[0].length;
+  }
+  if (last < text.length) segments.push({ kind: "text", text: text.slice(last) });
+  return segments;
+}
+
+/** A bot named with @ inside a user bubble: its avatar and colour, clickable when the bot is known. */
+function UserBotMention({
+  id,
+  name,
+  visual,
+  onOpenBot,
+}: {
+  id: string;
+  name: string;
+  visual?: UserMessageBotVisual;
+  onOpenBot?: (botId: string) => void;
+}) {
+  const color = visual?.color;
+  const content = (
+    <>
+      <span className="self-center">
+        {color ? (
+          <BotAvatar
+            avatarSet={visual.avatarSet}
+            color={color}
+            identity={id || name}
+            size={16}
+          />
+        ) : (
+          <UserRound className="size-3.5 text-muted-foreground" aria-hidden="true" />
+        )}
+      </span>
+      <span
+        dir="auto"
+        className="font-medium"
+        style={color ? { color: resolvePersonaColorDef(id || name, color).light } : undefined}
+      >
+        @{name}
+      </span>
+    </>
+  );
+  if (id && onOpenBot) {
+    return (
+      <button
+        type="button"
+        data-testid="bot-mention"
+        onClick={() => onOpenBot(id)}
+        className="-mx-1 inline-flex items-baseline gap-1 rounded-md px-1 align-baseline transition-colors hover:bg-background/40"
+      >
+        {content}
+      </button>
+    );
+  }
+  return (
+    <span data-testid="bot-mention" className="inline-flex items-baseline gap-1">
+      {content}
+    </span>
+  );
+}
+
+/**
+ * The body of a user bubble: plain text stays literal (no markdown) and links stay clickable,
+ * while @Bot names are drawn with their avatar and colour like any other mention.
+ */
+export function UserMessageText({
+  text,
+  mentions,
+  resolveBot,
+  onOpenBot,
+}: {
+  text: string;
+  mentions?: readonly UserMessageBotMention[];
+  resolveBot?: (botId: string) => UserMessageBotVisual | undefined;
+  onOpenBot?: (botId: string) => void;
+}) {
+  if (!mentions?.length) return <LinkifiedText>{text}</LinkifiedText>;
+  return (
+    <>
+      {splitUserMessageMentions(text, mentions).map((segment, index) =>
+        segment.kind === "text" ? (
+          <Fragment key={index}>
+            <LinkifiedText>{segment.text}</LinkifiedText>
+          </Fragment>
+        ) : (
+          <UserBotMention
+            key={index}
+            id={segment.id}
+            name={segment.name}
+            visual={segment.id ? resolveBot?.(segment.id) : undefined}
+            onOpenBot={onOpenBot}
+          />
+        ),
+      )}
+    </>
+  );
+}
+
+/** The 资料仓库 sources a user message was sent with, drawn as chips inside its bubble. */
+export function UserMessageContextSources({
+  sources,
+  className,
+}: {
+  sources: readonly ContextSourceRef[];
+  className?: string;
+}) {
+  if (!sources.length) return null;
+  return (
+    <div
+      data-testid="message-context-sources"
+      className={cn("flex flex-wrap items-center gap-1.5", className)}
+    >
+      {sources.map((source) => {
+        const visual =
+          source.kind && source.kind in SOURCE_KINDS
+            ? SOURCE_KINDS[source.kind as SourceKind]
+            : undefined;
+        const Icon = visual?.icon;
+        return (
+          <span
+            key={source.id}
+            data-testid="message-context-source"
+            dir="auto"
+            className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-foreground/15 bg-background/60 px-2 py-0.5 text-[12px] leading-5 text-foreground"
+          >
+            {Icon ? (
+              <Icon size={12} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
+            ) : null}
+            <span className="truncate">{source.title}</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}

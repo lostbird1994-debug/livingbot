@@ -241,12 +241,20 @@ export class KernelRuntime extends EventEmitter {
 
   /** A bounded repair read after an explicit recovery trigger; never a run-status loop. */
   async recoverHistory(sessionKey: string, cursor?: string, inputRunIds?: string[]): Promise<HistoryPage> {
-    const deadline = Date.now() + 30_000;
+    return this.retryable<HistoryPage>("chat.history", {
+      sessionKey, ...(cursor ? { cursor } : {}), ...(inputRunIds?.length ? { inputRunIds } : {}),
+    }, 30_000);
+  }
+
+  /**
+   * The Gateway answers UNAVAILABLE while it is still starting. Ride that window out within
+   * the caller's deadline instead of failing a turn the Gateway could still accept.
+   */
+  private async retryable<T>(method: string, params: unknown, timeoutMs: number): Promise<T> {
+    const deadline = Date.now() + timeoutMs;
     for (;;) {
       try {
-        return await this.request<HistoryPage>("chat.history", {
-          sessionKey, ...(cursor ? { cursor } : {}), ...(inputRunIds?.length ? { inputRunIds } : {}),
-        });
+        return await this.request<T>(method, params, Math.max(1, deadline - Date.now()));
       } catch (error) {
         const failure = error as RpcFailure;
         if (failure.code !== "UNAVAILABLE" || failure.retryable !== true || Date.now() >= deadline) throw error;
@@ -261,12 +269,13 @@ export class KernelRuntime extends EventEmitter {
     const { sessionOwner, ...turn } = submission;
     if (sessionOwner?.kind === "private") {
       validateAgentId(sessionOwner.agentId);
-      await this.request("sessions.create", {
+      await this.retryable("sessions.create", {
         agentId: sessionOwner.agentId, key: submission.sessionKey,
         idempotencyKey: `livingbot-session:${submission.sessionKey}`,
-      });
+      }, 60_000);
     }
-    return this.request<Acceptance>("chat.send", turn, 40_000);
+    // The submission's stable idempotencyKey makes a retried send the same turn, not a second one.
+    return this.retryable<Acceptance>("chat.send", turn, 40_000);
   }
 
   abort(sessionKey: string, runId?: string): Promise<{ ok: boolean; aborted: boolean; runIds: string[] }> {

@@ -586,6 +586,7 @@ test("warehouse borrows the Feishu app of a Bot connected through channels", asy
     const integration = service.feishuIntegration();
     assert.equal(integration.configured, false);
     assert.equal(integration.source, "none");
+    assert.equal(integration.appId, undefined);
     assert.deepEqual(integration.connected, [
       { botId: manager.id, botName: "飞书经理", appId: "cli_connected" },
     ]);
@@ -600,6 +601,7 @@ test("warehouse borrows the Feishu app of a Bot connected through channels", asy
     assert.equal(chosen.configured, true);
     assert.equal(chosen.source, "connected");
     assert.equal(chosen.botId, manager.id);
+    assert.equal(chosen.appId, "cli_connected");
     assert.equal(service.feishuConfigured(), true);
 
     // Manual credentials replace the borrowed app; the reverse is also true.
@@ -607,6 +609,7 @@ test("warehouse borrows the Feishu app of a Bot connected through channels", asy
     const manual = service.feishuIntegration();
     assert.equal(manual.source, "manual");
     assert.equal(manual.botId, undefined);
+    assert.equal(manual.appId, "cli_manual");
     service.useFeishuBot(manager.id);
     assert.equal(service.feishuIntegration().source, "connected");
 
@@ -717,7 +720,9 @@ test("service: addLocalPathForBot grants a folder or exactly one file to the Bot
     await assert.rejects(
       () => service.addLocalPathForBot({ botId: bot.id, path: join(sourceDir, "missing") }),
       (error: unknown) =>
-        error instanceof WarehouseFail && error.status === 400 && error.message === "找不到这个路径",
+        error instanceof WarehouseFail &&
+        error.status === 400 &&
+        error.message === "找不到这个路径",
     );
     await assert.rejects(
       () => service.addLocalPathForBot({ botId: "nobody", path: file }),

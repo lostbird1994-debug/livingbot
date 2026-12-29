@@ -3,18 +3,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { Acceptance, GatewayRequests, HistoryPage, RuntimeObservation, Submission } from "../../kernel-runtime/src/contracts.ts";
 import { fileLimits } from "./contracts.ts";
-import type { Artifact, Bot, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, PeerLetter, PeerLetterStatus, PeerLetterType, QueuedAttachment, QueuedMessage, QueueState, Run, SharedGroup, SubmissionRecord, Task } from "./contracts.ts";
+import type { Artifact, Bot, ContextSourceRef, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, PeerLetter, PeerLetterStatus, PeerLetterType, QueuedAttachment, QueuedMessage, QueueState, Run, SharedGroup, SubmissionRecord, Task } from "./contracts.ts";
 import { replyMentions } from "../../core/src/group-mentions.ts";
 import {
   PEER_HANDOFF_LIMIT,
   PEER_LETTER_LIMIT,
   excerptForHandoff,
-  mentionedBotIds,
   pauseLineText,
   peerLetterAnswerMessage,
   peerLetterRequestMessage,
   peerLineText,
-  peerScopeError,
   peerSentLineText,
   readsAsQuestion,
 } from "./peer-letters.ts";
@@ -68,6 +66,12 @@ type SubmissionInput = {
   parentTaskId?: string;
   fileBatchId?: string;
   attachmentIds?: string[];
+  /** 资料仓库 sources picked in the composer for this one turn. */
+  contextSourceIds?: string[];
+  /** Display snapshot of those sources for the user message bubble. */
+  contextSources?: ContextSourceRef[];
+  /** Bots the user named with @ on this message, for the bubble's mention styling. */
+  botMentions?: { id: string; name: string }[];
   groupSubmissionId?: string;
   originBotId?: string;
   peerLetterId?: string;
@@ -75,6 +79,9 @@ type SubmissionInput = {
   rootRequestId?: string;
   queueMode?: "followup" | "steer";
   idleReviewId?: string;
+  /** A feedback ticket turn: which ticket and which side of the review the Bot plays. */
+  feedbackTicketId?: string;
+  feedbackTicketRole?: "owner" | "reviewer";
 };
 
 /** Additions a queued message keeps so withdrawing it can rebuild the composer. */
@@ -252,13 +259,17 @@ export class WorkbenchService {
     replyToMessageId?: string;
     replyQuote?: string;
     attachmentIds?: string[];
+    contextSourceIds?: string[];
   }): Conversation {
     const conversation = this.store.get<Conversation>("conversations", input.conversationId);
     if (!conversation) throw new Error("Unknown conversation");
     if (!input.botIds.length || input.botIds.length > 32 ||
       new Set(input.botIds).size !== input.botIds.length ||
       input.botIds.some((id) => !conversation.botIds.includes(id))) throw new Error("Invalid recipients");
-    if ((!input.message.trim() && !input.attachmentIds?.length) || input.message.length > 500_000)
+    if (
+      (!input.message.trim() && !input.attachmentIds?.length && !input.contextSourceIds?.length) ||
+      input.message.length > 500_000
+    )
       throw new Error("Invalid message length");
     const parent = input.replyToMessageId ? this.store.get<Message>("messages", input.replyToMessageId) : undefined;
     if (parent && parent.conversationId !== input.conversationId)
@@ -279,6 +290,9 @@ export class WorkbenchService {
     replyToMessageId?: string;
     replyQuote?: string;
     attachmentIds?: string[];
+    contextSourceIds?: string[];
+    contextSources?: ContextSourceRef[];
+    botMentions?: { id: string; name: string }[];
     draft?: QueueDraft;
   }): QueuedMessage {
     this.validateQueuedMessage(input);
@@ -302,6 +316,9 @@ export class WorkbenchService {
       ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
       ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
       ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds, attachments } : {}),
+      ...(input.contextSourceIds?.length ? { contextSourceIds: input.contextSourceIds } : {}),
+      ...(input.contextSources?.length ? { contextSources: input.contextSources } : {}),
+      ...(input.botMentions?.length ? { botMentions: input.botMentions } : {}),
       ...(draft?.imageHandling ? { imageHandling: draft.imageHandling } : {}),
       ...(draft?.draftText !== undefined ? { draftText: draft.draftText } : {}),
       ...(draft?.draftBindings ? { draftBindings: draft.draftBindings } : {}),
@@ -339,6 +356,9 @@ export class WorkbenchService {
         ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
         ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
+        ...(input.contextSourceIds?.length ? { contextSourceIds: input.contextSourceIds } : {}),
+        ...(input.contextSources?.length ? { contextSources: input.contextSources } : {}),
+        ...(input.botMentions?.length ? { botMentions: input.botMentions } : {}),
         draft: {
           ...(input.mentions?.length ? { mentions: input.mentions } : {}),
           ...(input.draftText !== undefined ? { draftText: input.draftText } : {}),
@@ -377,6 +397,9 @@ export class WorkbenchService {
         ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
         ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
+        ...(input.contextSourceIds?.length ? { contextSourceIds: input.contextSourceIds } : {}),
+        ...(input.contextSources?.length ? { contextSources: input.contextSources } : {}),
+        ...(input.botMentions?.length ? { botMentions: input.botMentions } : {}),
         draft: {
           ...(input.mentions?.length ? { mentions: input.mentions } : {}),
           ...(input.draftText !== undefined ? { draftText: input.draftText } : {}),
@@ -399,6 +422,8 @@ export class WorkbenchService {
           message: item.text,
           ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
           ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
+          ...(item.contextSources?.length ? { contextSources: item.contextSources } : {}),
+          ...(item.botMentions?.length ? { botMentions: item.botMentions } : {}),
         });
         return;
       }
@@ -410,6 +435,9 @@ export class WorkbenchService {
         ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
         ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
         ...(item.attachmentIds?.length ? { attachmentIds: item.attachmentIds } : {}),
+        ...(item.contextSourceIds?.length ? { contextSourceIds: item.contextSourceIds } : {}),
+        ...(item.contextSources?.length ? { contextSources: item.contextSources } : {}),
+        ...(item.botMentions?.length ? { botMentions: item.botMentions } : {}),
         queueMode,
       });
       return;
@@ -422,6 +450,9 @@ export class WorkbenchService {
       ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
       ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
       ...(item.attachmentIds?.length ? { attachmentIds: item.attachmentIds } : {}),
+      ...(item.contextSourceIds?.length ? { contextSourceIds: item.contextSourceIds } : {}),
+      ...(item.contextSources?.length ? { contextSources: item.contextSources } : {}),
+      ...(item.botMentions?.length ? { botMentions: item.botMentions } : {}),
       queueMode,
     });
   }
@@ -1051,13 +1082,7 @@ export class WorkbenchService {
     const submission = this.submissionForRun(task, input.runId);
     const rootRequestId = submission ? this.rootRequestOf(submission) : `task:${task.id}`;
     if (this.peerStopped(rootRequestId)) throw new Error("主人已经停止了这件事，不能再联系伙伴");
-    const sharedGroup = this.store.list<Conversation>("conversations", -1).some(
-      (conversation) => conversation.kind === "group" &&
-        conversation.botIds.includes(bot.id) && conversation.botIds.includes(toBot.id),
-    );
-    const mentionedIds = submission ? mentionedBotIds({ text: submission.message, bots }) : [];
-    const scope = peerScopeError({ fromBotId: bot.id, toBotId: toBot.id, sharedGroup, mentionedIds });
-    if (scope) throw new Error(scope);
+    if (bot.id === toBot.id) throw new Error("不能给自己发消息");
     const operationId = `tool:${createHash("sha256").update(JSON.stringify([input.runId, input.toolCallId])).digest("hex")}`;
     const id = `letter:${operationId.slice(6, 30)}`;
     const existing = this.store.get<PeerLetter>("peerLetters", id);
@@ -1103,6 +1128,9 @@ export class WorkbenchService {
   private async afterTurn(task: Task, run: Run): Promise<void> {
     const fresh = this.store.get<Task>("tasks", task.id);
     if (!fresh || !["completed", "failed", "cancelled"].includes(fresh.status)) return;
+    // A feedback-ticket turn lives in its hidden conversation; its only output is a letter
+    // or a finish call, never a group handoff or a peer reply.
+    if (fresh.feedbackTicket) return;
     const message = this.store.get<Message>("messages", `engine:${run.id}`);
     const text = message ? this.turnFinalText(message) : "";
     const submission = this.submissionForRun(fresh, run.id);
@@ -1272,6 +1300,7 @@ export class WorkbenchService {
     const results = await Promise.allSettled(started.map(({ task, submission }) => this.submit({
       submissionId: submission.id, conversationId: task.conversationId, botId: task.botId,
       message: submission.message, attachmentIds: submission.attachmentIds,
+      ...(submission.contextSourceIds?.length ? { contextSourceIds: submission.contextSourceIds } : {}),
       // The group record already holds the reply, so the dispatch re-sends it; dropping it here
       // reads as a different input and the store refuses the submission.
       ...(submission.replyToMessageId ? { replyToMessageId: submission.replyToMessageId } : {}),
@@ -1486,8 +1515,8 @@ export class WorkbenchService {
 
   /** The native helpers spawned from a Bot's current or given conversation, newest first. */
   backgroundTasks(botId: string, conversationId?: string): Task[] {
-    return this.store.list<Task>("tasks", -1)
-      .filter((task) => task.delegation !== undefined && task.botId === botId &&
+    return this.store.delegatedTasks()
+      .filter((task) => task.botId === botId &&
         (conversationId === undefined || task.reportConversationId === conversationId ||
           task.conversationId === conversationId))
       .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -1579,8 +1608,7 @@ export class WorkbenchService {
     await this.interactions.recover();
     await this.processes.recover().catch((error: unknown) => this.diagnostic("process", error));
     const sessions = new Set([
-      ...this.store.list<SubmissionRecord>("submissions").map((submission) => submission.sessionKey),
-      ...this.store.list<Run>("runs").map((run) => run.sessionKey),
+      ...this.store.sessionKeys(),
       ...(this.routines?.list() ?? []).filter((routine) => routine.nativeId && this.reachable(routine))
         .map((routine) => this.store.engineSessionKey(routine.conversationId, routine.botId)),
     ]);
@@ -1590,8 +1618,8 @@ export class WorkbenchService {
       .map((routine) => this.reconcileRoutine(routine.id)));
     // Retrying the exact accepted-input identity is safe under the Gateway's
     // durable receipt contract, including after a lost acknowledgment.
-    await Promise.all(this.store.list<SubmissionRecord>("submissions")
-      .filter((submission) => submission.state === "pending" && !this.task(submission.taskId).fileBatchId)
+    await Promise.all(this.store.pendingSubmissions()
+      .filter((submission) => !this.task(submission.taskId).fileBatchId)
       .map(async (submission) => {
         if (this.dispatching.has(submission.id)) return;
         const task = this.task(submission.taskId);
@@ -1610,7 +1638,7 @@ export class WorkbenchService {
         });
       }));
     await Promise.all(this.store.list<FileBatch>("fileBatches").map((batch) => this.advanceFileBatch(batch.id)));
-    await Promise.all(this.store.list<Task>("tasks")
+    await Promise.all(this.store.list<Task>("tasks", -1)
       .filter((task) => task.stopRequestedAt !== undefined && !["completed", "failed", "cancelled"].includes(task.status))
       .map((task) => this.cancelOne(task.id)));
     // Messages waiting before a restart continue once recovery has settled the sessions.

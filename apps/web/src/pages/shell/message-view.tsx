@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown, FigureView, LinkifiedText, withBlockMentions } from "@livingbot/chat-ui/web";
+import { ChatMarkdown, FigureView, withBlockMentions } from "@livingbot/chat-ui/web";
 import type { BotAvatarSet, LoginFieldInput, ThreadMessage } from "@livingbot/contracts";
 import type { ChildBotBlock, PeerExchange } from "@livingbot/core";
 import { isPeerReceiptBlocks, isSecretAskBlock, isToolActivityBlock } from "@livingbot/core";
@@ -15,6 +15,7 @@ import { AskCard } from "../../components/AskCard";
 import { CollaborationMarker } from "../../components/ai/CollaborationMarker";
 import { CloudAgentCard } from "../../components/CloudAgentCard";
 import { FileChangeCard, FileChangesCard } from "../../components/FileChangeCard";
+import { FeedbackVizCard } from "../../components/feedback-viz";
 import { LocalDocumentPreview } from "../../components/LocalDocumentPreview";
 import { LocalMessageFileLink } from "../../components/LocalMessageFileLink";
 import { MessageDeliveryFiles } from "../../components/MessageDeliveryFiles";
@@ -57,6 +58,7 @@ import {
   UserMessageImages,
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
+import { UserMessageContextSources, UserMessageText } from "./user-message-body";
 
 function LocalInteraction({ id, onRefresh }: { id: string; onRefresh: () => Promise<void> }) {
   const [draft, setDraft] = useState<InteractionDraft>();
@@ -292,6 +294,59 @@ export const MessageView = memo(function MessageView({
       onRetry={onRetryTurn}
     />
   );
+  const contextSources = message.contextSources ?? [];
+  const renderUserBubble = (key: string | number) => {
+    const pictures = userBubbleBlocks.flatMap((part) =>
+      part.kind === "image" || part.kind === "file"
+        ? [{ artifactId: part.artifactId, name: part.name }]
+        : [],
+    );
+    const written = userBubbleBlocks
+      .flatMap((part) => (part.kind === "text" ? [part.text] : []))
+      .join("\n\n");
+    return (
+      <div
+        key={key}
+        className="relative flex w-fit max-w-full flex-col items-end [@media(hover:none)]:w-full"
+      >
+        <div
+          data-testid="message-user-bubble"
+          data-quote-message-id={quoteMessageId}
+          className={
+            // A message that is only pictures is the picture: a bubble behind it would
+            // only draw a ring of colour around the screenshot.
+            written || contextSources.length
+              ? "max-w-full whitespace-pre-wrap wrap-anywhere rounded-[20px] rk-bubble-user px-[18px] py-3 text-body1 text-chat-user-foreground"
+              : "max-w-full text-chat-user-foreground"
+          }
+          dir="auto"
+        >
+          {contextSources.length ? (
+            <UserMessageContextSources
+              sources={contextSources}
+              className={written || pictures.length ? "mb-2 justify-end" : "justify-end"}
+            />
+          ) : null}
+          {pictures.length ? (
+            <div className={written ? "mb-2" : ""}>
+              <UserMessageImages target={artifactTarget} images={pictures} />
+            </div>
+          ) : null}
+          {written ? (
+            <UserMessageText
+              text={written}
+              mentions={message.botMentions}
+              resolveBot={(id) => {
+                const bot = peerBot(id);
+                return bot ? { color: bot.color, avatarSet: bot.avatarSet } : undefined;
+              }}
+              onOpenBot={onOpenBot}
+            />
+          ) : null}
+        </div>
+      </div>
+    );
+  };
   if (message.taskResult && message.botId) {
     const result = message.taskResult;
     const summary = message.blocks[1];
@@ -463,6 +518,9 @@ export const MessageView = memo(function MessageView({
                 return null;
                 })
               )}
+              {message.feedbackCard?.viz ? (
+                <FeedbackVizCard viz={message.feedbackCard.viz} />
+              ) : null}
             </div>
           </div>
           {deliveredFiles}
@@ -480,6 +538,12 @@ export const MessageView = memo(function MessageView({
           message.role === "user" && !peerReceipt && "items-end",
         )}
       >
+        {visibleNarrationBlocks.length === 0 &&
+        message.role === "user" &&
+        !peerReceipt &&
+        contextSources.length > 0
+          ? renderUserBubble("context-only")
+          : null}
         {groupActivityBlocks(visibleNarrationBlocks).map((segment, i) => {
           if (showToolActivity && segment.kind === "activity" && needsTimeline(segment))
             return (
@@ -518,40 +582,7 @@ export const MessageView = memo(function MessageView({
                   }}
                 />
               );
-            const pictures = userBubbleBlocks.flatMap((part) =>
-              part.kind === "image" || part.kind === "file"
-                ? [{ artifactId: part.artifactId, name: part.name }]
-                : [],
-            );
-            const written = userBubbleBlocks
-              .flatMap((part) => (part.kind === "text" ? [part.text] : []))
-              .join("\n\n");
-            return (
-              <div
-                key={i}
-                className="relative flex w-fit max-w-full flex-col items-end [@media(hover:none)]:w-full"
-              >
-                <div
-                  data-testid="message-user-bubble"
-                  data-quote-message-id={quoteMessageId}
-                  className={
-                    // A message that is only pictures is the picture: a bubble behind it would
-                    // only draw a ring of colour around the screenshot.
-                    written
-                      ? "max-w-full whitespace-pre-wrap wrap-anywhere rounded-[20px] rk-bubble-user px-[18px] py-3 text-body1 text-chat-user-foreground"
-                      : "max-w-full text-chat-user-foreground"
-                  }
-                  dir="auto"
-                >
-                  {pictures.length ? (
-                    <div className={written ? "mb-2" : ""}>
-                      <UserMessageImages target={artifactTarget} images={pictures} />
-                    </div>
-                  ) : null}
-                  {written ? <LinkifiedText>{written}</LinkifiedText> : null}
-                </div>
-              </div>
-            );
+            return renderUserBubble(i);
           }
           if (block.kind === "reasoning" && showToolActivity)
             return (

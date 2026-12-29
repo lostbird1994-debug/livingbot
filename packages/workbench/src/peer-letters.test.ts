@@ -11,7 +11,6 @@ import {
   peerLetterAnswerMessage,
   peerLetterRequestMessage,
   peerLineText,
-  peerScopeError,
   peerSentLineText,
   readsAsQuestion,
 } from "./peer-letters.ts";
@@ -105,13 +104,6 @@ test("peer-letter wording names the peer as another Bot and keeps envelopes out 
   assert.equal(peerLineText({ fromName: "销售", toName: "法务", type: "handoff", phase: "answered" }), "销售 已读 法务 的回复");
   assert.equal(pauseLineText(), "已在 3 次移交后暂停。回复即可继续");
   assert.equal(peerSentLineText({ fromName: "销售", toName: "法务", type: "handoff", subject: "条款" }), "销售 向 法务 移交：条款");
-});
-
-test("peer scope allows only the mentioned Bot or a groupmate, and never itself", () => {
-  assert.match(peerScopeError({ fromBotId: "a", toBotId: "a", sharedGroup: true, mentionedIds: ["a"] }) ?? "", /给自己/);
-  assert.match(peerScopeError({ fromBotId: "a", toBotId: "b", sharedGroup: false, mentionedIds: [] }) ?? "", /只能联系/);
-  assert.equal(peerScopeError({ fromBotId: "a", toBotId: "b", sharedGroup: false, mentionedIds: ["b"] }), undefined);
-  assert.equal(peerScopeError({ fromBotId: "a", toBotId: "b", sharedGroup: true, mentionedIds: [] }), undefined);
 });
 
 test("mentioned bots resolve from tokens, @names and explicit chips", () => {
@@ -258,14 +250,13 @@ test("a private-chat letter wakes the peer, replies back to the sender, and keep
     assert.equal(f.kernel.sent.length, 2);
     assert.equal(f.store.list("peerLetters").length, 1);
 
-    // A peer outside the shared group and not mentioned this turn cannot be written to.
-    const outsider = f.store.createBot({ name: "路人" });
+    // Sending to itself is refused; no letter is created.
     await assert.rejects(
       f.service.sendPeerLetter({
-        agentId: sales.agentId, sessionKey: f.kernel.sent[0]!.sessionKey, runId, toolCallId: "tool-outsider",
-        to: outsider.id, type: "question", subject: "试试", body: "能收到吗",
+        agentId: sales.agentId, sessionKey: f.kernel.sent[0]!.sessionKey, runId, toolCallId: "tool-self",
+        to: sales.id, type: "question", subject: "试试", body: "能收到吗",
       }),
-      /只能联系本轮被主人 @ 的伙伴/,
+      /给自己发消息/,
     );
     assert.equal(f.store.list("peerLetters").length, 1);
 
@@ -294,6 +285,38 @@ test("a private-chat letter wakes the peer, replies back to the sender, and keep
     const inboxMessages = f.store.messages(inbox.id);
     assert.ok(inboxMessages.every((message) => message.role !== "user"));
   } finally { f.service.detach(); f.store.close(); }
+});
+
+test("any Bot of the owner can be written to by name — no @ mention or shared group needed", async () => {
+  const store = new WorkbenchStore(":memory:");
+  const admin = store.createBot({ name: "超级管理员", agentId: "system-super-admin" });
+  const echo = store.createBot({ name: "Echo | 开发经理" });
+  const kernel = new PeerKernel();
+  const service = new WorkbenchService(store, kernel);
+  try {
+    const room = store.privateConversation(admin.id);
+    await service.submit({
+      submissionId: "dispatch-one", conversationId: room.id, botId: admin.id,
+      message: "把这个任务分配给 Echo，让他完善",
+    });
+    startRun(kernel, 0);
+    const runId = kernel.sent[0]!.idempotencyKey;
+    const sent = await service.sendPeerLetter({
+      agentId: admin.agentId, sessionKey: kernel.sent[0]!.sessionKey, runId, toolCallId: "tool-dispatch",
+      to: "Echo | 开发经理", type: "handoff", subject: "完善 zhs CLI", body: "加上多文件合并成一条帖子的命令",
+    });
+    assert.equal(sent.toBotId, echo.id);
+    assert.equal(kernel.sent.length, 2);
+    assert.match(kernel.sent[1]!.message, /【伙伴来信】来自「超级管理员」/);
+    assert.match(kernel.sent[1]!.message, /完善 zhs CLI/);
+
+    startRun(kernel, 1);
+    finishTurn(kernel, 1, "CLI 已经改好了。");
+    await waitFor(() => kernel.sent.length === 3);
+    assert.equal(kernel.sent[2]!.sessionKey, kernel.sent[0]!.sessionKey);
+    assert.match(kernel.sent[2]!.message, /【伙伴回信】「Echo \| 开发经理」回复了/);
+    assert.equal(store.get<PeerLetter>("peerLetters", sent.letterId)!.status, "answered");
+  } finally { service.detach(); store.close(); }
 });
 
 test("a letter cap and an owner stop close a Bot-to-Bot chain", async () => {

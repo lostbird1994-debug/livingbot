@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { HistoryPage, Submission } from "../../../packages/kernel-runtime/src/contracts.ts";
-import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
 import { WorkbenchService } from "../../../packages/workbench/src/service.ts";
-import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { sharedSessionKey } from "../../../packages/workbench/src/shared-group-keys.ts";
+import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { WarehouseService } from "../../../packages/workbench/src/warehouse/index.ts";
+import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
 import { createWorkbenchApi } from "./http.ts";
+import { setSandboxExecAvailableForTests } from "./sandbox-profile.ts";
 import { WarehouseRuntime } from "./warehouse-runtime.ts";
 
 class TestKernel extends EventEmitter {
@@ -31,15 +32,17 @@ class TestKernel extends EventEmitter {
   }
 }
 
-async function fixture() {
+async function fixture(overrides: Record<string, unknown> = {}) {
   const store = new WorkbenchStore(":memory:");
   const bot = store.createBot({ name: "Example Bot", agentId: "examplebot" });
   const other = store.createBot({ name: "Other Bot", agentId: "otherbot" });
   const conversation = store.privateConversation(bot.id);
   const kernel = new TestKernel();
-  const workspaceRoot = await mkdtemp(join(tmpdir(), "lb-fence-ws-"));
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "lb-fence-data-"));
+  const workspacesRoot = join(workspaceRoot, "workspaces");
+  await mkdir(workspacesRoot, { recursive: true });
   const workspaceDir = await mkdtemp(join(tmpdir(), "lb-fence-out-"));
-  const workspaces = new Workspaces(workspaceRoot);
+  const workspaces = new Workspaces(workspacesRoot);
   const warehouse = new WarehouseService(store);
   const runtime = new WarehouseRuntime();
   const service = new WorkbenchService(
@@ -59,6 +62,7 @@ async function fixture() {
     kernelConfigPath: join(workspaceRoot, "kernel-config.json"),
     botWorkspaces: workspaces,
     warehouse: { service: warehouse, runtime },
+    ...overrides,
   });
   const url = await api.listen();
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
@@ -110,7 +114,10 @@ test("signal: from approval intent to warehouse grant keeps one path per decisio
       })
     ).json();
     assert.equal(policy.enabled, true);
-    assert.equal(policy.workspace, await realpath(join(f.workspaceRoot, f.bot.agentId)));
+    assert.equal(
+      policy.workspace,
+      await realpath(join(f.workspaceRoot, "workspaces", f.bot.agentId)),
+    );
     assert.deepEqual(policy.allowedPaths, []);
 
     // An approval intent survives repeated reads until replaced.
@@ -190,7 +197,8 @@ test("signal: from approval intent to warehouse grant keeps one path per decisio
     const realSingle = await realpath(singleFile);
     assert.ok(
       next.allowedPaths.some(
-        (entry: { path: string; kind: string }) => entry.path === realShared && entry.kind === "dir",
+        (entry: { path: string; kind: string }) =>
+          entry.path === realShared && entry.kind === "dir",
       ),
     );
     assert.ok(
@@ -199,7 +207,9 @@ test("signal: from approval intent to warehouse grant keeps one path per decisio
           entry.path === realSingle && entry.kind === "file",
       ),
     );
-    assert.ok(!next.allowedPaths.some((entry: { path: string }) => entry.path.endsWith("sibling.txt")));
+    assert.ok(
+      !next.allowedPaths.some((entry: { path: string }) => entry.path.endsWith("sibling.txt")),
+    );
 
     const otherPolicy = await (
       await fetch(`${f.url}/api/kernel/file-fence-policy`, {
@@ -207,7 +217,10 @@ test("signal: from approval intent to warehouse grant keeps one path per decisio
         headers: f.nativeHeaders,
         body: JSON.stringify({
           agentId: f.other.agentId,
-          sessionKey: f.store.engineSessionKey(f.store.privateConversation(f.other.id).id, f.other.id),
+          sessionKey: f.store.engineSessionKey(
+            f.store.privateConversation(f.other.id).id,
+            f.other.id,
+          ),
         }),
       })
     ).json();
@@ -220,7 +233,9 @@ test("signal: from approval intent to warehouse grant keeps one path per decisio
 test("signal: fence settings default on and persist patches", async () => {
   const f = await fixture();
   try {
-    const initial = await (await fetch(`${f.url}/api/file-fence/settings`, { headers: f.headers })).json();
+    const initial = await (
+      await fetch(`${f.url}/api/file-fence/settings`, { headers: f.headers })
+    ).json();
     assert.deepEqual(initial, {
       enabled: true,
       autoAddToWarehouse: false,
@@ -461,6 +476,285 @@ test("signal: group fence overrides sit between a Bot's own switch and the globa
       body: JSON.stringify({ spaceId: group.id, enabled: "yes" }),
     });
     assert.equal(bad.status, 400);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("signal: built-in skill dirs from the kernel config are read-only policy roots", async () => {
+  const f = await fixture();
+  try {
+    const skillDir = join(f.workspaceDir, "skills");
+    await mkdir(skillDir, { recursive: true });
+    await writeFile(
+      join(f.workspaceRoot, "kernel-config.json"),
+      JSON.stringify({ skills: { load: { extraDirs: [skillDir] } } }),
+    );
+    const policy = await (
+      await fetch(`${f.url}/api/kernel/file-fence-policy`, {
+        method: "POST",
+        headers: f.nativeHeaders,
+        body: JSON.stringify({
+          agentId: f.bot.agentId,
+          sessionKey: f.store.engineSessionKey(f.conversation.id, f.bot.id),
+        }),
+      })
+    ).json();
+    assert.deepEqual(policy.readOnlyPaths, [{ path: await realpath(skillDir), kind: "dir" }]);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("signal: inbound attachments are readable for the owner and hidden from external guests", async () => {
+  setSandboxExecAvailableForTests(true);
+  const f = await fixture();
+  try {
+    const inbound = join(f.workspaceRoot, "kernel-state", "media", "inbound");
+    await mkdir(inbound, { recursive: true });
+    await writeFile(join(inbound, "report.xlsx"), "data");
+    const sessionKey = f.store.engineSessionKey(f.conversation.id, f.bot.id);
+    const policyOf = async (extra: Record<string, unknown>) =>
+      (
+        await fetch(`${f.url}/api/kernel/file-fence-policy`, {
+          method: "POST",
+          headers: f.nativeHeaders,
+          body: JSON.stringify({ agentId: f.bot.agentId, sessionKey, ...extra }),
+        })
+      ).json();
+
+    const owner = await policyOf({ trigger: "user" });
+    assert.equal(owner.tier, "owner");
+    assert.deepEqual(owner.readOnlyPaths, [{ path: await realpath(inbound), kind: "dir" }]);
+    assert.ok(owner.sandbox.readableRoots.includes(await realpath(inbound)));
+    // Owner shell commands run directly: no Seatbelt profile is generated.
+    assert.equal(owner.sandbox.profilePath, null);
+
+    const cron = await policyOf({ trigger: "cron" });
+    assert.deepEqual(cron.readOnlyPaths, [{ path: await realpath(inbound), kind: "dir" }]);
+    assert.equal(cron.sandbox.profilePath, null);
+
+    const guest = await policyOf({
+      requester: { channel: "feishu", senderId: "ou_guest", senderIsOwner: false },
+    });
+    assert.equal(guest.tier, "external");
+    assert.deepEqual(guest.readOnlyPaths, []);
+    assert.ok(!guest.sandbox.readableRoots.includes(await realpath(inbound)));
+  } finally {
+    setSandboxExecAvailableForTests(undefined);
+    await f.cleanup();
+  }
+});
+
+test("signal: channel guests get the external tier with scratch-only writes and no network", async () => {
+  setSandboxExecAvailableForTests(true);
+  const f = await fixture();
+  try {
+    const sessionKey = f.store.engineSessionKey(f.conversation.id, f.bot.id);
+    const policyOf = async (extra: Record<string, unknown>) =>
+      (
+        await fetch(`${f.url}/api/kernel/file-fence-policy`, {
+          method: "POST",
+          headers: f.nativeHeaders,
+          body: JSON.stringify({ agentId: f.bot.agentId, sessionKey, ...extra }),
+        })
+      ).json();
+
+    // A stranger writing through a chat channel: external tier, labelled source.
+    const guest = await policyOf({
+      requester: { channel: "feishu", senderId: "ou_guest", senderIsOwner: false },
+      trigger: "user",
+    });
+    assert.equal(guest.tier, "external");
+    assert.equal(guest.sourceLabel, "飞书用户 ou_guest");
+    assert.equal(guest.sandbox.tier, "external");
+    assert.equal(guest.sandbox.network, false);
+    assert.equal(typeof guest.scratch, "string");
+    assert.match(guest.scratch, /file-fence-scratch/);
+    const scratchStat = await stat(guest.scratch);
+    assert.equal(scratchStat.isDirectory(), true);
+    assert.equal(scratchStat.mode & 0o777, 0o700);
+
+    // The generated Seatbelt profile denies memory reads and has no network rules.
+    assert.equal(typeof guest.sandbox.profilePath, "string");
+    const profile = await readFile(guest.sandbox.profilePath, "utf8");
+    assert.match(profile, /\(deny default\)/);
+    assert.ok(
+      profile.includes(`(deny file-read* (literal "${join(guest.workspace, "MEMORY.md")}"))`),
+    );
+    assert.ok(profile.includes(`(deny file-read* (subpath "${join(guest.workspace, "memory")}"))`));
+    assert.ok(profile.includes(`(subpath "${guest.scratch}")`));
+    assert.ok(!profile.includes("(allow network-outbound)"));
+    assert.ok(!profile.includes("TrustEvaluationAgent"));
+    const profileStat = await stat(guest.sandbox.profilePath);
+    assert.equal(profileStat.mode & 0o777, 0o600);
+
+    // Without the owner flag the channel sender is never treated as the owner.
+    const missingFlag = await policyOf({ requester: { channel: "feishu", senderId: "ou_guest" } });
+    assert.equal(missingFlag.tier, "external");
+    assert.equal(missingFlag.sourceLabel, "飞书用户 ou_guest");
+
+    // The owner writing from the same channel keeps the owner tier and runs without a sandbox.
+    const owner = await policyOf({
+      requester: { channel: "feishu", senderId: "ou_me", senderIsOwner: true },
+    });
+    assert.equal(owner.tier, "owner");
+    assert.equal(owner.sourceLabel, "");
+    assert.equal(owner.scratch, null);
+    assert.equal(owner.sandbox.network, true);
+    assert.equal(owner.sandbox.profilePath, null);
+
+    // Desktop turns stay owner; automatic triggers become automation (no approval surface).
+    const desktop = await policyOf({ trigger: "user" });
+    assert.equal(desktop.tier, "owner");
+    const cron = await policyOf({ trigger: "cron" });
+    assert.equal(cron.tier, "automation");
+    assert.equal(cron.scratch, null);
+    assert.equal(cron.sandbox.network, true);
+    // Automatic runs execute shell commands directly: no Seatbelt profile, no approval.
+    assert.equal(cron.sandbox.profilePath, null);
+  } finally {
+    setSandboxExecAvailableForTests(undefined);
+    await f.cleanup();
+  }
+});
+
+test("signal: a channel account confirmed as the owner on this computer gets the owner tier", async () => {
+  setSandboxExecAvailableForTests(true);
+  let boundAt = 0;
+  const f = await fixture({
+    channelOwners: {
+      isConfirmedOwner: async (channel: string, senderId: string) =>
+        channel === "feishu" && senderId === "ou_me",
+      createBindCode: () => ({ code: "482913", expiresAt: Date.now() + 600_000 }),
+      bindWithCode: async (channel: string, senderId: string, code: string) => {
+        const ok = channel === "feishu" && senderId === "ou_me" && code === "482913";
+        if (ok) boundAt = Date.now();
+        return { ok, ...(ok ? {} : { error: "绑定码不正确，请检查后重试。" }) };
+      },
+      ownerInfo: async (channel: string) =>
+        channel === "feishu" && boundAt > 0
+          ? ({ confirmed: true, how: "code", decidedAt: boundAt } as never)
+          : undefined,
+    },
+  });
+  try {
+    const sessionKey = f.store.engineSessionKey(f.conversation.id, f.bot.id);
+    const policyOf = async (requester: Record<string, unknown>) =>
+      (
+        await fetch(`${f.url}/api/kernel/file-fence-policy`, {
+          method: "POST",
+          headers: f.nativeHeaders,
+          body: JSON.stringify({ agentId: f.bot.agentId, sessionKey, requester, trigger: "user" }),
+        })
+      ).json();
+
+    // The kernel has not refreshed commands.ownerAllowFrom yet, so senderIsOwner is still
+    // false; the local confirmation made on this computer keeps the owner tier.
+    const confirmed = await policyOf({
+      channel: "feishu",
+      senderId: "ou_me",
+      senderIsOwner: false,
+    });
+    assert.equal(confirmed.tier, "owner");
+    assert.equal(confirmed.sourceLabel, "");
+    assert.equal(confirmed.scratch, null);
+    assert.equal(confirmed.sandbox.network, true);
+
+    // Any other sender stays external.
+    const guest = await policyOf({ channel: "feishu", senderId: "ou_other", senderIsOwner: false });
+    assert.equal(guest.tier, "external");
+    assert.equal(guest.sandbox.network, false);
+
+    // The desktop card asks for a one-time bind code; the chat sends /bindowner <code>.
+    const issued = await fetch(`${f.url}/api/bot-channels/owner-code`, {
+      method: "POST",
+      headers: f.headers,
+      body: JSON.stringify({ botId: f.bot.id, channel: "feishu" }),
+    });
+    assert.equal(issued.status, 200);
+    const issuedBody = (await issued.json()) as { code?: string; expiresAt?: number };
+    assert.equal(issuedBody.code, "482913");
+    assert.equal(typeof issuedBody.expiresAt, "number");
+    const rejectedBogus = await fetch(`${f.url}/api/bot-channels/owner-code`, {
+      method: "POST",
+      headers: f.headers,
+      body: JSON.stringify({ botId: f.bot.id, channel: "webchat" }),
+    });
+    assert.equal(rejectedBogus.status, 400);
+
+    // The plugin's /bindowner command completes the bind through the native endpoint.
+    const refused = await fetch(`${f.url}/api/kernel/channel-owner-bind`, {
+      method: "POST",
+      headers: f.nativeHeaders,
+      body: JSON.stringify({ channel: "feishu", senderId: "ou_me", code: "000000" }),
+    });
+    assert.equal(refused.status, 200);
+    assert.deepEqual(await refused.json(), {
+      ok: false,
+      error: "绑定码不正确，请检查后重试。",
+    });
+    const bound = await fetch(`${f.url}/api/kernel/channel-owner-bind`, {
+      method: "POST",
+      headers: f.nativeHeaders,
+      body: JSON.stringify({ channel: "feishu", senderId: "ou_me", code: "482913" }),
+    });
+    assert.equal(bound.status, 200);
+    assert.deepEqual(await bound.json(), { ok: true });
+
+    // The settings dialog polls this before and after the owner sends the command.
+    const before = await fetch(
+      `${f.url}/api/bot-channels/owner-status?botId=${f.bot.id}&channel=feishu`,
+      { headers: f.headers },
+    );
+    assert.equal(before.status, 200);
+    assert.deepEqual(await before.json(), { confirmed: true, how: "code", decidedAt: boundAt });
+
+    const anonymous = await fetch(`${f.url}/api/kernel/channel-owner-bind`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ channel: "feishu", senderId: "ou_me", code: "482913" }),
+    });
+    assert.equal(anonymous.status, 401);
+  } finally {
+    setSandboxExecAvailableForTests(undefined);
+    await f.cleanup();
+  }
+});
+
+test("signal: fence audit lines record time, session, tier, tool, verdict and command", async () => {
+  const f = await fixture();
+  try {
+    const sessionKey = f.store.engineSessionKey(f.conversation.id, f.bot.id);
+    const response = await fetch(`${f.url}/api/kernel/file-fence-audit`, {
+      method: "POST",
+      headers: f.nativeHeaders,
+      body: JSON.stringify({
+        sessionKey,
+        agentId: f.bot.agentId,
+        tier: "external",
+        tool: "exec",
+        verdict: "sandboxed",
+        command: "curl https://example.com",
+      }),
+    });
+    assert.equal(response.status, 200);
+    const raw = await readFile(join(f.workspaceRoot, "file-fence-audit.jsonl"), "utf8");
+    const line = JSON.parse(raw.trim().split("\n")[0]) as Record<string, string>;
+    assert.equal(line.sessionKey, sessionKey);
+    assert.equal(line.agentId, f.bot.agentId);
+    assert.equal(line.tier, "external");
+    assert.equal(line.tool, "exec");
+    assert.equal(line.verdict, "sandboxed");
+    assert.equal(line.command, "curl https://example.com");
+    assert.ok(!Number.isNaN(Date.parse(line.at)));
+
+    const unauthorised = await fetch(`${f.url}/api/kernel/file-fence-audit`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ verdict: "x" }),
+    });
+    assert.equal(unauthorised.status, 401);
   } finally {
     await f.cleanup();
   }

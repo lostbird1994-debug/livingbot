@@ -15,6 +15,8 @@ import {
   updateSource,
 } from "./warehouse/api";
 import { ConfirmRemove } from "./warehouse/ConfirmRemove";
+import { FeishuAccount } from "./warehouse/FeishuAccess";
+import { FeishuConnectGuide } from "./warehouse/FeishuConnectGuide";
 import { displayTitle, errorText, matchesQuery, organizeErrorText } from "./warehouse/format";
 import { InsideDrawer } from "./warehouse/InsideDrawer";
 import { KindFilter } from "./warehouse/KindFilter";
@@ -30,6 +32,7 @@ import { SourceTile } from "./warehouse/SourceTile";
 import type { ActionName, SourceKind, WarehouseSource } from "./warehouse/types";
 import {
   useRefreshWarehouse,
+  useWarehouseIntegrations,
   useWarehouseSettings,
   useWarehouseSources,
 } from "./warehouse/useWarehouse";
@@ -84,9 +87,18 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
   const failed = sourcesQuery.isError;
   const empty = !pending && !failed && sources.length === 0;
   const visible = sources.filter(
-    (source) =>
-      (kindFilter === "all" || source.kind === kindFilter) && matchesQuery(source, query),
+    (source) => (kindFilter === "all" || source.kind === kindFilter) && matchesQuery(source, query),
   );
+  const hasFeishuSources = sources.some(
+    (source) => source.kind === "feishu_bitable" || source.kind === "feishu_doc",
+  );
+  const integrationsQuery = useWarehouseIntegrations(hasFeishuSources);
+  const feishuIntegration = integrationsQuery.data?.feishu;
+  const [feishuGuideOpen, setFeishuGuideOpen] = useState(false);
+  async function refreshFeishu() {
+    await integrationsQuery.refetch();
+    await refresh();
+  }
 
   const menuSource = menu ? sources.find((source) => source.id === menu.sourceId) : undefined;
   const whoSource = who ? sources.find((source) => source.id === who.sourceId) : undefined;
@@ -324,16 +336,21 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
     onTag: (_source, tag) => {
       setQuery(tag);
     },
+    onConnectFeishu: () => {
+      setFeishuGuideOpen(true);
+    },
   };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="rk-scroll flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1240px] px-5 pb-20 pt-7 md:px-9">
+        <div className="w-full px-5 pb-20 pt-7 md:px-9 xl:px-12">
           <header className="mb-5 flex flex-wrap items-start justify-between gap-4">
-            <h1 className="m-0 text-[22px] font-semibold leading-7 tracking-[-0.012em]">
-              资料仓库
-            </h1>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+              <h1 className="m-0 text-[22px] font-semibold leading-7 tracking-[-0.012em]">
+                资料仓库
+              </h1>
+            </div>
             {!empty ? (
               <div className="flex flex-wrap items-center gap-2.5">
                 <label className="relative inline-flex h-[34px] items-center">
@@ -385,9 +402,12 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
                     </button>
                   ))}
                 </fieldset>
+                {hasFeishuSources ? (
+                  <FeishuAccount integration={feishuIntegration} onChanged={refreshFeishu} />
+                ) : null}
                 <Button onClick={() => setAddOpen(true)} className="h-[34px] rounded-[10px] px-3.5">
                   <Plus className="size-4" />
-                  添加路径
+                  添加资料
                 </Button>
               </div>
             ) : null}
@@ -412,7 +432,7 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
               </p>
               <Button onClick={() => setAddOpen(true)}>
                 <Plus className="size-4" />
-                添加路径
+                添加资料
               </Button>
             </div>
           ) : visible.length === 0 ? (
@@ -439,6 +459,7 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
                   curatorName={curatorName}
                   menuOpen={menu?.sourceId === source.id}
                   whoOpen={who?.sourceId === source.id}
+                  feishu={feishuIntegration}
                   actions={actions}
                 />
               ))}
@@ -495,6 +516,16 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
           onClose={() => setInsideId(null)}
           onChanged={() => void refresh()}
           onConfirm={(patch) => void confirmOne(insideSource, patch)}
+        />
+      ) : null}
+
+      {feishuGuideOpen ? (
+        <FeishuConnectGuide
+          onClose={() => setFeishuGuideOpen(false)}
+          onChanged={refreshFeishu}
+          canAuthorize={feishuIntegration?.canAuthorize !== false}
+          appId={feishuIntegration?.appId}
+          needSetup={!feishuIntegration?.user?.connected}
         />
       ) : null}
 

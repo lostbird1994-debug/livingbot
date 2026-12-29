@@ -52,3 +52,40 @@ export const MessageFeedbackInputSchema = z.object({
   note: z.string().trim().max(FEEDBACK_NOTE_MAX_LENGTH).optional(),
 });
 export type MessageFeedbackInput = z.infer<typeof MessageFeedbackInputSchema>;
+
+/** A small diagram the client renders beside a feedback-ticket result (never an image). */
+export const FeedbackVizSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("compare"),
+    title: z.string().max(120).optional(),
+    before: z.object({ label: z.string().max(80), value: z.string().max(80) }),
+    after: z.object({ label: z.string().max(80), value: z.string().max(80) }),
+  }),
+  z.object({
+    kind: z.literal("steps"),
+    title: z.string().max(120).optional(),
+    steps: z.array(z.string().max(160)).min(1).max(3),
+  }),
+  z.object({
+    kind: z.literal("checklist"),
+    title: z.string().max(120).optional(),
+    items: z
+      .array(
+        z.object({
+          text: z.string().max(160),
+          result: z.enum(["pass", "fail", "skip"]),
+          detail: z.string().max(160).optional(),
+        }),
+      )
+      .min(1)
+      .max(10),
+  }),
+]);
+export type FeedbackViz = z.infer<typeof FeedbackVizSchema>;
+
+/** Structured diagram carried by a delivered feedback outcome message. */
+export const FeedbackCardSchema = z.object({
+  ticketId: z.string().min(1),
+  viz: FeedbackVizSchema.optional(),
+});
+export type FeedbackCard = z.infer<typeof FeedbackCardSchema>;

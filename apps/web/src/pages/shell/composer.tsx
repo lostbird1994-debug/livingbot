@@ -1,5 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import type { AgentSkillCatalogEntry, QueuedMessage, ThreadMessage } from "@livingbot/contracts";
+import type {
+  AgentSkillCatalogEntry,
+  ContextSourceRef,
+  QueuedMessage,
+  ThreadMessage,
+} from "@livingbot/contracts";
 import { INLINE_VISUAL_REFERENCE_EVENT } from "@livingbot/contracts";
 import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@livingbot/core";
 import {
@@ -18,16 +23,13 @@ import {
   truncateSlashDescription,
   updateComposerMentionBindings,
   validateComposerMentionBindings,
+  wrapMentionHighlightIndex,
 } from "@livingbot/core";
 import { Button } from "@livingbot/ui-web";
-import { ArrowUp, Box, Globe, Loader2, Paperclip, Plus, Settings, Square, X } from "lucide-react";
+import { ArrowUp, Box, Loader2, Paperclip, Plus, Settings, Square, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent, RefObject } from "react";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  DictationControls,
-  DictationStrip,
-  useClickDictation,
-} from "../../components/composer/DictationInput";
+import { DictationControls, useClickDictation } from "../../components/composer/DictationInput";
 import { ImageLightbox } from "../../components/ImageLightbox";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { attachmentPickerAccept } from "../../lib/attachment-picker-accept";
@@ -47,6 +49,7 @@ import {
   imageFilesFromHtml,
   isFileDrag,
   isPictureFile,
+  isUnnamedMarker,
   withSniffedImageType,
 } from "../../lib/pending-attachments";
 import { CHAT_COLUMN_PADDING } from "../../lib/transcript-layout";
@@ -57,9 +60,14 @@ import { ComposerError } from "./composer-error";
 import {
   ComposerChip,
   ComposerMentionHighlights,
-  MentionOptionIcon,
+  MentionPicker,
   slashActionLabel,
+  type MentionPickerCategory,
+  type MentionPickerSubmenu,
+  type MentionPickerSubmenuOption,
+  type MentionPickerTopOption,
 } from "./composer-mentions";
+import { displayTitle, matchesQuery, SOURCE_KINDS } from "../warehouse/format";
 import {
   ContextSourceChips,
   ContextSourcePicker,
@@ -70,11 +78,30 @@ import {
 import { PendingQueue } from "./pending-queue";
 import type { QueueStripItem } from "./pending-queue";
 import { useComposerLayout } from "./use-composer-layout";
-import { useComposerWebSearch } from "./use-composer-web-search";
 
 const ATTACHMENT_ACCEPT = attachmentPickerAccept(navigator.userAgent);
 const COMPOSER_TEXT = "rk-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body1";
 const NO_QUEUED_MESSAGES: readonly QueueStripItem[] = [];
+
+export type ArtifactOption = {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: number;
+  workspacePath?: string;
+};
+
+function mentionMeta(mention: ComposerMention): string | undefined {
+  if (mention.kind === "bot" || mention.kind === "group") return undefined;
+  return mention.subtitle;
+}
+
+function formatArtifactSize(bytes?: number): string | undefined {
+  if (bytes === undefined) return undefined;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 export const Composer = memo(function Composer({
   artifactTarget,
   activeName,
@@ -106,11 +133,11 @@ export const Composer = memo(function Composer({
   replyTargetName,
   onClearReply,
   mentionTargets,
+  listArtifacts,
   agentSkills,
   onSlashOpen,
   onSlashAction,
   contextSourceTarget,
-  webSearchConversationId,
   draftKey,
   enterToSend,
   queuedMessages,
@@ -146,6 +173,8 @@ export const Composer = memo(function Composer({
     clientNonce: string,
     imageHandling?: "file",
     draft?: { text: string; bindings: unknown[] },
+    contextSourceIds?: string[],
+    contextSources?: ContextSourceRef[],
   ) => Promise<boolean>;
   /**
    * Tells the shell whether this composer took a failed message back into its draft. Without
@@ -161,19 +190,24 @@ export const Composer = memo(function Composer({
   replyTargetName?: string;
   onClearReply?: () => void;
   mentionTargets?: ComposerMention[];
+  /** Lists the Bot's outputs (产出) matching the @ query. */
+  listArtifacts?: (query: string) => Promise<ArtifactOption[]>;
   agentSkills?: AgentSkillCatalogEntry[];
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
   /** Private chat only: lets the composer pin 资料仓库 sources as the conversation's context. */
   contextSourceTarget?: ContextSourceTarget;
-  /** The open conversation whose web search switch the composer pill flips. */
-  webSearchConversationId?: string;
   draftKey: string;
   enterToSend: boolean;
   /** Messages waiting for the current turn to end, shown above the input. */
   queuedMessages?: readonly QueueStripItem[];
   /** A waiting message the pencil took back, to be placed in the composer. */
-  restoredDraft?: { id: number; text: string; bindings: unknown[] } | null;
+  restoredDraft?: {
+    id: number;
+    text: string;
+    bindings: unknown[];
+    contextSourceIds?: string[];
+  } | null;
   onQueueSend?: (item: QueuedMessage) => void | Promise<void>;
   onQueueWithdraw?: (item: QueuedMessage) => void | Promise<void>;
   onQueueRemove?: (item: QueuedMessage) => void | Promise<void>;
@@ -225,18 +259,31 @@ export const Composer = memo(function Composer({
     editSelections.current = [];
     if (persist) queueComposerDraft(draftKey, next.text, next.bindings);
   }
-  const dictationSelection = useRef<ComposerMentionRange | null>(null);
-  function insertDictation(text: string) {
+  /** The draft around the caret when dictation began; interim words replace only the middle. */
+  const dictationBase = useRef<{
+    prefix: string;
+    suffix: string;
+    bindings: typeof mentionBindings;
+  } | null>(null);
+  function applyDictation(text: string, commit = false) {
     if (!mountedRef.current || draftKeyRef.current !== draftKey) return;
-    const current = compositionRef.current.text;
-    const selection = dictationSelection.current ?? { start: current.length, end: current.length };
-    const start = Math.min(selection.start, current.length);
-    const end = Math.min(Math.max(start, selection.end), current.length);
-    editSelections.current = [{ start, end }];
+    const base = dictationBase.current;
+    if (!base) return;
+    const start = base.prefix.length;
     const caret = start + text.length;
+    const current = compositionRef.current.text;
+    const liveEnd = Math.max(start, current.length - base.suffix.length);
+    editSelections.current = [{ start, end: liveEnd }];
+    if (commit) {
+      // One undo step for the whole utterance, back to the text before dictation began.
+      historyLog().record(
+        { text: base.prefix + base.suffix, bindings: base.bindings, caret: start },
+        "replace",
+      );
+      dictationBase.current = null;
+    }
     pendingCaret.current = { start: caret, end: caret };
-    updateDraft(current.slice(0, start) + text + current.slice(end), caret, caret);
-    dictationSelection.current = null;
+    updateDraft(base.prefix + text + base.suffix, caret, caret, { history: "skip" });
   }
   const [mentionQuery, setMentionQuery] = useState<string | null>(
     () =>
@@ -244,6 +291,15 @@ export const Composer = memo(function Composer({
         ?.query ?? null,
   );
   const [mentionHighlightKey, setMentionHighlightKey] = useState<string | null>(null);
+  const [mentionSubmenu, setMentionSubmenu] = useState<MentionPickerCategory | null>(null);
+  const [artifactEntries, setArtifactEntries] = useState<ArtifactOption[]>([]);
+  const [artifactListState, setArtifactListState] = useState<
+    "idle" | "loading" | "ready" | "error"
+  >("idle");
+  const [artifactError, setArtifactError] = useState<string | null>(null);
+  const artifactRequestId = useRef(0);
+  const listArtifactsRef = useRef(listArtifacts);
+  listArtifactsRef.current = listArtifacts;
   const [slashQuery, setSlashQuery] = useState<string | null>(() => {
     const slashMatch = /^\/([^\n]*)$/.exec(draft);
     return slashMatch ? (slashMatch[1] ?? "") : null;
@@ -255,17 +311,21 @@ export const Composer = memo(function Composer({
     sessionKey: draftKey,
     onStart: () => {
       const field = textareaRef.current;
-      const end = compositionRef.current.text.length;
-      dictationSelection.current = {
-        start: field?.selectionStart ?? end,
-        end: field?.selectionEnd ?? end,
+      const text = compositionRef.current.text;
+      const end = text.length;
+      const start = Math.min(field?.selectionStart ?? end, end);
+      const stop = Math.min(Math.max(start, field?.selectionEnd ?? end), end);
+      dictationBase.current = {
+        prefix: text.slice(0, start),
+        suffix: text.slice(stop),
+        bindings: compositionRef.current.bindings,
       };
     },
-    onText: insertDictation,
+    onLive: (text) => applyDictation(text),
+    onText: (text) => applyDictation(text, true),
   });
   const [selectedSkill, setSelectedSkill] = useState<AgentSkillCatalogEntry | null>(null);
   const contextSources = useComposerContextSources(contextSourceTarget);
-  const webSearch = useComposerWebSearch(webSearchConversationId);
   const editRevision = useRef(0);
   useEffect(
     () =>
@@ -308,6 +368,7 @@ export const Composer = memo(function Composer({
     const key = `${draftKey}:${restoredDraft.id}`;
     if (appliedRestoredDraft.current === key) return;
     appliedRestoredDraft.current = key;
+    if (restoredDraft.contextSourceIds?.length) contextSources.restore(restoredDraft.contextSourceIds);
     const bindings = validateComposerMentionBindings(restoredDraft.text, restoredDraft.bindings);
     history.current?.reset();
     markEdited();
@@ -322,7 +383,7 @@ export const Composer = memo(function Composer({
       textareaRef.current?.focus();
       textareaRef.current?.setSelectionRange(end, end);
     });
-  }, [draftKey, restoredDraft, textareaRef]);
+  }, [contextSources, draftKey, restoredDraft, textareaRef]);
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
       // A hidden textarea cannot receive the key, so dictate's only exit while
@@ -407,7 +468,10 @@ export const Composer = memo(function Composer({
     };
   }, []);
   const canSend =
-    draft.trim().length > 0 || selectedSkill !== null || pendingAttachments.length > 0;
+    draft.trim().length > 0 ||
+    selectedSkill !== null ||
+    pendingAttachments.length > 0 ||
+    contextSources.selectedIds.length > 0;
 
   function markEdited() {
     onDraftEdited?.();
@@ -432,13 +496,18 @@ export const Composer = memo(function Composer({
     history.current?.reset();
     setMentionQuery(null);
     setMentionHighlightKey(null);
+    setMentionSubmenu(null);
+    setArtifactEntries([]);
+    setArtifactListState("idle");
+    setArtifactError(null);
+    artifactRequestId.current += 1;
     setSlashQuery(null);
     setSelectedSkill(null);
     retryNonce.current = null;
     editRevision.current += 1;
     pendingCaret.current = null;
     completedSelection.current = null;
-    dictationSelection.current = null;
+    dictationBase.current = null;
     dragDepth.current = 0;
     setDraggingFiles(false);
     setFileDragActive(false);
@@ -475,9 +544,14 @@ export const Composer = memo(function Composer({
     try {
       const pasted = await Promise.all([...files.map(withSniffedImageType), ...inlined]);
       // A spreadsheet region arrives as a picture of it, its cells, and a nameless marker
-      // file. The picture speaks for all of it, so only pictures are offered.
+      // file. The picture speaks for all of it, so only pictures are offered then. A real
+      // named file beside a picture (a docx copied with its screenshot) is kept as well.
       const pictures = pasted.filter(isPictureFile);
-      return { accepted: pickFiles(pictures.length ? pictures : pasted), pictures };
+      const onlyMarkersBeside = pasted
+        .filter((file) => !isPictureFile(file))
+        .every(isUnnamedMarker);
+      const picked = pictures.length && onlyMarkersBeside ? pictures : pasted;
+      return { accepted: pickFiles(picked), pictures };
     } finally {
       setIncoming([]);
     }
@@ -560,9 +634,9 @@ export const Composer = memo(function Composer({
     setSlashQuery(slashMatch ? (slashMatch[1] ?? "") : null);
   }
 
-  function insertMention(mention: ComposerMention) {
+  function insertMention(mention: ComposerMention): boolean {
     const field = textareaRef.current;
-    if (!field) return;
+    if (!field) return false;
     const query = composerMentionQuery(
       draft,
       field.selectionStart,
@@ -570,14 +644,16 @@ export const Composer = memo(function Composer({
       knownMentions,
       mentionBindings,
     );
-    if (!query || query.query !== mentionQuery) return;
+    if (!query || query.query !== mentionQuery) return false;
     markEdited();
     const completion = bindComposerMention(draft, query, mention, mentionBindings);
     commitComposition({ text: completion.text, bindings: completion.bindings });
     setMentionQuery(null);
     setMentionHighlightKey(null);
+    setMentionSubmenu(null);
     // Restore after React has committed the new controlled value.
     pendingCaret.current = { start: completion.caret, end: completion.caret };
+    return true;
   }
 
   function insertSkill(skill: AgentSkillCatalogEntry) {
@@ -599,26 +675,268 @@ export const Composer = memo(function Composer({
     setSelectedSkill(null);
   }
 
-  const mentionOptions = useMemo(() => {
-    if (mentionQuery === null || !mentionTargets?.length) return [];
+  const mentionQueryValue = mentionQuery?.trim().toLowerCase() ?? "";
+  const matchedTargets = useMemo(() => {
+    if (mentionQuery === null) return [];
     const query = mentionQuery.trim().toLowerCase();
-    return mentionTargets
-      .filter((target) => !query || target.name.toLowerCase().startsWith(query))
-      .slice(0, 10);
+    return (mentionTargets ?? []).filter((target) => {
+      if (!query) return true;
+      if (target.name.toLowerCase().startsWith(query)) return true;
+      return target.kind === "routine" && (target.subtitle ?? "").toLowerCase().includes(query);
+    });
   }, [mentionQuery, mentionTargets]);
+  const routineTargets = useMemo(
+    () => matchedTargets.filter((target) => target.kind === "routine"),
+    [matchedTargets],
+  );
+  const flatTargets = useMemo(
+    () =>
+      matchedTargets.filter(
+        (target) =>
+          target.kind !== "routine" &&
+          target.kind !== "file" &&
+          target.kind !== "artifact" &&
+          target.kind !== "source",
+      ),
+    [matchedTargets],
+  );
+  const sourceMatches = useMemo(() => {
+    if (!contextSources.enabled || mentionQuery === null) return [];
+    const query = mentionQuery.trim();
+    return contextSources.sources.filter((source) => !query || matchesQuery(source, query));
+  }, [contextSources.enabled, contextSources.sources, mentionQuery]);
+
+  const topOptions = useMemo<MentionPickerTopOption[]>(() => {
+    if (mentionQuery === null) return [];
+    const options: MentionPickerTopOption[] = flatTargets.map((mention) => ({
+      type: "mention",
+      key: mentionChipKey(mention),
+      label: mention.name,
+      meta: mentionMeta(mention),
+      mention,
+    }));
+    if (routineTargets.length > 0) {
+      options.push({
+        type: "category",
+        key: "category:routines",
+        label: t`Routines`,
+        meta: String(routineTargets.length),
+        category: "routines",
+      });
+    }
+    if (listArtifacts) {
+      options.push({
+        type: "category",
+        key: "category:artifacts",
+        label: t`Outputs`,
+        category: "artifacts",
+      });
+    }
+    if (sourceMatches.length > 0) {
+      options.push({
+        type: "category",
+        key: "category:sources",
+        label: t`Warehouse sources`,
+        meta: String(sourceMatches.length),
+        category: "sources",
+      });
+    }
+    return options;
+  }, [
+    flatTargets,
+    listArtifacts,
+    mentionQuery,
+    routineTargets.length,
+    sourceMatches.length,
+    t,
+  ]);
+
+  const rawTopIndex = topOptions.findIndex((option) => option.key === mentionHighlightKey);
+  const parentCategoryIndex = mentionSubmenu
+    ? topOptions.findIndex(
+        (option) => option.type === "category" && option.category === mentionSubmenu,
+      )
+    : -1;
+  const activeTopIndex = clampMentionHighlightIndex(
+    rawTopIndex >= 0 ? rawTopIndex : parentCategoryIndex,
+    topOptions.length,
+  );
+  const mentionPickerOpen = mentionQuery !== null && topOptions.length > 0;
+  const submenuView = useMemo<MentionPickerSubmenu | null>(() => {
+    if (!mentionPickerOpen || !mentionSubmenu) return null;
+    if (mentionSubmenu === "routines") {
+      return {
+        category: "routines",
+        label: t`Routines`,
+        options: routineTargets.map((mention) => ({
+          type: "mention",
+          key: mentionChipKey(mention),
+          label: mention.name,
+          meta: mentionMeta(mention),
+          mention,
+        })),
+        empty: t`No routines`,
+      };
+    }
+    if (mentionSubmenu === "artifacts") {
+      if (!listArtifacts) return null;
+      return {
+        category: "artifacts",
+        label: t`Outputs`,
+        options: artifactEntries.map((artifact) => ({
+          type: "mention" as const,
+          key: mentionChipKey({ kind: "artifact", id: artifact.id }),
+          label: artifact.name,
+          meta: formatArtifactSize(artifact.size),
+          mention: {
+            kind: "artifact" as const,
+            id: artifact.id,
+            name: artifact.name,
+            mimeType: artifact.mimeType,
+            ...(artifact.workspacePath ? { workspacePath: artifact.workspacePath } : {}),
+          },
+        })),
+        loading: artifactListState === "loading" || artifactListState === "idle",
+        error:
+          artifactListState === "error" ? (artifactError ?? t`Couldn't load outputs`) : null,
+        empty: mentionQueryValue ? t`No matching outputs` : t`No outputs yet`,
+      };
+    }
+    return {
+      category: "sources",
+      label: t`Warehouse sources`,
+      options: sourceMatches.map((source) => {
+        const title = displayTitle(source);
+        const kindLabel = SOURCE_KINDS[source.kind].label;
+        return {
+          type: "mention" as const,
+          key: mentionChipKey({ kind: "source", id: source.id }),
+          label: title,
+          meta: kindLabel,
+          mention: {
+            kind: "source" as const,
+            id: source.id,
+            name: title,
+            subtitle: kindLabel,
+            sourceKind: source.kind,
+          },
+        };
+      }),
+      empty: t`No matching sources`,
+    };
+  }, [
+    artifactEntries,
+    artifactError,
+    artifactListState,
+    listArtifacts,
+    mentionPickerOpen,
+    mentionQueryValue,
+    mentionSubmenu,
+    routineTargets,
+    sourceMatches,
+    t,
+  ]);
+  const activeSubOptionIndex =
+    submenuView?.options.findIndex((option) => option.key === mentionHighlightKey) ?? -1;
+  const activeMentionOptionId = mentionPickerOpen
+    ? mentionSubmenu && activeSubOptionIndex >= 0
+      ? `${mentionListboxId}-sub-${activeSubOptionIndex}`
+      : `${mentionListboxId}-option-${activeTopIndex}`
+    : undefined;
 
   useEffect(() => {
     setMentionHighlightKey(null);
+    setMentionSubmenu(null);
+    setArtifactEntries([]);
+    setArtifactListState("idle");
+    setArtifactError(null);
+    artifactRequestId.current += 1;
   }, [mentionQuery]);
 
-  const activeMentionIndex = clampMentionHighlightIndex(
-    mentionOptions.findIndex((mention) => mentionChipKey(mention) === mentionHighlightKey),
-    mentionOptions.length,
-  );
-  const mentionPickerOpen = mentionOptions.length > 0;
-  const activeMentionOptionId = mentionPickerOpen
-    ? `${mentionListboxId}-option-${activeMentionIndex}`
-    : undefined;
+  useEffect(() => {
+    if (mentionSubmenu !== "artifacts") return;
+    const loader = listArtifactsRef.current;
+    if (!loader) return;
+    const requestId = ++artifactRequestId.current;
+    setArtifactListState("loading");
+    setArtifactError(null);
+    loader(mentionQueryValue)
+      .then((entries) => {
+        if (artifactRequestId.current !== requestId) return;
+        setArtifactEntries(entries);
+        setArtifactListState("ready");
+      })
+      .catch((cause: unknown) => {
+        if (artifactRequestId.current !== requestId) return;
+        setArtifactEntries([]);
+        setArtifactListState("error");
+        setArtifactError(cause instanceof Error ? cause.message : String(cause));
+      });
+  }, [mentionQueryValue, mentionSubmenu]);
+
+  function openMentionSubmenu(category: MentionPickerCategory) {
+    if (mentionSubmenu !== category) {
+      setMentionSubmenu(category);
+      if (category === "artifacts") {
+        setArtifactEntries([]);
+        setArtifactListState("idle");
+        setArtifactError(null);
+        artifactRequestId.current += 1;
+      }
+    }
+    setMentionHighlightKey(`category:${category}`);
+  }
+
+  /** Drops the `@query` that opened the picker without leaving a mention token in the draft. */
+  function clearMentionTrigger() {
+    const field = textareaRef.current;
+    const query = field
+      ? composerMentionQuery(
+          draft,
+          field.selectionStart,
+          field.selectionEnd,
+          knownMentions,
+          mentionBindings,
+        )
+      : null;
+    if (!query || query.query !== mentionQuery) return;
+    const next = `${draft.slice(0, query.start)}${draft.slice(query.end)}`;
+    updateDraft(next, query.start, query.start);
+    pendingCaret.current = { start: query.start, end: query.start };
+    setMentionQuery(null);
+    setMentionHighlightKey(null);
+    setMentionSubmenu(null);
+  }
+
+  function selectMentionPickerOption(
+    option: MentionPickerTopOption | MentionPickerSubmenuOption,
+  ) {
+    if (option.type === "category") {
+      openMentionSubmenu(option.category);
+      return;
+    }
+    const mention = option.mention;
+    if (mention.kind === "source") {
+      // A warehouse source is a context chip on the message, not inline text: pinning it
+      // should not also leave "@Title" behind in the sentence.
+      const source = contextSources.sources.find((entry) => entry.id === mention.id);
+      if (!source) return;
+      clearMentionTrigger();
+      contextSources.selectSource(source);
+      return;
+    }
+    insertMention(mention);
+  }
+
+  function hoverMentionPickerOption(
+    option: MentionPickerTopOption | MentionPickerSubmenuOption,
+    region: "top" | "sub",
+  ) {
+    setMentionHighlightKey(option.key);
+    if (region !== "top") return;
+    if (option.type === "category") openMentionSubmenu(option.category);
+    else if (option.type === "mention" && mentionSubmenu !== null) setMentionSubmenu(null);
+  }
 
   const slashSkillOptions = useMemo(() => {
     if (slashQuery === null) return [];
@@ -654,6 +972,13 @@ export const Composer = memo(function Composer({
     const submitted = compositionRef.current;
     const text = serializeComposerPrompt(submitted.text, selectedSkill);
     const mentions = composerMentionsForPrompt(submitted.text, selectedSkill, submitted.bindings);
+    // Picks belong to this one message: they ride along with the send and leave the composer.
+    const contextSourceIds = [...contextSources.selectedIds];
+    const contextSourceRefs = contextSources.selectedSources.map((source) => ({
+      id: source.id,
+      title: displayTitle(source),
+      kind: source.kind,
+    }));
     // Nothing may land on the device after the send takes the draft over.
     flushComposerDrafts();
     const submission = beginComposerDraftSubmission(draftKey, draft);
@@ -664,12 +989,24 @@ export const Composer = memo(function Composer({
     setMentionHighlightKey(null);
     setSlashQuery(null);
     setSelectedSkill(null);
+    if (contextSourceIds.length) contextSources.clear();
     try {
+      const draftArg = {
+        text: submitted.text,
+        bindings: submitted.bindings,
+      };
       const accepted =
-        (await onSend(text, mentions, clientNonce, imageHandling, {
-          text: submitted.text,
-          bindings: submitted.bindings,
-        })) !== false;
+        (await (contextSourceIds.length
+          ? onSend(
+              text,
+              mentions,
+              clientNonce,
+              imageHandling,
+              draftArg,
+              contextSourceIds,
+              contextSourceRefs,
+            )
+          : onSend(text, mentions, clientNonce, imageHandling, draftArg))) !== false;
       settleComposerDraftSubmission(draftKey, submission, accepted);
       if (accepted) return;
     } catch {
@@ -690,6 +1027,7 @@ export const Composer = memo(function Composer({
     retryNonce.current = clientNonce;
     commitComposition(submitted, false);
     setSelectedSkill(selectedSkill);
+    if (contextSourceIds.length) contextSources.restore(contextSourceIds);
     onSendOutcome?.(clientNonce, "restored");
   }
 
@@ -887,47 +1225,14 @@ export const Composer = memo(function Composer({
         }}
       />
       {mentionPickerOpen ? (
-        <div
+        <MentionPicker
           id={mentionListboxId}
-          role="listbox"
-          aria-label={t`Mentions`}
-          data-testid="mention-picker"
-          className="mb-2 overflow-hidden rounded-[14px] border border-border bg-muted animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
-        >
-          {mentionOptions.map((mention, index) => {
-            const optionId = `${mentionListboxId}-option-${index}`;
-            const highlighted = index === activeMentionIndex;
-            return (
-              <button
-                id={optionId}
-                key={mentionChipKey(mention)}
-                type="button"
-                role="option"
-                aria-selected={highlighted}
-                aria-label={t`@${mention.name}`}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => insertMention(mention)}
-                // Opening the list under a stationary pointer must not steal the keyboard highlight.
-                onMouseMove={() => setMentionHighlightKey(mentionChipKey(mention))}
-                className={`flex w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-accent ${
-                  highlighted ? "bg-accent" : ""
-                }`}
-              >
-                <MentionOptionIcon mention={mention} />
-                <span className="min-w-0">
-                  <span dir="auto" className="block text-[14px] text-foreground">
-                    @{mention.name}
-                  </span>
-                  {mention.subtitle ? (
-                    <span dir="auto" className="block truncate text-[12.5px] text-muted-foreground">
-                      {mention.subtitle}
-                    </span>
-                  ) : null}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+          options={topOptions}
+          activeKey={mentionHighlightKey}
+          submenu={submenuView}
+          onHover={hoverMentionPickerOption}
+          onSelect={selectMentionPickerOption}
+        />
       ) : null}
       {showSlashPicker ? (
         <div
@@ -1048,23 +1353,32 @@ export const Composer = memo(function Composer({
             ))}
           </div>
         ) : null}
+        {contextSources.selectedSources.length || selectedSkill ? (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1.5">
+            <ContextSourceChips controller={contextSources} />
+            {selectedSkill ? (
+              <ComposerChip
+                data-testid="skill-chip"
+                icon={
+                  <Box size={13} strokeWidth={1.7} className="shrink-0 text-muted-foreground/70" />
+                }
+                label={selectedSkill.name}
+                removeLabel={t`Remove skill ${selectedSkill.name}`}
+                onRemove={removeSkill}
+              />
+            ) : null}
+          </div>
+        ) : null}
+        {talk.recording !== null ? (
+          <span className="sr-only" role="status">
+            {t`Listening…`}
+          </span>
+        ) : null}
         <div
           ref={composerFieldRef}
           data-testid="composer-field"
-          className="flex min-w-0 flex-wrap items-end gap-1.5 px-1.5"
+          className="flex min-w-0 items-end gap-1.5 px-1.5"
         >
-          <ContextSourceChips controller={contextSources} />
-          {selectedSkill ? (
-            <ComposerChip
-              data-testid="skill-chip"
-              icon={
-                <Box size={13} strokeWidth={1.7} className="shrink-0 text-muted-foreground/70" />
-              }
-              label={selectedSkill.name}
-              removeLabel={t`Remove skill ${selectedSkill.name}`}
-              onRemove={removeSkill}
-            />
-          ) : null}
           <div className="relative min-w-[8rem] flex-1">
             <textarea
               ref={textareaRef}
@@ -1140,39 +1454,93 @@ export const Composer = memo(function Composer({
                   removeSkill();
                   return;
                 }
-                const action = resolveMentionPickerKey({
-                  key: event.key,
-                  shiftKey: event.shiftKey,
-                  ctrlKey: event.ctrlKey,
-                  metaKey: event.metaKey,
-                  enterToSend,
-                  isComposing: event.nativeEvent.isComposing || event.keyCode === 229,
-                  optionCount: mentionOptions.length,
-                  highlightedIndex: activeMentionIndex,
-                });
-                if (action.type === "complete") {
-                  const mention = mentionOptions[action.index];
-                  if (!mention) return;
-                  event.preventDefault();
-                  insertMention(mention);
-                  return;
-                }
-                if (action.type === "move") {
-                  event.preventDefault();
-                  setMentionHighlightKey(mentionChipKey(mentionOptions[action.index]!));
-                  return;
-                }
-                if (action.type === "dismiss") {
-                  event.preventDefault();
-                  completedSelection.current = event.currentTarget.selectionStart;
-                  setMentionQuery(null);
-                  setMentionHighlightKey(null);
-                  return;
-                }
-                if (action.type === "send") {
-                  event.preventDefault();
-                  void send();
-                  return;
+                const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+                if (mentionPickerOpen && mentionSubmenu && submenuView) {
+                  const options = submenuView.options;
+                  const count = options.length;
+                  if (!composing) {
+                    if (count > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                      event.preventDefault();
+                      const raw = options.findIndex(
+                        (option) => option.key === mentionHighlightKey,
+                      );
+                      const current = raw >= 0 ? raw : 0;
+                      const next =
+                        event.key === "ArrowDown"
+                          ? wrapMentionHighlightIndex(current + 1, count)
+                          : raw >= 0
+                            ? wrapMentionHighlightIndex(current - 1, count)
+                            : count - 1;
+                      setMentionHighlightKey(options[next]!.key);
+                      return;
+                    }
+                    if (
+                      count > 0 &&
+                      ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab")
+                    ) {
+                      event.preventDefault();
+                      const raw = options.findIndex(
+                        (option) => option.key === mentionHighlightKey,
+                      );
+                      const target = options[raw >= 0 ? raw : 0];
+                      if (target) selectMentionPickerOption(target);
+                      return;
+                    }
+                    if (event.key === "ArrowLeft" || event.key === "Escape") {
+                      event.preventDefault();
+                      const parentKey = `category:${mentionSubmenu}`;
+                      setMentionSubmenu(null);
+                      setMentionHighlightKey(parentKey);
+                      return;
+                    }
+                  }
+                } else {
+                  const action = resolveMentionPickerKey({
+                    key: event.key,
+                    shiftKey: event.shiftKey,
+                    ctrlKey: event.ctrlKey,
+                    metaKey: event.metaKey,
+                    enterToSend,
+                    isComposing: composing,
+                    optionCount: mentionPickerOpen ? topOptions.length : 0,
+                    highlightedIndex: activeTopIndex,
+                  });
+                  if (action.type === "complete") {
+                    const option = topOptions[action.index];
+                    if (!option) return;
+                    event.preventDefault();
+                    if (option.type === "category") openMentionSubmenu(option.category);
+                    else insertMention(option.mention);
+                    return;
+                  }
+                  if (action.type === "move") {
+                    const option = topOptions[action.index];
+                    if (!option) return;
+                    event.preventDefault();
+                    setMentionHighlightKey(option.key);
+                    return;
+                  }
+                  if (action.type === "dismiss") {
+                    event.preventDefault();
+                    completedSelection.current = event.currentTarget.selectionStart;
+                    setMentionQuery(null);
+                    setMentionHighlightKey(null);
+                    setMentionSubmenu(null);
+                    return;
+                  }
+                  if (action.type === "send") {
+                    event.preventDefault();
+                    void send();
+                    return;
+                  }
+                  if (event.key === "ArrowRight" && mentionPickerOpen) {
+                    const option = topOptions[activeTopIndex];
+                    if (option?.type === "category") {
+                      event.preventDefault();
+                      openMentionSubmenu(option.category);
+                      return;
+                    }
+                  }
                 }
                 if (
                   event.key !== "Escape" ||
@@ -1214,16 +1582,15 @@ export const Composer = memo(function Composer({
               dir="auto"
               rows={1}
               inert={talk.recording !== null}
-              className={`${COMPOSER_TEXT} block max-h-40 min-h-[52px] w-full resize-none overflow-y-auto bg-transparent text-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 selection:text-transparent disabled:opacity-40 forced-colors:text-[CanvasText] ${talk.recording !== null ? "invisible" : ""}`}
+              className={`${COMPOSER_TEXT} block max-h-40 min-h-[52px] w-full resize-none overflow-y-auto bg-transparent text-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 selection:text-transparent disabled:opacity-40 forced-colors:text-[CanvasText]`}
             />
             <ComposerMentionHighlights
               ref={mirrorRef}
               text={draft}
               bindings={mentionBindings}
               targets={mentionTargets ?? []}
-              className={`${COMPOSER_TEXT} pointer-events-none absolute inset-0 overflow-y-hidden text-foreground [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""} ${talk.recording !== null ? "invisible" : ""}`}
+              className={`${COMPOSER_TEXT} pointer-events-none absolute inset-0 overflow-y-hidden text-foreground [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""}`}
             />
-            {talk.recording !== null ? <DictationStrip talk={talk} /> : null}
           </div>
         </div>
         <div className="mt-1 flex min-w-0 items-center justify-between gap-2">
@@ -1242,35 +1609,6 @@ export const Composer = memo(function Composer({
             >
               <Plus size={18} strokeWidth={1.9} />
             </Button>
-            {webSearch.visible ? (
-              <button
-                type="button"
-                data-testid="composer-web-search"
-                aria-pressed={webSearch.enabled}
-                aria-label={t`Web search`}
-                title={
-                  webSearch.error ??
-                  (webSearch.enabled
-                    ? t`Web search is on for this conversation`
-                    : t`Web search is off for this conversation`)
-                }
-                disabled={disabled || webSearch.pending}
-                onClick={() => void webSearch.toggle()}
-                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors disabled:opacity-50 ${
-                  webSearch.enabled
-                    ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
-                    : "border-border bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground"
-                }`}
-              >
-                <Globe size={14} strokeWidth={1.8} aria-hidden="true" />
-                {t`Web search`}
-              </button>
-            ) : null}
-            {webSearch.error ? (
-              <span role="alert" className="max-w-40 truncate text-[11px] text-destructive">
-                {webSearch.error}
-              </span>
-            ) : null}
             <ContextSourceTrigger controller={contextSources} />
           </div>
           <div

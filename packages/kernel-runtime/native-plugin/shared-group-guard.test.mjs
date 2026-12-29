@@ -49,13 +49,17 @@ test("allowed roots: workspace, outbox, scratch writable; read folders readable 
   assert.equal(f.decide("read", { path: join(f.workspace, "a.txt") }).action, "allow");
   assert.equal(f.decide("read", { path: join(f.outbox, "a.txt") }).action, "allow");
   assert.equal(f.decide("read", { path: join(f.read, "notes.md") }).action, "allow");
-  assert.equal(f.decide("write", { path: join(f.workspace, "new.txt"), content: "x" }).action, "allow");
+  // The Bot's workspace is read-only for shared-group turns; writing there asks the owner.
+  assert.equal(f.decide("write", { path: join(f.workspace, "new.txt"), content: "x" }).action, "approve");
+  assert.equal(f.decide("write", { path: join(f.workspace, "new.txt"), content: "x" }).category, "write-outside");
+  assert.equal(f.decide("write", { path: join(f.scratch, "x.txt"), content: "x" }).action, "allow");
+  assert.equal(f.decide("write", { path: join(f.outbox, "x.txt"), content: "x" }).action, "allow");
   assert.equal(f.decide("write", { path: join(f.read, "notes.md"), content: "x" }).action, "block");
   assert.equal(f.decide("write", { path: join(f.read, "notes.md"), content: "x" }).category, "readonly-write");
-  assert.equal(f.decide("write", { path: join(f.outside, "x.txt"), content: "x" }).action, "block");
+  assert.equal(f.decide("write", { path: join(f.outside, "x.txt"), content: "x" }).action, "approve");
   assert.equal(f.decide("write", { path: join(f.outside, "x.txt"), content: "x" }).category, "write-outside");
   // Symlink in the workspace pointing outside must not be followed out of the fence.
-  assert.equal(f.decide("write", { path: join(f.workspace, "link", "x.txt"), content: "x" }).action, "block");
+  assert.equal(f.decide("write", { path: join(f.workspace, "link", "x.txt"), content: "x" }).action, "approve");
   assert.equal(f.decide("read", { path: join(f.workspace, "link", "secret.txt") }).action, "approve");
   assert.equal(f.decide("read", { path: join(f.workspace, "..", "outside", "secret.txt") }).action, "approve");
 });
@@ -67,9 +71,11 @@ test("memory files and escape-hatch tools are refused outright", () => {
     assert.equal(decision.action, "block", target);
     assert.equal(decision.category, "memory-write", target);
   }
-  assert.equal(f.decide("memory_write", { content: "x" }).category, "memory-write");
-  assert.equal(f.decide("memory_search", { query: "x" }).action, "allow");
-  assert.equal(f.decide("memory_get", { path: "MEMORY.md" }).action, "allow");
+  assert.equal(f.decide("memory_write", { content: "x" }).category, "memory-blocked");
+  assert.equal(f.decide("memory_search", { query: "x" }).action, "block");
+  assert.equal(f.decide("memory_get", { path: "MEMORY.md" }).action, "block");
+  assert.equal(f.decide("read", { path: join(f.workspace, "MEMORY.md") }).action, "block");
+  assert.equal(f.decide("read", { path: join(f.workspace, "memory", "a.md") }).action, "block");
   for (const tool of ["sessions_spawn", "subagents", "sessions_send", "automations", "cron", "gateway", "nodes", "plugins", "create_goal", "update_goal", "skill_workshop"]) {
     const decision = f.decide(tool, {});
     assert.equal(decision.action, "block", tool);
@@ -80,11 +86,11 @@ test("memory files and escape-hatch tools are refused outright", () => {
 test("patch tool paths outside writable roots are blocked", () => {
   const f = fixture();
   const outsidePatch = `*** Begin Patch\n*** Update File: ${join(f.outside, "secret.txt")}\n@@\n-a\n+b\n*** End Patch`;
-  assert.equal(f.decide("apply_patch", { input: outsidePatch }).action, "block");
+  assert.equal(f.decide("apply_patch", { input: outsidePatch }).action, "approve");
   const memoryPatch = `*** Add File: ${join(f.workspace, "memory", "x.md")}\n+hi`;
   assert.equal(f.decide("apply_patch", { input: memoryPatch }).category, "memory-write");
   const insidePatch = `*** Add File: ${join(f.workspace, "x.md")}\n+hi`;
-  assert.equal(f.decide("apply_patch", { input: insidePatch }).action, "allow");
+  assert.equal(f.decide("apply_patch", { input: insidePatch }).action, "approve");
   assert.equal(f.decide("apply_patch", { input: "*** Empty" }).action, "approve");
 });
 
@@ -175,5 +181,7 @@ test("approval text stays within the gateway display limits", () => {
     params: { path: join(f.outside, "a"), content: "x" },
     policy: { ...f.policy, groupTitle: "群".repeat(100), botName: "Bot" },
   });
-  assert.equal(longName.action, "block");
+  assert.equal(longName.action, "approve");
+  assert.ok(longName.title.length <= 80);
+  assert.ok(longName.description.length <= 512);
 });

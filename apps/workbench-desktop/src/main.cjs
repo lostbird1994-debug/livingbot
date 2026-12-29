@@ -95,9 +95,13 @@ function readPowerPreferences() {
 
 function savePowerPreference() {
   try {
-    writeFileSync(powerPreferencesPath, JSON.stringify({ keepAwakeWhileRunning: power.keepAwake }), {
-      mode: 0o600,
-    });
+    writeFileSync(
+      powerPreferencesPath,
+      JSON.stringify({ keepAwakeWhileRunning: power.keepAwake }),
+      {
+        mode: 0o600,
+      },
+    );
   } catch {
     // A preference that cannot be saved still governs this session.
   }

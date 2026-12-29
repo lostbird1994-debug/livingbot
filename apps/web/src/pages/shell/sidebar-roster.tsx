@@ -12,11 +12,12 @@ import {
   ContextMenuTrigger,
   GroupAvatar,
 } from "@livingbot/ui-web";
-import { ChevronDown, CircleAlert, Lock, MoreHorizontal, Pencil } from "lucide-react";
+import { ChevronDown, CircleAlert, Lock, Mail, MoreHorizontal, Pencil } from "lucide-react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { Suspense, useState } from "react";
 import { IconTooltip } from "../../components/IconTooltip";
 import { SharedGroupBadge } from "../../components/SharedGroupBadge";
+import { peerRosterStatus, usePeerLetters } from "../../components/peer-letters";
 import type { BotsSidebarDensity } from "../../lib/bots-sidebar-density-pref";
 import { useComposerDraftMarks } from "../../lib/composer-draft";
 import {
@@ -90,6 +91,7 @@ export function SidebarRoster({
   useRedrawAtMidnight();
   const { t } = useLingui();
   const draftMarks = useComposerDraftMarks();
+  const peerLetters = usePeerLetters();
   const [draggedGroupKey, setDraggedGroupKey] = useState<string | null>(null);
   const [groupDrop, setGroupDrop] = useState<{
     key: string;
@@ -347,6 +349,8 @@ export function SidebarRoster({
                 const draftMark =
                   draftMarks.text.has(`${item.kind}:${item.chat.id}`) ||
                   draftMarks.files.has(item.chat.id);
+                // A letter this chat asked another Bot waits for a reply until it is answered.
+                const peerStatus = peerRosterStatus(peerLetters, item.kind, item.chat.id);
                 const avatar =
                   item.kind === "bot" ? (
                     <BotAvatar
@@ -373,6 +377,7 @@ export function SidebarRoster({
                     data-roster-bot-id={item.kind === "bot" ? item.chat.id : undefined}
                     data-roster-unread={item.chat.unread ? "true" : undefined}
                     data-roster-error={rowError && (compact || mini) ? "true" : undefined}
+                    data-roster-mail={peerStatus ? "true" : undefined}
                     aria-current={selected ? "page" : undefined}
                     aria-label={mini ? item.chat.name : undefined}
                     aria-describedby={
@@ -380,6 +385,7 @@ export function SidebarRoster({
                         ? [
                             draftMark ? `roster-draft-${item.kind}-${item.chat.id}` : null,
                             item.chat.unread ? `roster-unread-${item.kind}-${item.chat.id}` : null,
+                            peerStatus ? `roster-mail-${item.kind}-${item.chat.id}` : null,
                             compactStatusLabel
                               ? `roster-status-${item.kind}-${item.chat.id}`
                               : null,
@@ -477,6 +483,22 @@ export function SidebarRoster({
                             <Trans>Draft</Trans>
                           </span>
                         ) : null}
+                        {peerStatus ? (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="absolute -start-1 top-0 grid size-4 place-items-center rounded-full bg-background text-primary shadow-sm ring-1 ring-sidebar"
+                            >
+                              <Mail className="peer-mail-badge size-2.5" strokeWidth={2.4} />
+                            </span>
+                            <span
+                              id={`roster-mail-${item.kind}-${item.chat.id}`}
+                              className="sr-only"
+                            >
+                              {peerStatus}
+                            </span>
+                          </>
+                        ) : null}
                       </span>
                     ) : (
                       avatar
@@ -515,6 +537,23 @@ export function SidebarRoster({
                                   className="sr-only"
                                 >
                                   <Trans>Draft</Trans>
+                                </span>
+                              </>
+                            ) : null}
+                            {peerStatus ? (
+                              <>
+                                <Mail
+                                  size={12}
+                                  className="peer-mail-badge shrink-0 text-primary"
+                                  strokeWidth={2.2}
+                                  aria-hidden="true"
+                                  data-roster-mail-badge
+                                />
+                                <span
+                                  id={`roster-mail-${item.kind}-${item.chat.id}`}
+                                  className="sr-only"
+                                >
+                                  {peerStatus}
                                 </span>
                               </>
                             ) : null}
@@ -583,6 +622,8 @@ export function SidebarRoster({
                   <div
                     key={`${item.kind}:${item.chat.id}`}
                     className="group/row relative"
+                    data-roster-row-id={item.chat.id}
+                    data-roster-row-kind={item.kind}
                     style={{
                       opacity: item.kind === "bot" && draggedBotId === item.chat.id ? 0.55 : 1,
                     }}

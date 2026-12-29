@@ -1,6 +1,6 @@
 import { Button } from "@livingbot/ui-web";
 import {
-  ChartColumn,
+  ChartLine,
   Folder,
   LayoutGrid,
   Library,
@@ -40,7 +40,7 @@ const destinations = [
   { id: "deliveries", label: "产出", icon: Folder },
   { id: "warehouse", label: "资料仓库", icon: Library },
   { id: "abilities", label: "共享能力", icon: Wrench },
-  { id: "insights", label: "运行看板", icon: ChartColumn },
+  { id: "insights", label: "运行看板", icon: ChartLine },
 ] as const;
 
 /** The active entry takes a soft tint of the theme's primary color and a primary icon. */

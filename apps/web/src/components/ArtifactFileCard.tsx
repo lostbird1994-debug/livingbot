@@ -10,10 +10,15 @@ import {
   DialogClose,
   DialogContent,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Spinner,
   toast,
 } from "@livingbot/ui-web";
-import { Download, FolderOpen, Play, X } from "lucide-react";
+import { cn } from "@livingbot/ui-web/lib/utils";
+import { Download, ExternalLink, FolderOpen, MoreHorizontal, Play, X } from "lucide-react";
 import type { RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../lib/artifact-open";
@@ -26,7 +31,7 @@ import { rpc } from "../lib/rpc";
 import { errorText } from "../lib/user-error";
 import { BuiCard } from "./ai/primitives";
 import { DeliveryFileCard } from "./DeliveryFileCard";
-import { FileTypeIcon } from "./FileTypeIcon";
+import { FileTypeIcon, fileTypeColor } from "./FileTypeIcon";
 import { IconTooltip } from "./IconTooltip";
 import { OfficeDocument } from "./OfficeDocument";
 import { PdfViewer } from "./PdfViewer";
@@ -162,37 +167,84 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
     );
   }
 
+  const sizeText = formatSize(props.size);
+  const actionsMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={fileBusy}
+            aria-label={`${fileName} 的操作`}
+          />
+        }
+      >
+        <MoreHorizontal />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-52 whitespace-nowrap">
+        {props.sourceAvailable === false ? null : (
+          <DropdownMenuItem onClick={() => void openOnThisMac("reveal")}>
+            <FolderOpen />
+            在 Finder 中显示
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onClick={() => void openOnThisMac("open", fromHistory)}>
+          <ExternalLink />
+          在默认应用打开
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => void startDownload()}>
+          <Download />
+          下载
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  // One row, the same height as a single-line bubble: the size rides beside the name instead of
+  // stacking a second line, so an attachment never stands taller than the message it belongs to.
+  const row = (
+    onPrimary: () => void,
+    buttonAriaLabel: string | undefined,
+    buttonRef?: RefObject<HTMLButtonElement | null>,
+  ) => (
+    <div className="flex min-w-0 max-w-full items-center gap-1 rounded-[14px] border border-border/60 bg-muted/60 py-2 pr-1.5 pl-2 text-foreground transition-colors hover:border-foreground/20 hover:bg-muted">
+      <button
+        ref={buttonRef}
+        type="button"
+        disabled={fileBusy}
+        aria-label={buttonAriaLabel}
+        title={fileName}
+        onClick={onPrimary}
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left disabled:opacity-60"
+      >
+        <span
+          className={cn(
+            "grid size-7 shrink-0 place-items-center rounded-[8px] bg-current/10",
+            fileTypeColor(props.name, props.mimeType),
+          )}
+        >
+          <FileTypeIcon name={props.name} mimeType={props.mimeType} size={15} />
+        </span>
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span className="truncate text-[13px] leading-5 font-medium">{fileName}</span>
+          {sizeText ? (
+            <span
+              data-testid="artifact-file-size"
+              className="shrink-0 text-[11px] leading-4 text-muted-foreground"
+            >
+              {sizeText}
+            </span>
+          ) : null}
+        </span>
+      </button>
+      {actionsMenu}
+    </div>
+  );
+
   if (!previewable) {
     return (
       <div>
-        <div className="min-w-0 max-w-full rounded-[20px] bg-card px-4 py-3 text-[14px] text-foreground">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <button
-              type="button"
-              disabled={fileBusy}
-              onClick={() => void openOnThisMac("open", fromHistory)}
-              title={fileName}
-              className="max-w-full break-all text-left text-link underline underline-offset-2 hover:no-underline disabled:opacity-60"
-            >
-              {fileName}
-            </button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              disabled={fileBusy}
-              title={t`Open folder`}
-              onClick={() => void openOnThisMac("reveal")}
-            >
-              <FolderOpen className="size-3.5" />
-              {t`Open folder`}
-            </Button>
-          </div>
-          <div className="mt-1 flex gap-2 text-muted-foreground">
-            <span>{props.mimeType}</span>
-            <span>{formatSize(props.size)}</span>
-          </div>
-        </div>
+        {row(() => void openOnThisMac("open", fromHistory), undefined)}
         {fileError ? <DownloadError message={fileError} /> : null}
         {downloadError ? <DownloadError message={downloadError} /> : null}
       </div>
@@ -202,49 +254,15 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   return (
     <>
       <div>
-        <BuiCard className="flex min-w-[280px] overflow-hidden text-left text-foreground">
-          <button
-            ref={previewButton}
-            type="button"
-            aria-label={t`Preview ${props.name}`}
-            onClick={() => {
-              if (getFileOpenMode() === "preview") preview();
-              else void openOnThisMac("open", fromHistory);
-            }}
-            className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left hover:bg-accent"
-          >
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-muted text-foreground">
-              <FileTypeIcon name={props.name} mimeType={props.mimeType} size={21} />
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-[14px] font-medium">{props.name}</span>
-              <span className="mt-0.5 block text-[13px] text-muted-foreground">
-                {formatSize(props.size)}
-              </span>
-            </span>
-          </button>
-          <IconTooltip label={t`Open folder`}>
-            <button
-              type="button"
-              aria-label={t`Open folder`}
-              disabled={fileBusy}
-              onClick={() => void openOnThisMac("reveal")}
-              className="grid w-14 shrink-0 place-items-center border-l border-border text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-60"
-            >
-              <FolderOpen size={19} strokeWidth={1.8} />
-            </button>
-          </IconTooltip>
-          <IconTooltip label={t`Download ${props.name}`}>
-            <button
-              type="button"
-              aria-label={t`Download ${props.name}`}
-              onClick={() => void startDownload()}
-              className="grid w-14 shrink-0 place-items-center border-l border-border text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <Download size={19} strokeWidth={1.8} />
-            </button>
-          </IconTooltip>
-        </BuiCard>
+        {row(
+          () => {
+            // The setting decides, and any format the panel can draw is drawn there.
+            if (getFileOpenMode() === "preview") preview();
+            else void openOnThisMac("open", fromHistory);
+          },
+          t`Preview ${props.name}`,
+          previewButton,
+        )}
         {fileError ? <DownloadError message={fileError} /> : null}
         {downloadError ? <DownloadError message={downloadError} /> : null}
       </div>

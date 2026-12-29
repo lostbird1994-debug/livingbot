@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  appendArtifactReferences,
   appendConnectorIntent,
+  appendWorkspaceFileReferences,
+  artifactReferenceLine,
   buildComposerMentionOptions,
   connectorIntentLine,
   mentionChipKey,
@@ -12,6 +15,7 @@ import {
   stripMentionKinds,
   stripMentionToken,
   toThreadMentionPayload,
+  workspaceFileReferenceLine,
 } from "./composer-mentions.js";
 
 describe("buildComposerMentionOptions", () => {
@@ -256,6 +260,105 @@ it("searches the readable fallback when a mention name is opaque", () => {
       connectors: [],
     }),
   ).toEqual([{ kind: "bot", id: "bot-1", name: "Bot", subtitle: "Bot", color: undefined }]);
+});
+
+describe("workspace file references", () => {
+  it("names referenced files and folders with explicit workspace paths", () => {
+    const mentions = [
+      { kind: "file" as const, id: "docs/plan.md", name: "docs/plan.md", fileKind: "file" as const },
+      { kind: "file" as const, id: "docs", name: "docs", fileKind: "dir" as const },
+    ];
+    expect(workspaceFileReferenceLine(mentions)).toBe(
+      'Referenced workspace paths (relative to your workspace): "docs/plan.md", "docs/".',
+    );
+    expect(appendWorkspaceFileReferences("summarize this", mentions)).toBe(
+      'summarize this\n\nReferenced workspace paths (relative to your workspace): "docs/plan.md", "docs/".',
+    );
+    expect(appendWorkspaceFileReferences("", mentions)).toMatch(/^Referenced workspace paths/);
+    expect(
+      appendWorkspaceFileReferences("just chat", [
+        { kind: "bot", id: "b1", name: "Chief" },
+      ]),
+    ).toBe("just chat");
+  });
+
+  it("keeps file chips out of the API payload and appends their paths to the sent text", () => {
+    const plan = resolveComposerSendPlan({
+      text: "summarize @docs/plan.md please",
+      mentions: [
+        { kind: "file", id: "docs/plan.md", name: "docs/plan.md", fileKind: "file" },
+      ],
+      hasAttachments: false,
+    });
+    expect(plan.shouldSend).toBe(true);
+    expect(plan.trimmed).toBe(
+      'summarize @docs/plan.md please\n\nReferenced workspace paths (relative to your workspace): "docs/plan.md".',
+    );
+    expect(plan.mentionPayload).toEqual([]);
+  });
+
+  it("partitions file and source mentions separately", () => {
+    const parts = partitionComposerMentions([
+      { kind: "file", id: "notes/a.txt", name: "notes/a.txt", fileKind: "file" },
+      { kind: "source", id: "src_1", name: "项目笔记" },
+    ]);
+    expect(parts.files).toHaveLength(1);
+    expect(parts.sources).toHaveLength(1);
+    expect(parts.files[0]?.fileKind).toBe("file");
+  });
+});
+
+describe("output references", () => {
+  it("names each referenced output with its workspace path", () => {
+    const mentions = [
+      {
+        kind: "artifact" as const,
+        id: "art-1",
+        name: "季度报告.pdf",
+        mimeType: "application/pdf",
+        workspacePath: "tasks/t1/deliveries/art-1/季度报告.pdf",
+      },
+      {
+        kind: "artifact" as const,
+        id: "art-2",
+        name: "汇总.xlsx",
+        mimeType: "application/vnd.ms-excel",
+        workspacePath: "projects/q3/汇总.xlsx",
+      },
+    ];
+    expect(artifactReferenceLine(mentions)).toBe(
+      'Referenced outputs from 产出 (files delivered in earlier turns; paths are relative to your workspace): "季度报告.pdf" → "tasks/t1/deliveries/art-1/季度报告.pdf", "汇总.xlsx" → "projects/q3/汇总.xlsx".',
+    );
+    expect(appendArtifactReferences("改一下这份", mentions)).toBe(
+      '改一下这份\n\nReferenced outputs from 产出 (files delivered in earlier turns; paths are relative to your workspace): "季度报告.pdf" → "tasks/t1/deliveries/art-1/季度报告.pdf", "汇总.xlsx" → "projects/q3/汇总.xlsx".',
+    );
+    expect(
+      appendArtifactReferences("just chat", [{ kind: "bot", id: "b1", name: "Chief" }]),
+    ).toBe("just chat");
+  });
+
+  it("appends output references when resolving a send and keeps artifact chips out of the payload", () => {
+    const plan = resolveComposerSendPlan({
+      text: "看看 @季度报告.pdf",
+      mentions: [
+        {
+          kind: "artifact",
+          id: "art-1",
+          name: "季度报告.pdf",
+          mimeType: "application/pdf",
+          workspacePath: "tasks/t1/deliveries/art-1/季度报告.pdf",
+        },
+      ],
+      hasAttachments: false,
+    });
+    expect(plan.shouldSend).toBe(true);
+    expect(plan.trimmed).toBe(
+      '看看 @季度报告.pdf\n\nReferenced outputs from 产出 (files delivered in earlier turns; paths are relative to your workspace): "季度报告.pdf" → "tasks/t1/deliveries/art-1/季度报告.pdf".',
+    );
+    expect(plan.mentionPayload).toEqual([]);
+    expect(partitionComposerMentions([{ kind: "artifact", id: "art-1", name: "季度报告.pdf" }]).artifacts)
+      .toHaveLength(1);
+  });
 });
 
 describe("mentionConnectorsFrom", () => {

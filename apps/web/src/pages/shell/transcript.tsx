@@ -1049,6 +1049,8 @@ export const Transcript = memo(function Transcript({
                   send={item.send}
                   first={index === 0}
                   onRetry={onRetryPendingSend}
+                  peerBot={peerBot}
+                  onOpenBot={onOpenBot}
                   replyAuthor={
                     item.send.replyPreview?.botId
                       ? (peerBot(item.send.replyPreview.botId)?.name ??

@@ -26,11 +26,17 @@ import {
   routineSchedule,
 } from "../../../packages/kernel-runtime/src/routines.ts";
 import { SkillDocuments } from "../../../packages/kernel-runtime/src/skill-documents.ts";
+import { ChannelOwners } from "./channel-owners.ts";
 import { WebSearchSettings } from "./web-search-settings.ts";
 import type { WebSearchSettingsInput } from "./web-search-settings.ts";
 import { SuperAdministrator } from "../../../packages/workbench/src/admin.ts";
 import { BotHealth } from "../../../packages/workbench/src/bot-health.ts";
 import { botIntroPrompt } from "../../../packages/workbench/src/bot-intro.ts";
+import {
+  botTemplate,
+  botTemplateSkillText,
+  type BotTemplate,
+} from "../../../packages/contracts/src/bot-templates.ts";
 import { ConnectionCredentials } from "../../../packages/workbench/src/connection-credentials.ts";
 import { ConnectionSignIn } from "../../../packages/workbench/src/connection-sign-in.ts";
 import type {
@@ -71,6 +77,10 @@ import {
   idleReviewGuidance,
   idleReviewInstructions,
 } from "../../../packages/workbench/src/idle-review.ts";
+import {
+  FeedbackTickets,
+  feedbackTicketGuidance,
+} from "../../../packages/workbench/src/feedback-tickets.ts";
 import type { InteractionAnswer } from "../../../packages/workbench/src/interactions.ts";
 import type { Marketplace } from "../../../packages/workbench/src/marketplace.ts";
 import { externalConnectionDirectory } from "../../../packages/workbench/src/mcp-directory.ts";
@@ -93,9 +103,10 @@ import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { recordToolUsage } from "../../../packages/workbench/src/tool-usage.ts";
 import { WarehouseFail } from "../../../packages/workbench/src/warehouse/index.ts";
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
-import { BotChannels } from "./bot-channels.ts";
+import { BotChannels, CHANNEL_IDS } from "./bot-channels.ts";
 import { BotRemoval } from "./bot-removal.ts";
 import { localCalls } from "./calls.ts";
+import { LocalUsage } from "./local-usage.ts";
 import { readUserProfile, userProfileGuidance, writeUserProfile } from "./user-profile.ts";
 import {
   dayBounds,
@@ -119,7 +130,14 @@ import type { RemoteGroups } from "./remote-groups.ts";
 import { RemoteGroupError } from "./remote-groups.ts";
 import type { RemoteStatus } from "./remote-server.ts";
 import { openTailscaleApp } from "./remote-server.ts";
-import { openSkydive, skydiveAppPath } from "./skydive.ts";
+import {
+  openSkydive,
+  sendSkydiveControl,
+  type SkydiveControlAction,
+  skydiveAppPath,
+  skydiveUiSnapshot,
+  skydiveUiState,
+} from "./skydive.ts";
 import { SkydiveModelSync } from "./skydive-model.ts";
 import { SkydivePermissions } from "./skydive-permissions.ts";
 import { SkydiveSettings } from "./skydive-settings.ts";
@@ -128,15 +146,22 @@ import { SystemSettings } from "./system-settings.ts";
 import { nameTurnTitles, readKernelConfig } from "./turn-titles.ts";
 import { localVoice } from "./voice.ts";
 import { createVoiceLive } from "./voice-live.ts";
-import { authorizedSourcesGuidance, contextSourcesGuidance } from "./warehouse-context.ts";
+import {
+  authorizedSourcesGuidance,
+  contextSourceRefs,
+  contextSourcesGuidance,
+  grantContextSources,
+} from "./warehouse-context.ts";
 import { createWarehouseHttp, type WarehouseBundle } from "./warehouse-http.ts";
 import { FileFence } from "./file-fence.ts";
 
 class HttpFailure extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -170,6 +195,40 @@ function peerMentionsGuidance(store: WorkbenchStore, runId: string): string {
     "如果你是在群里回复，正文里写 @伙伴名 也会请对方接力。",
     "</livingbot_context>",
   ].join("\n");
+}
+
+/** The 资料仓库 sources the user sent with the message that started this run. */
+function runContextSourceIds(store: WorkbenchStore, runId: string): string[] | undefined {
+  const run = store.get<Run>("runs", runId);
+  const task = run ? store.get<Task>("tasks", run.taskId) : undefined;
+  if (!run || !task) return undefined;
+  const submissions = store.find<SubmissionRecord>("submissions", "taskId", task.id);
+  const submission = submissions.find((item) => item.engineRunId === run.id) ?? submissions.at(-1);
+  return submission?.contextSourceIds;
+}
+
+/** The Bots the composer named with @ on this message, with their display names for its bubble. */
+function mentionedBotRefs(
+  store: WorkbenchStore,
+  mentions: unknown,
+): { id: string; name: string }[] {
+  if (!Array.isArray(mentions) || !mentions.length) return [];
+  const bots = store.list<Bot>("bots", -1);
+  const seen = new Set<string>();
+  const refs: { id: string; name: string }[] = [];
+  for (const entry of mentions) {
+    const id = typeof entry === "string"
+      ? entry
+      : entry && typeof entry === "object" && (entry as { kind?: unknown }).kind === "bot"
+        ? (entry as { id?: unknown }).id
+        : undefined;
+    if (typeof id !== "string" || seen.has(id)) continue;
+    const name = bots.find((candidate) => candidate.id === id)?.name.trim();
+    if (!name) continue;
+    seen.add(id);
+    refs.push({ id, name });
+  }
+  return refs;
 }
 
 /**
@@ -225,6 +284,8 @@ type ApiOptions = {
   nativeContextPreview?: (agentId: string, sessionKey?: string) => Promise<NativeContextPreview>;
   /** The gateway's own configuration, for the model the turn names run on. */
   kernelConfigPath: string;
+  /** Confirms unknown channel senders as the local owner (desktop dialog) for the file fence. */
+  channelOwners?: ChannelOwners;
   /** Real-time voice calls served by a local qwen-audio-agent Gateway. */
   qwenAudio?: QwenAudioApi;
   /** Voice-call background tasks mirrored into the Bot's chat (qwen-audio-tasks.ts). */
@@ -461,7 +522,7 @@ function sessionIdFor(botIds: string[], clientNonce: string): string {
 function conversationUsageRuns(
   store: {
     list<T>(kind: string, limit?: number): T[];
-    find<T>(kind: string, field: "taskId", value: string): T[];
+    find<T>(kind: string, field: "conversationId" | "taskId", value: string): T[];
   },
   conversationId: string,
 ): {
@@ -473,8 +534,7 @@ function conversationUsageRuns(
   completedAt: number | null;
 }[] {
   return store
-    .list<Task>("tasks", -1)
-    .filter((entry) => entry.conversationId === conversationId)
+    .find<Task>("tasks", "conversationId", conversationId)
     .flatMap((task) =>
       store.find<Run>("runs", "taskId", task.id).map((run) => ({
         id: run.id,
@@ -493,7 +553,7 @@ async function fileBody(request: IncomingMessage): Promise<Buffer> {
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > maxFileBytes) throw new HttpFailure(413, "File exceeds 25 MB");
+    if (size > maxFileBytes) throw new HttpFailure(413, `File exceeds ${maxFileBytes / (1024 * 1024)} MB`);
     chunks.push(Buffer.from(chunk));
   }
   return Buffer.concat(chunks);
@@ -524,6 +584,26 @@ function readPreferences(store: WorkbenchStore): Record<string, unknown> {
   return migrateLegacyPreferenceKeys(
     store.get<Record<string, unknown>>("settings", "preferences") ?? {},
   );
+}
+
+/** Messages one transcript page carries: enough for a long screen, small enough to parse instantly. */
+const TRANSCRIPT_PAGE_SIZE = 80;
+/** Conversations whose rebuilt transcript rows stay cached in memory. */
+const TRANSCRIPT_CACHE_SIZE = 12;
+
+/**
+ * Move a page boundary back to the user message that opened the turn, so a reply never shows
+ * without its question above it. Only looks a short way back: a single enormous turn ends the
+ * search at the cap instead of pulling the whole transcript into one page.
+ */
+function alignPageToTurnStart(rows: { message: { role?: string } }[], start: number): number {
+  if (start <= 0) return 0;
+  if (rows[start]?.message.role === "user") return start;
+  const floor = Math.max(0, start - 40);
+  for (let index = start - 1; index >= floor; index -= 1) {
+    if (rows[index]?.message.role === "user") return index;
+  }
+  return start;
 }
 
 export function createWorkbenchApi(options: ApiOptions) {
@@ -591,10 +671,17 @@ export function createWorkbenchApi(options: ApiOptions) {
   const voiceLive = createVoiceLive();
   const calls = localCalls(options.service);
   const botRemoval = new BotRemoval(options.service, options.botWorkspaces);
+  const channelOwners =
+    options.channelOwners ??
+    new ChannelOwners({
+      service: options.service,
+      ...(options.kernelConfigPath ? { dataRoot: dirname(options.kernelConfigPath) } : {}),
+    });
   const botChannels = new BotChannels(options.service, {
     stateDir: options.kernelConfigPath
       ? join(dirname(options.kernelConfigPath), "kernel-state")
       : "",
+    channelOwners,
   });
   const approvalSettings = new OpenClawApprovalSettings(options.service.kernel);
   const store = options.service.store;
@@ -693,6 +780,7 @@ export function createWorkbenchApi(options: ApiOptions) {
     service: options.service,
     store: options.service.store,
   });
+  const feedbackTickets = new FeedbackTickets(options.service, options.botWorkspaces);
   const connectionCredentials = options.connections
     ? new ConnectionCredentials(
         options.service.store,
@@ -721,13 +809,15 @@ export function createWorkbenchApi(options: ApiOptions) {
         authenticate,
         input: (request) => body(request),
         send: json,
-        fail: (status, message) => new HttpFailure(status, message),
+        fail: (status, message, code) => new HttpFailure(status, message, code),
       })
     : undefined;
   const fileFence = new FileFence({
     store: options.service.store,
     ...(options.botWorkspaces ? { botWorkspaces: options.botWorkspaces } : {}),
     ...(options.warehouse ? { warehouse: options.warehouse.service } : {}),
+    kernelConfigPath: options.kernelConfigPath,
+    channelOwners,
   });
   const health = options.botWorkspaces
     ? new BotHealth(options.service, options.botWorkspaces, {
@@ -781,17 +871,21 @@ export function createWorkbenchApi(options: ApiOptions) {
                 : 400;
       json(response, status, {
         error: error instanceof Error ? error.message : "Request failed",
-        ...(error instanceof RemoteGroupError || error instanceof RemoteClientError
-          ? { code: error.code }
-          : {}),
+        ...(error instanceof HttpFailure || error instanceof WarehouseFail
+          ? error.code
+            ? { code: error.code }
+            : {}
+          : error instanceof RemoteGroupError || error instanceof RemoteClientError
+            ? { code: error.code }
+            : {}),
       });
     });
   });
   server.requestTimeout = 45_000;
   server.headersTimeout = 10_000;
 
-  async function startBotIntro(bot: Bot): Promise<void> {
-    if (bot.spawnKey !== "onboarding:first" || !options.modelSettings) return;
+  async function startBotIntro(bot: Bot, template?: BotTemplate | null): Promise<void> {
+    if (!options.modelSettings) return;
     const store = options.service.store;
     const id = `bot-intro:${bot.id}`;
     if (
@@ -810,7 +904,16 @@ export function createWorkbenchApi(options: ApiOptions) {
         submissionId: id,
         botId: bot.id,
         conversationId: conversation.id,
-        message: botIntroPrompt(space?.name ?? ""),
+        message: botIntroPrompt(
+          space?.name ?? "",
+          template
+            ? {
+                name: template.name,
+                skills: template.skills,
+                schedules: template.schedules.map((entry) => `${entry.when}（${entry.what}）`),
+              }
+            : undefined,
+        ),
         hiddenInput: true,
       })
       .catch((error: unknown) => {
@@ -819,6 +922,34 @@ export function createWorkbenchApi(options: ApiOptions) {
           message: error instanceof Error ? error.message : String(error),
         });
       });
+  }
+
+  // A template's schedules are made switched off; the owner turns on the ones they want.
+  async function installTemplateSchedules(bot: Bot, template: BotTemplate): Promise<void> {
+    const routines = options.service.routines;
+    if (!routines || !template.schedules.length) return;
+    const conversation = store.privateConversation(bot.id);
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    for (const schedule of template.schedules) {
+      try {
+        const routine = await routines.create({
+          id: `template:${bot.id}:${schedule.id}`,
+          botId: bot.id,
+          conversationId: conversation.id,
+          name: `${template.name}：${schedule.what}`.slice(0, 200),
+          message: schedule.prompt,
+          schedule: { kind: "cron", expr: schedule.rrule, tz },
+        });
+        if (routine.revision) {
+          await routines.setEnabled(routine.id, false, routine.revision);
+        }
+      } catch (error) {
+        store.recordEvent("operation.failed", bot.id, {
+          stage: "template-schedule",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
   }
 
   const requireRemoteGroups = (): RemoteGroups => {
@@ -1098,6 +1229,17 @@ export function createWorkbenchApi(options: ApiOptions) {
         });
         return;
       }
+      // A down-vote feedback ticket run carries its role guide and this turn's data the same way.
+      const feedbackGuide = feedbackTicketGuidance(store, runId, options.botWorkspaces);
+      if (feedbackGuide) {
+        json(response, 200, {
+          context: [rules, spaceRules, userProfile, feedbackGuide, sharedScene]
+            .filter(Boolean)
+            .join("\n\n"),
+          placement: "append",
+        });
+        return;
+      }
       // A configured connection reaches the model only as a tool id, and only after a turn has
       // connected it: nothing in the skill or tool list says it exists, so the turn that needs
       // it concludes it has no such ability. Name every configured connection up front.
@@ -1172,11 +1314,15 @@ export function createWorkbenchApi(options: ApiOptions) {
         }).catch(() => []);
         imports = externalOfficeImportAppend(imported);
       }
-      // Sources picked in this private chat's composer are the context the user is speaking in.
-      const contextSources = contextSourcesGuidance(
-        options.warehouse?.service,
-        bot && conversation?.botIds.includes(bot.id) ? conversation : undefined,
-      );
+      // Sources picked with this message are the context the user is speaking in, for this
+      // turn only. Later turns start clean unless the user picks sources again.
+      const contextSources =
+        bot && conversation?.kind === "private" && conversation.botIds.includes(bot.id)
+          ? contextSourcesGuidance(
+              options.warehouse?.service,
+              runContextSourceIds(store, runId),
+            )
+          : "";
       // A turn whose message @-mentions another Bot: name each one and how to write to it.
       const peers = peerMentionsGuidance(store, runId);
       const append = [contextSources, office, imports, peers].filter(Boolean).join("\n");
@@ -1322,16 +1468,77 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, { ok: true });
       return;
     }
+    if (url.pathname === "/api/kernel/channel-owner-bind" && method === "POST") {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      const result = await channelOwners.bindWithCode(
+        typeof input.channel === "string" ? input.channel.slice(0, 32) : "",
+        typeof input.senderId === "string" ? input.senderId.slice(0, 128) : "",
+        typeof input.code === "string" ? input.code.slice(0, 32) : "",
+      );
+      json(response, 200, result);
+      return;
+    }
     if (url.pathname === "/api/kernel/file-fence-policy" && method === "POST") {
       if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
       authenticate(request, options.nativeToolToken);
       const input = await body(request);
+      const requesterRaw =
+        input.requester && typeof input.requester === "object" && !Array.isArray(input.requester)
+          ? (input.requester as Record<string, unknown>)
+          : undefined;
+      const requester = requesterRaw
+        ? {
+            ...(typeof requesterRaw.channel === "string" ? { channel: requesterRaw.channel } : {}),
+            ...(typeof requesterRaw.accountId === "string" ? { accountId: requesterRaw.accountId } : {}),
+            ...(typeof requesterRaw.senderId === "string" ? { senderId: requesterRaw.senderId } : {}),
+            ...(typeof requesterRaw.senderIsOwner === "boolean"
+              ? { senderIsOwner: requesterRaw.senderIsOwner }
+              : {}),
+          }
+        : undefined;
+      const grants = Array.isArray(input.grants)
+        ? input.grants
+            .filter(
+              (entry): entry is Record<string, unknown> =>
+                Boolean(entry) && typeof entry === "object" && !Array.isArray(entry),
+            )
+            .slice(0, 100)
+            .map((entry) => ({
+              path: typeof entry.path === "string" ? entry.path : "",
+              kind: typeof entry.kind === "string" ? entry.kind : "file",
+            }))
+        : [];
       json(
         response,
         200,
         await fileFence.policy({
           agentId: string(input.agentId, "agentId"),
           sessionKey: string(input.sessionKey, "sessionKey"),
+          ...(requester ? { requester } : {}),
+          ...(typeof input.trigger === "string" ? { trigger: input.trigger } : {}),
+          grants,
+        }),
+      );
+      return;
+    }
+    if (url.pathname === "/api/kernel/file-fence-audit" && method === "POST") {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      json(
+        response,
+        200,
+        await fileFence.audit({
+          ...(typeof input.sessionKey === "string" ? { sessionKey: input.sessionKey } : {}),
+          ...(typeof input.agentId === "string" ? { agentId: input.agentId } : {}),
+          ...(typeof input.tier === "string" ? { tier: input.tier } : {}),
+          ...(typeof input.tool === "string" ? { tool: input.tool } : {}),
+          ...(typeof input.verdict === "string" ? { verdict: input.verdict } : {}),
+          ...(typeof input.command === "string" ? { command: input.command } : {}),
+          ...(typeof input.path === "string" ? { path: input.path } : {}),
+          ...(typeof input.detail === "string" ? { detail: input.detail } : {}),
         }),
       );
       return;
@@ -1640,6 +1847,75 @@ export function createWorkbenchApi(options: ApiOptions) {
         .sort((a, b) => a.createdAt - b.createdAt);
       json(response, 200, { letters });
       return;
+    }
+    if (method === "POST" && url.pathname.startsWith("/api/kernel/feedback-tickets/")) {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      const authority = {
+        agentId: string(input.agentId, "agentId"),
+        sessionKey: string(input.sessionKey, "sessionKey"),
+        runId: string(input.runId, "runId"),
+        toolCallId: typeof input.toolCallId === "string" ? input.toolCallId : "",
+      };
+      const action = url.pathname.slice("/api/kernel/feedback-tickets/".length);
+      try {
+        if (action === "letter") {
+          const receipt = await feedbackTickets.sendLetter({
+            ...authority,
+            verdict: string(input.verdict, "verdict"),
+            subject: typeof input.subject === "string" ? input.subject : "",
+            body: typeof input.body === "string" ? input.body : "",
+          });
+          json(response, 200, receipt);
+          return;
+        }
+        if (action === "write") {
+          const receipt = await feedbackTickets.writeOwnFile({
+            ...authority,
+            path: string(input.path, "path"),
+            content: typeof input.content === "string" ? input.content : "",
+            ...(typeof input.expectedDigest === "string" || input.expectedDigest === null
+              ? { expectedDigest: input.expectedDigest as string | null }
+              : {}),
+          });
+          json(response, 200, receipt);
+          return;
+        }
+        if (action === "finish") {
+          const receipt = await feedbackTickets.finish({
+            ...authority,
+            text: typeof input.text === "string" ? input.text : "",
+            ...(input.viz !== undefined ? { viz: input.viz } : {}),
+          });
+          json(response, 200, receipt);
+          return;
+        }
+      } catch (error) {
+        throw new HttpFailure(400, error instanceof Error ? error.message : String(error));
+      }
+      throw new HttpFailure(404, "Unknown feedback ticket action");
+    }
+    if (method === "GET" && url.pathname === "/api/feedback-tickets") {
+      json(response, 200, feedbackTickets.ticketsWithLetters());
+      return;
+    }
+    const feedbackTicketAction = /^\/api\/feedback-tickets\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
+    if (feedbackTicketAction) {
+      const ticketId = decodeURIComponent(feedbackTicketAction[1]!);
+      const action = feedbackTicketAction[2] ?? "";
+      if (method === "POST" && action === "resend") {
+        json(response, 200, await feedbackTickets.resend(ticketId));
+        return;
+      }
+      if (method === "POST" && action === "undo") {
+        json(response, 200, { ticket: await feedbackTickets.undo(ticketId) });
+        return;
+      }
+      if (method === "POST" && action === "dismiss") {
+        json(response, 200, { ticket: feedbackTickets.dismiss(ticketId) });
+        return;
+      }
     }
     if (method === "POST" && url.pathname === "/api/kernel/background-tasks") {
       if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
@@ -2224,20 +2500,48 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, { botId: bot?.id ?? null, bot: bot ?? null });
       return;
     }
-    // The sidebar's computer-control button wakes MiniSkydive: the capsule on this Mac
-    // that drives the screen and hands deep work to the open Bot.
+    // The sidebar's MiniSkydive button is the way in: one click starts a conversation, a
+    // right-click menu places the caption or opens its settings.
     if (method === "GET" && url.pathname === "/api/skydive/status") {
-      json(response, 200, { available: Boolean(await skydiveAppPath()) });
+      const [app, snapshot] = await Promise.all([skydiveAppPath(), skydiveUiSnapshot()]);
+      json(response, 200, {
+        available: Boolean(app),
+        running: snapshot !== null,
+        state: snapshot?.state ?? "off",
+        activity: snapshot?.activity ?? "idle",
+      });
       return;
     }
-    if (method === "POST" && url.pathname === "/api/skydive/open") {
-      // Apply the model settings before the capsule comes up so its brain starts with them.
+    if (method === "POST" && (url.pathname === "/api/skydive/wake" || url.pathname === "/api/skydive/open")) {
+      // Apply the model settings before the app comes up so its brain starts with them.
       await skydiveModel.sync().catch(() => undefined);
-      try {
-        await openSkydive();
-      } catch {
-        throw new HttpFailure(503, "MiniSkydive 没有安装在这台 Mac 上");
+      const running = (await skydiveUiState()) !== null;
+      if (!running) {
+        try {
+          await openSkydive();
+        } catch {
+          throw new HttpFailure(503, "MiniSkydive 没有安装在这台 Mac 上");
+        }
       }
+      if (url.pathname === "/api/skydive/wake") await sendSkydiveControl("wake");
+      json(response, 200, { ok: true });
+      return;
+    }
+    if (method === "POST" && url.pathname === "/api/skydive/control") {
+      const input = await body(request);
+      const action = typeof input.action === "string" ? input.action : "";
+      const allowed: SkydiveControlAction[] = ["wake", "stop", "place-captions", "open-settings"];
+      if (!allowed.includes(action as SkydiveControlAction)) {
+        throw new HttpFailure(400, "Unknown action");
+      }
+      if ((await skydiveUiState()) === null && action !== "stop") {
+        try {
+          await openSkydive();
+        } catch {
+          throw new HttpFailure(503, "MiniSkydive 没有安装在这台 Mac 上");
+        }
+      }
+      await sendSkydiveControl(action as SkydiveControlAction);
       json(response, 200, { ok: true });
       return;
     }
@@ -2942,11 +3246,11 @@ export function createWorkbenchApi(options: ApiOptions) {
         updatedAt: now,
       };
       store.put("feedback", saved);
-      // A down vote asks the super admin to look right away; self-evolution's switch decides.
+      // A down vote opens (or updates) its one feedback ticket; the hidden internal flow takes over.
       if (down) {
-        void idleReview.feedbackDown(saved).catch((error: unknown) => {
+        void feedbackTickets.feedbackDown(saved).catch((error: unknown) => {
           store.recordEvent("operation.failed", id, {
-            stage: "feedback-review",
+            stage: "feedback-ticket",
             message: error instanceof Error ? error.message : String(error),
           });
         });
@@ -2970,6 +3274,7 @@ export function createWorkbenchApi(options: ApiOptions) {
           (conversation) =>
             conversation.helperFor === undefined &&
             conversation.peerInboxFor === undefined &&
+            conversation.feedbackTicketFor === undefined &&
             (!spaceId || (conversation.spaceId ?? "local") === spaceId) &&
             (!conversationFilter || conversation.id === conversationFilter),
         );
@@ -3357,6 +3662,12 @@ export function createWorkbenchApi(options: ApiOptions) {
       const conversationId = url.searchParams.get("conversationId") ?? undefined;
       const spaceId = url.searchParams.get("spaceId");
       if (!options.service.kernel) throw new HttpFailure(503, "Kernel unavailable");
+      const kernelStateRoot = options.kernelConfigPath
+        ? join(dirname(options.kernelConfigPath), "kernel-state")
+        : undefined;
+      const usageCacheFile = options.kernelConfigPath
+        ? join(dirname(options.kernelConfigPath), "usage-session-cache.json")
+        : undefined;
       if (spaceId !== null) {
         if (botId || conversationId)
           throw new HttpFailure(400, "Choose a workspace or a conversation");
@@ -3382,6 +3693,19 @@ export function createWorkbenchApi(options: ApiOptions) {
             if (owner && owner.archivedAt === undefined)
               keys.add(store.engineSessionKey(entry.id, id));
           }
+        if (kernelStateRoot && usageCacheFile) {
+          const local = new LocalUsage(kernelStateRoot, usageCacheFile);
+          try {
+            const sessions = [...keys].flatMap((key) => {
+              const entry = local.session(key);
+              return entry ? [entry] : [];
+            });
+            json(response, 200, { sessions, runs: runs.length });
+          } finally {
+            local.close();
+          }
+          return;
+        }
         const report = keys.size
           ? await options.service.kernel.request<{ sessions: { key?: string }[] }>(
               "sessions.usage",
@@ -3404,6 +3728,39 @@ export function createWorkbenchApi(options: ApiOptions) {
       const keys = conversationId
         ? memberIds.map((id) => store.engineSessionKey(conversationId, id))
         : [];
+      // Like the 1.0 footer, "Latest" describes the latest reported reading.
+      // A newly running turn must not erase the preceding turn's usage.
+      const runs = conversationId ? conversationUsageRuns(store, conversationId) : [];
+      if (kernelStateRoot && usageCacheFile) {
+        const local = new LocalUsage(kernelStateRoot, usageCacheFile);
+        try {
+          const sessions = keys.flatMap((key) => {
+            const entry = local.session(key);
+            return entry ? [entry] : [];
+          });
+          let latestRun = runs[0] ?? null;
+          let latestCalls: Record<string, unknown>[] = [];
+          for (const run of runs) {
+            const calls = local.callsForRun(run);
+            if (calls.length) {
+              latestCalls = calls;
+              latestRun = run;
+              break;
+            }
+          }
+          json(response, 200, {
+            sessions,
+            latestCalls,
+            latestRun,
+            latestModelRequestDurationMs: latestRun
+              ? modelRequestDuration(store, latestRun.id)
+              : null,
+          });
+        } finally {
+          local.close();
+        }
+        return;
+      }
       // The detail projection (no `projection` param) reports each session's tokens,
       // calls and latency; `overview` only totals them and cannot show the last run.
       const reports = await Promise.all(
@@ -3414,9 +3771,6 @@ export function createWorkbenchApi(options: ApiOptions) {
           ),
         ),
       );
-      // Like the 1.0 footer, "Latest" describes the latest reported reading.
-      // A newly running turn must not erase the preceding turn's usage.
-      const runs = conversationId ? conversationUsageRuns(store, conversationId) : [];
       let latestRun = runs[0] ?? null;
       const latestCalls: Record<string, unknown>[] = [];
       type UsageHistory = {
@@ -3517,6 +3871,15 @@ export function createWorkbenchApi(options: ApiOptions) {
       const agentId = `bot-${id.replaceAll("-", "").toLowerCase()}`;
       const identity = typeof input.identity === "string" ? input.identity : "";
       if (identity.length > 20_000) throw new HttpFailure(400, "Bot instructions exceed the limit");
+      const template = typeof input.templateId === "string" ? botTemplate(input.templateId) : null;
+      if (typeof input.templateId === "string" && !template) {
+        throw new HttpFailure(400, "找不到这个 Bot 模板");
+      }
+      const keptSkills = template
+        ? template.skills.filter(
+            (skill) => !Array.isArray(input.keptSkills) || input.keptSkills.includes(skill),
+          )
+        : [];
       const workspace = await options.botWorkspaces.initialize(agentId);
       await options.agentRegistration.ensure({ agentId, workspace, identity: { name } });
       if (identity)
@@ -3525,6 +3888,21 @@ export function createWorkbenchApi(options: ApiOptions) {
           name: "SOUL.md",
           content: identity,
         });
+      if (template) {
+        // Skills are copied once into the new bot's workspace; later catalog changes never touch it.
+        for (const skill of keptSkills) {
+          try {
+            await options.botWorkspaces.write(
+              agentId,
+              "skills",
+              `${skill}/SKILL.md`,
+              botTemplateSkillText(skill),
+            );
+          } catch {
+            // One skill that could not be written does not block the bot.
+          }
+        }
+      }
       const created = store.createBot({
         id,
         agentId,
@@ -3538,7 +3916,8 @@ export function createWorkbenchApi(options: ApiOptions) {
         notifyOnFinish: input.notifyOnFinish !== false,
       });
       await syncLayeredSettings();
-      await startBotIntro(created);
+      if (template) await installTemplateSchedules(created, template);
+      await startBotIntro(created, template);
       // System work exists from the Bot's first day; a later kernel restart
       // reconciles it if this call could not reach the gateway yet.
       void options.service.routines
@@ -4463,6 +4842,30 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, result);
       return;
     }
+    if (url.pathname === "/api/bot-channels/owner-status" && method === "GET") {
+      const botId = url.searchParams.get("botId") ?? "";
+      const channel = url.searchParams.get("channel") ?? "";
+      if (!store.get<Bot>("bots", botId)) throw new HttpFailure(404, "Bot not found");
+      if (!(CHANNEL_IDS as readonly string[]).includes(channel))
+        throw new HttpFailure(400, "不支持的渠道");
+      const owner = await channelOwners.ownerInfo(channel);
+      json(response, 200, {
+        confirmed: Boolean(owner),
+        ...(owner?.decidedAt ? { decidedAt: owner.decidedAt } : {}),
+        ...(owner ? { how: owner.how } : {}),
+      });
+      return;
+    }
+    if (url.pathname === "/api/bot-channels/owner-code" && method === "POST") {
+      const input = await body(request);
+      const botId = string(input.botId, "botId");
+      const channel = string(input.channel, "channel");
+      if (!store.get<Bot>("bots", botId)) throw new HttpFailure(404, "Bot not found");
+      if (!(CHANNEL_IDS as readonly string[]).includes(channel))
+        throw new HttpFailure(400, "不支持的渠道");
+      json(response, 200, channelOwners.createBindCode(channel));
+      return;
+    }
     if (url.pathname === "/api/bot-channels/retry" && method === "POST") {
       const input = await body(request);
       const result = await botChannels.retry(
@@ -5160,6 +5563,14 @@ export function createWorkbenchApi(options: ApiOptions) {
       const cursor = store.cursor();
       if (after !== undefined && (!Number.isSafeInteger(after) || after < 0 || after > cursor))
         throw new HttpFailure(400, "Invalid message cursor");
+      const limitParam = url.searchParams.get("limit");
+      const limit = limitParam === null ? undefined : Number(limitParam);
+      if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 500))
+        throw new HttpFailure(400, "Invalid message limit");
+      const before = url.searchParams.has("before") ? Number(url.searchParams.get("before")) : undefined;
+      if (before !== undefined && (!Number.isSafeInteger(before) || before < 0))
+        throw new HttpFailure(400, "Invalid message cursor");
+      const around = url.searchParams.get("around") ?? undefined;
       let cached = transcripts.get(messages[1]);
       if (!cached) {
         cached = {
@@ -5171,7 +5582,8 @@ export function createWorkbenchApi(options: ApiOptions) {
           artifacts: [],
         };
         transcripts.set(messages[1], cached);
-        if (transcripts.size > 4) transcripts.delete(transcripts.keys().next().value!);
+        if (transcripts.size > TRANSCRIPT_CACHE_SIZE)
+          transcripts.delete(transcripts.keys().next().value!);
       } else {
         transcripts.delete(messages[1]);
         transcripts.set(messages[1], cached);
@@ -5204,16 +5616,41 @@ export function createWorkbenchApi(options: ApiOptions) {
         cached.reset = false;
       }
       const reset = after === undefined || after < cached.base || after < store.eventFloor();
+      const rows = [...cached.rows.values()];
+      // A page request returns a contiguous slice of the visible transcript in reading order.
+      // `pageStart` is the slice's index in the whole transcript, so sequence numbers stay
+      // absolute and `before=pageStart` fetches exactly the pages above it.
+      let selected = rows;
+      let pageStart: number | undefined;
+      let olderBefore: number | null = null;
+      if (after !== undefined) {
+        selected = rows.filter((row) => reset || row.cursor > after);
+      } else if (limit !== undefined || before !== undefined || around !== undefined) {
+        const pageSize = limit ?? TRANSCRIPT_PAGE_SIZE;
+        let end = rows.length;
+        let start: number;
+        if (around !== undefined) {
+          const found = rows.findIndex((row) => row.message.id === around);
+          start = found >= 0 ? Math.max(0, found - Math.floor(pageSize / 2)) : Math.max(0, rows.length - pageSize);
+          end = Math.min(rows.length, start + pageSize);
+        } else {
+          if (before !== undefined) end = Math.min(before, rows.length);
+          start = Math.max(0, end - pageSize);
+        }
+        start = alignPageToTurnStart(rows, start);
+        selected = rows.slice(start, end);
+        pageStart = start;
+        olderBefore = start > 0 ? start : null;
+      }
       json(response, 200, {
-        messages: [...cached.rows.values()]
-          .filter((row) => reset || row.cursor > after!)
-          .map((row) => row.message),
+        messages: selected.map((row) => row.message),
         artifacts: cached.artifacts,
         cursor,
         reset,
         removedMessageIds: reset
           ? []
           : [...cached.removed].filter(([, revision]) => revision > after!).map(([id]) => id),
+        ...(pageStart !== undefined ? { pageStart, olderBefore } : {}),
       });
       return;
     }
@@ -5279,10 +5716,27 @@ export function createWorkbenchApi(options: ApiOptions) {
           !input.attachmentIds.every((id) => typeof id === "string"))
       )
         throw new HttpFailure(400, "Invalid attachment identities");
+      if (
+        input.contextSourceIds !== undefined &&
+        (!Array.isArray(input.contextSourceIds) ||
+          input.contextSourceIds.length > 64 ||
+          !input.contextSourceIds.every((id) => typeof id === "string"))
+      )
+        throw new HttpFailure(400, "Invalid context sources");
       const submissionId = string(input.submissionId, "submissionId");
       const draft = queueDraft(input);
       const rawMessage =
         typeof input.message === "string" ? input.message : string(input.message, "message");
+      const botId = string(input.botId, "botId");
+      const contextSourceIds = Array.isArray(input.contextSourceIds)
+        ? await grantContextSources(
+            options.warehouse?.service,
+            botId,
+            input.contextSourceIds as string[],
+          )
+        : [];
+      const contextSources = contextSourceRefs(options.warehouse?.service, contextSourceIds);
+      const botMentions = mentionedBotRefs(store, input.mentions);
       const outcome = await options.service.submitFromUser({
         submissionId,
         ...(input.replyToMessageId !== undefined
@@ -5292,13 +5746,16 @@ export function createWorkbenchApi(options: ApiOptions) {
           ? { replyQuote: string(input.replyQuote, "replyQuote") }
           : {}),
         conversationId: string(input.conversationId, "conversationId"),
-        botId: string(input.botId, "botId"),
+        botId,
         message: withBotMentionTokens(store, rawMessage, input.mentions),
         ...(input.voicePlayback
           ? { voicePlayback: input.voicePlayback as { messageId: string; heardText: string } }
           : {}),
         ...(input.queueMode ? { queueMode: input.queueMode as "followup" | "steer" } : {}),
         ...(input.attachmentIds ? { attachmentIds: input.attachmentIds as string[] } : {}),
+        ...(contextSourceIds.length ? { contextSourceIds } : {}),
+        ...(contextSources.length ? { contextSources } : {}),
+        ...(botMentions.length ? { botMentions } : {}),
         ...(input.reportConversationId !== undefined
           ? { reportConversationId: string(input.reportConversationId, "reportConversationId") }
           : {}),
@@ -5335,6 +5792,13 @@ export function createWorkbenchApi(options: ApiOptions) {
           !input.attachmentIds.every((id) => typeof id === "string"))
       )
         throw new HttpFailure(400, "Invalid attachment identities");
+      if (
+        input.contextSourceIds !== undefined &&
+        (!Array.isArray(input.contextSourceIds) ||
+          input.contextSourceIds.length > 64 ||
+          !input.contextSourceIds.every((id) => typeof id === "string"))
+      )
+        throw new HttpFailure(400, "Invalid context sources");
       const submissionId = string(input.submissionId, "submissionId");
       const conversationId = string(input.conversationId, "conversationId");
       const message =
@@ -5374,6 +5838,26 @@ export function createWorkbenchApi(options: ApiOptions) {
             : [],
         }).botIds;
       }
+      const requestedSourceIds = Array.isArray(input.contextSourceIds)
+        ? (input.contextSourceIds as string[])
+        : [];
+      const grantedSourceIds = new Set<string>();
+      for (const targetBotId of botIds) {
+        for (const id of await grantContextSources(
+          options.warehouse?.service,
+          targetBotId,
+          requestedSourceIds,
+        )) {
+          grantedSourceIds.add(id);
+        }
+      }
+      const contextSourceIds = [...grantedSourceIds];
+      // A chat-only message wakes no Bot to grant to; still show the sources the sender quoted.
+      const contextSources = contextSourceRefs(
+        options.warehouse?.service,
+        contextSourceIds.length ? contextSourceIds : requestedSourceIds,
+      );
+      const botMentions = mentionedBotRefs(store, input.mentions);
       const outcome = await options.service.submitGroupFromUser({
         submissionId,
         ...(input.replyToMessageId !== undefined
@@ -5387,6 +5871,9 @@ export function createWorkbenchApi(options: ApiOptions) {
         ...(input.queueMode ? { queueMode: input.queueMode as "followup" | "steer" } : {}),
         message,
         ...(input.attachmentIds ? { attachmentIds: input.attachmentIds as string[] } : {}),
+        ...(contextSourceIds.length ? { contextSourceIds } : {}),
+        ...(contextSources.length ? { contextSources } : {}),
+        ...(botMentions.length ? { botMentions } : {}),
         ...queueDraft(input),
       });
       if (outcome.queued) {

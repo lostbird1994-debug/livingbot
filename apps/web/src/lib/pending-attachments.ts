@@ -99,6 +99,14 @@ export function imageFilesFromHtml(html: string): File[] {
 }
 
 /**
+ * A file with neither an extension nor a type: the nameless marker a spreadsheet copy leaves
+ * beside its picture. Real files next to a picture keep their names and are offered too.
+ */
+export function isUnnamedMarker(file: File): boolean {
+  return !/\.[^./\\]+$/.test(file.name) && !file.type;
+}
+
+/**
  * Chat clients and spreadsheets put a picture on the clipboard as a file with no name and no
  * type — Feishu hands over `MFuIbEQ9…` rather than `image.png`. Its bytes still say what it
  * is, so it is renamed to a picture the picker accepts instead of being reported as skipped.

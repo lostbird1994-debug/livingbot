@@ -13,6 +13,8 @@ export * from "./bot-memory.js";
 export * from "./bot-role-card.js";
 export * from "./bot-secrets.js";
 export * from "./bot-settings-layout.js";
+export * from "./bot-template-skills.js";
+export * from "./bot-templates.js";
 export * from "./builtin-tools.js";
 export * from "./client-build.js";
 export * from "./cloudflare-ai-gateway.js";

@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type {
   Bot,
   ComputerStatus,
+  ContextSourceRef,
   FeedbackReason,
   FeedbackSentiment,
   LoginFieldInput,
@@ -10,7 +11,12 @@ import type {
   ThreadMessage,
   ThreadSnapshot,
 } from "@livingbot/contracts";
-import { attachmentMaxBytes, attachmentMaxCount, attachmentSizeLabel } from "@livingbot/contracts";
+import {
+  attachmentMaxBytes,
+  attachmentMaxCount,
+  attachmentSizeLabel,
+  isAttachmentImageMimeType,
+} from "@livingbot/contracts";
 import type { ComposerMention } from "@livingbot/core";
 import {
   attachmentsForThread,
@@ -136,6 +142,7 @@ export function useComposerActions({
     id: number;
     text: string;
     bindings: unknown[];
+    contextSourceIds?: string[];
   } | null>(null);
   const restoredDraftSequence = useRef(0);
   const [sending, setSending] = useState(false);
@@ -382,7 +389,7 @@ export function useComposerActions({
             id: record.id,
             threadKey,
             file: record.file,
-            previewUrl: record.mimeType.startsWith("image/")
+            previewUrl: isAttachmentImageMimeType(record.mimeType)
               ? URL.createObjectURL(record.file)
               : undefined,
             ...(record.width && record.height
@@ -519,7 +526,9 @@ export function useComposerActions({
           continue;
         }
         const id = `${file.name}-${file.size}-${file.lastModified}-${next.length}`;
-        const previewUrl = mimeType.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+        const previewUrl = isAttachmentImageMimeType(mimeType)
+          ? URL.createObjectURL(file)
+          : undefined;
         next.push({ id, threadKey, file, previewUrl });
         // The picture's own pixels, read now so its bubble is drawn at its final size and
         // stops growing the moment the message lands in the transcript.
@@ -589,7 +598,7 @@ export function useComposerActions({
                 height: attachment.height,
               });
             }
-            if (attachment.mimeType.startsWith("image/")) {
+            if (isAttachmentImageMimeType(attachment.mimeType)) {
               primeArtifactImage(send.request.target, artifact.id, attachment.file);
             }
             return artifact.id;
@@ -605,6 +614,9 @@ export function useComposerActions({
           imageHandling: send.request.imageHandling,
           text: send.text || undefined,
           mentions: send.request.mentions?.length ? send.request.mentions : undefined,
+          contextSourceIds: send.request.contextSourceIds?.length
+            ? send.request.contextSourceIds
+            : undefined,
           artifactIds: artifactIds.length ? artifactIds : undefined,
           replyToMessageId: send.request.replyToMessageId,
           replyQuote: send.request.replyQuote,
@@ -660,6 +672,8 @@ export function useComposerActions({
       clientNonce: string,
       imageHandling?: "file",
       draft?: { text: string; bindings: unknown[] },
+      contextSourceIds?: string[],
+      contextSources?: ContextSourceRef[],
     ) => {
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
@@ -671,6 +685,7 @@ export function useComposerActions({
         text,
         mentions,
         hasAttachments: attachments.length > 0,
+        hasContextSources: Boolean(contextSourceIds?.length),
       });
       if (plan.isNoOp) return false;
       const reroutedToGroup = Boolean(
@@ -755,6 +770,8 @@ export function useComposerActions({
                 : {}),
               ...(!reroutedToGroup && activeReplyQuote ? { replyQuote: activeReplyQuote } : {}),
               ...(plan.shouldRunRoutines ? { routineIds: plan.routineIds } : {}),
+              ...(contextSourceIds?.length ? { contextSourceIds } : {}),
+              ...(contextSources?.length ? { contextSources } : {}),
               ...(draft ? { draftText: draft.text, draftBindings: draft.bindings } : {}),
             },
           }
@@ -1161,6 +1178,9 @@ export function useComposerActions({
         id: restoredDraftSequence.current,
         text,
         bindings: validateComposerMentionBindings(text, withdrawn.draftBindings ?? []),
+        ...(withdrawn.contextSourceIds?.length
+          ? { contextSourceIds: withdrawn.contextSourceIds }
+          : {}),
       });
       setSendError(null);
       await refreshQueueThread();

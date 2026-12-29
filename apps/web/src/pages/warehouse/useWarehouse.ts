@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { listRoots, listSources, readIntegrations, readWarehouseSettings, sourceMap } from "./api";
+import { listSources, readIntegrations, readWarehouseSettings, sourceMap } from "./api";
 
 export const WAREHOUSE_KEY = ["warehouse"] as const;
 
@@ -40,15 +40,6 @@ export function useSourceMap(
     enabled,
     staleTime: 0,
     refetchOnWindowFocus: false,
-  });
-}
-
-export function useWarehouseRoots(enabled = true) {
-  return useQuery({
-    queryKey: [...WAREHOUSE_KEY, "roots"],
-    queryFn: listRoots,
-    enabled,
-    staleTime: 0,
   });
 }
 

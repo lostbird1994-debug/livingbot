@@ -5,6 +5,7 @@ import type {
   Artifact,
   Bot,
   BotSection,
+  ContextSourceRef,
   Conversation,
   FileBatch,
   GroupInput,
@@ -28,7 +29,7 @@ import type {
 } from "./contracts.ts";
 import { deliveredMessages } from "./delivery-messages.ts";
 import { interruptedReplyParts, replyPartOwner } from "./interrupted-replies.ts";
-import { hasReplyContent } from "./reply-content.ts";
+import { hasReplyContent, isQuietAssistantMessage } from "./reply-content.ts";
 import { sharedSessionKey } from "./shared-group-keys.ts";
 
 const terminal = new Set<TaskStatus>(["completed", "failed", "cancelled"]);
@@ -85,6 +86,8 @@ const allowedKinds = new Set([
   "warehouseRoots",
   "warehouseOrganizes",
   "peerLetters",
+  "feedbackTickets",
+  "feedbackLetters",
   "webSearch",
 ]);
 
@@ -169,6 +172,17 @@ export class WorkbenchStore extends EventEmitter {
     string,
     { key: string; row: { seq: number; message?: Message; lastReplyAt?: number } }
   >();
+  /**
+   * In-process revision of every conversation's preview inputs (`messages`, `tasks`,
+   * `artifacts`). Every write already passes through this store, so a counter answers
+   * "did this conversation change?" in O(1) instead of re-scanning a 300 MB journal per
+   * conversation on every snapshot.
+   */
+  private readonly previewRevisions = new Map<string, number>();
+  /** Artifacts are read across conversations when a superseded delivery is hidden. */
+  private artifactRevision = 0;
+  /** Bumped when rows are deleted without naming one conversation. */
+  private previewStructureRevision = 0;
 
   constructor(path: string) {
     super();
@@ -721,6 +735,17 @@ export class WorkbenchStore extends EventEmitter {
       .map((row) => JSON.parse(String(row.data)) as T);
   }
 
+  /** Native background helpers: the only tasks that carry a delegation receipt. */
+  delegatedTasks(): Task[] {
+    return this.db
+      .prepare(
+        `SELECT data FROM records WHERE kind='tasks' AND id GLOB 'native-delegation:*'
+         ORDER BY created_at,id`,
+      )
+      .all()
+      .map((row) => JSON.parse(String(row.data)) as Task);
+  }
+
   /** Tool invocations per native tool name since a timestamp. One `start` block per call. */
   toolInvocationsSince(since: number): Map<string, number> {
     const uses = new Map<string, number>();
@@ -798,6 +823,28 @@ export class WorkbenchStore extends EventEmitter {
     );
   }
 
+  /** Every submission still awaiting kernel acceptance; recovery must not stop at the list page cap. */
+  pendingSubmissions(): SubmissionRecord[] {
+    return this.db
+      .prepare(
+        `SELECT data FROM records WHERE kind='submissions'
+         AND json_extract(data,'$.state')='pending' ORDER BY created_at,id`,
+      )
+      .all()
+      .map((row) => JSON.parse(String(row.data)) as SubmissionRecord);
+  }
+
+  /** Every session key owned by stored submissions or runs, for startup recovery. */
+  sessionKeys(): string[] {
+    return this.db
+      .prepare(
+        `SELECT DISTINCT json_extract(data,'$.sessionKey') AS sessionKey FROM records
+         WHERE kind IN ('submissions','runs') AND json_extract(data,'$.sessionKey') IS NOT NULL`,
+      )
+      .all()
+      .map((row) => String(row.sessionKey));
+  }
+
   /** Timestamp of the most recent reader-visible user message anywhere, if any. */
   latestUserMessageAt(): number | undefined {
     const row = this.db
@@ -846,6 +893,7 @@ export class WorkbenchStore extends EventEmitter {
         WHERE records.data<>excluded.data`)
         .run(kind, record.id, JSON.stringify(record), now, now);
       if (!result.changes) return record;
+      this.notePreviewChange(kind, record);
       if (kind === "messages") this.indexMessage(record as unknown as Message);
       // Voice credentials and invite/token hashes share the local database's protection,
       // never its public event journal. As with native model settings, clients receive
@@ -913,12 +961,35 @@ export class WorkbenchStore extends EventEmitter {
       ?.turnSeq;
   }
 
+  /** Notes whatever preview inputs this write touched, and nothing else. */
+  private notePreviewChange(kind: string, value: unknown): void {
+    if (kind === "artifacts") {
+      this.artifactRevision += 1;
+      return;
+    }
+    if (kind !== "messages" && kind !== "tasks") return;
+    const conversationId = (value as { conversationId?: unknown } | null | undefined)
+      ?.conversationId;
+    if (typeof conversationId === "string") {
+      this.previewRevisions.set(conversationId, (this.previewRevisions.get(conversationId) ?? 0) + 1);
+    } else {
+      this.previewStructureRevision += 1;
+    }
+  }
+
   /** Drop one row outright, as when a reader takes a verdict back. */
   remove(kind: string, id: string, details?: Record<string, unknown>): boolean {
     if (!allowedKinds.has(kind)) throw new Error("Invalid product record kind");
     return this.transaction(() => {
+      const existing =
+        kind === "messages" || kind === "tasks" || kind === "artifacts"
+          ? this.get<{ conversationId?: string }>(kind, id)
+          : undefined;
       const result = this.db.prepare("DELETE FROM records WHERE kind=? AND id=?").run(kind, id);
       if (!result.changes) return false;
+      if (existing) this.notePreviewChange(kind, existing);
+      else if (kind === "conversations" || kind === "messages" || kind === "tasks" || kind === "artifacts")
+        this.previewStructureRevision += 1;
       if (kind === "messages") this.removeMessageFromSearch(id);
       this.recordEvent(`${kind}.removed`, id, { id, ...details }, kind);
       return true;
@@ -1292,6 +1363,7 @@ export class WorkbenchStore extends EventEmitter {
           this.db.prepare("DELETE FROM events WHERE entity_id=?").run(row.id).changes,
         );
       }
+      this.previewStructureRevision += 1;
       for (const chat of chats) {
         this.db.prepare("DELETE FROM search_messages WHERE conversation_id=?").run(chat);
         this.db.prepare("DELETE FROM search_files WHERE conversation_id=?").run(chat);
@@ -1342,6 +1414,7 @@ export class WorkbenchStore extends EventEmitter {
         if (row.kind === "messages") this.removeMessageFromSearch(row.id);
         this.db.prepare("DELETE FROM events WHERE entity_id=?").run(row.id);
       }
+      this.previewStructureRevision += 1;
       this.db.prepare("DELETE FROM search_messages WHERE conversation_id=?").run(id);
       this.db.prepare("DELETE FROM search_files WHERE conversation_id=?").run(id);
       for (const runId of runs)
@@ -1461,7 +1534,8 @@ export class WorkbenchStore extends EventEmitter {
       (conversation) =>
         conversation.kind === "private" &&
         conversation.botIds[0] === botId &&
-        conversation.helperFor === undefined,
+        conversation.helperFor === undefined &&
+        conversation.feedbackTicketFor === undefined,
     );
     // The home thread is marked; older records without the mark adopt their oldest
     // private conversation. Picking by id alone would hand back a task session,
@@ -1628,6 +1702,7 @@ export class WorkbenchStore extends EventEmitter {
           statement.run(assignment.seq, now, assignment.id, conversationId).changes,
         );
       }
+      if (changed) this.previewRevisions.set(conversationId, (this.previewRevisions.get(conversationId) ?? 0) + 1);
       return changed;
     });
   }
@@ -1665,13 +1740,7 @@ export class WorkbenchStore extends EventEmitter {
             : message,
         ),
       )
-      .filter(
-        (message) =>
-          message.role !== "assistant" ||
-          message.final ||
-          hasReplyContent(message.blocks) ||
-          !context.task(message.taskId ?? "")?.routine,
-      );
+      .filter((message) => !isQuietAssistantMessage(message));
     return ordered
       ? shaped
       : shaped.sort((a, b) => {
@@ -1756,6 +1825,9 @@ export class WorkbenchStore extends EventEmitter {
         ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
         ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
         attachmentIds: input.attachmentIds ?? [],
+        ...(input.contextSourceIds?.length ? { contextSourceIds: input.contextSourceIds } : {}),
+        ...(input.contextSources?.length ? { contextSources: input.contextSources } : {}),
+        ...(input.botMentions?.length ? { botMentions: input.botMentions } : {}),
         ...(input.queueMode === "steer" ? { queueMode: input.queueMode } : {}),
       };
       const previous = this.get<typeof normalized>("settings", normalized.id);
@@ -1775,6 +1847,9 @@ export class WorkbenchStore extends EventEmitter {
           replyToMessageId: input.replyToMessageId,
           replyQuote: input.replyQuote,
           attachmentIds: input.attachmentIds,
+          contextSourceIds: input.contextSourceIds,
+          contextSources: input.contextSources,
+          botMentions: input.botMentions,
           groupSubmissionId: input.submissionId,
           queueMode: input.queueMode,
           turnSeq,
@@ -1787,7 +1862,18 @@ export class WorkbenchStore extends EventEmitter {
    * A group message that names nobody: it stays in the room as chat and wakes no Bot.
    * The id and nonce match the regular group input, so a resend is the same row.
    */
-  recordGroupOnly(input: Pick<GroupInput, "submissionId" | "conversationId" | "message" | "replyToMessageId" | "replyQuote">): Message {
+  recordGroupOnly(
+    input: Pick<
+      GroupInput,
+      | "submissionId"
+      | "conversationId"
+      | "message"
+      | "replyToMessageId"
+      | "replyQuote"
+      | "contextSources"
+      | "botMentions"
+    >,
+  ): Message {
     return this.transaction(() => {
       const conversation = this.get<Conversation>("conversations", input.conversationId);
       if (conversation?.kind !== "group" || conversation.archivedAt !== undefined)
@@ -1802,6 +1888,8 @@ export class WorkbenchStore extends EventEmitter {
         conversationId: input.conversationId,
         role: "user",
         blocks: [{ id: "text", kind: "text", text: input.message }],
+        ...(input.contextSources?.length ? { contextSources: input.contextSources } : {}),
+        ...(input.botMentions?.length ? { botMentions: input.botMentions } : {}),
         clientNonce: input.submissionId,
         ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
         ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
@@ -1843,6 +1931,11 @@ export class WorkbenchStore extends EventEmitter {
     parentTaskId?: string;
     fileBatchId?: string;
     attachmentIds?: string[];
+    contextSourceIds?: string[];
+    /** Snapshot of the picked sources' display names for the user message bubble. */
+    contextSources?: ContextSourceRef[];
+    /** Bots the user named with @ on this message, for the bubble's mention styling. */
+    botMentions?: { id: string; name: string }[];
     groupSubmissionId?: string;
     originBotId?: string;
     peerLetterId?: string;
@@ -1850,10 +1943,15 @@ export class WorkbenchStore extends EventEmitter {
     rootRequestId?: string;
     queueMode?: "followup" | "steer";
     idleReviewId?: string;
+    feedbackTicketId?: string;
+    feedbackTicketRole?: "owner" | "reviewer";
     /** Set by a group batch so every recipient answers inside the same turn. */
     turnSeq?: number;
   }): { task: Task; submission: SubmissionRecord; duplicate: boolean } {
-    if ((!input.message.trim() && !input.attachmentIds?.length) || input.message.length > 500_000)
+    if (
+      (!input.message.trim() && !input.attachmentIds?.length && !input.contextSourceIds?.length) ||
+      input.message.length > 500_000
+    )
       throw new Error("Invalid message length");
     if (
       input.queueMode !== undefined &&
@@ -1900,6 +1998,12 @@ export class WorkbenchStore extends EventEmitter {
           JSON.stringify(existing.attachmentIds ?? []) !== JSON.stringify(input.attachmentIds ?? [])
         ) {
           throw new Error("Submission identity conflicts with existing files");
+        }
+        if (
+          JSON.stringify(existing.contextSourceIds ?? []) !==
+          JSON.stringify(input.contextSourceIds ?? [])
+        ) {
+          throw new Error("Submission identity conflicts with existing context sources");
         }
         const task = this.get<Task>("tasks", existing.taskId);
         if (!task) throw new Error("Missing submission task");
@@ -1955,11 +2059,13 @@ export class WorkbenchStore extends EventEmitter {
         conversationId: input.conversationId,
         reportConversationId,
         title: input.hiddenInput
-          ? input.submissionId.startsWith("call-wrapup:")
+          ? input.feedbackTicketId
+            ? input.feedbackTicketRole === "reviewer"
+              ? "反馈复核"
+              : "反馈处理"
+            : input.submissionId.startsWith("call-wrapup:")
             ? "通话收尾"
-            : input.submissionId.startsWith("admin-delegation:")
-              ? "管理员分派"
-              : input.submissionId.startsWith("idle-review:")
+            : input.submissionId.startsWith("idle-review:")
                 ? "空闲复盘"
                 : input.submissionId.startsWith("warehouse-organize:")
                   ? "整理资料仓库"
@@ -1976,6 +2082,14 @@ export class WorkbenchStore extends EventEmitter {
         ...(input.parentTaskId ? { parentTaskId: input.parentTaskId } : {}),
         ...(input.fileBatchId ? { fileBatchId: input.fileBatchId } : {}),
         ...(input.idleReviewId ? { idleReview: { reviewId: input.idleReviewId } } : {}),
+        ...(input.feedbackTicketId
+          ? {
+              feedbackTicket: {
+                ticketId: input.feedbackTicketId,
+                role: input.feedbackTicketRole ?? "owner",
+              },
+            }
+          : {}),
       };
       const submission: SubmissionRecord = {
         id: input.submissionId,
@@ -1996,6 +2110,7 @@ export class WorkbenchStore extends EventEmitter {
         ...(input.peerReply ? { peerReply: input.peerReply } : {}),
         ...(input.rootRequestId ? { rootRequestId: input.rootRequestId } : {}),
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
+        ...(input.contextSourceIds?.length ? { contextSourceIds: input.contextSourceIds } : {}),
       };
       this.put("tasks", task);
       this.put("submissions", submission);
@@ -2071,6 +2186,8 @@ export class WorkbenchStore extends EventEmitter {
           ...(input.originBotId
             ? {}
             : { clientNonce: input.groupSubmissionId ?? input.submissionId }),
+          ...(input.contextSources?.length ? { contextSources: input.contextSources } : {}),
+          ...(input.botMentions?.length ? { botMentions: input.botMentions } : {}),
           ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
           ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
           ...(turnSeq !== undefined ? { turnSeq } : {}),
@@ -2622,7 +2739,10 @@ export class WorkbenchStore extends EventEmitter {
     }
     return {
       bots: this.list<Bot>("bots"),
-      conversations: this.list<Conversation>("conversations"),
+      // A feedback ticket's internal conversation is an execution detail, never a chat row.
+      conversations: this.list<Conversation>("conversations").filter(
+        (conversation) => conversation.feedbackTicketFor === undefined,
+      ),
       tasks: this.snapshotTasks(),
       cursor: this.cursor(),
       interactions: this.list<Interaction>("interactions"),
@@ -2647,53 +2767,76 @@ export class WorkbenchStore extends EventEmitter {
    * history for a one-line preview is the snapshot's dominant cost, so a conversation whose
    * own rows are unchanged reuses its row. Every input to the row is in the key.
    */
+  /** Everything a conversation's sidebar preview is derived from, as O(1) revision counters. */
+  private previewKey(conversation: Conversation): string {
+    return [
+      this.previewRevisions.get(conversation.id) ?? 0,
+      this.artifactRevision,
+      this.previewStructureRevision,
+      conversation.clearedAt ?? "",
+    ].join("|");
+  }
+
+  private readPreviewRow(
+    conversation: Conversation,
+    context: TranscriptContext,
+  ): { seq: number; message?: Message; lastReplyAt?: number } {
+    const visible = this.visibleMessages(conversation.id, context);
+    const lastReplyAt = visible.findLast((message) => message.role === "assistant")?.createdAt;
+    return {
+      seq: visible.length - 1,
+      // Empty lifecycle/tool records must not erase the last readable message.
+      message: visible.findLast((message) => Boolean(messagePreviewText(message))),
+      ...(lastReplyAt !== undefined ? { lastReplyAt } : {}),
+    };
+  }
+
+  /**
+   * Fills the preview cache one short time slice at a time. The first snapshot after
+   * a start would otherwise shape every transcript in one blocking call; the boot
+   * window can get there first while the kernel is still starting.
+   */
+  warmPreviews(budgetMs = 12): boolean {
+    const conversations = this.list<Conversation>("conversations", -1);
+    const started = performance.now();
+    let context: TranscriptContext | undefined;
+    for (const conversation of conversations) {
+      if (performance.now() - started > budgetMs) return false;
+      const key = this.previewKey(conversation);
+      if (this.latestRows.get(conversation.id)?.key === key) continue;
+      context ??= this.transcriptContext();
+      this.latestRows.set(conversation.id, {
+        key,
+        row: this.readPreviewRow(conversation, context),
+      });
+    }
+    return true;
+  }
+
   private latestPerConversation(): Record<
     string,
     { seq: number; message?: Message; lastReplyAt?: number }
   > {
-    const context = this.transcriptContext();
-    const artifacts = this.rowFingerprint("artifacts");
+    // Read lazily: a snapshot where every conversation is still cached should not even
+    // list the artifacts the transcript filter would have needed.
+    let context: TranscriptContext | undefined;
     const latest: Record<string, { seq: number; message?: Message; lastReplyAt?: number }> = {};
     const seen = new Set<string>();
     for (const conversation of this.list<Conversation>("conversations", -1)) {
       seen.add(conversation.id);
-      const key = [
-        this.rowFingerprint("messages", conversation.id),
-        this.rowFingerprint("tasks", conversation.id),
-        artifacts,
-        conversation.clearedAt ?? "",
-      ].join("|");
+      const key = this.previewKey(conversation);
       const cached = this.latestRows.get(conversation.id);
       if (cached?.key === key) {
         latest[conversation.id] = cached.row;
         continue;
       }
-      const visible = this.visibleMessages(conversation.id, context);
-      const lastReplyAt = visible.findLast((message) => message.role === "assistant")?.createdAt;
-      const row = {
-        seq: visible.length - 1,
-        // Empty lifecycle/tool records must not erase the last readable message.
-        message: visible.findLast((message) => Boolean(messagePreviewText(message))),
-        ...(lastReplyAt !== undefined ? { lastReplyAt } : {}),
-      };
+      context ??= this.transcriptContext();
+      const row = this.readPreviewRow(conversation, context);
       this.latestRows.set(conversation.id, { key, row });
       latest[conversation.id] = row;
     }
     for (const id of this.latestRows.keys()) if (!seen.has(id)) this.latestRows.delete(id);
     return latest;
-  }
-
-  /** What a conversation's preview depends on: its rows, their count, and their newest write. */
-  private rowFingerprint(kind: string, conversationId?: string): string {
-    const scope = conversationId ? "kind=? AND json_extract(data,'$.conversationId')=?" : "kind=?";
-    const row = this.db
-      .prepare(
-        `SELECT count(*) AS rows, coalesce(max(updated_at),0) AS updated,
-                coalesce(max(created_at),0) AS created
-         FROM records WHERE ${scope}`,
-      )
-      .get(...(conversationId ? [kind, conversationId] : [kind]))!;
-    return `${row.rows}:${row.updated}:${row.created}`;
   }
 
   /** The seq of each conversation's newest visible message: -1 when it has none. */

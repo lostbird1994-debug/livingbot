@@ -15,10 +15,11 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   agents: vi.fn(),
 }));
-const access = vi.hoisted(() => ({ all: vi.fn(), bots: vi.fn() }));
+const access = vi.hoisted(() => ({ all: vi.fn(), bots: vi.fn(), spaces: vi.fn() }));
 const api = vi.hoisted(() => ({
   mcp: { servers: mocks, assignments: { all: access.all } },
   bots: { list: access.bots },
+  spaces: { list: access.spaces },
 }));
 // One space, so no "Available in" choice appears.
 vi.mock("../components/integrations/space-availability", () => ({
@@ -161,7 +162,36 @@ beforeEach(() => {
   access.all.mockReset().mockResolvedValue([]);
   mocks.agents.mockReset();
   access.bots.mockReset().mockResolvedValue([]);
+  access.spaces.mockReset().mockResolvedValue(
+    navigation([{ id: "local", name: "未分组", bots: [] }]),
+  );
 });
+
+function navigation(
+  spaces: Array<{
+    id: string;
+    name: string;
+    bots: Array<{ id: string; name: string; color?: string }>;
+  }>,
+) {
+  return {
+    current: {
+      id: spaces[0]?.id ?? "local",
+      name: spaces[0]?.name ?? "未分组",
+      bots: [],
+      groups: [],
+      externalConversations: [],
+      botSections: [],
+    },
+    spaces: spaces.map((space) => ({
+      ...space,
+      bots: space.bots.map((bot) => ({ color: "#000", ...bot })),
+      groups: [],
+      externalConversations: [],
+      botSections: [],
+    })),
+  };
+}
 
 function overlay(editServerId?: string, stdioEnabled = true) {
   return (
@@ -549,7 +579,11 @@ it.each([
   ["failed", () => Promise.reject(new Error("offline"))],
 ])("keeps agent access unchangeable while assignments are %s", async (state, read) => {
   mocks.list.mockReset().mockResolvedValue([server("docs")]);
-  access.bots.mockResolvedValue([{ id: "bot_1", name: "Ada" }]);
+  access.spaces.mockResolvedValue(
+    navigation([
+      { id: "local", name: "未分组", bots: [{ id: "bot_1", name: "Ada" }] },
+    ]),
+  );
   access.all.mockImplementation(read);
   const host = document.createElement("div");
   const root = createRoot(host);
@@ -573,10 +607,18 @@ it("narrows a server shared with every agent to the ones left selected", async (
   const shared = { ...server("docs"), allBots: true };
   mocks.list.mockReset().mockResolvedValue([shared]);
   mocks.agents.mockResolvedValue({ server: { ...shared, allBots: false }, assignments: [] });
-  access.bots.mockResolvedValue([
-    { id: "bot_1", name: "Ada", color: "#F97316" },
-    { id: "bot_2", name: "Grace", color: "#6366F1" },
-  ]);
+  access.spaces.mockResolvedValue(
+    navigation([
+      {
+        id: "local",
+        name: "未分组",
+        bots: [
+          { id: "bot_1", name: "Ada", color: "#F97316" },
+          { id: "bot_2", name: "Grace", color: "#6366F1" },
+        ],
+      },
+    ]),
+  );
   access.all.mockResolvedValue([
     { botId: "bot_1", serverId: "other", allowAllTools: true, allowedTools: [] },
   ]);
@@ -600,6 +642,40 @@ it("narrows a server shared with every agent to the ones left selected", async (
     await vi.waitFor(() => expect(option("All bots")?.getAttribute("aria-checked")).toBe("false"));
     await act(async () => option("All bots")!.click());
     expect(mocks.agents).toHaveBeenLastCalledWith({ id: "docs", allBots: true, botIds: [] });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("offers bots from every space and keeps another space's grant when access changes", async () => {
+  const shared = { ...server("docs"), allBots: false };
+  mocks.list.mockReset().mockResolvedValue([shared]);
+  mocks.agents.mockResolvedValue({ server: shared, assignments: [] });
+  access.spaces.mockResolvedValue(
+    navigation([
+      { id: "local", name: "未分组", bots: [{ id: "bot_1", name: "Ada", color: "#F97316" }] },
+      { id: "space-b", name: "Beta", bots: [{ id: "bot_2", name: "Grace", color: "#6366F1" }] },
+    ]),
+  );
+  access.all.mockResolvedValue([
+    { botId: "bot_2", serverId: "docs", allowAllTools: true, allowedTools: [] },
+  ]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    const option = (name: string) =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>("button[aria-checked]")).find(
+        (item) => item.textContent === name,
+      );
+    await vi.waitFor(() => expect(option("Ada")).toBeDefined());
+    expect(option("Grace")?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => option("Ada")!.click());
+    expect(mocks.agents).toHaveBeenCalledWith({
+      id: "docs",
+      allBots: false,
+      botIds: ["bot_2", "bot_1"],
+    });
   } finally {
     await act(async () => root.unmount());
   }

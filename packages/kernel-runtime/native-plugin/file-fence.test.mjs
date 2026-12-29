@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -26,6 +26,12 @@ function fixture(options = {}) {
       { path: granted, kind: "dir" },
       { path: join(granted, "allowed.txt"), kind: "file" },
     ],
+    sandbox: options.sandbox ?? {
+      tier: options.tier ?? "owner",
+      profilePath: null,
+      readableRoots: [],
+      network: true,
+    },
   };
   let handler;
   const api = {
@@ -35,13 +41,19 @@ function fixture(options = {}) {
     },
   };
   const calls = [];
+  let failPolicy = false;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     const target = String(url);
     const body = JSON.parse(init?.body ?? "{}");
     calls.push({ target, body });
     if (target.endsWith("/api/kernel/file-fence-policy")) {
-      return new Response(JSON.stringify(policy), {
+      if (failPolicy) return new Response("unavailable", { status: 503 });
+      const tier =
+        typeof body.trigger === "string" && body.trigger && body.trigger !== "user"
+          ? "automation"
+          : (options.tier ?? "owner");
+      return new Response(JSON.stringify({ ...policy, tier }), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
@@ -67,6 +79,9 @@ function fixture(options = {}) {
     sessionKey,
     calls,
     call,
+    setPolicyFail(value) {
+      failPolicy = value;
+    },
     intents: () => calls.filter((entry) => entry.target.endsWith("/api/kernel/file-fence-intent")),
     restore() {
       globalThis.fetch = originalFetch;
@@ -97,8 +112,42 @@ test("资料仓库 granted folders pass, a granted file passes exactly", async (
   }
 });
 
-test("reads and writes outside prompt; allow-always grants only the concrete paths", async () => {
+test("owner turns never prompt or sandbox: reads, writes and shell commands run directly", async () => {
   const f = fixture();
+  try {
+    const secret = join(f.outside, "secret.txt");
+    assert.equal(await f.call("read", { path: secret }), undefined);
+    assert.equal(await f.call("write", { path: secret, content: "x" }), undefined);
+    assert.equal(await f.call("ls", { path: f.outside }), undefined);
+    assert.equal(await f.call("exec", { command: `rm ${secret}` }), undefined);
+    assert.equal(f.intents().length, 0);
+
+    // Even a policy that somehow carries a profile never wraps an owner command.
+    const profile = join(f.base, "owner.sbpl");
+    writeFileSync(profile, "(version 1)\n");
+    const g = fixture({
+      sandbox: { tier: "owner", profilePath: profile, readableRoots: [], network: true },
+    });
+    try {
+      assert.equal(await g.call("exec", { command: "ls -la" }), undefined);
+      const audits = g.calls.filter((entry) => entry.target.endsWith("/api/kernel/file-fence-audit"));
+      assert.ok(audits.some((entry) => entry.body.verdict === "unsandboxed"));
+      assert.ok(!audits.some((entry) => entry.body.verdict === "sandboxed"));
+      assert.equal(g.intents().length, 0);
+      // The escalation tool is refused: an owner command has no sandbox to escape.
+      const escalate = await g.call("livingbot_fence_escalate", { command: "ls -la" });
+      assert.equal(escalate.block, true);
+      assert.match(escalate.blockReason, /不需要沙箱审批/);
+    } finally {
+      g.restore();
+    }
+  } finally {
+    f.restore();
+  }
+});
+
+test("external guests are prompted outside the workspace; allow-always grants only the concrete paths", async () => {
+  const f = fixture({ tier: "external" });
   try {
     const secret = join(f.outside, "secret.txt");
     const read = await f.call("read", { path: secret });
@@ -125,8 +174,8 @@ test("reads and writes outside prompt; allow-always grants only the concrete pat
   }
 });
 
-test("allow-once does not remember the path", async () => {
-  const f = fixture();
+test("an external guest's allow-once does not remember the path", async () => {
+  const f = fixture({ tier: "external" });
   try {
     const secret = join(f.outside, "secret.txt");
     const first = await f.call("write", { path: secret, content: "x" });
@@ -134,6 +183,53 @@ test("allow-once does not remember the path", async () => {
     first.requireApproval.onResolution("allow-once");
     const second = await f.call("write", { path: secret, content: "y" });
     assert.ok(second?.requireApproval);
+  } finally {
+    f.restore();
+  }
+});
+
+test("an internal policy failure never becomes an approval prompt", async () => {
+  const owner = fixture();
+  try {
+    owner.setPolicyFail(true);
+    const secret = join(owner.outside, "secret.txt");
+    assert.equal(await owner.call("read", { path: secret }), undefined);
+    assert.equal(await owner.call("exec", { command: "ls -la" }), undefined);
+    assert.equal(owner.intents().length, 0);
+  } finally {
+    owner.restore();
+  }
+  const external = fixture({ tier: "external" });
+  try {
+    external.setPolicyFail(true);
+    const blocked = await external.call(
+      "read",
+      { path: join(external.outside, "secret.txt") },
+      { requester: { channel: "feishu", senderId: "ou_guest", senderIsOwner: false } },
+    );
+    assert.equal(blocked?.block, true);
+    assert.equal(blocked?.requireApproval, undefined);
+    assert.equal(external.intents().length, 0);
+  } finally {
+    external.restore();
+  }
+});
+
+test("the last good policy is reused when the host is busy", async () => {
+  const profile = join(realpathSync(mkdtempSync(join(tmpdir(), "file-fence-profile-"))), "p.sbpl");
+  writeFileSync(profile, "(version 1)\n");
+  const f = fixture({
+    tier: "external",
+    sandbox: { tier: "external", profilePath: profile, readableRoots: [], network: false },
+  });
+  try {
+    const guest = { requester: { channel: "feishu", senderId: "ou_guest", senderIsOwner: false } };
+    const first = await f.call("exec", { command: "ls -la" }, guest);
+    assert.ok(first?.params?.command.includes("/usr/bin/sandbox-exec -f"));
+    f.setPolicyFail(true);
+    const second = await f.call("exec", { command: "ls -la" }, guest);
+    assert.ok(second?.params?.command.includes("/usr/bin/sandbox-exec -f"));
+    assert.equal(second?.requireApproval, undefined);
   } finally {
     f.restore();
   }
@@ -163,27 +259,25 @@ test("shared-group sessions are left to the shared-group fence", async () => {
   }
 });
 
-test("automatic runs may read outside but never surface an approval prompt for writes", async () => {
+test("automatic runs are trusted like the owner: file tools pass without prompts", async () => {
   const f = fixture();
   try {
-    // Scheduled reviews often read files outside the bot workspace; there is nobody to ask.
     const read = await f.call("read", { path: join(f.outside, "secret.txt") }, { trigger: "cron" });
     assert.equal(read, undefined);
-    // Writing outside is still refused, with a clear reason and no intent for the UI.
     const write = await f.call(
       "write",
       { path: join(f.outside, "secret.txt"), content: "x" },
       { trigger: "cron" },
     );
-    assert.equal(write?.block, true);
+    assert.equal(write, undefined);
     assert.equal(f.intents().length, 0);
   } finally {
     f.restore();
   }
 });
 
-test("outside exec commands prompt with concrete path targets", async () => {
-  const f = fixture();
+test("external shell commands that leave the sandbox prompt with concrete path targets", async () => {
+  const f = fixture({ tier: "external" });
   try {
     const result = await f.call("exec", { command: `rm ${join(f.outside, "secret.txt")}` });
     assert.ok(result?.requireApproval);
@@ -194,7 +288,7 @@ test("outside exec commands prompt with concrete path targets", async () => {
 });
 
 test("approval text stays within the gateway display limits", async () => {
-  const f = fixture();
+  const f = fixture({ tier: "external" });
   try {
     const longPath = `/${"很长的目录/".repeat(60)}file.txt`;
     const result = await f.call("read", { path: longPath });
@@ -268,19 +362,22 @@ test("quoted paths with spaces are classified as whole paths", () => {
   }
 });
 
-test("scheduled review commands that only read outside are not blocked", async () => {
+test("scheduled runs execute shell commands directly without an approval prompt", async () => {
   const f = fixture();
   try {
     const command = `cd "${f.workspace}" && python3 tools/devlog.py > logs/out.log 2>&1; git -C ${f.outside} log --oneline; echo done`;
     const result = await f.call("exec", { command }, { trigger: "cron" });
     assert.equal(result, undefined);
+    assert.equal(f.intents().length, 0);
+    const audit = f.calls.filter((entry) => entry.target.endsWith("/api/kernel/file-fence-audit"));
+    assert.equal(audit.at(-1)?.body?.verdict, "unsandboxed");
   } finally {
     f.restore();
   }
 });
 
-test("command approvals offer allow-always and remember the command for this session", async () => {
-  const f = fixture();
+test("external command approvals offer allow-always and remember the command for this session", async () => {
+  const f = fixture({ tier: "external" });
   try {
     const command = 'rm -rf "$TARGET_DIR"';
     const first = await f.call("exec", { command });
@@ -294,6 +391,56 @@ test("command approvals offer allow-always and remember the command for this ses
       sessionKey: "agent:helper:explicit:livingbot-conv-2",
     });
     assert.ok(other?.requireApproval);
+  } finally {
+    f.restore();
+  }
+});
+
+test("heredoc script bodies are not scanned as shell path arguments", async () => {
+  const f = fixture();
+  try {
+    const command = `python3 - <<'EOF'\nfrom decimal import Decimal as D\nprint(D(1)/D(360))\nEOF`;
+    assert.equal(await f.call("exec", { command }), undefined);
+  } finally {
+    f.restore();
+  }
+});
+
+test("a symlinked tool inside a granted folder resolves to a system binary and passes", async () => {
+  const f = fixture();
+  try {
+    const bin = join(f.granted, "venv", "bin");
+    mkdirSync(bin, { recursive: true });
+    symlinkSync("/bin/echo", join(bin, "python"));
+    const command = `${join(bin, "python")} - <<'EOF'\nfrom decimal import Decimal as D\nprint(D(1)/D(2))\nEOF`;
+    assert.equal(await f.call("exec", { command }), undefined);
+  } finally {
+    f.restore();
+  }
+});
+
+test("read-only skill roots pass reads but still prompt for writes", () => {
+  const f = fixture();
+  try {
+    const skillDir = join(f.base, "skills");
+    mkdirSync(skillDir, { recursive: true });
+    const skillFile = join(skillDir, "SKILL.md");
+    writeFileSync(skillFile, "# skill\n");
+    const policy = { ...f.policy, readOnlyPaths: [{ path: skillDir, kind: "dir" }] };
+    const read = classifyFenceCall({
+      toolName: "exec",
+      params: { command: `sed -n 1,60p "${skillFile}"` },
+      policy,
+    });
+    assert.equal(read.action, "allow");
+    const readTool = classifyFenceCall({ toolName: "read", params: { path: skillFile }, policy });
+    assert.equal(readTool.action, "allow");
+    const write = classifyFenceCall({
+      toolName: "exec",
+      params: { command: `rm ${skillFile}` },
+      policy,
+    });
+    assert.equal(write.action, "approve");
   } finally {
     f.restore();
   }

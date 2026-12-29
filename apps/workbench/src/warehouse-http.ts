@@ -1,12 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Bot, Conversation } from "../../../packages/workbench/src/contracts.ts";
+import { parseSharedSessionKey } from "../../../packages/workbench/src/shared-group-keys.ts";
 import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
+import { SUPER_ADMIN_AGENT_ID } from "../../../packages/workbench/src/system-policy.ts";
 import type {
   MapQuery,
   WarehouseService,
   WarehouseSource,
 } from "../../../packages/workbench/src/warehouse/index.ts";
-import { SUPER_ADMIN_AGENT_ID } from "../../../packages/workbench/src/system-policy.ts";
 import { WarehouseFail } from "../../../packages/workbench/src/warehouse/index.ts";
 import { type LocalAction, openLocalAction } from "./warehouse-actions.ts";
 import { assertStartCommand, type WarehouseRuntime } from "./warehouse-runtime.ts";
@@ -46,7 +47,8 @@ export type WarehouseHttpDeps = {
   authenticate(request: IncomingMessage, token: string): void;
   input(request: IncomingMessage): Promise<Record<string, unknown>>;
   send(response: ServerResponse, status: number, value: unknown): void;
-  fail(status: number, message: string): Error;
+  /** Builds the thrown error; optional `code` lets clients branch on the reason. */
+  fail(status: number, message: string, code?: string): Error;
 };
 
 /** Sources opened as a URL rather than a local path. */
@@ -97,7 +99,7 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
     deps.authenticate(request, deps.nativeToolToken);
     const input = await deps.input(request);
     const agentId = optionalString(input.agentId, "agentId");
-    optionalString(input.sessionKey, "sessionKey");
+    const sessionKey = optionalString(input.sessionKey, "sessionKey") ?? "";
     optionalString(input.runId, "runId");
     if (!agentId) throw deps.fail(400, "Missing agentId");
     const bot = store.list<Bot>("bots", -1).find((candidate) => candidate.agentId === agentId);
@@ -181,14 +183,49 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
       const target = curator
         ? warehouse.curatorOpen(source, ref)
         : warehouse.openForBot(bot.id, source, ref);
+      const feishu = target.kind === "feishu_bitable" || target.kind === "feishu_doc";
       const link = isLinkKind(target.kind);
       deps.send(response, 200, {
         ...target,
         how: link ? "web" : "local",
-        hint: link
-          ? "用你已有的网页/飞书能力打开这个地址，只读需要的内容"
-          : "用你已有的文件能力读取这个位置，不要一次读整个文件夹",
+        hint: feishu
+          ? "用 warehouse_read 读这份来源的正文，不要用你自己的飞书工具或 exec 去读"
+          : link
+            ? "用你已有的网页能力打开这个地址，只读需要的内容"
+            : "用你已有的文件能力读取这个位置，不要一次读整个文件夹",
       });
+      return;
+    }
+    if (operation === "read") {
+      // Feishu content is read as the connected user; group members must not borrow that identity.
+      const shared = Boolean(parseSharedSessionKey(sessionKey));
+      const group = /^agent:[^:\s]+:livingbot:group:/.test(sessionKey);
+      if (shared || group) {
+        throw deps.fail(403, "飞书资料只能在和 Bot 的私聊里读取", "group_forbidden");
+      }
+      const source = optionalString(input.source, "source")?.trim();
+      if (!source) throw deps.fail(400, "缺少 source（先用 warehouse_list 看有哪些来源）");
+      const ref = optionalString(input.ref, "ref") ?? "";
+      const fields = stringList(input.fields, "fields");
+      const cursor = optionalString(input.cursor, "cursor");
+      // `query` is reserved for P1 search; accept it so the schema stays forward compatible.
+      optionalString(input.query, "query");
+      let limit: number | undefined;
+      if (input.limit !== undefined && input.limit !== null) {
+        if (typeof input.limit !== "number" || !Number.isFinite(input.limit)) {
+          throw new Error("Invalid limit");
+        }
+        limit = Math.max(1, Math.min(200, Math.floor(input.limit)));
+      }
+      const options = {
+        ...(fields ? { fields } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+        ...(cursor ? { cursor } : {}),
+      };
+      const result = curator
+        ? await warehouse.readForCurator(source, ref, options)
+        : await warehouse.readForBot(bot.id, source, ref, options);
+      deps.send(response, 200, result);
       return;
     }
     throw deps.fail(400, "Unknown operation");
@@ -435,6 +472,12 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
       throw deps.fail(404, "Unknown endpoint");
     }
 
+    if (pathname === "/api/warehouse/inspect" && method === "POST") {
+      const input = await deps.input(request);
+      const inspected = await warehouse.inspectFolder(optionalString(input.path, "path") ?? "");
+      deps.send(response, 200, inspected);
+      return;
+    }
     if (pathname === "/api/warehouse/roots") {
       if (method === "GET") {
         deps.send(response, 200, { roots: warehouse.listRoots() });
@@ -489,7 +532,10 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
         else warehouse.saveWarehouseSettings({ autoScanOnAdd: input.autoScanOnAdd === true });
       }
       if (organizer) {
-        deps.send(response, 200, { ...organizer.settings(), autoScanOnAdd: warehouse.autoScanOnAdd() });
+        deps.send(response, 200, {
+          ...organizer.settings(),
+          autoScanOnAdd: warehouse.autoScanOnAdd(),
+        });
       } else {
         const superAdmin = store
           .list<Bot>("bots", -1)
@@ -504,6 +550,16 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
       return;
     }
     if (pathname === "/api/warehouse/integrations" && method === "GET") {
+      deps.send(response, 200, { feishu: warehouse.feishuIntegration() });
+      return;
+    }
+    if (pathname === "/api/warehouse/feishu/oauth/start" && method === "POST") {
+      const started = await warehouse.startFeishuOAuth();
+      deps.send(response, 200, { authorizeUrl: started.authorizeUrl });
+      return;
+    }
+    if (pathname === "/api/warehouse/feishu/oauth" && method === "DELETE") {
+      warehouse.disconnectFeishuOAuth();
       deps.send(response, 200, { feishu: warehouse.feishuIntegration() });
       return;
     }
@@ -544,7 +600,7 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
       await handleHuman(url, request, response, method);
       return true;
     } catch (error) {
-      if (error instanceof WarehouseFail) throw deps.fail(error.status, error.message);
+      if (error instanceof WarehouseFail) throw deps.fail(error.status, error.message, error.code);
       if (error instanceof Error && /^(Invalid|Missing) /.test(error.message)) {
         throw deps.fail(400, error.message);
       }

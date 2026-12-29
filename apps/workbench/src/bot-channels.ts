@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import QRCode from "qrcode";
 import type { Bot } from "../../../packages/workbench/src/contracts.ts";
 import type { KernelControl, WorkbenchService } from "../../../packages/workbench/src/service.ts";
+import type { ChannelOwners } from "./channel-owners.ts";
 
 export const CHANNEL_IDS = ["feishu", "wecom", "openclaw-weixin", "qqbot"] as const;
 export type ChannelId = (typeof CHANNEL_IDS)[number];
@@ -18,6 +19,8 @@ export type ChannelCard = {
   lastActivityAt?: number;
   /** One line a person can act on. */
   error?: string;
+  /** Whether this Bot already recognises its owner on this channel. */
+  owner?: { confirmed: boolean; how?: "scan" | "code" | "config"; senderName?: string };
 };
 
 export type ChannelLoginStart = {
@@ -197,13 +200,21 @@ export class BotChannels {
   private readonly service: WorkbenchService;
   private readonly kernel: KernelControl;
   private readonly stateDir: string;
+  private readonly channelOwners: Pick<ChannelOwners, "recordOwner" | "ownerInfo"> | undefined;
   private readonly logins = new Map<string, LoginSession>();
   private qqModule?: QqConnectorModule;
 
-  constructor(service: WorkbenchService, options: { stateDir?: string }) {
+  constructor(
+    service: WorkbenchService,
+    options: {
+      stateDir?: string;
+      channelOwners?: Pick<ChannelOwners, "recordOwner" | "ownerInfo">;
+    },
+  ) {
     this.service = service;
     this.kernel = service.kernel;
     this.stateDir = options.stateDir ?? "";
+    this.channelOwners = options.channelOwners;
   }
 
   private bot(botId: string): Bot {
@@ -415,8 +426,23 @@ export class BotChannels {
     const runtimeAccounts = status?.channelAccounts ?? {};
     const runtimeChannels = status?.channels ?? {};
     const weixinIds = await this.weixinAccountIds();
-    return CHANNEL_IDS.map((channel) =>
-      this.cardFor(bot, channel, config, runtimeAccounts, runtimeChannels, weixinIds),
+    return Promise.all(
+      CHANNEL_IDS.map(async (channel) => {
+        const card = this.cardFor(bot, channel, config, runtimeAccounts, runtimeChannels, weixinIds);
+        if (card.status === "disconnected" || typeof this.channelOwners?.ownerInfo !== "function")
+          return card;
+        const owner = await this.channelOwners.ownerInfo(channel).catch(() => undefined);
+        return {
+          ...card,
+          owner: owner
+            ? {
+                confirmed: true,
+                how: owner.how,
+                ...(owner.senderName ? { senderName: owner.senderName } : {}),
+              }
+            : { confirmed: false },
+        };
+      }),
     );
   }
 
@@ -932,6 +958,13 @@ export class BotChannels {
     if (res?.client_id && res?.client_secret) {
       try {
         await this.writeFeishuFromLogin(session, String(res.client_id), String(res.client_secret));
+        // The QR scanner's own account id is returned for the app just created: that person is
+        // the owner. Failures here never undo a finished connection.
+        const openId =
+          typeof res?.user_info?.open_id === "string" ? res.user_info.open_id.trim() : "";
+        if (openId) {
+          await this.channelOwners?.recordOwner("feishu", openId, undefined, "scan").catch(() => false);
+        }
         session.status = "done";
         session.deviceCode = undefined;
         return { status: "done" };

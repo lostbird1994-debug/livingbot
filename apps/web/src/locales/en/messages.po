@@ -401,11 +401,6 @@ msgstr "{title}, saved as {savedAs}"
 msgid "{toolCount, plural, one {# tool} other {# tools}}"
 msgstr "{toolCount, plural, one {# tool} other {# tools}}"
 
-#. placeholder {0}: mention.name
-#: src/pages/shell/composer.tsx
-msgid "@{0}"
-msgstr "@{0}"
-
 #: src/components/integrations/space-availability.tsx
 msgid "1 space"
 msgstr "1 space"
@@ -2228,6 +2223,10 @@ msgstr "Could not update computer"
 msgid "Could not verify computer setup ({failureMessage}). Fix the connection, then check again."
 msgstr "Could not verify computer setup ({failureMessage}). Fix the connection, then check again."
 
+#: src/pages/shell/composer.tsx
+msgid "Couldn't load outputs"
+msgstr "Couldn't load outputs"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Couldn't read this image"
 msgstr "Couldn't read this image"
@@ -3583,6 +3582,7 @@ msgstr "Loading voice providers…"
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/PeerMessagesOverlay.tsx
 #: src/pages/RoutineRunHistory.tsx
+#: src/pages/shell/composer-mentions.tsx
 #: src/pages/shell/transcript.tsx
 #: src/pages/WebSearchSettings.tsx
 msgid "Loading…"
@@ -3742,7 +3742,7 @@ msgstr "Memory scope"
 msgid "MEMORY.md loads on every run. Other documents are listed in the prompt and read only when the bot needs them."
 msgstr "MEMORY.md loads on every run. Other documents are listed in the prompt and read only when the bot needs them."
 
-#: src/pages/shell/composer.tsx
+#: src/pages/shell/composer-mentions.tsx
 msgid "Mentions"
 msgstr "Mentions"
 
@@ -4097,6 +4097,14 @@ msgstr "No managed app catalog is configured on this deployment."
 msgid "No matching models"
 msgstr "No matching models"
 
+#: src/pages/shell/composer.tsx
+msgid "No matching outputs"
+msgstr "No matching outputs"
+
+#: src/pages/shell/composer.tsx
+msgid "No matching sources"
+msgstr "No matching sources"
+
 #: src/pages/GroupPanel.tsx
 msgid "No members yet"
 msgstr "No members yet"
@@ -4137,6 +4145,10 @@ msgstr "No OpenClaw, Hermes or agent document found."
 msgid "No organization runs yet"
 msgstr "No organization runs yet"
 
+#: src/pages/shell/composer.tsx
+msgid "No outputs yet"
+msgstr "No outputs yet"
+
 #: src/components/ArtifactFileCard.tsx
 #: src/pages/shell/document-panel.tsx
 msgid "No preview for this file type. Download it to open it in another app."
@@ -4156,6 +4168,10 @@ msgstr "No remote MCP servers found"
 #: src/pages/SpaceSearch.tsx
 msgid "No results"
 msgstr "No results"
+
+#: src/pages/shell/composer.tsx
+msgid "No routines"
+msgstr "No routines"
 
 #: src/pages/RoutineEditor.tsx
 msgid "No routines yet"
@@ -4282,10 +4298,6 @@ msgstr "OAuth connected"
 #: src/pages/PluginsOverlay.tsx
 msgid "OAuth expired"
 msgstr "OAuth expired"
-
-#: src/pages/WebSearchSettings.tsx
-msgid "Off by default. Turning it on shows a web search toggle next to every message box; turning it off does not turn web search off."
-msgstr "Off by default. Turning it on shows a web search toggle next to every message box; turning it off does not turn web search off."
 
 #: src/components/ComputerDeviceSettings.tsx
 msgid "Offline"
@@ -4480,6 +4492,10 @@ msgstr "Other model…"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Output"
 msgstr "Output"
+
+#: src/pages/shell/composer.tsx
+msgid "Outputs"
+msgstr "Outputs"
 
 #: src/lib/identity-display.ts
 msgid "Owner"
@@ -5136,6 +5152,7 @@ msgstr "Routine"
 
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/agent-import.tsx
+#: src/pages/shell/composer.tsx
 msgid "Routines"
 msgstr "Routines"
 
@@ -5560,10 +5577,6 @@ msgstr "Show password"
 #: src/pages/GroupPanel.tsx
 msgid "Show selected"
 msgstr "Show selected"
-
-#: src/pages/WebSearchSettings.tsx
-msgid "Show the search button in the message box"
-msgstr "Show the search button in the message box"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Show thinking and tool activity"
@@ -6613,26 +6626,17 @@ msgstr "Waiting…"
 msgid "Wake"
 msgstr "Wake"
 
-#: src/components/SidebarFooter.tsx
-msgid "Wake MiniSkydive to control this Mac by voice or typing"
-msgstr "Wake MiniSkydive to control this Mac by voice or typing"
-
 #: src/pages/settings-nav.ts
 msgid "Wallet"
 msgstr "Wallet"
 
-#: src/pages/settings-nav.ts
 #: src/pages/shell/composer.tsx
+msgid "Warehouse sources"
+msgstr "Warehouse sources"
+
+#: src/pages/settings-nav.ts
 msgid "Web search"
 msgstr "Web search"
-
-#: src/pages/shell/composer.tsx
-msgid "Web search is off for this conversation"
-msgstr "Web search is off for this conversation"
-
-#: src/pages/shell/composer.tsx
-msgid "Web search is on for this conversation"
-msgstr "Web search is on for this conversation"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Webhook"
@@ -6814,9 +6818,45 @@ msgstr "Your voice provider is out of credit."
 msgid "Your voice provider key was rejected."
 msgstr "Your voice provider key was rejected."
 
+#: src/components/SidebarFooter.tsx
+msgid "出错了，点击重试"
+msgstr "Something went wrong. Click to retry"
+
+#: src/components/SidebarFooter.tsx
+msgid "叫 Sky 开始对话"
+msgstr "Say “Sky” to start talking"
+
+#: src/components/SidebarFooter.tsx
+msgid "右键：摆放字幕或设置"
+msgstr "Right-click for captions or settings"
+
+#: src/components/SidebarFooter.tsx
+msgid "摆放字幕…"
+msgstr "Place captions…"
+
 #: src/pages/shell/composer-usage.tsx
 msgid "模型请求耗时"
 msgstr "模型请求耗时"
+
+#: src/components/SidebarFooter.tsx
+msgid "正在听，点击停止"
+msgstr "Listening. Click to stop"
+
+#: src/components/SidebarFooter.tsx
+msgid "正在听你说，点击停止"
+msgstr "Hearing you. Click to stop"
+
+#: src/components/SidebarFooter.tsx
+msgid "正在启动…"
+msgstr "Starting…"
+
+#: src/components/SidebarFooter.tsx
+msgid "正在回答，点击停止"
+msgstr "Answering. Click to stop"
+
+#: src/components/SidebarFooter.tsx
+msgid "正在思考，点击停止"
+msgstr "Thinking. Click to stop"
 
 #: src/pages/settings-nav.ts
 msgid "渠道"
@@ -6825,3 +6865,7 @@ msgstr "渠道"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "留空使用官方地址"
 msgstr "留空使用官方地址"
+
+#: src/components/SidebarFooter.tsx
+msgid "设置…"
+msgstr "Settings…"

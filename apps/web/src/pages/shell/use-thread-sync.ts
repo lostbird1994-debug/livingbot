@@ -25,6 +25,7 @@ import { askForDesktopPermissionAfterFailure } from "../../lib/desktop-permissio
 import {
   localConnected,
   localLiveMessageEvent,
+  localQuietMessageRecord,
   localThreadEventMatches,
   openLocalThreadEvents,
 } from "../../lib/local-workbench";
@@ -51,7 +52,11 @@ import type { useBrowserNotifications } from "./use-browser-notifications";
 import type { ComputerState } from "./use-computer";
 import type { ThreadState } from "./use-thread-state";
 
-const THREAD_SNAPSHOT_TIMEOUT_MS = 2_000;
+// A single transcript read is small, but a local service busy with a background job can
+// take several seconds to answer. Cutting it off at two seconds aborted the read and
+// retried it in a loop, leaving the pane on its loading skeleton; wait long enough for the
+// answer to arrive before treating the request as lost.
+const THREAD_SNAPSHOT_TIMEOUT_MS = 10_000;
 
 function threadSnapshotSignal(parent: AbortSignal): AbortSignal {
   return anySignal([parent, AbortSignal.timeout(THREAD_SNAPSHOT_TIMEOUT_MS)]);
@@ -398,6 +403,10 @@ export function useThreadSync({
         ) {
           // A live message arrives with its whole content already, so show it straight away
           // instead of re-reading the thread snapshot for every streamed frame.
+          if (localQuietMessageRecord(stored, target)) {
+            coveredCursor = Math.max(coveredCursor, stored.cursor);
+            continue;
+          }
           const parentId =
             typeof stored.data.replyToMessageId === "string"
               ? stored.data.replyToMessageId

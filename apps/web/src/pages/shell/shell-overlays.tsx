@@ -122,7 +122,10 @@ export function SettingsOverlays({
           onRenameSpace={renameSpace}
           onSpaceChange={(spaceId) => setOverlay({ ...overlay, spaceId })}
           botId={overlay.botId ?? null}
-          onBotChange={(botId) => setOverlay({ ...overlay, botId })}
+          onBotChange={(botId) => {
+            const owner = spaces.find((space) => space.bots.some((bot) => bot.id === botId));
+            setOverlay({ ...overlay, botId, ...(owner ? { spaceId: owner.id } : {}) });
+          }}
           name={user?.name ?? ""}
           email={user?.email}
           requestedSection={overlay.section}

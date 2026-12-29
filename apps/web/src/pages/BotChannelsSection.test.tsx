@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
   connect: vi.fn(),
   disconnect: vi.fn(),
   retry: vi.fn(),
+  ownerCode: vi.fn(),
+  ownerStatus: vi.fn(),
 }));
 
 vi.mock("../lib/local-workbench", () => ({
@@ -62,6 +64,9 @@ beforeEach(() => {
   api.connect.mockReset();
   api.disconnect.mockReset();
   api.retry.mockReset();
+  api.ownerCode.mockReset();
+  api.ownerStatus.mockReset();
+  api.ownerStatus.mockResolvedValue({ confirmed: false });
 });
 
 afterEach(async () => {
@@ -155,7 +160,7 @@ describe("BotChannelsSection", () => {
     const weixinButtons = all('[data-testid="channel-card-openclaw-weixin"] button').map(
       (b) => b.textContent,
     );
-    expect(weixinButtons).toEqual(["断开", "重试"]);
+    expect(weixinButtons).toEqual(["确认是我", "断开", "重试"]);
   });
 
   it("disconnects from a card and refreshes the list", async () => {
@@ -167,8 +172,10 @@ describe("BotChannelsSection", () => {
     api.disconnect.mockResolvedValue({ ok: true });
     await mount();
     await waitFor(() => Boolean(q('[data-testid="channel-card-feishu"] button')));
-    const disconnect = all('[data-testid="channel-card-feishu"] button')[0] as HTMLButtonElement;
-    expect(disconnect.textContent).toBe("断开");
+    const disconnect = all('[data-testid="channel-card-feishu"] button').find(
+      (b) => b.textContent === "断开",
+    ) as HTMLButtonElement;
+    expect(disconnect).toBeTruthy();
     await act(async () => disconnect.click());
     await flush(30);
     expect(api.disconnect).toHaveBeenCalledWith("bot-1", "feishu");
@@ -275,6 +282,69 @@ describe("BotChannelsSection", () => {
     expect(q('[data-testid="channel-qr"]')).toBeNull();
     expect(q('input[name="botId"]')).not.toBeNull();
     expect(q('input[name="secret"]')).not.toBeNull();
+  });
+
+  it("shows the owner state and a one-time confirm command for a channel", async () => {
+    api.cards.mockResolvedValue({
+      cards: [
+        { channel: "openclaw-weixin", status: "connected", running: true, owner: { confirmed: false } },
+        { channel: "feishu", status: "connected", running: true, owner: { confirmed: true, how: "scan" } },
+        { channel: "wecom", status: "disconnected" },
+        { channel: "qqbot", status: "disconnected" },
+      ],
+    });
+    api.ownerCode.mockResolvedValue({ code: "482913", expiresAt: Date.now() + 600_000 });
+    await mount();
+    await waitFor(() => Boolean(q('[data-testid="channel-bind-openclaw-weixin"]')));
+    expect(q('[data-testid="channel-owner-openclaw-weixin"]')?.textContent).toContain(
+      "主人：未确认",
+    );
+    expect(q('[data-testid="channel-owner-feishu"]')?.textContent).toBe("主人：已确认");
+    expect(q('[data-testid="channel-bind-feishu"]')?.textContent).toBe("换绑");
+    expect(q('[data-testid="channel-bind-openclaw-weixin"]')?.textContent).toBe("确认是我");
+    expect(q('[data-testid="channel-bind-wecom"]')).toBeNull();
+    await act(async () => {
+      (q('[data-testid="channel-bind-openclaw-weixin"]') as HTMLButtonElement).click();
+    });
+    await waitFor(() => Boolean(q('[data-testid="channel-bind-command"]')));
+    expect(api.ownerCode).toHaveBeenCalledWith("bot-1", "openclaw-weixin");
+    expect(q('[data-testid="channel-bind-command"]')?.textContent).toBe("/bindowner 482913");
+    expect(q('[data-testid="channel-bind-dialog"]')?.textContent).toContain("个人微信");
+    expect(q('[data-testid="channel-bind-dialog"]')?.textContent).toContain("让 Bot 认出你");
+  });
+
+  it("updates the settings page by itself once the owner sends the command", async () => {
+    let ownerBound = false;
+    const connectedCards = (confirmed: boolean) => ({
+      cards: [
+        {
+          channel: "feishu" as const,
+          status: "connected" as const,
+          running: true,
+          owner: confirmed ? { confirmed: true, how: "code" as const } : { confirmed: false },
+        },
+        ...allDisconnected.slice(1),
+      ],
+    });
+    api.cards
+      .mockResolvedValueOnce(connectedCards(false))
+      .mockResolvedValue(connectedCards(true));
+    api.ownerCode.mockResolvedValue({ code: "482913", expiresAt: Date.now() + 600_000 });
+    api.ownerStatus.mockImplementation(async () =>
+      ownerBound ? { confirmed: true, decidedAt: Date.now(), how: "code" } : { confirmed: false },
+    );
+    await mount();
+    await waitFor(() => Boolean(q('[data-testid="channel-bind-feishu"]')));
+    await act(async () => {
+      (q('[data-testid="channel-bind-feishu"]') as HTMLButtonElement).click();
+    });
+    await waitFor(() => Boolean(q('[data-testid="channel-bind-command"]')));
+    // The owner sends /bindowner in the chat; the dialog notices and the card flips.
+    ownerBound = true;
+    await waitFor(() => Boolean(q('[data-testid="channel-bind-success"]')), 4000);
+    expect(q('[data-testid="channel-bind-success"]')?.textContent).toContain("已确认");
+    await waitFor(() => q('[data-testid="channel-owner-feishu"]')?.textContent === "主人：已确认", 3000);
+    expect(api.cards.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
   it("retries an error card", async () => {

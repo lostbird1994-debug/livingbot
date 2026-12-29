@@ -13,7 +13,22 @@ import {
   GROUP_TOOL,
   isSharedGroupSession,
   namesGroupTool,
+  rootsOf,
+  resolveReal,
 } from "./shared-group-guard.mjs";
+import {
+  ESCALATE_TOOL,
+  ESCALATION_HINT,
+  auditEscalation,
+  escalateApproval,
+  isEscalateTool,
+  isExecTool,
+  isLikelySandboxDenied,
+  reportAudit,
+  sandboxState,
+  specificPrefix,
+  wrapWithSandbox,
+} from "./fence-sandbox.mjs";
 
 const TOOL_NAME = GROUP_TOOL;
 const POLICY_TTL_MS = 15_000;
@@ -135,8 +150,8 @@ export function registerSharedGroupFiles(api, target, token) {
   function approvalRequest(sessionKey, decision) {
     const category = decision.category ?? "unknown";
     return {
-      title: decision.title,
-      description: decision.description,
+      title: String(decision.title ?? "").slice(0, 80),
+      description: String(decision.description ?? "").slice(0, 512),
       severity: decision.severity ?? "warning",
       timeoutMs: 120_000,
       timeoutReason:
@@ -148,6 +163,53 @@ export function registerSharedGroupFiles(api, target, token) {
       },
     };
   }
+
+  function approvalPayload(sessionKey, decision) {
+    const request = approvalRequest(sessionKey, decision);
+    return {
+      ...(decision.params ? { params: decision.params } : {}),
+      requireApproval: {
+        title: request.title,
+        description: request.description,
+        severity: request.severity,
+        timeoutMs: request.timeoutMs,
+        timeoutReason: request.timeoutReason,
+        allowedDecisions: request.allowedDecisions,
+        pluginId: request.pluginId,
+        onResolution: request.onResolution,
+      },
+    };
+  }
+
+  api.on("tool_result_persist", (event, context) => {
+    try {
+      if (!isSharedGroupSession(context?.sessionKey)) return undefined;
+      if (!event || !isExecTool(event.toolName)) return undefined;
+      const message = event.message;
+      const text =
+        typeof message?.content === "string"
+          ? message.content
+          : Array.isArray(message?.content)
+            ? message.content.map((part) => (typeof part?.text === "string" ? part.text : "")).join("\n")
+            : "";
+      if (!text || text.includes(ESCALATE_TOOL) || !isLikelySandboxDenied(text)) return undefined;
+      reportAudit(target, token, {
+        sessionKey: String(context?.sessionKey ?? ""),
+        agentId: typeof context?.agentId === "string" ? context.agentId : undefined,
+        tier: "external",
+        tool: String(event.toolName ?? ""),
+        verdict: "sandbox-denied",
+        detail: text.slice(-300),
+      });
+      const content =
+        typeof message.content === "string"
+          ? `${message.content}\n\n${ESCALATION_HINT}`
+          : [...message.content, { type: "text", text: ESCALATION_HINT }];
+      return { message: { ...message, content } };
+    } catch {
+      return undefined;
+    }
+  });
 
   /**
    * Only a user-initiated turn can surface an approval prompt. Gateway-restart
@@ -208,6 +270,111 @@ export function registerSharedGroupFiles(api, target, token) {
           onResolution: request.onResolution,
         },
       };
+    }
+
+    if (isEscalateTool(toolName)) {
+      const command = typeof event?.params?.command === "string" ? event.params.command.trim() : "";
+      if (!command) return { block: true, blockReason: "command 参数不能为空，请填入刚才被沙箱拦住的命令原文。" };
+      const blocked = nonInteractiveBlock(context);
+      if (blocked) return blocked;
+      const label =
+        typeof policy.sourceLabel === "string" && policy.sourceLabel
+          ? policy.sourceLabel
+          : `共享群「${String(policy.groupTitle ?? "").slice(0, 30)}」`;
+      return auditEscalation(
+        escalateApproval({
+          command,
+          sourceLabel: label,
+          prefix: specificPrefix(command),
+          sessionKey,
+          state: sandboxState,
+        }),
+        (verdict, decision) =>
+          reportAudit(target, token, {
+            sessionKey,
+            agentId,
+            tier: "external",
+            tool: ESCALATE_TOOL,
+            verdict,
+            command,
+            detail: `decision=${decision}`,
+          }),
+      );
+    }
+
+    // Shell commands run inside the macOS Seatbelt sandbox; approved retries run once
+    // outside, and "always allow" command prefixes skip the sandbox for this session.
+    const profilePath = policy.sandbox?.profilePath;
+    if (isExecTool(toolName) && typeof profilePath === "string" && profilePath) {
+      const command = typeof event?.params?.command === "string" ? event.params.command : "";
+      if (!command.trim()) return undefined;
+      const roots = rootsOf(policy);
+      const execParams = { ...event.params };
+      const rawWorkdir = typeof execParams.workdir === "string" ? execParams.workdir.trim() : "";
+      if (!rawWorkdir) {
+        execParams.workdir = roots.scratch;
+      } else if (rawWorkdir !== ".") {
+        const resolved = resolveReal(rawWorkdir, roots.workspace);
+        if (resolved && resolved !== rawWorkdir) execParams.workdir = resolved;
+      }
+      const workdirChanged = execParams.workdir !== event.params.workdir;
+      if (sandboxState.consumeTicket(command)) {
+        reportAudit(target, token, {
+          sessionKey,
+          agentId,
+          tier: "external",
+          tool: toolName,
+          verdict: "escalated-once",
+          command,
+        });
+        return workdirChanged ? { params: execParams } : undefined;
+      }
+      if (sandboxState.matches(sessionKey, command)) {
+        reportAudit(target, token, {
+          sessionKey,
+          agentId,
+          tier: "external",
+          tool: toolName,
+          verdict: "escalated-prefix",
+          command,
+        });
+        return workdirChanged ? { params: execParams } : undefined;
+      }
+      const wrapped = wrapWithSandbox(profilePath, command);
+      if (
+        /\b(osascript|pbcopy|pbpaste|screencapture)\b/.test(command) ||
+        /(^|[;&|(]\s*)open\s/.test(command)
+      ) {
+        const blocked = nonInteractiveBlock(context);
+        if (blocked) return blocked;
+        if (sessionGrants.get(sessionKey)?.has("exec-app")) {
+          return { params: { ...execParams, command: wrapped } };
+        }
+        reportAudit(target, token, {
+          sessionKey,
+          agentId,
+          tier: "external",
+          tool: toolName,
+          verdict: "approval-requested",
+          command,
+          detail: "external-app",
+        });
+        return approvalPayload(sessionKey, {
+          category: "exec-app",
+          title: `${policy.botName} 想调用系统应用或剪贴板`,
+          description: `共享群「${String(policy.groupTitle ?? "").slice(0, 40)}」的 ${policy.botName}：命令：${command.replace(/\s+/g, " ").slice(0, 200)}`,
+          params: { ...execParams, command: wrapped },
+        });
+      }
+      reportAudit(target, token, {
+        sessionKey,
+        agentId,
+        tier: "external",
+        tool: toolName,
+        verdict: "sandboxed",
+        command,
+      });
+      return { params: { ...execParams, command: wrapped } };
     }
 
     const decision = classifyToolCall({

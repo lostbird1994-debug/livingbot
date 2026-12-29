@@ -183,7 +183,6 @@ export function ShellSidebar({
           }}
           searchSlot={searchSlot}
           setBotsSidebarCollapsedPref={setCollapsedPref}
-          bots={bots}
           setMobileSidebarOpen={setMobileOpen}
           setPanel={setPanel}
           navigate={navigate}

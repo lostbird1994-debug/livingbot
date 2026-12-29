@@ -38,6 +38,7 @@ import { isLegacyGuestAgentId } from "../../../packages/workbench/src/shared-gro
 import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { SUPER_ADMIN_AGENT_ID } from "../../../packages/workbench/src/system-policy.ts";
 import {
+  createFeishuOAuthHost,
   type FetchText,
   fetchSafeWebText,
   WarehouseService,
@@ -199,11 +200,11 @@ export async function launchWorkbench(options: {
     store.close();
     throw error;
   }
-  if (!store.snapshot().bots.length) store.createBot({ name: "Living", agentId: "living" });
+  if (!store.list<Bot>("bots", -1).length) store.createBot({ name: "Living", agentId: "living" });
   const workspaces = new Workspaces(paths.workspaces);
   const identity = loadDeviceIdentity(paths.root);
   const agents = await Promise.all(
-    store.snapshot().bots.map(async (bot) => ({
+    store.list<Bot>("bots", -1).map(async (bot) => ({
       id: bot.agentId,
       workspace: await workspaces.initialize(bot.agentId),
       rememberAcrossConversations: true,
@@ -295,9 +296,12 @@ export async function launchWorkbench(options: {
   const fetchWarehousePage: FetchText = (url) =>
     fetchSafeWebText(url, { timeoutMs: 15_000, maxBytes: 5 * 1024 * 1024 });
   const warehouseRuntime = new WarehouseRuntime();
+  // Feishu OAuth needs a fixed loopback redirect URI (the workbench port is dynamic).
+  const feishuOAuthHost = createFeishuOAuthHost();
   let organizer: WarehouseOrganizer | undefined;
   const warehouse = new WarehouseService(store, {
     fetchText: fetchWarehousePage,
+    oauthHost: feishuOAuthHost,
     // Feishu apps a Bot connected in Bot settings → 渠道 live in the kernel config; the
     // warehouse borrows them instead of asking for App ID / App Secret again.
     readKernelConfig: () => {
@@ -663,10 +667,13 @@ export async function launchWorkbench(options: {
   });
   // Declared outside the block so the failure path can stop a warmed child too.
   let warmed: Awaited<ReturnType<typeof warmLocalEmbeddings>> | undefined;
+  let wakeWatcher: SkydiveWakeWatcher | undefined;
+  let previewWarmup: ReturnType<typeof setInterval> | undefined;
   try {
     const url = await api.listen(options.port);
     // Voice wake keeps listening while LivingBot is open, even before MiniSkydive is opened.
-    new SkydiveWakeWatcher().start();
+    wakeWatcher = new SkydiveWakeWatcher();
+    wakeWatcher.start();
     // Local companions (the desktop voice entry) discover this instance through one file.
     await writeFile(
       join(paths.root, "workbench-endpoint.json"),
@@ -678,6 +685,20 @@ export async function launchWorkbench(options: {
       })}\n`,
       { mode: 0o600 },
     );
+    // Fill the sidebar preview cache in small slices while the kernel starts, so the
+    // window's first snapshot is served from cache instead of blocking on every transcript.
+    previewWarmup = setInterval(() => {
+      try {
+        if (store.warmPreviews(12) && previewWarmup) {
+          clearInterval(previewWarmup);
+          previewWarmup = undefined;
+        }
+      } catch (error) {
+        log(`preview warmup: ${String(error)}`);
+        if (previewWarmup) clearInterval(previewWarmup);
+        previewWarmup = undefined;
+      }
+    }, 50);
     // A local embedding runtime is optional; without it the product stays text-only.
     let embeddings: Awaited<ReturnType<typeof discoverLocalEmbeddings>>;
     if (options.localEmbeddings !== false && !existingConfig) {
@@ -830,12 +851,17 @@ export async function launchWorkbench(options: {
       remoteStatus,
       async close(): Promise<void> {
         remoteClosed = true;
+        // The listener child keeps the event loop alive; stop it first so quitting LivingBot
+        // also releases the microphone and never leaves an orphan behind.
+        wakeWatcher?.stop();
+        if (previewWarmup) clearInterval(previewWarmup);
         if (remoteRetry) clearTimeout(remoteRetry);
         taskMirror.stop();
         if (remoteStarted) remoteClient.stop();
         if (remoteServer) await remoteServer.close().catch(() => undefined);
         // A pending sign-in holds native state; end it before the kernel stops.
         await authorizations.dispose();
+        feishuOAuthHost.stop();
         await warehouseRuntime.stopAll();
         await api.close();
         await kernel.stop();
@@ -846,6 +872,8 @@ export async function launchWorkbench(options: {
       },
     };
   } catch (error) {
+    wakeWatcher?.stop();
+    if (previewWarmup) clearInterval(previewWarmup);
     await api.close().catch(() => {});
     await kernel.stop().catch(() => {});
     stopLocalEmbeddings(warmed);

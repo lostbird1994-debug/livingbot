@@ -5,7 +5,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { MessageFeedbackPanel } from "./message-feedback-panel";
+import { MessageFeedbackDialog } from "./message-feedback-panel";
 
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 function button(text: string) {
-  const found = [...container.querySelectorAll("button")].find(
+  const found = [...document.body.querySelectorAll("button")].find(
     (candidate) => candidate.textContent?.trim() === text,
   );
   if (!found) throw new Error(`missing button: ${text}`);
@@ -43,9 +43,12 @@ function render(
   initial: { reasons?: readonly FeedbackReason[]; note?: string } = {},
 ) {
   const onSubmit = vi.fn();
+  const onOpenChange = vi.fn();
   act(() =>
     root.render(
-      <MessageFeedbackPanel
+      <MessageFeedbackDialog
+        open
+        onOpenChange={onOpenChange}
         submitting={submitting}
         initialReasons={initial.reasons}
         initialNote={initial.note}
@@ -57,7 +60,7 @@ function render(
 }
 
 function typeNote(value: string) {
-  const textarea = container.querySelector("textarea");
+  const textarea = document.body.querySelector("textarea");
   if (!textarea) throw new Error("missing note field");
   const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
   act(() => {
@@ -68,19 +71,19 @@ function typeNote(value: string) {
 
 it("sends nothing until a reason or a note exists", () => {
   const onSubmit = render();
-  expect(button("Submit feedback").hasAttribute("disabled")).toBe(true);
+  expect(button("提交反馈").hasAttribute("disabled")).toBe(true);
 
   act(() => button("Vague or unspecific").click());
-  expect(button("Submit feedback").hasAttribute("disabled")).toBe(false);
+  expect(button("提交反馈").hasAttribute("disabled")).toBe(false);
 
-  act(() => button("Submit feedback").click());
+  act(() => button("提交反馈").click());
   expect(onSubmit).toHaveBeenCalledWith(["vague_answer"], "");
 });
 
 it("lets a written note stand in for a reason", () => {
   const onSubmit = render();
   typeNote("  it invented a file that does not exist  ");
-  act(() => button("Submit feedback").click());
+  act(() => button("提交反馈").click());
   expect(onSubmit).toHaveBeenCalledWith([], "it invented a file that does not exist");
 });
 
@@ -90,7 +93,7 @@ it("collects several reasons and drops one that is clicked again", () => {
   act(() => button("Repeats mistakes").click());
   act(() => button("Too slow").click());
   typeNote("the same table broke again");
-  act(() => button("Submit feedback").click());
+  act(() => button("提交反馈").click());
   expect(onSubmit).toHaveBeenCalledWith(["repeated_mistake"], "the same table broke again");
 });
 
@@ -101,16 +104,23 @@ it("shows the reasons and note a saved verdict already carries", () => {
   });
   expect(button("Forgets earlier context").getAttribute("aria-pressed")).toBe("true");
   expect(button("Wrong code").getAttribute("aria-pressed")).toBe("true");
-  expect(container.querySelector("textarea")?.value).toBe("刚才说过的规则又忘了");
+  expect(document.body.querySelector("textarea")?.value).toBe("刚才说过的规则又忘了");
 
   act(() => button("Wrong code").click());
-  act(() => button("Submit feedback").click());
+  act(() => button("提交反馈").click());
   expect(onSubmit).toHaveBeenCalledWith(["forgot"], "刚才说过的规则又忘了");
 });
 
 it("stays unsent while a previous submission is in flight", () => {
   const onSubmit = render(true);
   act(() => button("Wrong context").click());
-  expect(button("Submit feedback").hasAttribute("disabled")).toBe(true);
+  expect(button("提交反馈").hasAttribute("disabled")).toBe(true);
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("closes without submitting when cancelled", () => {
+  const onSubmit = render();
+  act(() => button("Too slow").click());
+  act(() => button("取消").click());
   expect(onSubmit).not.toHaveBeenCalled();
 });

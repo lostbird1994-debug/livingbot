@@ -46,18 +46,4 @@ export const webSearchApi = {
     }),
   logoutXai: () =>
     request<WebSearchSettingsView>("/api/web-search-settings/xai-logout", { method: "POST" }),
-  conversation: (id: string) =>
-    request<{ enabled: boolean }>(`/api/conversations/${encodeURIComponent(id)}/web-search`),
-  setConversation: (id: string, enabled: boolean) =>
-    request<{ webSearch?: boolean }>(`/api/conversations/${encodeURIComponent(id)}/web-search`, {
-      method: "POST",
-      body: { enabled },
-    }),
 };
-
-/** Lets a mounted composer show or hide its pill as soon as the settings page saves. */
-export const WEB_SEARCH_SETTINGS_EVENT = "livingbot:web-search-settings";
-
-export function publishWebSearchSettings(view: WebSearchSettingsView): void {
-  window.dispatchEvent(new CustomEvent(WEB_SEARCH_SETTINGS_EVENT, { detail: view }));
-}

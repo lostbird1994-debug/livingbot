@@ -1,5 +1,5 @@
-import { Button, Input, Switch } from "@livingbot/ui-web";
-import { useState } from "react";
+import { Input, Switch } from "@livingbot/ui-web";
+import { useRef, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../components/SettingsRows";
 import {
   errorText,
@@ -16,14 +16,18 @@ type Props = {
  * Voice wake hand-off for MiniSkydive: while on standby the mic only listens for the wake word
  * on-device; calling it resumes normal listening (optionally with the command in the same breath).
  * When MiniSkydive itself is closed, LivingBot keeps listening for the wake word and opens it.
+ *
+ * Every control applies on its own: flipping the switch saves at once, and the two fields save
+ * when they lose focus, so nothing waits behind a separate save button.
  */
 export function SkydiveWakeSettings({ view, onView }: Props) {
   const [enabled, setEnabled] = useState(view.wake.enabled);
   const [word, setWord] = useState(view.wake.word);
   const [idleTimeout, setIdleTimeout] = useState(String(view.wake.idleTimeoutS));
-  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  // Newer edits supersede older responses, so a slow reply never overwrites what was typed after.
+  const seq = useRef(0);
 
   const timeoutNumber = Number(idleTimeout);
   const normalizedTimeout =
@@ -31,20 +35,25 @@ export function SkydiveWakeSettings({ view, onView }: Props) {
       ? Math.max(5, Math.min(600, Math.round(timeoutNumber)))
       : view.wake.idleTimeoutS;
   const normalizedWord = word.trim() || "Sky";
-  const dirty =
-    enabled !== view.wake.enabled ||
-    (enabled &&
-      (normalizedWord !== view.wake.word || normalizedTimeout !== view.wake.idleTimeoutS));
 
-  async function save() {
-    if (saving) return;
-    setSaving(true);
+  async function apply(next: {
+    enabled?: boolean;
+    word?: string;
+    idleTimeoutS?: number;
+  }) {
+    const previousEnabled = enabled;
+    const id = ++seq.current;
     setError("");
     setNotice("");
     try {
       const result = await skySettingsApi.update({
-        wake: { enabled, word: normalizedWord, idleTimeoutS: normalizedTimeout },
+        wake: {
+          enabled: next.enabled ?? enabled,
+          word: next.word ?? normalizedWord,
+          idleTimeoutS: next.idleTimeoutS ?? normalizedTimeout,
+        },
       });
+      if (id !== seq.current) return;
       onView(result);
       setEnabled(result.wake.enabled);
       setWord(result.wake.word);
@@ -57,9 +66,10 @@ export function SkydiveWakeSettings({ view, onView }: Props) {
             : `已保存，LivingBot 正在后台监听「${result.wake.word}」`,
       );
     } catch (cause) {
+      if (id !== seq.current) return;
+      // Put the switch back to what is actually stored; keep typed text so it can be fixed.
+      setEnabled(previousEnabled);
       setError(errorText(cause));
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -72,11 +82,11 @@ export function SkydiveWakeSettings({ view, onView }: Props) {
           <Switch
             id="skydive-wake-enabled"
             checked={enabled}
-            disabled={saving}
             onCheckedChange={(checked) => {
               setEnabled(checked);
               setNotice("");
               setError("");
+              void apply({ enabled: checked });
             }}
           />
         }
@@ -103,8 +113,12 @@ export function SkydiveWakeSettings({ view, onView }: Props) {
                 className="w-56"
                 value={word}
                 maxLength={60}
-                disabled={saving}
                 onChange={(event) => setWord(event.target.value)}
+                onBlur={(event) => {
+                  // Clicking the switch saves this field too, in the same request.
+                  if (event.relatedTarget instanceof HTMLElement && event.relatedTarget.id === "skydive-wake-enabled") return;
+                  if (normalizedWord !== view.wake.word) void apply({ enabled });
+                }}
               />
             }
           />
@@ -121,8 +135,11 @@ export function SkydiveWakeSettings({ view, onView }: Props) {
                   step={5}
                   className="w-24"
                   value={idleTimeout}
-                  disabled={saving}
                   onChange={(event) => setIdleTimeout(event.target.value)}
+                  onBlur={(event) => {
+                    if (event.relatedTarget instanceof HTMLElement && event.relatedTarget.id === "skydive-wake-enabled") return;
+                    if (normalizedTimeout !== view.wake.idleTimeoutS) void apply({ enabled });
+                  }}
                 />
                 <span className="text-sm text-muted-foreground">秒</span>
               </>
@@ -134,17 +151,16 @@ export function SkydiveWakeSettings({ view, onView }: Props) {
           </p>
         </>
       )}
-      <div className="flex flex-wrap items-center gap-3 py-4">
-        <Button disabled={!dirty || saving} onClick={() => void save()}>
-          {saving ? "应用中…" : "保存并应用"}
-        </Button>
-        {notice && <span className="text-sm text-muted-foreground">{notice}</span>}
-        {error && (
-          <span role="alert" className="text-sm text-destructive">
-            {error}
-          </span>
-        )}
-      </div>
+      {(notice || error) && (
+        <div className="flex flex-wrap items-center gap-3 py-4">
+          {notice && <span className="text-sm text-muted-foreground">{notice}</span>}
+          {error && (
+            <span role="alert" className="text-sm text-destructive">
+              {error}
+            </span>
+          )}
+        </div>
+      )}
     </SettingsGroup>
   );
 }

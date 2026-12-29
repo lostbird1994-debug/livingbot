@@ -124,8 +124,7 @@ export class SuperAdministrator {
     }
     if (
       parentTask.routine?.id.startsWith("capability-audit:") &&
-      (operation === "delegate" ||
-        operation === "trash_file" ||
+      (operation === "trash_file" ||
         (operation === "write_file" &&
           (target.id !== actor.id ||
             typeof input.path !== "string" ||
@@ -133,21 +132,6 @@ export class SuperAdministrator {
             input.path.split("/").includes(".."))))
     ) {
       throw new Error("能力审计只能读取资料和保存自己的审计报告");
-    }
-    if (operation === "delegate") {
-      if (target.archivedAt) throw new Error("请先恢复归档 Bot 再分派任务");
-      if (target.id === actor.id) throw new Error("不能向自己递归分派任务");
-      return this.service.submit({
-        submissionId: `admin-delegation:${actor.id}:${text(input.toolCallId)}`,
-        botId: target.id,
-        conversationId: this.service.store.privateConversation(target.id).id,
-        message: `由超级管理员分派：
-
-${text(input.message, 16000)}`,
-        parentTaskId: parentTask.id,
-        hiddenInput: true,
-        queueMode: "followup",
-      });
     }
     if (operation === "task_result") {
       const task = this.service.store.get<Task>("tasks", text(input.taskId));

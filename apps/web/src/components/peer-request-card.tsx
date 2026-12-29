@@ -1,13 +1,53 @@
 import { ChatMarkdown } from "@livingbot/chat-ui/web";
 import type { PeerLetter } from "../../../../packages/workbench/src/contracts";
-import { ChevronDown, Send } from "lucide-react";
-import { useId, useState } from "react";
+import { ChevronDown, Mail, Send } from "lucide-react";
+import type { CSSProperties } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  getMotionArcLift,
+  getMotionFlightMs,
+  getMotionSoundEnabled,
+  motionAllowed,
+  useMotionPreference,
+} from "../lib/motion-preference";
+import { playPeerChime } from "../lib/motion-sound";
+import { schedulePeerFlight } from "../lib/peer-flight-queue";
 import { peerStatusLabel } from "./peer-letters";
 
 function statusPill(letter: PeerLetter): string {
   if (letter.status === "answered") return "bg-success/12 text-success";
   if (letter.status === "sent") return "bg-warning/12 text-warning";
   return "bg-muted text-muted-foreground";
+}
+
+type FlightKind = "send" | "reply";
+
+interface Flight {
+  /** Changes every flight, so a reply gets a fresh element and restarts its animations. */
+  seq: number;
+  kind: FlightKind;
+  x1: number;
+  y1: number;
+  cx: number;
+  cy: number;
+  x2: number;
+  y2: number;
+}
+
+/** The row of the Bot a letter is addressed to, so the envelope knows where to land. */
+function peerRosterRow(botId: string): HTMLElement | null {
+  for (const row of document.querySelectorAll<HTMLElement>("[data-roster-row-id]")) {
+    if (row.dataset.rosterRowKind === "bot" && row.dataset.rosterRowId === botId) return row;
+  }
+  for (const row of document.querySelectorAll<HTMLElement>("[data-roster-bot-id]")) {
+    if (row.dataset.rosterBotId === botId) return row;
+  }
+  return null;
+}
+
+function centerOf(rect: DOMRect): { x: number; y: number } {
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
 /**
@@ -22,21 +62,125 @@ export function PeerRequestCard({
   onOpenThread?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const sentFlown = useRef(false);
+  const lastStatus = useRef(letter.status);
+  // A letter flies across the window from the pill to the peer's sidebar row, and its
+  // answer flies the arc back. The pill glow stays while the envelope is in the air.
+  const [flight, setFlight] = useState<Flight | null>(null);
+  const motion = useMotionPreference();
+  const mounted = useRef(true);
+  const flightSeq = useRef(0);
+  const cancellations = useRef<Array<() => void>>([]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      for (const cancel of cancellations.current) cancel();
+      cancellations.current = [];
+    };
+  }, []);
+
+  const launch = useCallback(
+    (kind: FlightKind) => {
+      if (typeof window === "undefined" || !motionAllowed()) return;
+      // Flights queue up: only one envelope crosses the window at a time.
+      const cancel = schedulePeerFlight(async (cancelled) => {
+        if (cancelled() || !mounted.current) return;
+        const pill = buttonRef.current?.getBoundingClientRect();
+        const row = peerRosterRow(letter.toBotId)?.getBoundingClientRect();
+        if (!pill || !row || pill.width <= 0 || row.width <= 0) return;
+        const pillPoint = centerOf(pill);
+        const rowPoint = centerOf(row);
+        const from = kind === "send" ? pillPoint : rowPoint;
+        const to = kind === "send" ? rowPoint : pillPoint;
+        const lift = getMotionArcLift(to.x - from.x);
+        const seq = ++flightSeq.current;
+        setFlight({
+          seq,
+          kind,
+          x1: from.x,
+          y1: from.y,
+          cx: (from.x + to.x) / 2,
+          cy: Math.max(24, Math.min(from.y, to.y) - lift),
+          x2: to.x,
+          y2: to.y,
+        });
+        if (getMotionSoundEnabled()) playPeerChime(kind);
+        // Hold the runway until the envelope lands, with a short breath before the next one.
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, getMotionFlightMs(kind) + 120);
+        });
+        if (mounted.current && flightSeq.current === seq) setFlight(null);
+      });
+      cancellations.current.push(cancel);
+    },
+    [letter.toBotId],
+  );
+
+  useEffect(() => {
+    if (sentFlown.current) return;
+    // History reloads replay old letters; only a freshly written one takes off.
+    const fresh = Date.now() - letter.createdAt < 8000;
+    if (!fresh) return;
+    if (letter.status === "sent") {
+      sentFlown.current = true;
+      const timer = window.setTimeout(() => launch("send"), 40);
+      return () => window.clearTimeout(timer);
+    }
+    // A very quick reply can land before the first poll sees it waiting; still fly the
+    // letter out and back so the exchange does not happen invisibly.
+    if (letter.status === "answered") {
+      sentFlown.current = true;
+      const outbound = window.setTimeout(() => launch("send"), 40);
+      const inbound = window.setTimeout(
+        () => launch("reply"),
+        40 + getMotionFlightMs("send") + 80,
+      );
+      return () => {
+        window.clearTimeout(outbound);
+        window.clearTimeout(inbound);
+      };
+    }
+  }, [letter.status, letter.createdAt, launch]);
+
+  useEffect(() => {
+    const previous = lastStatus.current;
+    lastStatus.current = letter.status;
+    if (previous === "sent" && letter.status === "answered") {
+      const timer = window.setTimeout(() => launch("reply"), 60);
+      return () => window.clearTimeout(timer);
+    }
+  }, [letter.status, launch]);
+
   const bodyId = useId();
   const waiting = letter.status === "sent";
   const answered = letter.status === "answered";
   const answer = letter.answer?.text?.trim();
   const heading =
     letter.type === "question" ? `已向 ${letter.toBotName} 提问` : `已移交给 ${letter.toBotName}`;
+  const path = flight
+    ? `M ${flight.x1} ${flight.y1} Q ${flight.cx} ${flight.cy} ${flight.x2} ${flight.y2}`
+    : "";
+  const flightMs = flight ? getMotionFlightMs(flight.kind) : 0;
 
   return (
     <div className="mx-auto flex w-full max-w-[44rem] flex-col items-center px-1 py-1.5">
       <button
+        ref={buttonRef}
         type="button"
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-muted/70 py-[7px] pr-3 pl-2 text-[12.5px] leading-[1.45] text-muted-foreground shadow-[0_1px_1px_rgba(0,0,0,0.03)] transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        style={flight ? { animationDuration: `${flightMs}ms` } : undefined}
+        className={`relative inline-flex max-w-full items-center gap-2 overflow-hidden rounded-full border border-border/70 bg-muted/70 py-[7px] pr-3 pl-2 text-[12.5px] leading-[1.45] text-muted-foreground shadow-[0_1px_1px_rgba(0,0,0,0.03)] transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+          flight?.kind === "send"
+            ? "peer-pill-send"
+            : flight?.kind === "reply"
+              ? "peer-pill-reply"
+              : ""
+        }`}
       >
         <span
           aria-hidden="true"
@@ -113,6 +257,33 @@ export function PeerRequestCard({
           ) : null}
         </div>
       ) : null}
+      {flight && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              key={flight.seq}
+              aria-hidden="true"
+              data-peer-flight={flight.kind}
+              className={`peer-flight peer-flight-${flight.kind}`}
+              style={{ "--peer-flight-duration": `${flightMs}ms` } as CSSProperties}
+            >
+              {motion.trail ? (
+                <svg className="peer-flight-svg">
+                  <path className="peer-flight-trail" d={path} pathLength={1} fill="none" />
+                </svg>
+              ) : null}
+              <span
+                className="peer-flight-icon"
+                style={{
+                  offsetPath: `path("${path}")`,
+                  offsetRotate: "0deg",
+                }}
+              >
+                <Mail className="peer-flight-mail" strokeWidth={2.2} />
+              </span>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

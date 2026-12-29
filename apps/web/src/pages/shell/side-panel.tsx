@@ -126,7 +126,7 @@ export function ShellSidePanel({
         panel === "create-group" ||
         panel === "document" ||
         (panel === "web" && webPage) ||
-        panel === "home"),
+        (panel === "home" && active)),
   );
   const section = isPanelSection(panel) ? panel : null;
   // Without a bot there are no sections to tab through: the shelf's panel holds open files only.

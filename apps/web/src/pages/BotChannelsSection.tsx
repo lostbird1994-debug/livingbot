@@ -54,6 +54,7 @@ function statusDotClass(card: ChannelCard): string {
 export function BotChannelsSection({ botId }: { botId: string }) {
   const queryClient = useQueryClient();
   const [dialogChannel, setDialogChannel] = useState<ChannelId | null>(null);
+  const [bindChannel, setBindChannel] = useState<ChannelId | null>(null);
   const [pending, setPending] = useState<{ channel: ChannelId; action: "disconnect" | "retry" } | null>(
     null,
   );
@@ -150,6 +151,26 @@ export function BotChannelsSection({ botId }: { botId: string }) {
                     />
                     <span className="break-words">{channelStatusText(card)}</span>
                   </p>
+                  {card && card.status !== "disconnected" ? (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                      <span
+                        data-testid={`channel-owner-${channel}`}
+                        className={card.owner?.confirmed ? "text-emerald-600" : "text-muted-foreground"}
+                      >
+                        {card.owner?.confirmed
+                          ? "主人：已确认"
+                          : "主人：未确认，其他人发消息按访客处理"}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid={`channel-bind-${channel}`}
+                        className="text-primary hover:underline"
+                        onClick={() => setBindChannel(channel)}
+                      >
+                        {card.owner?.confirmed ? "换绑" : "确认是我"}
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {!card || card.status === "disconnected" ? (
@@ -210,7 +231,162 @@ export function BotChannelsSection({ botId }: { botId: string }) {
           }}
         />
       ) : null}
+      {bindChannel ? (
+        <ChannelOwnerBindDialog
+          key={bindChannel}
+          botId={botId}
+          channel={bindChannel}
+          onClose={() => setBindChannel(null)}
+          onBound={refresh}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** Let the Bot recognise its owner: the desktop shows a short code to send from the owner's chat once. */
+function ChannelOwnerBindDialog({
+  botId,
+  channel,
+  onClose,
+  onBound,
+}: {
+  botId: string;
+  channel: ChannelId;
+  onClose: () => void;
+  onBound: () => Promise<void> | void;
+}) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const startedAtRef = useRef(Date.now());
+
+  const generate = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    setCopied(false);
+    startedAtRef.current = Date.now();
+    try {
+      const generated = await botChannelsApi.ownerCode(botId, channel);
+      setCode(generated.code);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, [botId, channel]);
+
+  useEffect(() => {
+    void generate();
+  }, [generate]);
+
+  // While the dialog is open, watch for the owner finishing the bind in their chat.
+  useEffect(() => {
+    if (confirmed) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      try {
+        const status = await botChannelsApi.ownerStatus(botId, channel);
+        if (stopped) return;
+        if (status.confirmed && (status.decidedAt ?? 0) >= startedAtRef.current) {
+          setConfirmed(true);
+          await onBound();
+          return;
+        }
+      } catch {
+        // Transient poll failure: try again on the next tick.
+      }
+      if (!stopped) timer = setTimeout(tick, 2000);
+    };
+    timer = setTimeout(tick, 2000);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [botId, channel, confirmed, onBound]);
+
+  const command = code ? `/bindowner ${code}` : "";
+
+  async function copy() {
+    if (!command) return;
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopied(true);
+    } catch {
+      // Clipboard unavailable; the command stays visible to type.
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-[420px]">
+        <div data-testid="channel-bind-dialog" data-channel={channel} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>让 Bot 认出你</DialogTitle>
+            <DialogDescription>
+              {confirmed
+                ? `以后在${CHANNEL_LABELS[channel]}里，你就是这个 Bot 的主人；其他人发消息按访客处理。`
+                : `在${CHANNEL_LABELS[channel]}里私聊这个 Bot，发送下面这条命令，10 分钟内有效。发送成功的账号就是它的主人，其他人发消息按访客处理。`}
+            </DialogDescription>
+          </DialogHeader>
+          {confirmed ? (
+            <p
+              data-testid="channel-bind-success"
+              className="py-6 text-center text-sm font-medium text-emerald-600"
+            >
+              已确认，这个 Bot 认识你了
+            </p>
+          ) : loading ? (
+            <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+              <Spinner />
+              <span>正在生成确认命令…</span>
+            </div>
+          ) : error ? (
+            <p role="alert" className="py-4 text-center text-sm text-destructive break-words">
+              {error}
+            </p>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
+              <code data-testid="channel-bind-command" className="text-sm font-medium select-all">
+                {command}
+              </code>
+              <Button type="button" size="sm" variant="outline" onClick={() => void copy()}>
+                {copied ? "已复制" : "复制"}
+              </Button>
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            {confirmed ? (
+              <Button type="button" onClick={onClose}>
+                完成
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={loading}
+                  onClick={() => void generate()}
+                >
+                  重新生成
+                </Button>
+                <Button type="button" onClick={onClose}>
+                  关闭
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

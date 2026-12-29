@@ -1,13 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
-import { LinkifiedText } from "@livingbot/chat-ui/web";
+import type { BotAvatarSet } from "@livingbot/contracts";
 import { Button } from "@livingbot/ui-web";
 import { Paperclip, RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ImageSize } from "../../lib/image-size";
 import type { PendingSend, PendingSendAttachment } from "../../lib/pending-send";
 import { measureSend } from "../../lib/performance";
+import { useUserProfile } from "../../lib/user-profile";
+import { UserAvatar } from "../../components/UserAvatar";
 import { ReplyLine } from "./chat-context";
 import { MessageImage } from "./message-cards";
+import { UserMessageContextSources, UserMessageText } from "./user-message-body";
 
 /** The size of a picture whose pixels were read when it was picked. */
 function attachmentSize(attachment: PendingSendAttachment): ImageSize | undefined {
@@ -65,16 +68,24 @@ export function PendingMessage({
   onRetry,
   replyAuthor,
   onJumpToMessage,
+  peerBot,
+  onOpenBot,
   first = false,
 }: {
   send: PendingSend;
   onRetry?: (nonce: string, imageHandling?: "file") => void;
   replyAuthor?: string;
   onJumpToMessage?: (id: string) => void;
+  /** The same bot resolver the landed bubble uses, so @Bot styling matches before delivery. */
+  peerBot?: (
+    botId: string,
+  ) => { name?: string; color: string; avatarSet?: BotAvatarSet } | undefined;
+  onOpenBot?: (botId: string) => void;
   /** Opens the chat, so it takes the same opening gap the message will have in its place. */
   first?: boolean;
 }) {
   const { t } = useLingui();
+  const userProfile = useUserProfile();
   useEffect(() => {
     measureSend("bubble", send.startedAt);
   }, [send.startedAt]);
@@ -82,6 +93,13 @@ export function PendingMessage({
     attachment.mimeType.startsWith("image/"),
   );
   const others = send.attachments.filter((attachment) => !attachment.mimeType.startsWith("image/"));
+  const contextSources = send.request.contextSources ?? [];
+  const botMentions = (send.request.mentions ?? []).flatMap((entry) => {
+    const botId = typeof entry === "string" ? entry : entry.kind === "bot" ? entry.id : undefined;
+    const name = botId ? peerBot?.(botId)?.name?.trim() : undefined;
+    return botId && name ? [{ id: botId, name }] : [];
+  });
+  const hasBubble = Boolean(send.text) || contextSources.length > 0;
   return (
     <div className={`group/message relative ${first ? "" : "mt-6 md:mt-8"}`}>
       <ReplyLine
@@ -100,17 +118,25 @@ export function PendingMessage({
           replyPreview: send.replyPreview,
         }}
       />
-      <div className="relative flex justify-end">
-        <div className="relative w-fit min-w-0 max-w-[min(84%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(84%,39rem)]">
+      <div className="relative flex items-start justify-end gap-2.5">
+        <div className="relative flex w-fit min-w-0 max-w-[min(84%,39rem)] flex-col items-end gap-2">
           <div
             data-testid="pending-message-bubble"
             className={`max-w-full text-chat-user-foreground${
-              send.text
+              hasBubble
                 ? " whitespace-pre-wrap wrap-anywhere rounded-[20px] rk-bubble-user px-[18px] py-3 text-body1"
                 : ""
             }`}
             dir="auto"
           >
+            {contextSources.length ? (
+              <UserMessageContextSources
+                sources={contextSources}
+                className={`justify-end${
+                  send.text || pictures.length || others.length ? " mb-2" : ""
+                }`}
+              />
+            ) : null}
             {pictures.length ? (
               <div className={send.text ? "mb-2" : ""}>
                 <PendingPictures attachments={pictures} />
@@ -125,15 +151,25 @@ export function PendingMessage({
                 <span className="truncate">{attachment.name}</span>
               </span>
             ))}
-            {send.text ? <LinkifiedText>{send.text}</LinkifiedText> : null}
+            {send.text ? (
+              <UserMessageText
+                text={send.text}
+                mentions={botMentions}
+                resolveBot={peerBot}
+                onOpenBot={onOpenBot}
+              />
+            ) : null}
           </div>
-          {/* The rail the landed message will carry. Reserving it here keeps the row the
-              same height the moment the send is confirmed, so the bubble does not shift. */}
+          {/* The rail the landed message will carry, with the same gap, margin and height the
+              landed row has (the column's gap-2 plus the rail's mt-2), so the row keeps its
+              exact height the moment the send is confirmed and the transcript stays put. */}
           <div
             aria-hidden="true"
-            className="mt-2 min-h-11 [@media(hover:hover)_and_(pointer:fine)]:min-h-7"
+            className="relative mt-2 flex min-h-11 w-full items-center [@media(hover:hover)_and_(pointer:fine)]:min-h-7"
           />
         </div>
+        {/* The same portrait the landed message carries, so the row does not gain a face a beat late. */}
+        <UserAvatar profile={userProfile} size={30} className="mt-0.5" />
       </div>
       {send.status === "failed" ? (
         <div

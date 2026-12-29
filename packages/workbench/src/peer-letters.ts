@@ -8,23 +8,6 @@ export const PEER_LETTER_LIMIT = 8;
 /** Longest reply excerpt carried into a handoff. */
 const EXCERPT_LIMIT = 1200;
 
-/**
- * Why a Bot may not write to another Bot, or undefined when it may. The receiver must be a Bot
- * the owner @-mentioned in this turn or a member of a group the sender is answering in.
- */
-export function peerScopeError(input: {
-  fromBotId: string;
-  toBotId: string;
-  sharedGroup: boolean;
-  mentionedIds: readonly string[];
-}): string | undefined {
-  if (input.fromBotId === input.toBotId) return "不能给自己发消息";
-  if (!input.sharedGroup && !input.mentionedIds.includes(input.toBotId)) {
-    return "只能联系本轮被主人 @ 的伙伴，或同群的伙伴";
-  }
-  return undefined;
-}
-
 /** Bot ids a message names, matched against the whole roster (the explicit @ mentions win). */
 export function mentionedBotIds(input: {
   text: string;

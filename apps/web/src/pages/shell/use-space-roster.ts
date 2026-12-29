@@ -365,8 +365,14 @@ export function useSpaceBootstrap({
         });
       });
     let refreshTimer: number | undefined;
+    const local = localConnected();
+    let seenApplied = botsRefreshApplied.current;
+    let lastAppliedAt = Date.now();
     const refreshVisibleBots = () => {
       if (document.visibilityState !== "visible" && !callsEnabledRef.current) return;
+      // The local service pushes events; a focus refresh that arrives moments after the
+      // last one only re-downloads the whole snapshot for nothing.
+      if (local && Date.now() - lastAppliedAt < 15_000) return;
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(
         () =>
@@ -383,10 +389,7 @@ export function useSpaceBootstrap({
     // A local service pushes events, so its poll is only a slow safety net for a
     // missed event (a finished turn must not keep the Bot "working"): it runs while
     // the page is visible and skips when something refreshed the roster in the last
-    // few seconds. A remote server has no push, so its poll stays the main source.
-    const local = localConnected();
-    let seenApplied = botsRefreshApplied.current;
-    let lastAppliedAt = Date.now();
+    // half minute. A remote server has no push, so its poll stays the main source.
     const poll = local
       ? window.setInterval(() => {
           if (botsRefreshApplied.current !== seenApplied) {
@@ -394,9 +397,9 @@ export function useSpaceBootstrap({
             lastAppliedAt = Date.now();
           }
           if (botsRefreshInFlight.current > 0) return;
-          if (Date.now() - lastAppliedAt < 4_000) return;
+          if (Date.now() - lastAppliedAt < 20_000) return;
           refreshVisibleBots();
-        }, 5_000)
+        }, 15_000)
       : window.setInterval(() => {
           if (botsRefreshInFlight.current > 0) return;
           refreshVisibleBots();

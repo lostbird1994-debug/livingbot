@@ -71,7 +71,7 @@ export function resolveReal(input, baseDir) {
   }
 }
 
-function rootsOf(policy) {
+export function rootsOf(policy) {
   const workspace = resolve(policy.workspace);
   const outbox = resolve(policy.outbox);
   const scratch = resolve(policy.scratch);
@@ -83,18 +83,18 @@ function rootsOf(policy) {
     outbox,
     scratch,
     readFolders,
-    writable: [workspace, outbox, scratch],
+    writable: [outbox, scratch],
     readable: [workspace, outbox, scratch, ...readFolders],
   };
 }
 
-/** Memory files a shared-group turn must never write to. */
+/** Memory and private state a shared-group turn must never read or write. */
 function isMemoryPath(workspace, target) {
   if (!inside(workspace, target)) return false;
   const rel = relative(workspace, target).split(sep);
   if (rel.length === 0) return false;
   const top = rel[0].toLowerCase();
-  if (top === "memory") return true;
+  if (top === "memory" || top === ".openclaw") return true;
   if (rel.length === 1 && ["memory.md", "user.md"].includes(top)) return true;
   return false;
 }
@@ -248,11 +248,14 @@ function classifyExec(params, policy, roots) {
       return approval(policy, "exec", `${policy.botName} 想执行命令`, `无法确认重定向目标：${summary}`, { target: summary, params: paramsOut });
     }
     const resolved = resolveReal(expandHome(token), baseDir);
-    if (!resolved || !insideAny(roots.writable, resolved)) {
+    if (!resolved) {
       return block(`命令会写入允许范围之外的位置：${token}`, "write-outside");
     }
     if (isMemoryPath(roots.workspace, resolved)) {
       return block("共享群会话不能修改记忆文件", "memory-write");
+    }
+    if (!insideAny(roots.writable, resolved)) {
+      return block(`命令会写入允许范围之外的位置：${token}`, "write-outside");
     }
   }
 
@@ -298,8 +301,11 @@ function classifyExec(params, policy, roots) {
           return approval(policy, "exec", `${policy.botName} 想执行命令`, `命令：${summary}`, { target: summary, params: paramsOut });
         }
         const resolved = resolveReal(expandHome(stripQuotes(arg)), baseDir);
-        if (!resolved || !insideAny(roots.writable, resolved) || isMemoryPath(roots.workspace, resolved)) {
-          return block("命令会修改允许范围之外的文件或记忆文件", "write-outside");
+        if (!resolved || isMemoryPath(roots.workspace, resolved)) {
+          return block("命令会修改记忆文件", "memory-write");
+        }
+        if (!insideAny(roots.writable, resolved)) {
+          return block("命令会修改允许范围之外的文件", "write-outside");
         }
       }
     }
@@ -333,11 +339,11 @@ function classifyExec(params, policy, roots) {
         }
         const resolved = resolveReal(expandHome(stripQuotes(arg)), baseDir);
         if (!resolved) continue;
-        if (!insideAny(roots.writable, resolved)) {
-          return block(`命令会修改允许范围之外的文件：${stripQuotes(arg)}`, "write-outside");
-        }
         if (isMemoryPath(roots.workspace, resolved)) {
           return block("共享群会话不能修改记忆文件", "memory-write");
+        }
+        if (!insideAny(roots.writable, resolved)) {
+          return block(`命令会修改允许范围之外的文件：${stripQuotes(arg)}`, "write-outside");
         }
       }
     }
@@ -403,12 +409,20 @@ function findOutsidePaths(command, baseDir, roots) {
 
 function writeDecision(raw, policy, roots) {
   const info = inspectPath(raw, roots.workspace, policy, roots);
-  if (info.memory) return block("共享群会话不能修改记忆文件", "memory-write");
+  if (info.memory) return block("共享群会话不能修改记忆或私密文件", "memory-write");
   if (info.writable) return undefined;
   if (info.resolved && insideAny(roots.readFolders, info.resolved)) {
     return block(`只读资料区不能修改：${raw}`, "readonly-write");
   }
-  return block(`共享群会话不能写入允许范围之外的位置：${raw}`, "write-outside");
+  // Writes outside the scratch/outbox area (e.g. the Bot's workspace files) wait for the
+  // owner's approval on the desktop, with the shared-group origin shown on the card.
+  return approval(
+    policy,
+    "write-outside",
+    `${policy.botName} 想写入允许范围外的文件`,
+    `路径：${raw}`,
+    { target: raw },
+  );
 }
 
 function pathParam(params, keys) {
@@ -467,7 +481,7 @@ const WRITE_TOOLS = new Set([
 ]);
 
 const ALLOW_READ_TOOLS = new Set([
-  "memory_search", "memory_get", "session_status", "livingbot_conversations",
+  "session_status", "livingbot_conversations",
   "livingbot_background", "sessions_yield", "sessions_list",
 ]);
 
@@ -511,7 +525,7 @@ export function classifyToolCall({ toolName, params, policy, derivedPaths }) {
     return block(`共享群会话不允许使用工具 ${base}`, "blocked-tool");
   }
   if (/^memory[_.]/i.test(base) || /memory.*(write|save|store|delete|forget|update)/i.test(base)) {
-    if (base !== "memory_search" && base !== "memory_get") return block("共享群会话不能写入或修改记忆", "memory-write");
+    return block("共享群会话不能读取或修改记忆", "memory-blocked");
   }
   if (base === "browser" || base.startsWith("browser_")) return classifyBrowser(base, policy, args);
   if (base === "web_search" || base === "web_fetch" || base === "x_search" || base.startsWith("web_")) {
@@ -540,6 +554,9 @@ export function classifyToolCall({ toolName, params, policy, derivedPaths }) {
     for (const raw of paths) {
       if (/^https?:\/\//i.test(raw)) return approval(policy, "web", `${policy.botName} 想获取网页`, `地址：${clip(raw, 160)}`, { target: raw, severity: "info" });
       const info = inspectPath(raw, roots.workspace, policy, roots);
+      if (info.memory) {
+        return block("共享群会话不能读取记忆或私密文件", "memory-blocked");
+      }
       if (!info.readable) {
         return approval(policy, "read-outside", `${policy.botName} 想读取工作区外的文件`, `路径：${raw}`, { target: raw });
       }

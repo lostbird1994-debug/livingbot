@@ -33,6 +33,12 @@ vi.mock("../../components/DeliveryFileCard", () => ({
   ),
 }));
 vi.mock("../../components/ImageLightbox", () => ({ ImageLightbox: () => null }));
+vi.mock("../../components/UserAvatar", () => ({
+  UserAvatar: () => <span data-testid="user-avatar" />,
+}));
+vi.mock("../../lib/user-profile", () => ({
+  useUserProfile: () => ({ name: "温卓霖", avatar: "data:image/png;base64,x", userDoc: "" }),
+}));
 vi.mock("../../components/FileTypeIcon", () => ({
   FileTypeIcon: () => <span />,
   fileTypeColor: () => "text-file-document",
@@ -235,6 +241,45 @@ it("does not claim an empty end when older pages remain", async () => {
   expect(f.host.textContent).toContain("继续查找较早记录");
   await f.click("继续查找较早记录");
   expect(api.find.mock.calls.at(-1)?.[0]).toMatchObject({ before: 100 });
+});
+it("groups message results by day, stamps the minute and counts what is shown", async () => {
+  api.find.mockResolvedValue({
+    items: [
+      {
+        kind: "message",
+        id: "m2",
+        messageId: "m2",
+        seq: 2,
+        role: "bot",
+        senderName: "研究助手",
+        createdAt: "2026-11-10T10:20:00",
+        snippet: "查到了报告",
+      },
+      {
+        kind: "message",
+        id: "m1",
+        messageId: "m1",
+        seq: 1,
+        role: "user",
+        senderName: "你",
+        createdAt: "2026-11-09T09:05:00",
+        snippet: "无锡指标",
+      },
+    ],
+    nextBefore: null,
+  });
+  const f = await setup();
+  expect(f.host.textContent).toContain("11月10日 星期二");
+  expect(f.host.textContent).toContain("11月9日 星期一");
+  expect(f.host.textContent).toContain("10:20");
+  expect(f.host.textContent).toContain("共 2 条聊天记录");
+  // The user's own rows carry their picture and their profile name, never a "我" stand-in.
+  expect(f.host.querySelectorAll('[data-testid="user-avatar"]')).toHaveLength(1);
+  expect(f.host.textContent).toContain("温卓霖");
+  expect(f.host.textContent).not.toContain("我");
+  expect(f.host.textContent).not.toContain("你");
+  const row = f.host.querySelector('[aria-label^="查看原消息"]');
+  expect(row?.className).toContain("hover:bg-accent");
 });
 it("drops prior bot results when the conversation changes", async () => {
   api.find.mockResolvedValue({ items: [], nextBefore: null });

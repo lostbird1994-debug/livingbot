@@ -209,6 +209,29 @@ describe("completed mention occurrence bindings", () => {
     );
   });
 
+  it("restores file and source chips with their metadata", () => {
+    const draft = "@docs/plan.md @项目笔记 ";
+    const restored = validateComposerMentionBindings(draft, [
+      {
+        start: 0,
+        end: "@docs/plan.md".length,
+        mention: { kind: "file", id: "docs/plan.md", name: "docs/plan.md", fileKind: "file" },
+      },
+      {
+        start: "@docs/plan.md ".length,
+        end: "@docs/plan.md @项目笔记".length,
+        mention: { kind: "source", id: "src_1", name: "项目笔记", subtitle: "本地目录" },
+      },
+    ]);
+    expect(restored).toHaveLength(2);
+    expect(restored[0]?.mention).toMatchObject({ kind: "file", fileKind: "file" });
+    expect(restored[1]?.mention).toMatchObject({
+      kind: "source",
+      id: "src_1",
+      subtitle: "本地目录",
+    });
+  });
+
   it("validates persisted metadata without inferring ambiguous identities", () => {
     expect(validateComposerMentionBindings(text, bindings)).toEqual(bindings);
     expect(

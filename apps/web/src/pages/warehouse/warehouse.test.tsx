@@ -8,6 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WarehousePage } from "../WarehousePage";
 import { AddSourceDialog } from "./AddSourceDialog";
+import { FeishuConnectGuide } from "./FeishuConnectGuide";
 import { InsideDrawer } from "./InsideDrawer";
 import { type CardCallbacks, SourceCard, SourceMenu } from "./SourceCard";
 import type { WarehouseSource } from "./types";
@@ -25,11 +26,12 @@ const api = vi.hoisted(() => ({
   sourceMap: vi.fn(),
   runSource: vi.fn(),
   stopSource: vi.fn(),
-  listRoots: vi.fn(),
-  scanRoot: vi.fn(),
+  inspectFolder: vi.fn(),
   readIntegrations: vi.fn(),
   saveFeishuCredentials: vi.fn(),
   selectFeishuBot: vi.fn(),
+  startFeishuOAuth: vi.fn(),
+  disconnectFeishu: vi.fn(),
   organizeSource: vi.fn(),
   confirmOrganize: vi.fn(),
   editOrganize: vi.fn(),
@@ -76,7 +78,21 @@ const noopActions: CardCallbacks = {
   onOrganize: () => {},
   onConfirm: () => {},
   onTag: () => {},
+  onConnectFeishu: () => {},
 };
+
+/** Integration payload with the new user-identity fields filled in. */
+function feishuIntegration(overrides: Record<string, unknown> = {}) {
+  return {
+    configured: true,
+    source: "manual" as const,
+    connected: [],
+    user: { connected: false, status: "none" as const },
+    canAuthorize: true,
+    identity: "app" as const,
+    ...overrides,
+  };
+}
 
 function source(overrides: Partial<WarehouseSource> = {}): WarehouseSource {
   return {
@@ -144,9 +160,18 @@ async function changeValue(element: HTMLInputElement | HTMLTextAreaElement, valu
   });
 }
 
+async function paste(element: HTMLInputElement, text: string) {
+  await act(async () => {
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { getData: () => text } });
+    element.dispatchEvent(event);
+  });
+}
+
 function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
+  const needle = text.replace(/\s+/g, "");
   const found = [...container.querySelectorAll("button")].find((button) =>
-    (button.textContent ?? "").replace(/\s+/g, "").includes(text),
+    (button.textContent ?? "").replace(/\s+/g, "").includes(needle),
   );
   if (!found) throw new Error(`找不到按钮：${text}`);
   return found as HTMLButtonElement;
@@ -154,7 +179,9 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
 
 /** The centered editor dialog (portaled to body; the drawer itself is also role="dialog"). */
 function editorDialog(_container: HTMLElement): HTMLElement | null {
-  return document.querySelector('input[aria-label="一句话定位"]')?.closest('[role="dialog"]') ?? null;
+  return (
+    document.querySelector('input[aria-label="一句话定位"]')?.closest('[role="dialog"]') ?? null
+  );
 }
 
 beforeEach(() => {
@@ -174,13 +201,14 @@ beforeEach(() => {
   });
   api.runSource.mockReset();
   api.stopSource.mockReset();
-  api.listRoots.mockReset().mockResolvedValue([]);
-  api.scanRoot.mockReset().mockResolvedValue([]);
+  api.inspectFolder.mockReset().mockResolvedValue({ project: false, markers: [] });
   api.readIntegrations.mockReset().mockResolvedValue({
-    feishu: { configured: true, source: "manual", connected: [] },
+    feishu: feishuIntegration(),
   });
   api.saveFeishuCredentials.mockReset();
   api.selectFeishuBot.mockReset();
+  api.startFeishuOAuth.mockReset();
+  api.disconnectFeishu.mockReset();
   api.organizeSource.mockReset();
   api.confirmOrganize.mockReset();
   api.editOrganize.mockReset();
@@ -230,15 +258,183 @@ describe("卡片异常行", () => {
     expect(text).toContain("重新定位");
     expect(text).not.toContain("正在建立目录");
   });
+
+  it("飞书来源按失败原因显示四种提示：未连接 / 看不到 / 过期 / 没响应", async () => {
+    const feishuSource = (feishuError: string) =>
+      source({
+        kind: "feishu_bitable",
+        status: "partial",
+        missed: 1,
+        meta: { feishuError },
+      });
+    const connected = vi.fn();
+    const actions: CardCallbacks = { ...noopActions, onConnectFeishu: connected };
+    const feishu = feishuIntegration({
+      user: { connected: true, name: "张三", status: "ok" },
+      identity: "user",
+    });
+
+    const notConnected = render(
+      <SourceCard
+        source={feishuSource("feishu_not_connected")}
+        bots={bots}
+        curatorName="超级管理员"
+        menuOpen={false}
+        whoOpen={false}
+        actions={actions}
+      />,
+    );
+    await flush(1);
+    expect(notConnected.container.textContent).toContain("还没连接飞书");
+    await click(buttonByText(notConnected.container, "连接我的飞书"));
+    expect(connected).toHaveBeenCalledTimes(1);
+
+    const noPermission = render(
+      <SourceCard
+        source={feishuSource("feishu_no_permission")}
+        bots={bots}
+        curatorName="超级管理员"
+        menuOpen={false}
+        whoOpen={false}
+        feishu={feishu}
+        actions={actions}
+      />,
+    );
+    await flush(1);
+    expect(noPermission.container.textContent).toContain("你的飞书账号（张三）看不到这份资料");
+
+    // 用应用身份读不到时，不该说成「你的飞书账号看不到」，而是引导连接本人飞书
+    const appNoPermission = render(
+      <SourceCard
+        source={feishuSource("feishu_no_permission")}
+        bots={bots}
+        curatorName="超级管理员"
+        menuOpen={false}
+        whoOpen={false}
+        feishu={feishuIntegration({ identity: "app" })}
+        actions={actions}
+      />,
+    );
+    await flush(1);
+    expect(appNoPermission.container.textContent).toContain("飞书应用没有这份资料的权限");
+    await click(buttonByText(appNoPermission.container, "连接我的飞书"));
+    expect(connected).toHaveBeenCalledTimes(2);
+
+    const expired = render(
+      <SourceCard
+        source={feishuSource("feishu_token_expired")}
+        bots={bots}
+        curatorName="超级管理员"
+        menuOpen={false}
+        whoOpen={false}
+        actions={actions}
+      />,
+    );
+    await flush(1);
+    expect(expired.container.textContent).toContain("飞书登录已过期");
+    expect(expired.container.textContent).toContain("重新连接");
+
+    const unavailable = render(
+      <SourceCard
+        source={feishuSource("feishu_unavailable")}
+        bots={bots}
+        curatorName="超级管理员"
+        menuOpen={false}
+        whoOpen={false}
+        actions={actions}
+      />,
+    );
+    await flush(1);
+    expect(unavailable.container.textContent).toContain("飞书暂时没响应");
+    expect(unavailable.container.textContent).toContain("重试");
+  });
 });
 
 describe("WarehousePage", () => {
+  it("飞书账号收在工具栏的账号入口里，点开才显示状态与重新连接 / 断开", async () => {
+    api.listSources.mockResolvedValue([
+      source({
+        id: "f1",
+        name: "财务分析",
+        kind: "feishu_bitable",
+        locator: "https://acme.feishu.cn/base/abc",
+        status: "partial",
+        missed: 1,
+        error: "飞书登录已过期，请重新连接我的飞书后再试",
+        meta: { feishuError: "feishu_token_expired" },
+      }),
+    ]);
+    api.readIntegrations.mockResolvedValue({
+      feishu: feishuIntegration({
+        user: { connected: true, name: "张三", status: "ok" },
+        identity: "user",
+      }),
+    });
+    const view = render(<WarehousePage bots={bots} />);
+    await flush(3);
+    let text = (view.container.textContent ?? "").replace(/\s+/g, "");
+    expect(text).not.toContain("以你的飞书身份读取");
+    expect(text).not.toContain("飞书：已连接为张三（只读）");
+    expect(text).toContain("飞书·张三");
+    // 卡片上仍是就近的提示
+    expect(text).toContain("飞书登录已过期");
+    await click(buttonByText(view.container, "飞书·张三"));
+    text = (view.container.textContent ?? "").replace(/\s+/g, "");
+    expect(text).toContain("已连接为张三（只读）");
+    expect(text).toContain("重新连接");
+    expect(text).toContain("断开");
+  });
+
+  it("卡片都正常、还没连接飞书时，工具栏仍有常驻连接入口", async () => {
+    api.listSources.mockResolvedValue([
+      source({
+        id: "f1",
+        name: "财务分析",
+        kind: "feishu_bitable",
+        locator: "https://acme.feishu.cn/base/abc",
+        status: "ok",
+        meta: {},
+      }),
+    ]);
+    const view = render(<WarehousePage bots={bots} />);
+    await flush(3);
+    const text = (view.container.textContent ?? "").replace(/\s+/g, "");
+    expect(text).toContain("连接飞书");
+    await click(buttonByText(view.container, "连接飞书"));
+    expect(view.container.textContent).toContain("连接我的飞书（只读）");
+    await click(buttonByText(view.container, "连接我的飞书（只读）"));
+    expect(view.container.textContent).toContain("打开飞书开放平台");
+    expect(view.container.textContent).toContain("我已完成配置，去授权");
+    expect(api.startFeishuOAuth).not.toHaveBeenCalled();
+  });
+
+  it("卡片上的「连接我的飞书」会先弹出引导窗，而不是直接跳浏览器", async () => {
+    api.listSources.mockResolvedValue([
+      source({
+        id: "f1",
+        name: "财务分析",
+        kind: "feishu_bitable",
+        locator: "https://acme.feishu.cn/base/abc",
+        status: "partial",
+        missed: 1,
+        meta: { feishuError: "feishu_not_connected" },
+      }),
+    ]);
+    const view = render(<WarehousePage bots={bots} />);
+    await flush(3);
+    await click(buttonByText(view.container, "连接我的飞书"));
+    expect(view.container.textContent).toContain("打开飞书开放平台");
+    expect(view.container.textContent).toContain("重定向 URL");
+    expect(api.startFeishuOAuth).not.toHaveBeenCalled();
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
   it("没有来源时只有一句说明和唯一的添加按钮", async () => {
     const view = render(<WarehousePage bots={bots} />);
     await flush();
     const text = view.container.textContent ?? "";
     expect(view.container.querySelectorAll("button").length).toBe(1);
-    expect(buttonByText(view.container, "添加路径")).toBeTruthy();
+    expect(buttonByText(view.container, "添加资料")).toBeTruthy();
     expect(text).not.toContain("个来源");
     expect(text).not.toContain("只看项目");
     expect(text).not.toContain("精简");
@@ -314,8 +510,8 @@ describe("WarehousePage", () => {
     expect(view.container.textContent).not.toContain("个来源");
 
     await click(view.container.querySelector('button[aria-label="按分类筛选"]')!);
-    const allOption = [...view.container.querySelectorAll('[role="menuitemradio"]')].find(
-      (item) => (item.textContent ?? "").includes("全部分类"),
+    const allOption = [...view.container.querySelectorAll('[role="menuitemradio"]')].find((item) =>
+      (item.textContent ?? "").includes("全部分类"),
     );
     await click(allOption!);
     expect(view.container.querySelectorAll("[data-source-id]").length).toBe(3);
@@ -396,7 +592,7 @@ describe("WarehousePage", () => {
   });
 });
 
-describe("添加路径弹窗", () => {
+describe("添加资料弹窗", () => {
   it("点拖拽区选文件夹进入小表单，可改名、选 Bot 并提交", async () => {
     const chooseDirectory = vi.fn().mockResolvedValue("/Users/me/2026 新合同");
     (window as unknown as { livingbotDesktop?: unknown }).livingbotDesktop = {
@@ -412,6 +608,8 @@ describe("添加路径弹窗", () => {
     );
     expect(pickLabels).not.toContain("选文件夹");
     expect(pickLabels).not.toContain("选文件");
+    expect(pickLabels).not.toContain("识别");
+    expect(pickLabels.some((label) => label.includes("扫代码目录"))).toBe(false);
     await click(buttonByText(view.container, "把文件夹或文件拖到这里"));
     await flush();
     expect(chooseDirectory).toHaveBeenCalled();
@@ -440,59 +638,176 @@ describe("添加路径弹窗", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("本地/内网链接被拒并给中文原因；飞书链接没配凭证时就地出现 App ID/App Secret", async () => {
+  it("本地/内网链接被拒并给中文原因；粘贴飞书链接直接就进确认页", async () => {
     api.readIntegrations.mockResolvedValue({
-      feishu: { configured: false, source: "none", connected: [] },
+      feishu: feishuIntegration({ configured: false, source: "none", canAuthorize: false }),
     });
     const view = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
-    const linkInput = view.container.querySelector(
-      'input[aria-label="飞书链接"]',
-    ) as HTMLInputElement;
+    const linkInput = view.container.querySelector('input[aria-label="链接"]') as HTMLInputElement;
 
-    await changeValue(linkInput, "http://127.0.0.1:8080");
-    await click(buttonByText(view.container, "识别"));
+    await paste(linkInput, "http://127.0.0.1:8080");
     expect(view.container.textContent).toContain("这个地址是本机或内网地址，收不进来");
     expect(view.container.querySelector('input[aria-label="名称"]')).toBeNull();
+    expect(linkInput.value).toBe("http://127.0.0.1:8080");
 
-    await changeValue(linkInput, "https://acme.feishu.cn/base/abc123");
-    await click(buttonByText(view.container, "识别"));
+    await paste(linkInput, "https://acme.feishu.cn/base/abc123");
     await flush();
     const nameInput = view.container.querySelector(
       'input[aria-label="名称"]',
     ) as HTMLInputElement | null;
     expect(nameInput?.value).toBe("新多维表格");
     expect(view.container.textContent).toContain("飞书表格");
-    expect(view.container.textContent).toContain("还没配置飞书应用凭证");
+    expect(view.container.textContent).toContain("连接我的飞书（只读）");
+    expect(view.container.textContent).toContain("以你的飞书身份读取");
+    expect(view.container.textContent).toContain("还没有可用的飞书应用");
+    // 应用身份配置默认折叠在「高级」里。
+    expect(view.container.querySelector('input[aria-label="App ID"]')).toBeNull();
+    await click(buttonByText(view.container, "高级 · 用应用身份访问"));
     expect(view.container.querySelector('input[aria-label="App ID"]')).toBeTruthy();
     expect(view.container.querySelector('input[aria-label="App Secret"]')).toBeTruthy();
   });
 
-  it("飞书没配凭证时可选用已连接飞书的 Bot 应用，手填凭证折叠起来", async () => {
+  it("连接飞书先弹开放平台配置引导；配完再去打开授权链接并进入等待状态", async () => {
+    api.startFeishuOAuth.mockResolvedValue({
+      authorizeUrl: "https://accounts.feishu.cn/open-apis/authen/v1/authorize?state=abc",
+    });
+    api.readIntegrations.mockResolvedValue({
+      feishu: feishuIntegration({ appId: "cli_aa1c" }),
+    });
+    const view = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
+    const linkInput = view.container.querySelector('input[aria-label="链接"]') as HTMLInputElement;
+    await paste(linkInput, "https://acme.feishu.cn/base/abc123");
+    await flush();
+
+    await click(buttonByText(view.container, "连接我的飞书（只读）"));
+    await flush();
+    // 第一步是引导去飞书开放平台配置应用，而不是直接打开授权页。
+    const text = view.container.textContent ?? "";
+    expect(text).toContain("打开飞书开放平台");
+    expect(text).toContain("重定向 URL");
+    expect(text).toContain("http://127.0.0.1:17890/callback");
+    expect(text).toContain("docx:document:readonly");
+    expect(text).toContain("offline_access");
+    expect(text).toContain("版本管理与发布");
+    expect(text).toContain("cli_aa1c");
+    expect(text).toContain("我已完成配置，去授权");
+    expect(api.startFeishuOAuth).not.toHaveBeenCalled();
+    expect(window.open).not.toHaveBeenCalled();
+
+    // 「打开飞书开放平台」按钮会打开官方开放平台
+    await click(buttonByText(view.container, "打开飞书开放平台"));
+    expect(window.open).toHaveBeenCalledWith(
+      "https://open.feishu.cn/app",
+      "_blank",
+      "noopener,noreferrer",
+    );
+    vi.mocked(window.open).mockClear();
+
+    await click(buttonByText(view.container, "我已完成配置，去授权"));
+    await flush();
+    expect(api.startFeishuOAuth).toHaveBeenCalledTimes(1);
+    expect(window.open).toHaveBeenCalledWith(
+      "https://accounts.feishu.cn/open-apis/authen/v1/authorize?state=abc",
+      "_blank",
+      "noopener,noreferrer",
+    );
+    expect(view.container.textContent).toContain("等待你在飞书页面点");
+    // 授权期间飞书报错时，可以回到配置步骤
+    await click(buttonByText(view.container, "飞书页面报错了"));
+    expect(view.container.textContent).toContain("打开飞书开放平台");
+
+    api.readIntegrations.mockResolvedValue({
+      feishu: feishuIntegration({
+        user: { connected: true, name: "张三", status: "ok" },
+        identity: "user",
+      }),
+    });
+    api.disconnectFeishu.mockResolvedValue({
+      feishu: feishuIntegration({ user: { connected: false, status: "none" } }),
+    });
+    const second = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
+    const secondLink = second.container.querySelector(
+      'input[aria-label="链接"]',
+    ) as HTMLInputElement;
+    await paste(secondLink, "https://acme.feishu.cn/base/abc123");
+    await flush();
+    expect(second.container.textContent).toContain("飞书：已连接为 张三（只读）");
+    await click(buttonByText(second.container, "断开"));
+    await flush();
+    expect(api.disconnectFeishu).toHaveBeenCalledTimes(1);
+  });
+
+  it("授权完成后自动发现已连接，刷新页面数据并关闭弹窗", async () => {
+    api.startFeishuOAuth.mockResolvedValue({
+      authorizeUrl: "https://accounts.feishu.cn/open-apis/authen/v1/authorize?state=abc",
+    });
+    api.readIntegrations.mockResolvedValue({
+      feishu: feishuIntegration({
+        user: { connected: true, name: "张三", status: "ok" },
+        identity: "user",
+      }),
+    });
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const view = render(
+      <FeishuConnectGuide onClose={onClose} onChanged={onChanged} canAuthorize />,
+    );
+    await click(buttonByText(view.container, "我已完成配置，去授权"));
+    await flush();
+    expect(view.container.textContent).toContain("等待你在飞书页面点");
+    expect(onChanged).not.toHaveBeenCalled();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2200));
+    });
+    await flush();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("登录过期时直接进授权确认页，并能切去查看开放平台配置步骤", async () => {
+    api.readIntegrations.mockResolvedValue({
+      feishu: feishuIntegration({
+        user: { connected: true, name: "张三", status: "expired" },
+        identity: "user",
+      }),
+    });
+    const view = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
+    const linkInput = view.container.querySelector('input[aria-label="链接"]') as HTMLInputElement;
+    await paste(linkInput, "https://acme.feishu.cn/base/abc123");
+    await flush();
+
+    await click(buttonByText(view.container, "重新连接"));
+    expect(view.container.textContent).toContain("打开飞书授权页");
+    expect(view.container.textContent).not.toContain("版本管理与发布");
+    await click(buttonByText(view.container, "应用配置不对"));
+    expect(view.container.textContent).toContain("版本管理与发布");
+    expect(view.container.textContent).toContain("http://127.0.0.1:17890/callback");
+  });
+
+  it("飞书没配凭证时可展开高级，选用已连接飞书的 Bot 应用，手填凭证折叠起来", async () => {
     api.readIntegrations.mockResolvedValueOnce({
-      feishu: {
+      feishu: feishuIntegration({
         configured: false,
         source: "none",
         connected: [{ botId: "b1", botName: "飞书经理", appId: "cli_aa1c" }],
-      },
+      }),
     });
     api.selectFeishuBot.mockResolvedValue({
-      feishu: {
+      feishu: feishuIntegration({
         configured: true,
         source: "connected",
         botId: "b1",
         connected: [{ botId: "b1", botName: "飞书经理", appId: "cli_aa1c" }],
-      },
+      }),
     });
     const view = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
-    const linkInput = view.container.querySelector(
-      'input[aria-label="飞书链接"]',
-    ) as HTMLInputElement;
-    await changeValue(linkInput, "https://acme.feishu.cn/base/abc123");
-    await click(buttonByText(view.container, "识别"));
+    const linkInput = view.container.querySelector('input[aria-label="链接"]') as HTMLInputElement;
+    await paste(linkInput, "https://acme.feishu.cn/base/abc123");
     await flush();
 
-    // The connected Bot is the primary choice; manual credentials stay folded away.
-    expect(view.container.textContent).toContain("还没配置飞书应用凭证");
+    expect(view.container.textContent).toContain("连接我的飞书（只读）");
+    expect(view.container.textContent).not.toContain("用这个");
+    await click(buttonByText(view.container, "高级 · 用应用身份访问"));
     expect(view.container.textContent).toContain("用这个");
     expect(view.container.querySelector('input[aria-label="App ID"]')).toBeNull();
     await click(buttonByText(view.container, "手动填写"));
@@ -502,32 +817,46 @@ describe("添加路径弹窗", () => {
     await click(buttonByText(view.container, "用这个"));
     await flush();
     expect(api.selectFeishuBot).toHaveBeenCalledWith("b1");
-    expect(view.container.textContent).not.toContain("还没配置飞书应用凭证");
   });
 
-  it("网页链接识别为网页来源", async () => {
+  it("网页链接粘贴即识别为网页来源", async () => {
     const view = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
-    const linkInput = view.container.querySelector(
-      'input[aria-label="飞书链接"]',
-    ) as HTMLInputElement;
-    await changeValue(linkInput, "https://www.example.com/guide");
-    await click(buttonByText(view.container, "识别"));
+    const linkInput = view.container.querySelector('input[aria-label="链接"]') as HTMLInputElement;
+    await paste(linkInput, "https://www.example.com/guide");
     await flush();
     const nameInput = view.container.querySelector(
       'input[aria-label="名称"]',
     ) as HTMLInputElement | null;
     expect(nameInput?.value).toBe("example.com");
     expect(view.container.textContent).toContain("网页");
-    expect(view.container.textContent).not.toContain("还没配置飞书应用凭证");
+    expect(view.container.textContent).not.toContain("连接我的飞书（只读）");
   });
 
-  it("妙搭链接识别为妙搭应用，并提示需要登录飞书", async () => {
+  it("夹在分享文字里的链接粘贴也能认出来", async () => {
     const view = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
-    const linkInput = view.container.querySelector(
-      'input[aria-label="飞书链接"]',
-    ) as HTMLInputElement;
-    await changeValue(linkInput, "https://hon-flex.feishuapp.com/app/app_17kyfgqgunm");
-    await click(buttonByText(view.container, "识别"));
+    const linkInput = view.container.querySelector('input[aria-label="链接"]') as HTMLInputElement;
+    await paste(linkInput, "看看这个 https://www.example.com/guide 挺有用");
+    await flush();
+    const nameInput = view.container.querySelector(
+      'input[aria-label="名称"]',
+    ) as HTMLInputElement | null;
+    expect(nameInput?.value).toBe("example.com");
+  });
+
+  it("确认页可以返回重新贴链接", async () => {
+    const view = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
+    const linkInput = view.container.querySelector('input[aria-label="链接"]') as HTMLInputElement;
+    await paste(linkInput, "https://www.example.com/guide");
+    await flush();
+    await click(buttonByText(view.container, "返回"));
+    const again = view.container.querySelector('input[aria-label="链接"]') as HTMLInputElement;
+    expect(again.value).toBe("https://www.example.com/guide");
+  });
+
+  it("妙搭链接粘贴即识别为妙搭应用，并提示需要登录飞书", async () => {
+    const view = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
+    const linkInput = view.container.querySelector('input[aria-label="链接"]') as HTMLInputElement;
+    await paste(linkInput, "https://hon-flex.feishuapp.com/app/app_17kyfgqgunm");
     await flush();
     const nameInput = view.container.querySelector(
       'input[aria-label="名称"]',
@@ -536,35 +865,58 @@ describe("添加路径弹窗", () => {
     const text = view.container.textContent ?? "";
     expect(text).toContain("妙搭应用");
     expect(text).toContain("需要登录飞书才能打开");
-    expect(text).not.toContain("还没配置飞书应用凭证");
+    expect(text).not.toContain("连接我的飞书（只读）");
   });
 
-  it("扫代码目录进入扫描本机项目步骤并列出候选", async () => {
-    api.listRoots.mockResolvedValue([
-      { id: "r1", path: "/Users/me/code", addedAt: "2026-12-20T00:00:00.000Z" },
-    ]);
-    api.scanRoot.mockResolvedValue([
-      {
-        path: "/Users/me/code/demo",
-        name: "demo",
-        markers: [".git", "package.json"],
-        branch: "main",
-        dirtyCount: 0,
-        startCommand: "pnpm dev",
-      },
-    ]);
+  it("带 .git 的文件夹默认建议按本机项目收，也能在确认页切回文件夹", async () => {
+    const chooseDirectory = vi.fn().mockResolvedValue("/Users/me/demo-app");
+    (window as unknown as { livingbotDesktop?: unknown }).livingbotDesktop = {
+      dialog: { chooseDirectory },
+    };
+    api.inspectFolder.mockResolvedValue({ project: true, markers: [".git", "package.json"] });
+    api.addSource.mockResolvedValue(source({ id: "new", name: "demo-app", kind: "local_dir" }));
     const view = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
-    await click(buttonByText(view.container, "扫代码目录"));
-    await flush(6);
-    expect(view.container.querySelector("h2")?.textContent).toBe("扫描本机项目");
-    expect(api.scanRoot).toHaveBeenCalledWith({ rootId: "r1" });
-    expect(view.container.textContent).toContain("找到 1 个候选项目");
-    const row = view.container.querySelector('[role="checkbox"]') as HTMLButtonElement;
-    expect(row.getAttribute("aria-checked")).toBe("true");
-    expect(buttonByText(view.container, "收进来").textContent).toContain("收进来（1）");
-    await click(row);
-    expect(row.getAttribute("aria-checked")).toBe("false");
-    expect(buttonByText(view.container, "收进来").textContent).toContain("收进来（0）");
+
+    await click(buttonByText(view.container, "把文件夹或文件拖到这里"));
+    await flush();
+    expect(api.inspectFolder).toHaveBeenCalledWith("/Users/me/demo-app");
+    expect(view.container.textContent).toContain("认出 .git、package.json");
+    expect(buttonByText(view.container, "本机项目").getAttribute("aria-pressed")).toBe("true");
+
+    await click(buttonByText(view.container, "本地文件夹"));
+    expect(buttonByText(view.container, "本地文件夹").getAttribute("aria-pressed")).toBe("true");
+    expect(view.container.textContent).toContain("想启动就切到「本机项目」");
+
+    await click(buttonByText(view.container, "添加"));
+    await flush();
+    expect(api.addSource).toHaveBeenCalledWith({
+      kind: "local_dir",
+      locator: "/Users/me/demo-app",
+      name: "demo-app",
+      botIds: [],
+    });
+  });
+
+  it("确认页切成项目后按本机项目提交", async () => {
+    const chooseDirectory = vi.fn().mockResolvedValue("/Users/me/资料");
+    (window as unknown as { livingbotDesktop?: unknown }).livingbotDesktop = {
+      dialog: { chooseDirectory },
+    };
+    api.addSource.mockResolvedValue(source({ id: "new", name: "资料", kind: "project" }));
+    const view = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
+    await click(buttonByText(view.container, "把文件夹或文件拖到这里"));
+    await flush();
+    expect(buttonByText(view.container, "本地文件夹").getAttribute("aria-pressed")).toBe("true");
+    await click(buttonByText(view.container, "本机项目"));
+    expect(view.container.textContent).toContain("可能认不出启动命令");
+    await click(buttonByText(view.container, "添加"));
+    await flush();
+    expect(api.addSource).toHaveBeenCalledWith({
+      kind: "project",
+      locator: "/Users/me/资料",
+      name: "资料",
+      botIds: [],
+    });
   });
 });
 
@@ -744,7 +1096,7 @@ describe("Bot 整理", () => {
     expect(view.container.textContent).not.toContain("整理：");
     expect(view.container.textContent).toContain("让超级管理员整理");
 
-    await click(buttonByText(view.container, "添加路径"));
+    await click(buttonByText(view.container, "添加资料"));
     await flush();
     await click(buttonByText(view.container, "把文件夹或文件拖到这里"));
     await flush();

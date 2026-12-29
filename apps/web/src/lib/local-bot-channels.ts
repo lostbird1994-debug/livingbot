@@ -10,6 +10,7 @@ export type ChannelCard = {
   running?: boolean;
   lastActivityAt?: number;
   error?: string;
+  owner?: { confirmed: boolean; how?: "scan" | "code" | "config"; senderName?: string };
 };
 
 export type ChannelLoginStart = { qrDataUrl: string; expiresAt: number };
@@ -101,6 +102,15 @@ export const botChannelsApi = {
       method: "POST",
       body: { botId, channel },
     }),
+  ownerCode: (botId: string, channel: ChannelId) =>
+    channelRequest<{ code: string; expiresAt: number }>("/api/bot-channels/owner-code", {
+      method: "POST",
+      body: { botId, channel },
+    }),
+  ownerStatus: (botId: string, channel: ChannelId) =>
+    channelRequest<{ confirmed: boolean; decidedAt?: number; how?: "scan" | "code" | "config" }>(
+      `/api/bot-channels/owner-status?botId=${encodeURIComponent(botId)}&channel=${encodeURIComponent(channel)}`,
+    ),
 };
 
 /** Short Chinese relative time for "最近活跃"; never guesses when the time is absent. */

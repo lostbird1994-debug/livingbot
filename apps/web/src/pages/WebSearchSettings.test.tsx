@@ -16,15 +16,10 @@ const api = vi.hoisted(() => ({
   startXaiLogin: vi.fn(),
   cancelXaiLogin: vi.fn(),
   logoutXai: vi.fn(),
-  conversation: vi.fn(),
-  setConversation: vi.fn(),
-  publish: vi.fn(),
 }));
 
 vi.mock("../lib/web-search-api", () => ({
   webSearchApi: api,
-  publishWebSearchSettings: api.publish,
-  WEB_SEARCH_SETTINGS_EVENT: "livingbot:web-search-settings",
 }));
 
 vi.mock("@lingui/react/macro", () => {
@@ -114,7 +109,6 @@ function provider(overrides: Partial<WebSearchProviderView> & { id: WebSearchPro
 
 function view(overrides: Partial<WebSearchSettingsView> = {}): WebSearchSettingsView {
   return {
-    showInComposer: false,
     mode: "auto",
     pinnedProvider: null,
     providers: [provider({ id: "minimax" }), provider({ id: "grok" }), provider({ id: "kimi" }), provider({ id: "deepseek" })],
@@ -185,9 +179,8 @@ function buttonByText(text: string) {
 }
 
 describe("WebSearchSettings", () => {
-  it("lists the four providers in kernel order and shares the loaded view", async () => {
-    const loaded = view();
-    await mount(loaded);
+  it("lists the four providers in kernel order", async () => {
+    await mount(view());
     const switches = all('[role="switch"]').map((node) => node.id);
     expect(switches.slice(0, 4)).toEqual([
       "web-search-minimax",
@@ -198,7 +191,6 @@ describe("WebSearchSettings", () => {
     expect(container!.textContent).toContain("Order 15");
     expect(container!.textContent).toContain("Order 80");
     expect(container!.textContent).toContain("No provider is enabled yet");
-    expect(api.publish).toHaveBeenCalledWith(loaded);
   });
 
   it("refuses to enable a provider that has no key yet", async () => {
@@ -274,14 +266,6 @@ describe("WebSearchSettings", () => {
     });
     await flush();
     expect(api.save).toHaveBeenLastCalledWith({ mode: "pinned", pinnedProvider: "minimax" });
-  });
-
-  it("turns the composer button on and off through the workbench preference", async () => {
-    await mount(view());
-    api.save.mockResolvedValueOnce(view({ showInComposer: true }));
-    await click(q("#web-search-show-in-composer"));
-    expect(api.save).toHaveBeenCalledWith({ showInComposer: true });
-    expect(q("#web-search-show-in-composer")?.getAttribute("aria-checked")).toBe("true");
   });
 
   it("starts, shows, cancels and signs out of xAI", async () => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { deliveredMessages } from "./delivery-messages.ts";
+import { isQuietAssistantMessage, isSilentReply } from "./reply-content.ts";
 import { EngineProjector } from "./projector.ts";
 import { WorkbenchStore } from "./store.ts";
 import type { Message, Run, Task } from "./contracts.ts";
@@ -69,4 +70,23 @@ test("historical finalized reasoning/tool-only replies are hidden without changi
     assert.ok(!f.store.messages(f.chat.id).some(m => m.id === raw.id));
     assert.deepEqual(f.store.get("messages", raw.id), raw);
   } finally { f.store.close(); }
+});
+
+test("quiet assistant messages are those hidden by the transcript read and the live feed alike", () => {
+  const tool = { id: "t", kind: "tool" as const, name: "exec" };
+  const text = (value: string) => ({ id: "text", kind: "text" as const, text: value });
+  // A routine's in-progress tool/reasoning activity stays quiet; once it speaks it is visible.
+  assert.equal(isQuietAssistantMessage({ role: "assistant", routine: true, final: false, blocks: [tool] }), true);
+  assert.equal(isQuietAssistantMessage({ role: "assistant", routine: true, final: false, blocks: [text("正在检查")] }), false);
+  // An ordinary turn still shows its running activity before any text arrives.
+  assert.equal(isQuietAssistantMessage({ role: "assistant", final: false, blocks: [tool] }), false);
+  // A finalized reply with nothing to say is hidden; one with a file or a question is kept.
+  assert.equal(isQuietAssistantMessage({ role: "assistant", final: true, blocks: [tool] }), true);
+  assert.equal(isQuietAssistantMessage({ role: "assistant", final: true, silent: true, blocks: [text("Checking")] }), true);
+  assert.equal(isQuietAssistantMessage({ role: "assistant", final: true, blocks: [text("体检完成")] }), false);
+  assert.equal(isQuietAssistantMessage({ role: "assistant", final: true, silent: true, blocks: [{
+    id: "file", kind: "file", artifactId: "a", name: "report.xlsx", mediaType: "application/octet-stream",
+  }] }), false);
+  assert.equal(isQuietAssistantMessage({ role: "user", final: true, blocks: [tool] }), false);
+  assert.equal(isSilentReply("NO_REPLY"), true);
 });

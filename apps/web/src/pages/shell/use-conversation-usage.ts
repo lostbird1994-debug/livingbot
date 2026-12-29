@@ -6,6 +6,8 @@ import type { RpcClient } from "../../lib/rpc";
 /**
  * Reuse the 1.0 scoped query cache for private, group and task conversations.
  * Never borrow the previous conversation's usage as placeholder data.
+ *
+ * Usage is recomputed once when a run finishes; idle conversations never poll.
  */
 export function useConversationUsage({
   queries,
@@ -23,13 +25,18 @@ export function useConversationUsage({
   const query = useQuery({
     ...queries.usage.thread.queryOptions({ input: target }),
     enabled,
-    refetchInterval: running ? 5_000 : 30_000,
+    // Token totals sit beside the composer and never block the chat; switching back to a
+    // recently read conversation reuses its numbers instead of starting a fresh scan.
+    refetchOnMount: false,
   });
   const previous = useRef({ running, revision });
   useEffect(() => {
-    const changed = previous.current.running !== running || previous.current.revision !== revision;
+    const before = previous.current;
     previous.current = { running, revision };
-    if (enabled && changed) void query.refetch();
+    if (!enabled) return;
+    const finished = before.running && !running;
+    const revised = !running && before.revision !== revision;
+    if (finished || revised) void query.refetch();
   }, [enabled, running, revision, query.refetch]);
   return query;
 }

@@ -14,7 +14,8 @@ import type { Panel } from "../../lib/right-panel-state";
 import type { createSpaceRpc } from "../../lib/rpc";
 import type { CommandPaletteAction } from "./command-palette";
 import { CommandPalette } from "./command-palette";
-import type { CreateBotDialogInput } from "./create-bot-dialog";
+import { BotTemplatesDialog } from "./bot-templates-dialog";
+import type { CreateBotDialogInput, CreateBotPreset } from "./create-bot-dialog";
 import { CreateBotDialog } from "./create-bot-dialog";
 import {
   ClearConversationDialog,
@@ -54,7 +55,21 @@ export function useShellDialogs() {
   /** Set when a Bot's menu opened the new-group dialog: that Bot joins the new group. */
   const [newSpaceBotId, setNewSpaceBotId] = useState<string | null>(null);
   const [createBotOpen, setCreateBotOpen] = useState(false);
+  const [createBotPreset, setCreateBotPreset] = useState<CreateBotPreset | null>(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const openCreateBot = useCallback((preset: CreateBotPreset | null = null) => {
+    setCreateBotPreset(preset);
+    setCreateBotOpen(true);
+  }, []);
+  const closeCreateBot = useCallback(() => {
+    setCreateBotOpen(false);
+    setCreateBotPreset(null);
+  }, []);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  // A fresh open from the sidebar has no preset; one started from a template sets it just before opening.
+  useEffect(() => {
+    if (!createBotOpen) setCreateBotPreset(null);
+  }, [createBotOpen]);
   return {
     deleteTarget,
     setDeleteTarget,
@@ -82,6 +97,12 @@ export function useShellDialogs() {
     setNewSpaceBotId,
     createBotOpen,
     setCreateBotOpen,
+    openCreateBot,
+    closeCreateBot,
+    createBotPreset,
+    setCreateBotPreset,
+    templatesOpen,
+    setTemplatesOpen,
     commandPaletteOpen,
     setCommandPaletteOpen,
   };
@@ -158,6 +179,10 @@ export function ShellDialogs({
     setNewSpaceBotId,
     createBotOpen,
     setCreateBotOpen,
+    setCreateBotPreset,
+    createBotPreset,
+    templatesOpen,
+    setTemplatesOpen,
     commandPaletteOpen,
     setCommandPaletteOpen,
   } = dialogs;
@@ -365,8 +390,32 @@ export function ShellDialogs({
         }))}
       />
 
+      {templatesOpen ? (
+        <BotTemplatesDialog
+          onClose={() => setTemplatesOpen(false)}
+          onUse={(template) => {
+            // Opened over the templates dialog; cancel returns to it, a successful create closes both.
+            setCreateBotPreset({ templateId: template.id });
+            setCreateBotOpen(true);
+          }}
+          onBlank={(purpose) => {
+            setCreateBotPreset(purpose ? { purpose } : null);
+            setCreateBotOpen(true);
+          }}
+        />
+      ) : null}
       {createBotOpen ? (
-        <CreateBotDialog onCancel={() => setCreateBotOpen(false)} onCreate={createBot} />
+        <CreateBotDialog
+          key={createBotPreset?.templateId ?? createBotPreset?.purpose ?? "blank"}
+          preset={createBotPreset ?? undefined}
+          existingNames={bots.map((bot) => bot.name)}
+          onCancel={dialogs.closeCreateBot}
+          onCreate={createBot}
+          onOpenTemplates={() => {
+            dialogs.closeCreateBot();
+            setTemplatesOpen(true);
+          }}
+        />
       ) : null}
 
       {newSpaceOpen ? (
