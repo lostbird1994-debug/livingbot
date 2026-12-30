@@ -1,5 +1,10 @@
-import type { AgentRunRequest, AgentRuntime, JobPublisher } from "@livingbot/adapter-kit";
-import { historyCompactJob } from "@livingbot/adapter-kit";
+import type {
+  AgentContextStrategy,
+  AgentRunRequest,
+  AgentRuntime,
+  JobPublisher,
+} from "@livingbot/adapter-kit";
+import { DEFAULT_CONTEXT_STRATEGY, historyCompactJob } from "@livingbot/adapter-kit";
 import type { MessageBlock } from "@livingbot/contracts";
 import { blocksToAgentHistoryText, escapePromptData } from "@livingbot/core";
 import type { PrismaClient } from "@livingbot/db";
@@ -17,6 +22,18 @@ import type {
  * -1 is what includes a thread's very first message in the first compaction batch.
  */
 const NOTHING_COMPACTED = -1;
+
+/**
+ * The built-in default and an explicit retrieval policy keep a rolling summary of
+ * messages that aged out of the prompt, and so does the unbounded "current" baseline.
+ * Snapshot and cache-aware policies assemble stored text and do not pay for that summary.
+ * An omitted strategy uses the built-in default, so a worker that does not set one
+ * still summarizes.
+ */
+export function historyCompactionEnabled(strategy: AgentContextStrategy | undefined): boolean {
+  const resolved = strategy ?? DEFAULT_CONTEXT_STRATEGY;
+  return resolved === "current" || resolved === "retrieval";
+}
 
 export function shouldEnqueueCompaction(
   nextMessageSeq: number,

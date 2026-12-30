@@ -274,7 +274,10 @@ async function main() {
   const executor = createRunExecutor({
     maxUploadSizeBytes: uploadSizeFromEnv(process.env),
     // The history.compact handler reads this off the executor, so the worker has to resolve
-    // the same deployment choice the API does; otherwise it always sees the built-in default.
+    // the same deployment choice the API does. Only "current" is passed through: it keeps
+    // the loaded transcript and turns history search off. Unset, "retrieval", and any other
+    // value use the built-in retrieval default, which summarizes aged-out messages and
+    // still offers history search.
     ...(process.env.RAKAZO_CONTEXT_STRATEGY?.trim().toLowerCase() === "current"
       ? { contextStrategy: "current" as const }
       : {}),
