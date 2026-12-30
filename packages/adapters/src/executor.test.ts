@@ -1594,6 +1594,65 @@ describe("userTurnInstructions", () => {
     expect(computer).not.toContain("web_search");
   });
 
+  it("states memory rules on each turn while memory tools are available", () => {
+    const text = userTurnInstructions({
+      ...base,
+      groupContext: undefined,
+      messagingContext: undefined,
+      redactedMemoryContext: undefined,
+      redactedScratchpadContext: undefined,
+      hasHistoricalContext: false,
+      agentEnvironmentInstruction: undefined,
+      botDirectory: undefined,
+      pluginLine: undefined,
+      agentSkillsLine: undefined,
+      taughtSkillsLine: undefined,
+    })
+      .filter(Boolean)
+      .join("\n");
+    expect(text).toContain(
+      "记忆规则：只保留用户明确说过的偏好、已确认的重要决定和长期背景（explicit preferences, confirmed decisions, lasting background）。一次性或临时请求不要升成长期偏好；你自己的猜测、建议和自我评价不记；密码、API key、token 和其他秘密永远不记（no one-off requests, no guesses or self-assessments, never secrets）。用户明确要求忘记，或信息已被明确替换、明显过时时，改掉或删掉旧条目，不要留下互相矛盾的事实；没有明确证据时，不要只因为时间久就标为过时（replace or remove the old entry; age alone is not evidence）。",
+    );
+    expect(text).toContain("Use remember for durable facts.");
+
+    const withoutMemory = userTurnInstructions({
+      ...base,
+      groupContext: undefined,
+      messagingContext: undefined,
+      redactedMemoryContext: undefined,
+      redactedScratchpadContext: undefined,
+      hasHistoricalContext: false,
+      agentEnvironmentInstruction: undefined,
+      botDirectory: undefined,
+      pluginLine: undefined,
+      agentSkillsLine: undefined,
+      taughtSkillsLine: undefined,
+      disabledBuiltinTools: new Set(["remember", "read_memory", "search_memory", "write_memory"]),
+    })
+      .filter(Boolean)
+      .join("\n");
+    expect(withoutMemory).not.toContain("记忆规则");
+
+    const writeOnly = userTurnInstructions({
+      ...base,
+      groupContext: undefined,
+      messagingContext: undefined,
+      redactedMemoryContext: undefined,
+      redactedScratchpadContext: undefined,
+      hasHistoricalContext: false,
+      agentEnvironmentInstruction: undefined,
+      botDirectory: undefined,
+      pluginLine: undefined,
+      agentSkillsLine: undefined,
+      taughtSkillsLine: undefined,
+      disabledBuiltinTools: new Set(["remember", "read_memory", "search_memory"]),
+    })
+      .filter(Boolean)
+      .join("\n");
+    expect(writeOnly).toContain("记忆规则");
+    expect(writeOnly).not.toContain("Use remember for durable facts.");
+  });
+
   it("stops telling the model to use other disabled built-in tools", () => {
     const instructions = userTurnInstructions({
       ...base,

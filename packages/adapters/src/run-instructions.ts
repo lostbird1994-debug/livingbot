@@ -277,6 +277,16 @@ function userComputerInstruction(state: UserComputerState): string | undefined {
   return undefined;
 }
 
+const MEMORY_RULES_INSTRUCTION =
+  "记忆规则：只保留用户明确说过的偏好、已确认的重要决定和长期背景（explicit preferences, confirmed decisions, lasting background）。一次性或临时请求不要升成长期偏好；你自己的猜测、建议和自我评价不记；密码、API key、token 和其他秘密永远不记（no one-off requests, no guesses or self-assessments, never secrets）。用户明确要求忘记，或信息已被明确替换、明显过时时，改掉或删掉旧条目，不要留下互相矛盾的事实；没有明确证据时，不要只因为时间久就标为过时（replace or remove the old entry; age alone is not evidence）。";
+
+const MEMORY_RULE_TOOL_NAMES = [
+  "remember",
+  "read_memory",
+  "search_memory",
+  "write_memory",
+] as const;
+
 function toolUsageLine(parts: {
   computerInstruction: string;
   pageBrowserAllowed: boolean;
@@ -300,6 +310,9 @@ function toolUsageLine(parts: {
       : undefined,
     builtinOffered(disabled, "write_memory")
       ? "For a targeted correction, use remember with the exact unique old passage and the revision read; if it is absent or ambiguous, read the complete document and use write_memory. For full rewrites, read every page and pass the revision; stop and reread on conflict. Keep MEMORY.md as a concise summary of current facts, not a log."
+      : undefined,
+    MEMORY_RULE_TOOL_NAMES.some((name) => builtinOffered(disabled, name))
+      ? MEMORY_RULES_INSTRUCTION
       : undefined,
     scratchpadClause(disabled),
     builtinOffered(disabled, "request_takeover")
