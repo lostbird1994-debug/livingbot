@@ -25,6 +25,7 @@ export * from "./call-request.js";
 export * from "./call-session.js";
 export * from "./client-id.js";
 export * from "./cloud-agent.js";
+export * from "./companion-avatars.js";
 export * from "./compose-update.js";
 export * from "./composer-mention-bindings.js";
 export * from "./composer-mention-picker.js";

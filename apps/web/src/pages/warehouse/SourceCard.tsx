@@ -1,11 +1,9 @@
 import type { Bot } from "@livingbot/contracts";
 import { BotAvatar } from "@livingbot/ui-web";
 import {
-  AlertCircle,
   ArrowUpRight,
-  Check,
   Code2,
-  ExternalLink,
+  Compass,
   FolderOpen,
   ListTree,
   Loader2,
@@ -17,21 +15,14 @@ import {
   Terminal,
   Trash2,
 } from "lucide-react";
-import { type MouseEvent, useEffect, useState } from "react";
-import { readableError } from "../../lib/readable-error";
+import { useEffect, useState } from "react";
 import { FloatingPanel } from "./Float";
-import {
-  cardStatus,
-  displayTitle,
-  feishuIssue,
-  organizeErrorText,
-  SOURCE_KINDS,
-  statsLine,
-} from "./format";
+import { cardStatusInfo, displayTitle, SOURCE_KINDS } from "./format";
 import { SourceIcon } from "./icons";
-import { type OrganizePatch, ReviewPanel } from "./OrganizeReview";
+import type { OrganizePatch } from "./OrganizeReview";
 import { TagChips } from "./Tags";
-import type { ActionName, WarehouseFeishuIntegration, WarehouseSource } from "./types";
+import type { ActionName, ExplorePendingQuestion, OrganizeDraft, WarehouseSource } from "./types";
+import { canExplore } from "./Workflow";
 
 export type CardCallbacks = {
   onPrimary(source: WarehouseSource): void;
@@ -48,6 +39,18 @@ export type CardCallbacks = {
   onOrganize(source: WarehouseSource, feedback?: string): void;
   onConfirm(source: WarehouseSource, patch?: OrganizePatch): void;
   onTag(source: WarehouseSource, tag: string): void;
+  /** 打开深度探索确认弹窗（说明 + 是否对比其他资料）。 */
+  onExplore(source: WarehouseSource): void;
+  onCancelExplore(source: WarehouseSource): void;
+  onRetryExplore(source: WarehouseSource): void;
+  onAdoptExplore(source: WarehouseSource): void;
+  onDiscardExplore(source: WarehouseSource): void;
+  onAnswerExplore(
+    source: WarehouseSource,
+    question: ExplorePendingQuestion,
+    answers: Record<string, string[]>,
+  ): Promise<void> | void;
+  onSkipExplore(source: WarehouseSource, question: ExplorePendingQuestion): Promise<void> | void;
   /** Start "connect my Feishu" when a Feishu source is waiting for the person to log in. */
   onConnectFeishu?: () => void;
 };
@@ -56,6 +59,7 @@ function rectOf(element: Element): DOMRect {
   return element.getBoundingClientRect();
 }
 
+/** 卡片/磁贴主操作对应的「打开」动作说明（菜单与无障碍提示文案用）。 */
 export function primaryTitle(source: WarehouseSource): string {
   if (source.kind === "project") {
     if (source.status === "missing") return "找不到项目文件夹";
@@ -82,48 +86,32 @@ function whoLabel(source: WarehouseSource, botName: (id: string) => string): str
 
 function Skeleton() {
   return (
-    <div aria-hidden="true" className="mt-3 flex flex-col gap-2 border-t border-border/60 pt-3">
+    <div aria-hidden="true" className="mt-1 flex flex-col gap-2">
       <div className="h-2 w-full animate-pulse rounded-full bg-muted" />
-      <div className="h-2 w-4/5 animate-pulse rounded-full bg-muted" />
       <div className="h-2 w-3/5 animate-pulse rounded-full bg-muted" />
     </div>
   );
 }
 
-function PitchLine({ text }: { text: string }) {
-  return (
-    <p className="m-0 mt-3 line-clamp-3 border-t border-border/60 pt-2.5 text-[13px] leading-[1.55] text-foreground/90">
-      {text}
-    </p>
-  );
-}
-
-function PitchBlock({ source, actions }: { source: WarehouseSource; actions: CardCallbacks }) {
-  const active = source.organize?.active;
-  if (!active?.pitch) return null;
-  const chars = active.guide?.length ?? 0;
-  const highlights = active.highlights?.length ?? 0;
-  return (
-    <>
-      <PitchLine text={active.pitch} />
-      <TagChips tags={active.tags ?? []} onPick={(tag) => actions.onTag(source, tag)} />
-      <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span className="min-w-0 truncate">
-          说明书 {chars.toLocaleString("zh-CN")} 字 · 重点 {highlights} 处
-        </span>
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            actions.onInside(source);
-          }}
-          className="shrink-0 font-medium text-foreground underline-offset-2 hover:underline"
-        >
-          资料详情 ›
-        </button>
+function CardPitch({ active }: { active?: OrganizeDraft }) {
+  const pitch = active?.pitch?.trim();
+  const guide = active?.guide?.trim();
+  if (pitch) {
+    return (
+      <p className="m-0 line-clamp-2 text-[13px] leading-[1.55] text-foreground/90">{pitch}</p>
+    );
+  }
+  if (guide) {
+    return (
+      <div>
+        <div className="text-[11px] leading-4 text-muted-foreground">你的备注</div>
+        <p className="m-0 mt-0.5 line-clamp-2 text-[13px] leading-[1.55] text-foreground/90">
+          {guide}
+        </p>
       </div>
-    </>
-  );
+    );
+  }
+  return null;
 }
 
 function WaitingNote({ since }: { since?: string }) {
@@ -134,406 +122,126 @@ function WaitingNote({ since }: { since?: string }) {
   }, []);
   const started = since ? Date.parse(since) : Number.NaN;
   const minutes = Number.isFinite(started) ? Math.max(0, Math.floor((now - started) / 60_000)) : 0;
-  return (
-    <span className="truncate text-[11.5px] text-muted-foreground/85">
-      {minutes >= 1 ? `已用 ${minutes} 分钟 · ` : ""}
-      通常几分钟，好了会在卡片上让你确认
-    </span>
-  );
-}
-
-function OrganizeArea({
-  source,
-  bots,
-  curatorName,
-  actions,
-}: {
-  source: WarehouseSource;
-  bots: Bot[];
-  curatorName: string;
-  actions: CardCallbacks;
-}) {
-  const organize = source.organize;
-  const state = organize?.status ?? "idle";
-  const active = organize?.active;
-  const proposal = organize?.proposal;
-  const feedback = organize?.feedback?.trim();
-  if (proposal && (state === "review" || state === "failed")) {
-    return (
-      <>
-        <ReviewPanel
-          source={source}
-          bots={bots}
-          curatorName={curatorName}
-          onConfirm={(patch) => actions.onConfirm(source, patch)}
-          onFeedback={(message) => actions.onOrganize(source, message)}
-          onOpenDetail={() => actions.onInside(source)}
-        />
-        {state === "failed" ? (
-          <div className="mt-2 flex items-center gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-            <span className="min-w-0 flex-1 truncate" title={organizeErrorText(organize?.error)}>
-              {organizeErrorText(organize?.error)}，上面这版还可以确认
-            </span>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                actions.onOrganize(source, feedback);
-              }}
-              className="shrink-0 font-medium underline underline-offset-2 hover:text-foreground"
-            >
-              再试一次
-            </button>
-          </div>
-        ) : null}
-      </>
-    );
-  }
-  if (state === "organizing") {
-    return (
-      <>
-        <PitchBlock source={source} actions={actions} />
-        <div className="mt-2.5 flex flex-col gap-1 border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1.5">
-            <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin" />
-            {active ? `${curatorName}正在重新看这份资料…` : `${curatorName}正在翻看这份资料…`}
-          </span>
-          {feedback ? <span className="truncate">按你的要求：{feedback}</span> : null}
-          <WaitingNote since={organize?.requestedAt} />
-        </div>
-      </>
-    );
-  }
-  if (state === "failed") {
-    return (
-      <>
-        <PitchBlock source={source} actions={actions} />
-        <div className="mt-2.5 flex items-center gap-2 border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
-          <span className="min-w-0 flex-1 truncate" title={organizeErrorText(organize?.error)}>
-            {organizeErrorText(organize?.error)}
-          </span>
-          {feedback ? (
-            <span className="hidden min-w-0 max-w-[45%] truncate sm:inline">
-              你的要求：{feedback}
-            </span>
-          ) : null}
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              actions.onOrganize(source, feedback);
-            }}
-            className="shrink-0 font-medium underline underline-offset-2 hover:text-foreground"
-          >
-            再试一次
-          </button>
-        </div>
-      </>
-    );
-  }
-  if (active?.pitch) return <PitchBlock source={source} actions={actions} />;
-  return (
-    <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
-      <span>还没整理</span>
-      <button
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          actions.onOrganize(source);
-        }}
-        className="shrink-0 font-medium underline underline-offset-2 hover:text-foreground"
-      >
-        让{curatorName}整理
-      </button>
-    </div>
-  );
-}
-
-function FailedNotice({ source }: { source: WarehouseSource }) {
-  const runtime = source.runtime;
-  if (cardStatus(source) !== "failed" || !runtime) return null;
-  const logs = (runtime.logs ?? []).slice(-4);
-  return (
-    <div className="mt-2.5 rounded-lg bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
-      <div className="font-medium">启动失败：{readableError(runtime.error, "进程提前退出了")}</div>
-      {logs.length ? (
-        <pre className="mt-1 max-h-24 overflow-hidden whitespace-pre-wrap break-all font-mono text-[11px] opacity-80">
-          {logs.join("\n")}
-        </pre>
-      ) : null}
-    </div>
-  );
-}
-
-function StatusLine({
-  source,
-  status,
-  feishuName,
-  feishuIdentity,
-  onRefresh,
-  onRelocate,
-  onPrimary,
-  onConnect,
-}: {
-  source: WarehouseSource;
-  status: ReturnType<typeof cardStatus>;
-  feishuName?: string;
-  feishuIdentity?: WarehouseFeishuIntegration["identity"];
-  onRefresh: (source: WarehouseSource) => void;
-  onRelocate: (source: WarehouseSource) => void;
-  onPrimary: (source: WarehouseSource) => void;
-  onConnect?: () => void;
-}) {
-  const stop = (event: MouseEvent) => event.stopPropagation();
-  if (status === "partial") {
-    const issue = feishuIssue(source);
-    const userMode = feishuIdentity === "user";
-    if (issue === "not_connected" || issue === "token_expired") {
-      const expired = issue === "token_expired";
-      return (
-        <span
-          className={`inline-flex min-w-0 items-center gap-1 ${expired ? "text-[#aa6300]" : "text-muted-foreground"}`}
-          title={readableError(source.error) || undefined}
-        >
-          <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="shrink-0">{expired ? "飞书登录已过期" : "还没连接飞书"}</span>
-          <button
-            type="button"
-            onClick={(event) => {
-              stop(event);
-              onConnect?.();
-            }}
-            className="shrink-0 font-medium underline underline-offset-2"
-          >
-            {expired ? "重新连接" : "连接我的飞书"}
-          </button>
-        </span>
-      );
-    }
-    if (issue === "no_permission" || issue === "unavailable") {
-      return (
-        <span
-          className="inline-flex min-w-0 items-center gap-1 text-[#aa6300]"
-          title={readableError(source.error) || undefined}
-        >
-          <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">
-            {issue === "unavailable"
-              ? "飞书暂时没响应"
-              : userMode
-                ? `你的飞书账号${feishuName ? `（${feishuName}）` : ""}看不到这份资料`
-                : "飞书应用没有这份资料的权限"}
-          </span>
-          {issue === "unavailable" || userMode ? (
-            <button
-              type="button"
-              onClick={(event) => {
-                stop(event);
-                onRefresh(source);
-              }}
-              className="shrink-0 font-medium underline underline-offset-2"
-            >
-              重试
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={(event) => {
-                stop(event);
-                onConnect?.();
-              }}
-              className="shrink-0 font-medium underline underline-offset-2"
-            >
-              连接我的飞书
-            </button>
-          )}
-        </span>
-      );
-    }
-  }
-  switch (status) {
-    case "scanning":
-      return (
-        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-          <Loader2 aria-hidden="true" className="size-3 animate-spin" />
-          正在建立目录…
-        </span>
-      );
-    case "idle":
-      return (
-        <span className="inline-flex min-w-0 items-center gap-1 text-muted-foreground">
-          <span className="shrink-0">还没建立目录</span>
-          <button
-            type="button"
-            onClick={(event) => {
-              stop(event);
-              onRefresh(source);
-            }}
-            className="shrink-0 font-medium text-foreground underline underline-offset-2"
-          >
-            刷新
-          </button>
-        </span>
-      );
-    case "starting":
-      return (
-        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-          <Loader2 aria-hidden="true" className="size-3 animate-spin" />
-          正在启动…
-        </span>
-      );
-    case "running":
-      return (
-        <span className="inline-flex items-center gap-1.5 font-medium text-[#0b6e3f]">
-          <span aria-hidden="true" className="size-[7px] animate-pulse rounded-full bg-[#00854a]" />
-          运行中 · localhost:{source.runtime?.port ?? ""}
-        </span>
-      );
-    case "missing":
-      return (
-        <span className="inline-flex min-w-0 items-center gap-1 text-[#aa6300]">
-          <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="shrink-0">找不到原件</span>
-          <button
-            type="button"
-            onClick={(event) => {
-              stop(event);
-              onRelocate(source);
-            }}
-            className="shrink-0 font-medium underline underline-offset-2"
-          >
-            重新定位
-          </button>
-        </span>
-      );
-    case "partial":
-      return (
-        <span
-          className="inline-flex min-w-0 items-center gap-1 text-[#aa6300]"
-          title={readableError(source.error) || undefined}
-        >
-          <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">刷新时 {source.missed} 项没读到</span>
-          <button
-            type="button"
-            onClick={(event) => {
-              stop(event);
-              onRefresh(source);
-            }}
-            className="shrink-0 font-medium underline underline-offset-2"
-          >
-            重试
-          </button>
-        </span>
-      );
-    case "failed":
-      return (
-        <button
-          type="button"
-          onClick={(event) => {
-            stop(event);
-            onPrimary(source);
-          }}
-          className="font-medium text-destructive underline underline-offset-2"
-        >
-          启动失败 · 重试
-        </button>
-      );
-    default:
-      return null;
-  }
+  if (minutes < 1) return null;
+  return <span className="text-[11.5px] text-muted-foreground/85">已用 {minutes} 分钟</span>;
 }
 
 export function SourceCard({
   source,
   bots,
-  curatorName,
   menuOpen,
   whoOpen,
-  feishu,
   actions,
 }: {
   source: WarehouseSource;
   bots: Bot[];
-  curatorName: string;
   menuOpen: boolean;
   whoOpen: boolean;
-  feishu?: WarehouseFeishuIntegration;
   actions: CardCallbacks;
 }) {
-  const status = cardStatus(source);
   const visual = SOURCE_KINDS[source.kind] ?? SOURCE_KINDS.local_dir;
-  const isProject = source.kind === "project";
   const title = displayTitle(source);
+  const active = source.organize?.active;
+  const status = cardStatusInfo(source);
+  const organizing = source.organize?.status === "organizing";
+  const runtime = source.runtime?.state ?? "stopped";
   const botName = (id: string) => bots.find((bot) => bot.id === id)?.name ?? id;
   const label = whoLabel(source, botName);
-  const openPrimary = () => actions.onPrimary(source);
-  const kindLine =
-    source.status === "scanning" || source.status === "idle"
-      ? visual.label
-      : [visual.label, statsLine(source)].filter(Boolean).join(" · ");
 
   return (
     <article
-      className="group relative flex flex-col rounded-2xl border border-border bg-background transition duration-150 hover:-translate-y-px hover:shadow-[0_8px_24px_rgba(20,20,20,0.07)]"
+      className="group relative flex flex-col rounded-2xl border border-border bg-background transition-colors duration-150 hover:border-foreground/20 hover:bg-accent/20"
       data-source-id={source.id}
     >
-      <div className="flex flex-1 flex-col px-4 pb-1 pr-3 pt-4">
-        <div className="flex items-start gap-3 pr-6">
+      <button
+        type="button"
+        aria-label={`查看 ${title} 的资料详情`}
+        onClick={() => actions.onInside(source)}
+        className="absolute inset-0 z-0 cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      <div className="pointer-events-none relative z-10 flex flex-1 flex-col px-4 pb-1 pr-9 pt-4">
+        <div className="flex items-start gap-3">
           <SourceIcon kind={source.kind} />
-          <button
-            type="button"
-            title={primaryTitle(source)}
-            aria-label={`打开 ${title}`}
-            onClick={openPrimary}
-            className="flex min-w-0 flex-1 cursor-pointer flex-col rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span className="truncate text-sm font-semibold leading-tight tracking-[-0.005em]">
+          <div className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold leading-tight tracking-[-0.005em]">
               {title}
             </span>
-            <span className="mt-0.5 truncate text-xs text-muted-foreground">{kindLine}</span>
-          </button>
+            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+              {visual.label}
+            </span>
+          </div>
         </div>
-        <FailedNotice source={source} />
-        <div className="flex-1">
-          {source.status === "scanning" ? (
-            <Skeleton />
-          ) : (
-            <OrganizeArea source={source} bots={bots} curatorName={curatorName} actions={actions} />
-          )}
+        <div className="min-h-[44px] flex-1 pt-3">
+          {source.status === "scanning" ? <Skeleton /> : <CardPitch active={active} />}
         </div>
+        {active?.tags?.length ? (
+          <div className="pointer-events-auto mt-1.5">
+            <TagChips tags={active.tags} onPick={(tag) => actions.onTag(source, tag)} />
+          </div>
+        ) : null}
       </div>
-      <footer className="flex min-h-10 items-center justify-between gap-2 pb-2.5 pl-4 pr-2 pt-0.5">
-        <div className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-          <StatusLine
-            source={source}
-            status={status}
-            feishuName={feishu?.user?.name}
-            feishuIdentity={feishu?.identity}
-            onRefresh={actions.onRefresh}
-            onRelocate={actions.onRelocate}
-            onPrimary={actions.onPrimary}
-            onConnect={actions.onConnectFeishu}
-          />
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          {isProject ? (
-            status === "starting" ? (
+      <footer className="pointer-events-none relative z-10 flex min-h-10 items-center justify-between gap-2 pb-2.5 pl-4 pr-3 pt-1">
+        <button
+          type="button"
+          aria-label={label}
+          title={label}
+          aria-haspopup="dialog"
+          aria-expanded={whoOpen}
+          onClick={(event) => actions.onWho(source, rectOf(event.currentTarget))}
+          className="pointer-events-auto flex h-7 min-w-0 items-center rounded-full px-1.5 hover:bg-accent"
+        >
+          {source.botIds.map((id) => {
+            const bot = bots.find((entry) => entry.id === id);
+            return bot ? (
+              <span
+                key={id}
+                className="-ml-1 inline-flex rounded-full ring-2 ring-background first:ml-0"
+              >
+                <BotAvatar
+                  color={bot.color}
+                  avatarSet={bot.avatarSet}
+                  identity={bot.id}
+                  size={24}
+                />
+              </span>
+            ) : null;
+          })}
+          <span
+            aria-hidden="true"
+            className={`${source.botIds.length ? "-ml-1" : ""} grid size-6 place-items-center rounded-full border-[1.5px] border-dashed border-border bg-background text-muted-foreground`}
+          >
+            <Plus className="size-3" strokeWidth={2} />
+          </span>
+        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span
+            className={`flex shrink-0 items-center gap-1.5 text-[11.5px] ${
+              status.tone === "attention" ? "text-[#aa6300]" : "text-muted-foreground"
+            }`}
+          >
+            {status.tone === "busy" ? (
+              <Loader2 aria-hidden="true" className="size-3 animate-spin" />
+            ) : null}
+            {organizing ? <WaitingNote since={source.organize?.requestedAt} /> : null}
+            {status.label}
+          </span>
+          {source.kind === "project" ? (
+            runtime === "starting" ? (
               <button
                 type="button"
                 disabled
                 aria-label={`正在启动 ${source.name}`}
-                className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground"
+                className="pointer-events-auto inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground opacity-60"
               >
                 <Loader2 aria-hidden="true" className="size-3 animate-spin" />
                 启动中
               </button>
-            ) : status === "running" ? (
+            ) : runtime === "running" ? (
               <button
                 type="button"
                 aria-label={`停止 ${source.name}`}
                 onClick={() => actions.onStop(source)}
-                className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="pointer-events-auto inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <Square aria-hidden="true" className="size-3" />
                 停止
@@ -543,7 +251,7 @@ export function SourceCard({
                 type="button"
                 aria-label={`启动 ${source.name}`}
                 onClick={() => actions.onRun(source)}
-                className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="pointer-events-auto inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <Play aria-hidden="true" className="size-3" />
                 启动
@@ -552,46 +260,15 @@ export function SourceCard({
           ) : (
             <button
               type="button"
+              title={primaryTitle(source)}
               aria-label={`打开原件 ${source.name}`}
               onClick={() => actions.onOpen(source)}
-              className="inline-flex h-7 items-center gap-0.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="pointer-events-auto inline-flex h-7 items-center gap-0.5 rounded-lg px-2 text-xs font-medium text-foreground hover:bg-accent"
             >
               打开
-              <ArrowUpRight aria-hidden="true" className="size-3" />
+              <ArrowUpRight aria-hidden="true" className="size-3.5" />
             </button>
           )}
-          <button
-            type="button"
-            aria-label={label}
-            title={label}
-            aria-haspopup="dialog"
-            aria-expanded={whoOpen}
-            onClick={(event) => actions.onWho(source, rectOf(event.currentTarget))}
-            className="flex h-7 items-center rounded-full px-1.5 hover:bg-accent"
-          >
-            {source.botIds.map((id) => {
-              const bot = bots.find((entry) => entry.id === id);
-              return bot ? (
-                <span
-                  key={id}
-                  className="-ml-1 inline-flex rounded-full ring-2 ring-background first:ml-0"
-                >
-                  <BotAvatar
-                    color={bot.color}
-                    avatarSet={bot.avatarSet}
-                    identity={bot.id}
-                    size={24}
-                  />
-                </span>
-              ) : null;
-            })}
-            <span
-              aria-hidden="true"
-              className={`${source.botIds.length ? "-ml-1" : ""} grid size-6 place-items-center rounded-full border-[1.5px] border-dashed border-border bg-background text-muted-foreground`}
-            >
-              <Plus className="size-3" strokeWidth={2} />
-            </span>
-          </button>
         </div>
       </footer>
       <button
@@ -603,7 +280,7 @@ export function SourceCard({
           event.stopPropagation();
           actions.onMenu(source, rectOf(event.currentTarget));
         }}
-        className="absolute right-2 top-2.5 grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+        className="absolute right-2 top-2.5 z-20 grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
       >
         <MoreHorizontal aria-hidden="true" className="size-[17px]" />
       </button>
@@ -692,6 +369,12 @@ export function SourceMenu({
               label="查看资料详情"
               onClick={run(() => actions.onInside(source))}
             />
+            <MenuItem
+              icon={Compass}
+              label="深度探索"
+              disabled={!canExplore(source)}
+              onClick={run(() => actions.onExplore(source))}
+            />
             <hr className="mx-1 my-1 h-px border-0 bg-border" />
             <MenuItem
               icon={RefreshCw}
@@ -708,9 +391,10 @@ export function SourceMenu({
         ) : (
           <>
             <MenuItem
-              icon={ExternalLink}
-              label="打开"
-              onClick={run(() => actions.onOpen(source))}
+              icon={Compass}
+              label="深度探索"
+              disabled={!canExplore(source)}
+              onClick={run(() => actions.onExplore(source))}
             />
             <MenuItem
               icon={RefreshCw}
@@ -764,8 +448,4 @@ export function CompactSourceMenu({
       </div>
     </FloatingPanel>
   );
-}
-
-export function CheckMark() {
-  return <Check className="size-3" strokeWidth={2.8} />;
 }

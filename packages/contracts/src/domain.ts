@@ -82,10 +82,18 @@ export const InstructionVersionSchema = z.object({
   createdAt: z.string(),
 });
 
+/** Two product lines for a Bot: the work companion (default) and the virtual companion. */
+export const BotKindSchema = z.enum(["work", "companion"]);
+export type BotKind = z.infer<typeof BotKindSchema>;
+
 export const BotSchema = z.object({
   id: Id,
   spaceId: Id,
   name: z.string(),
+  /** Fixed at creation: decides the turn guidance and how the UI presents the Bot. */
+  kind: BotKindSchema.optional(),
+  /** Companion persona template the Bot started from, if any. */
+  personaId: z.string().optional(),
   /** Always empty; installed mobile apps still read it. */
   title: z.string(),
   description: z.string(),
@@ -379,6 +387,10 @@ export const CreateBotInput = z.object({
     .regex(/^c[a-z0-9]{24}$/)
     .optional(),
   name: z.string().trim().min(1).max(BOT_NAME_MAX_LENGTH),
+  /** Omitted means the existing work companion; companions cannot be switched back. */
+  kind: BotKindSchema.optional(),
+  /** Companion persona template to seed IDENTITY.md / SOUL.md / USER.md / MEMORY.md from. */
+  personaId: z.string().trim().min(1).max(80).optional(),
   description: z.string().max(BOT_DESCRIPTION_MAX_LENGTH).default(""),
   instructions: z.string().max(BOT_INSTRUCTIONS_MAX_LENGTH).default(""),
   roleCard: BotRoleCardSchema.optional(),
@@ -1198,22 +1210,6 @@ export const UsageRecordSchema = z.object({
   createdAt: z.string(),
 });
 
-/** Token and cost totals are null when any counted call lacks that figure. */
-const UsageTotalsSchema = z.object({
-  inputTokens: z.number().nullable(),
-  outputTokens: z.number().nullable(),
-  totalTokens: z.number().nullable().optional(),
-  costUsd: z.number().nullable().optional(),
-  modelCalls: z.number().optional(),
-});
-export const UsageSummarySchema = UsageTotalsSchema.extend({
-  runs: z.number(),
-  models: z
-    .array(UsageTotalsSchema.required().extend({ provider: z.string(), model: z.string() }))
-    .optional(),
-});
-export type UsageSummary = z.infer<typeof UsageSummarySchema>;
-
 export const COMPUTER_UPDATE_STAGES = [
   "preparing",
   "saving",
@@ -1368,6 +1364,8 @@ export const QueuedMessageSchema = z.object({
   imageHandling: z.enum(["confirm", "file"]).optional(),
   draftText: z.string().optional(),
   draftBindings: z.array(z.unknown()).optional(),
+  error: z.string().optional(),
+  failedAt: z.number().optional(),
   position: z.number().int(),
   createdAt: z.number(),
   updatedAt: z.number().optional(),

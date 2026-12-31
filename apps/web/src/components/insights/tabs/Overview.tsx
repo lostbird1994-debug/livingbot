@@ -80,7 +80,7 @@ export function OverviewTab({ ctx }: { ctx: TabContext }) {
   return (
     <TabState query={summaryQuery}>
       {summary ? (
-        <div className="space-y-4">
+        <div className="space-y-2">
           <OverviewStats summary={summary} compare={ctx.compare} />
 
           <BoardCard
@@ -92,6 +92,7 @@ export function OverviewTab({ ctx }: { ctx: TabContext }) {
                 options={HEAT_OPTIONS}
                 value={heatMetric}
                 onChange={setHeatMetric}
+                variant="text"
               />
             }
           >
@@ -159,13 +160,14 @@ export function OverviewTab({ ctx }: { ctx: TabContext }) {
             onSelectDay={(day) => focusDay(ctx, day)}
           />
 
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="board-columns grid gap-5 lg:grid-cols-3 lg:gap-0">
             <BoardCard
+              className="board-col"
               title="来源构成"
               subtitle={ctx.day ? `仅统计 ${ctx.day}` : "点击来源可筛选全部标签页"}
             >
               <ul className="space-y-3">
-                {summary.bySource.map((row) => {
+                {summary.bySource.map((row, index) => {
                   const total = summary.metrics.runs;
                   const share = total > 0 ? row.metrics.runs / total : 0;
                   const active = ctx.source === row.source;
@@ -199,12 +201,13 @@ export function OverviewTab({ ctx }: { ctx: TabContext }) {
                           aria-hidden="true"
                         >
                           <span
-                            className="block h-full rounded-full"
+                            className="board-bar-fill block h-full rounded-full"
                             style={{
                               width: `${(share * 100).toFixed(1)}%`,
                               background:
                                 SOURCE_META.find((meta) => meta.key === row.source)?.color ??
                                 "var(--board-series-1)",
+                              animationDelay: `${Math.min(index, 8) * 45}ms`,
                             }}
                           />
                         </span>
@@ -225,7 +228,11 @@ export function OverviewTab({ ctx }: { ctx: TabContext }) {
               </ul>
             </BoardCard>
 
-            <BoardCard title="模型用量" subtitle={ctx.day ? `仅统计 ${ctx.day}` : "按 Token 降序"}>
+            <BoardCard
+              className="board-col"
+              title="模型用量"
+              subtitle={ctx.day ? `仅统计 ${ctx.day}` : "按 Token 降序"}
+            >
               <BarList
                 rows={summary.byModel.map((row, index) => ({
                   key: row.key,
@@ -240,7 +247,11 @@ export function OverviewTab({ ctx }: { ctx: TabContext }) {
               />
             </BoardCard>
 
-            <BoardCard title="工具 Top5" subtitle={ctx.day ? `仅统计 ${ctx.day}` : "按调用次数"}>
+            <BoardCard
+              className="board-col"
+              title="工具 Top5"
+              subtitle={ctx.day ? `仅统计 ${ctx.day}` : "按调用次数"}
+            >
               <BarList
                 rows={summary.aux.tools.slice(0, 5).map((tool, index) => ({
                   key: tool.name,
@@ -263,8 +274,10 @@ export function OverviewTab({ ctx }: { ctx: TabContext }) {
             <BotBoard rows={summary.breakdown.filter((row) => row.kind === "bot")} ctx={ctx} />
           </BoardCard>
 
-          <details className="board-card p-4 md:p-5">
-            <summary className="cursor-pointer text-sm font-medium">每日数据明细</summary>
+          <details className="board-section">
+            <summary className="cursor-pointer text-[13px] leading-5 font-semibold tracking-tight">
+              每日数据明细
+            </summary>
             <div className="mt-3 overflow-x-auto">
               <table className="w-full min-w-[560px] text-xs">
                 <thead>
@@ -446,7 +459,13 @@ function DailyTrendCard({
         compare && previousTotals ? "虚线为上一周期同日运行数" : "按天堆叠；点击柱进入该日聚焦"
       }
       action={
-        <Segmented label="堆叠维度" options={TREND_MODES} value={mode} onChange={onModeChange} />
+        <Segmented
+          label="堆叠维度"
+          options={TREND_MODES}
+          value={mode}
+          onChange={onModeChange}
+          variant="text"
+        />
       }
     >
       <StackedBars
@@ -476,7 +495,7 @@ function DailyTrendCard({
               ) : (
                 <>
                   <TooltipRow label="普通对话" value={formatInteger(point.sources.chat.runs)} />
-                  <TooltipRow label="例行任务" value={formatInteger(point.sources.routine.runs)} />
+                  <TooltipRow label="定时任务" value={formatInteger(point.sources.routine.runs)} />
                   <TooltipRow label="委派" value={formatInteger(point.sources.delegation.runs)} />
                 </>
               )}
@@ -532,8 +551,11 @@ function BotBoard({ rows, ctx }: { rows: InsightsSummary["breakdown"]; ctx: TabC
                   aria-hidden="true"
                 >
                   <span
-                    className="block h-full rounded-full"
-                    style={{ width: `${width.toFixed(1)}%`, background: "var(--board-series-1)" }}
+                    className="board-bar-fill block h-full rounded-full"
+                    style={{
+                      width: `${width.toFixed(1)}%`,
+                      background: "var(--board-series-1)",
+                    }}
                   />
                 </span>
               </span>

@@ -606,8 +606,13 @@ test("native product guidance injects private to-dos and the scratchpad tool sta
     for (const label of [
       "分清确知与猜测", "动手前先自检", "先定完成标准", "长任务先列粗清单",
       "先查清单再动手", "先写预期再动手", "三次不成换方法", "和别的 Bot 协作",
-      "目标打架就摊开说", "做不完也要交", "收尾时反推一遍",
+      "目标打架就摊开说", "做不完也要交", "收尾时反推一遍", "记待办",
     ]) assert.ok(guidedContext.includes(label), label);
+    assert.match(guidedContext, /livingbot_scratchpad/);
+    assert.ok(
+      guidedContext.indexOf("记待办") < guidedContext.indexOf("当前待办"),
+      "the when-to-record rule comes before the list it applies to",
+    );
     // The stop thresholds must stay ordered: the first failure buys a re-read of the spec, and
     // only what fails after that counts toward the three-attempt ceiling.
     assert.match(guidedContext, /第一次失败就停下来[^。]*找出自己哪一步做错了；不要没读规范/);
@@ -2447,6 +2452,46 @@ test("plain group HTTP messages mention nobody, @ wakes only the named Bot, and 
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
+test("a person can withdraw a waiting letter and ask the peer again over HTTP", async () => {
+  const f = await fixture(undefined, randomBytes(32).toString("hex"));
+  try {
+    const other = f.store.createBot({ name: "Other" });
+    const room = f.store.privateConversation(f.bot.id);
+    const letter = {
+      id: "letter:http-action", fromBotId: f.bot.id, fromBotName: f.bot.name, toBotId: other.id, toBotName: other.name,
+      type: "question", subject: "主题", body: "正文", roomId: room.id, rootRequestId: "root-http",
+      source: "tool", hop: 0, operationId: "op", status: "sent", createdAt: 1, updatedAt: 2,
+    };
+    f.store.put("peerLetters", letter);
+    const post = (action: string) => fetch(`${f.url}/api/peer-letters/${letter.id}/${action}`, {
+      method: "POST", headers: f.headers, body: "{}",
+    });
+
+    const cancelled = await post("cancel");
+    assert.equal(cancelled.status, 200);
+    const withdrawn = (await cancelled.json()).letter;
+    assert.equal(withdrawn.id, letter.id);
+    assert.equal(withdrawn.status, "cancelled");
+    assert.equal(typeof withdrawn.withdrawnAt, "number");
+
+    const retried = await post("retry");
+    assert.equal(retried.status, 202);
+    const fresh = (await retried.json()).letter;
+    assert.notEqual(fresh.id, letter.id);
+    assert.equal(fresh.status, "sent");
+    assert.equal(fresh.subject, "主题");
+    assert.equal(fresh.rootRequestId, `peer-retry:${letter.id}:${fresh.createdAt}`);
+
+    const listed = await fetch(`${f.url}/api/peer-letters?roomId=${room.id}`, { headers: f.headers });
+    assert.equal(listed.status, 200);
+    assert.deepEqual((await listed.json()).letters.map((item: { id: string }) => item.id).sort(),
+      [letter.id, fresh.id].sort());
+
+    const unknown = await post("explode");
+    assert.equal(unknown.status, 404);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
 test("group and Bot layers override the reply style and add Bot rules in product guidance", async () => {
   const token = "native-tool-token-with-at-least-32-characters";
   const f = await fixture(undefined, token);
@@ -2644,4 +2689,94 @@ test("a bot created from a template copies its kept skills, makes its schedules 
     assert.match(sent[0]!.message, /dependency-upgrade/);
     assert.equal((await post({ name: "未知模板", templateId: "no-such-template" })).status, 400);
   } finally { await api.close(); service.detach(); store.close(); }
+});
+
+test("a companion Bot is seeded from a persona template and gets its own opening", async () => {
+  await mkdir("local/test-fixtures", { recursive: true });
+  const root = await mkdtemp("local/test-fixtures/companion-create-");
+  const store = new WorkbenchStore(":memory:");
+  const kernel = new TestKernel();
+  const sent: Submission[] = [];
+  kernel.send = async (input) => { sent.push(input); return { runId: input.idempotencyKey, status: "started" }; };
+  const nativeWrites: { name?: string; content?: string }[] = [];
+  kernel.request = async <T>(method: string, params?: unknown): Promise<T> => {
+    if (method === "agents.files.set") nativeWrites.push(params as { name?: string; content?: string });
+    return {} as T;
+  };
+  const service = new WorkbenchService(store, kernel);
+  const api = createWorkbenchApi({
+    service, token: "synthetic-test-token-with-at-least-32-characters",
+    botWorkspaces: new Workspaces(resolve(root, "workspaces")),
+    agentRegistration: { async ensure() {} },
+    modelSettings: {
+      async read() { return { configured: true, id: "example", baseUrl: "https://example.invalid", api: "openai-completions",
+        model: "example", hasKey: true, input: ["text"] }; },
+      async save() { throw new Error("Not used"); },
+    },
+  });
+  const origin = await api.listen();
+  const headers = { authorization: "Bearer synthetic-test-token-with-at-least-32-characters", "content-type": "application/json" };
+  try {
+    const response = await fetch(`${origin}/api/bots`, {
+      method: "POST", headers,
+      body: JSON.stringify({ name: "阿澈", kind: "companion", personaId: "ache" }),
+    });
+    assert.equal(response.status, 201, await response.clone().text());
+    const bot = await response.json() as Bot;
+    assert.equal(bot.kind, "companion");
+    assert.equal(bot.personaId, "ache");
+    assert.match(bot.identity, /# 阿澈/);
+    assert.equal(bot.description, "话少、慢热，偶尔冷幽默");
+    const named = nativeWrites.map((write) => write.name);
+    for (const file of ["SOUL.md", "IDENTITY.md", "USER.md", "MEMORY.md"]) {
+      assert.ok(named.includes(file), file);
+    }
+    assert.match(nativeWrites.find((write) => write.name === "IDENTITY.md")!.content!, /Name: 阿澈/);
+    // The opening is the companion's own, and it is a hidden creation event like any other intro.
+    assert.equal(sent.length, 1);
+    assert.equal(store.list<{ hiddenInput?: boolean }>("submissions")[0]!.hiddenInput, true);
+    assert.match(sent[0]!.message, /第一次见面/);
+    assert.doesNotMatch(sent[0]!.message, /what they want you for/);
+    // An unknown persona is rejected rather than silently created as a work Bot.
+    const missing = await fetch(`${origin}/api/bots`, {
+      method: "POST", headers,
+      body: JSON.stringify({ name: "无名", kind: "companion", personaId: "no-such-persona" }),
+    });
+    assert.equal(missing.status, 400);
+  } finally { await api.close(); service.detach(); store.close(); }
+});
+
+test("companion turns receive partner guidance at the end of the turn, never the work method", async () => {
+  const nativeToolToken = randomBytes(32).toString("hex");
+  const f = await fixture(undefined, nativeToolToken);
+  try {
+    const companion = f.store.createBot({ name: "阿澈", kind: "companion", personaId: "ache" });
+    const conversation = f.store.privateConversation(companion.id);
+    const sessionKey = f.store.engineSessionKey(conversation.id, companion.id);
+    const response = await fetch(`${f.url}/api/kernel/product-guidance`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${nativeToolToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ agentId: companion.agentId, sessionKey, runId: "companion-run" }),
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    const guidance = await response.json() as { context: string; placement?: string; append?: string };
+    assert.equal(guidance.placement, "append");
+    assert.match(guidance.context, /【伙伴模式】/);
+    assert.match(guidance.context, /【此刻】/);
+    assert.match(guidance.context, /第一次见面/);
+    assert.doesNotMatch(guidance.context, /分清确知与猜测/);
+    assert.doesNotMatch(guidance.context, /回复规范：先用简短首段给出结论/);
+    // A work Bot in the same store keeps the original guidance untouched.
+    const workConversation = f.conversation;
+    const workSession = f.store.engineSessionKey(workConversation.id, f.bot.id);
+    const work = await fetch(`${f.url}/api/kernel/product-guidance`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${nativeToolToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ agentId: f.bot.agentId, sessionKey: workSession, runId: "work-run" }),
+    });
+    const workGuidance = await work.json() as { context: string; placement?: string };
+    assert.equal(workGuidance.placement, undefined);
+    assert.match(workGuidance.context, /分清确知与猜测/);
+    assert.doesNotMatch(workGuidance.context, /【伙伴模式】/);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });

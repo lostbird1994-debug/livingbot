@@ -37,9 +37,15 @@ function fixture(options: { ownerIsAdmin?: boolean; withWorkspaces?: boolean } =
     : store.createBot({ name: "超级管理员", agentId: SUPER_ADMIN_AGENT_ID });
   const conversation = store.privateConversation(bot.id);
   const submissions: Submission[] = [];
+  const cancelled: string[] = [];
   let workspaceRoot: string | undefined;
   const service = {
     store,
+    async cancel(taskId: string): Promise<void> {
+      cancelled.push(taskId);
+      const task = store.get<Task>("tasks", taskId);
+      if (task) store.put("tasks", { ...task, status: "cancelled" });
+    },
     async submit(input: Submission["input"]): Promise<Task> {
       const index = submissions.length + 1;
       const task: Task = {
@@ -81,6 +87,7 @@ function fixture(options: { ownerIsAdmin?: boolean; withWorkspaces?: boolean } =
     admin,
     conversation,
     submissions,
+    cancelled,
     service: service as unknown as WorkbenchService,
     tickets: undefined as unknown as FeedbackTickets,
     workspaces: undefined as unknown as Workspaces,
@@ -136,6 +143,11 @@ function downFeedback(messageId: string, conversationId: string): StoredFeedback
   };
 }
 
+function voteDown(f: ReturnType<typeof fixture>, feedback: StoredFeedback) {
+  f.store.put("feedback", feedback);
+  return f.tickets.feedbackDown(feedback);
+}
+
 function authority(f: ReturnType<typeof fixture>, role: "owner" | "reviewer") {
   const submission = [...f.submissions]
     .reverse()
@@ -182,7 +194,7 @@ test("a down vote opens a hidden ticket and wakes the downvoted bot", async () =
   f.tickets = new FeedbackTickets(f.service);
   setupReply(f);
 
-  const result = await f.tickets.feedbackDown(downFeedback("r1", f.conversation.id));
+  const result = await voteDown(f, downFeedback("r1", f.conversation.id));
   assert.equal(result, "started");
   const tickets = f.tickets.list();
   assert.equal(tickets.length, 1);
@@ -204,7 +216,7 @@ test("a down vote opens a hidden ticket and wakes the downvoted bot", async () =
   assert.ok(f.store.snapshot().conversations.every((c) => c.id !== internal?.id));
 
   // Repeating the same vote changes nothing and does not wake the bot again.
-  const again = await f.tickets.feedbackDown(downFeedback("r1", f.conversation.id));
+  const again = await voteDown(f, downFeedback("r1", f.conversation.id));
   assert.equal(again, "updated");
   assert.equal(f.submissions.length, 1);
 });
@@ -214,7 +226,7 @@ test("owner proposes, super admin agrees, owner fixes safely, admin verifies and
   const root = await withWorkspaces(f);
   try {
     setupReply(f);
-    await f.tickets.feedbackDown(downFeedback("r1", f.conversation.id));
+    await voteDown(f, downFeedback("r1", f.conversation.id));
     const ticketId = f.tickets.list()[0]!.id;
 
     // Guidance for the owner turn carries role guide + ticket data.
@@ -343,7 +355,7 @@ test("invalid diagram shapes are rejected and the verified-change path closes as
   const root = await withWorkspaces(f);
   try {
     setupReply(f);
-    await f.tickets.feedbackDown(downFeedback("r1", f.conversation.id));
+    await voteDown(f, downFeedback("r1", f.conversation.id));
     await letter(f, "owner", "提出方案", "方案", "方案正文");
     await letter(f, "reviewer", "同意（无法安全复验）", "同意", "同意（无法安全复验）：只核对改动");
     const current = f.tickets.list()[0]!;
@@ -401,7 +413,7 @@ test("two failed reviews close as unresolved after the rework budget is used up"
   const f = fixture();
   f.tickets = new FeedbackTickets(f.service);
   setupReply(f);
-  await f.tickets.feedbackDown(downFeedback("r1", f.conversation.id));
+  await voteDown(f, downFeedback("r1", f.conversation.id));
   await letter(f, "owner", "提出方案", "方案", "方案正文");
   await letter(f, "reviewer", "同意", "同意", "同意");
   await letter(f, "owner", "提交验证", "提交", "第一次自验");
@@ -432,7 +444,7 @@ test("three rounds without agreement close as no_agreement", async () => {
   const f = fixture();
   f.tickets = new FeedbackTickets(f.service);
   setupReply(f);
-  await f.tickets.feedbackDown(downFeedback("r1", f.conversation.id));
+  await voteDown(f, downFeedback("r1", f.conversation.id));
   for (let round = 1; round <= 3; round++) {
     await letter(f, "owner", "提出方案", `方案 ${round}`, "方案正文");
     await letter(f, "reviewer", "需修改", `修改 ${round}`, "需修改：还需要更多证据");
@@ -447,7 +459,7 @@ test("root cause cannot be fixed: owner asks, admin agrees, notice only", async 
   const f = fixture();
   f.tickets = new FeedbackTickets(f.service);
   setupReply(f);
-  await f.tickets.feedbackDown(downFeedback("r1", f.conversation.id));
+  await voteDown(f, downFeedback("r1", f.conversation.id));
   await letter(f, "owner", "申请无法根因修复", "平台层限制", "依据说明…");
   assert.equal(f.tickets.list()[0]!.awaiting, "reviewer");
   await letter(f, "reviewer", "同意（无法根因修复）", "同意", "同意（无法根因修复）：确认成立");
@@ -461,7 +473,7 @@ test("when the downvoted bot is the super admin there is no second review", asyn
   const conversation = f.store.privateConversation(f.bot.id);
   say(f.store, conversation.id, "q1", "user", "问", NOW - 3000);
   say(f.store, conversation.id, "r1", "assistant", "答", NOW - 1000, f.bot.id);
-  await f.tickets.feedbackDown(downFeedback("r1", conversation.id));
+  await voteDown(f, downFeedback("r1", conversation.id));
   const ticket = f.tickets.list()[0]!;
   assert.equal(ticket.noSecondReview, true);
   assert.equal(ticket.stage, "fixing");
@@ -494,7 +506,7 @@ test("when the downvoted bot is the super admin it can declare it cannot re-veri
     const conversation = f.store.privateConversation(f.bot.id);
     say(f.store, conversation.id, "q1", "user", "帮我导出月报", NOW - 3000);
     say(f.store, conversation.id, "r1", "assistant", "月报已导出", NOW - 1000, f.bot.id);
-    await f.tickets.feedbackDown(downFeedback("r1", conversation.id));
+    await voteDown(f, downFeedback("r1", conversation.id));
     assert.equal(f.tickets.list()[0]!.stage, "fixing");
     assert.equal(f.tickets.list()[0]!.allowUnverified, undefined);
 
@@ -571,7 +583,7 @@ test("declaring it cannot re-verify is refused on a normal ticket with a second 
   const f = fixture();
   f.tickets = new FeedbackTickets(f.service);
   setupReply(f);
-  await f.tickets.feedbackDown(downFeedback("r1", f.conversation.id));
+  await voteDown(f, downFeedback("r1", f.conversation.id));
   await assert.rejects(
     () => letter(f, "owner", "声明无法安全复验", "声明", "做不到"),
     /没有第二人复核/,
@@ -585,7 +597,7 @@ test("a closed ticket reopens with reset counters, and resend is idempotent whil
   const f = fixture();
   f.tickets = new FeedbackTickets(f.service);
   setupReply(f);
-  await f.tickets.feedbackDown(downFeedback("r1", f.conversation.id));
+  await voteDown(f, downFeedback("r1", f.conversation.id));
   const id = f.tickets.list()[0]!.id;
   await letter(f, "owner", "申请无法根因修复", "平台", "依据…");
   await letter(f, "reviewer", "同意（无法根因修复）", "同意", "同意（无法根因修复）");
@@ -594,7 +606,7 @@ test("a closed ticket reopens with reset counters, and resend is idempotent whil
   assert.ok(f.tickets.list()[0]!.dismissedAt);
 
   // Reopen with the same vote.
-  const reopened = await f.tickets.feedbackDown({
+  const reopened = await voteDown(f, {
     ...downFeedback("r1", f.conversation.id),
     reasons: ["vague_answer"],
     note: "还是不行",
@@ -623,4 +635,56 @@ test("a closed ticket reopens with reset counters, and resend is idempotent whil
   const resent = await f.tickets.resend(id);
   assert.equal(resent.alreadyRunning, undefined);
   assert.equal(f.submissions.length, before + 1);
+});
+
+test("withdrawing the down vote closes an open ticket and stops its running task", async () => {
+  const f = fixture();
+  f.tickets = new FeedbackTickets(f.service);
+  setupReply(f);
+  await voteDown(f, downFeedback("r1", f.conversation.id));
+  const taskId = f.submissions[0]!.task.id;
+
+  const saved = f.store.get<StoredFeedback>("feedback", "fb-1");
+  assert.ok(saved);
+  f.store.remove("feedback", saved.id);
+  const withdrawn = f.tickets.withdraw("r1");
+  assert.equal(withdrawn?.stage, "closed");
+  assert.equal(withdrawn?.outcome, "withdrawn");
+  assert.equal(withdrawn?.awaiting, undefined);
+  assert.ok(withdrawn?.dismissedAt);
+  assert.ok(withdrawn?.closedAt);
+  assert.ok(withdrawn?.log.some((entry) => entry.text.includes("用户撤回了这次点踩")));
+  assert.deepEqual(f.cancelled, [taskId]);
+  assert.equal(f.store.get<Task>("tasks", taskId)?.status, "cancelled");
+
+  // A late or repeated down vote for the withdrawn row opens nothing new.
+  const late = await f.tickets.feedbackDown(downFeedback("r1", f.conversation.id));
+  assert.equal(late, "skipped");
+  assert.equal(f.submissions.length, 1);
+  assert.equal(f.cancelled.length, 1);
+
+  // The closed ticket refuses new letters and cannot be resurrected by resend.
+  await assert.rejects(() => letter(f, "owner", "提出方案"));
+  const resent = await f.tickets.resend(withdrawn!.id);
+  assert.equal(resent.alreadyRunning, true);
+  assert.equal(f.cancelled.length, 1);
+  // Calling withdraw again is harmless.
+  assert.equal(f.tickets.withdraw("r1")?.outcome, "withdrawn");
+  assert.equal(f.cancelled.length, 1);
+});
+
+test("withdrawing a down vote that had already closed leaves the ticket as history", async () => {
+  const f = fixture();
+  f.tickets = new FeedbackTickets(f.service);
+  setupReply(f);
+  await voteDown(f, downFeedback("r1", f.conversation.id));
+  await letter(f, "owner", "申请无法根因修复", "平台", "依据…");
+  await letter(f, "reviewer", "同意（无法根因修复）", "同意", "同意（无法根因修复）");
+  await f.tickets.finish({ ...authority(f, "owner"), text: "这是平台层面的限制，改不了。" });
+  const before = f.tickets.list()[0]!;
+  assert.equal(before.outcome, "not_root_fixable");
+  const after = f.tickets.withdraw("r1");
+  assert.equal(after?.outcome, "not_root_fixable");
+  assert.equal(after?.stage, "closed");
+  assert.deepEqual(f.cancelled, []);
 });

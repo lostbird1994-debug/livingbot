@@ -22,25 +22,29 @@ import "../../src/styles.css";
 const WORKSHOP = "openclaw-workshop";
 const OWN = "openclaw-workspace";
 
-function skill(name: string, description: string, source = WORKSHOP): SkillSummary {
-  return { key: `${source}:${name}`, name, description, source };
+function skill(name: string, title: string, description: string, source = WORKSHOP): SkillSummary {
+  return { key: `${source}:${name}`, name, title, description, source };
 }
 
 const WORKSHOP_SKILLS = [
   skill(
     "expense-report-triage",
+    "报销单先分流的判定顺序",
     "审批报销单、需要判断这张单子能不能直接通过时使用；先看金额与科目，再看跨月和补票。",
   ),
   skill(
     "weekly-digest-builder",
+    "每周交付物摘要",
     "每周五汇总本周交付物时使用；从任务记录里取出已完成、未完成和卡住的条目。",
   ),
   skill(
     "contract-clause-diff",
+    "合同条款差异对比",
     "对比两份合同文本的条款差异时使用；按条款编号对齐，标出新增、删除与改写的句子。",
   ),
   skill(
     "onboarding-checklist",
+    "新成员上手清单",
     "新成员第一天要环境与权限清单时使用；按角色生成待开通项和验证步骤。",
   ),
 ];
@@ -48,6 +52,7 @@ const WORKSHOP_SKILLS = [
 const OWN_SKILLS = [
   skill(
     "changelog-from-commits",
+    "从提交整理更新说明",
     "把一批提交整理成对外更新说明时使用；按变更类型分组，过滤内部提交。",
     OWN,
   ),
@@ -57,16 +62,26 @@ const MANY_SKILLS = [
   ...OWN_SKILLS,
   skill(
     "release-note-translate",
+    "更新说明翻译",
     "把更新说明翻成另一种语言时使用；保留术语表里的译法，不动版本号。",
     OWN,
   ),
   skill(
     "meeting-minutes-split",
+    "会议记录拆三段",
     "把一段会议记录拆成结论、待办和悬念时使用；每条待办都要带负责人。",
     OWN,
   ),
-  skill("sql-review-pass", "上线前检查一段查询语句时使用；看索引命中、全表扫描和分页写法。"),
-  skill("invoice-field-check", "核对发票识别出来的字段是否齐全时使用；缺项按票种列出来。"),
+  skill(
+    "sql-review-pass",
+    "上线前查询检查",
+    "上线前检查一段查询语句时使用；看索引命中、全表扫描和分页写法。",
+  ),
+  skill(
+    "invoice-field-check",
+    "发票字段齐全核对",
+    "核对发票识别出来的字段是否齐全时使用；缺项按票种列出来。",
+  ),
 ];
 
 const SKILL_MD = `---
@@ -92,7 +107,11 @@ description: 审批报销单、需要判断这张单子能不能直接通过时�
 
 const SIDE_FILE = "## 标准金额\n\n- 住宿 800 元 / 晚\n- 餐补 100 元 / 天\n- 市内交通按票实报";
 
-const firstSkill = skill(WORKSHOP_SKILLS[0].name, WORKSHOP_SKILLS[0].description);
+const firstSkill = skill(
+  WORKSHOP_SKILLS[0].name,
+  WORKSHOP_SKILLS[0].title ?? WORKSHOP_SKILLS[0].name,
+  WORKSHOP_SKILLS[0].description,
+);
 const sample: SkillDocument = {
   skill: firstSkill,
   path: "SKILL.md",

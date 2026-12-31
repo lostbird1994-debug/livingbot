@@ -6,26 +6,37 @@ import type {
   ThreadSnapshot,
 } from "@livingbot/contracts";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
+import { Suspense } from "react";
+import { Button } from "@livingbot/ui-web";
+import { LayoutDashboard } from "lucide-react";
 import { ComputerMaintenanceActions } from "../../components/ComputerMaintenanceActions";
 import { WebPagePanel, WebPageUnavailable, webPageAvailable } from "../../components/WebPagePanel";
 import type { DocumentTab } from "../../lib/document-tabs";
 import { localConnected } from "../../lib/local-workbench";
 import type { Panel, PanelSection } from "../../lib/right-panel-state";
 import { isPanelSection } from "../../lib/right-panel-state";
+import { lazyComponent } from "../../lib/preload-recovery";
 import type { createSpaceRpc } from "../../lib/rpc";
 import { computerPanelNeedsMaintenance } from "../../lib/thread-events";
+import { ArtifactsPage } from "../Artifacts";
 import { CreateGroupForm, GroupSettings } from "../GroupPanel";
 import { ResizableSidePanel } from "../ResizableSidePanel";
 import { RoutineEditor } from "../RoutineEditor";
 import { AgentImportForm } from "./agent-import";
 import { BotSettings } from "./bot-panel";
+import { DashboardPanel } from "./dashboard-panel";
 import { DocumentBody } from "./document-panel";
 import { PanelActions } from "./panel-bar";
 import { PanelHome } from "./panel-home";
 import { SECTION_META } from "./panel-sections";
 import type { PanelStripTab } from "./panel-tab-strip";
 import { PanelTabStrip } from "./panel-tab-strip";
+import type { ConversationBoard } from "./use-conversation-board";
 import { firstThreadRoute } from "./use-shell-navigation";
+
+const ScratchpadSection = lazyComponent(() =>
+  import("../ScratchpadSection").then((module) => module.ScratchpadSection),
+);
 
 /** A page tab names the site, the way a browser tab would. */
 function webPageLabel(url: string): string {
@@ -70,6 +81,9 @@ export function ShellSidePanel({
   openCreatedBot,
   memoryProviderConfigured,
   setAgentSkills,
+  board,
+  boardConversationId,
+  boardBotId,
   fullscreen,
   onToggleFullscreen,
   onCollapse,
@@ -117,6 +131,10 @@ export function ShellSidePanel({
   openCreatedBot: (bot: Bot) => void;
   memoryProviderConfigured: boolean;
   setAgentSkills: (skills: AgentSkillCatalogEntry[]) => void;
+  /** The active private chat's dashboard; absent in groups and on other contexts. */
+  board: ConversationBoard;
+  boardConversationId?: string | null;
+  boardBotId?: string;
 }) {
   const open = Boolean(
     panel &&
@@ -134,10 +152,29 @@ export function ShellSidePanel({
     ? panel === "home" || section !== null || panel === "document" || panel === "web"
     : panel === "document" || panel === "web";
 
+  // The board tab only exists for a private chat whose Bot has pinned something (or while the
+  // person keeps the tab open). Groups and chats without a board never show it.
+  const boardAvailable = Boolean(
+    active &&
+      boardConversationId &&
+      (board.snapshot?.widgets.length || openSections.includes("board")),
+  );
+
   // Only the sections this bot actually has: skills need the local service.
   const available: PanelSection[] = active
-    ? (["computer", "loaded", "skills", "routines"] as const).filter(
-        (entry) => entry !== "skills" || localConnected(),
+    ? (
+        [
+          "board",
+          "computer",
+          "loaded",
+          "skills",
+          "routines",
+          "todos",
+          "artifacts",
+        ] as const
+      ).filter(
+        (entry) =>
+          (entry !== "board" || boardAvailable) && (entry !== "skills" || localConnected()),
       )
     : [];
 
@@ -212,6 +249,18 @@ export function ShellSidePanel({
             onClose={closeTab}
             actions={
               <>
+                {boardAvailable && !openSections.includes("board") ? (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="打开看板"
+                    title="打开看板"
+                    onClick={() => setPanel("board")}
+                    className="rounded-md text-muted-foreground"
+                  >
+                    <LayoutDashboard size={16} />
+                  </Button>
+                ) : null}
                 {maintenance && active ? (
                   <ComputerMaintenanceActions
                     botId={active.id}
@@ -229,7 +278,12 @@ export function ShellSidePanel({
               </>
             }
           />
-          {panel === "home" && active ? <PanelHome sections={available} onOpen={setPanel} /> : null}
+          {panel === "home" && active ? (
+            <PanelHome
+              sections={available.filter((entry) => entry !== "board")}
+              onOpen={setPanel}
+            />
+          ) : null}
           {panel === "document" && selectedDocument ? (
             <DocumentBody key={selectedDocument.id} document={selectedDocument} rpc={rpc} />
           ) : null}
@@ -243,7 +297,36 @@ export function ShellSidePanel({
               )}
             </div>
           ) : null}
-          {section && active ? (
+          {section === "board" && active && boardConversationId ? (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <DashboardPanel
+                key={boardConversationId}
+                conversationId={boardConversationId}
+                botId={boardBotId ?? active.id}
+                board={board}
+                fullscreen={fullscreen}
+              />
+            </div>
+          ) : null}
+          {section === "todos" && active ? (
+            <div className="rk-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-[17px] pt-4">
+              <Suspense fallback={null}>
+                <ScratchpadSection key={active.id} botId={active.id} active={panel === "todos"} />
+              </Suspense>
+            </div>
+          ) : null}
+          {section === "artifacts" && active ? (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <Suspense fallback={null}>
+                <ArtifactsPage key={active.id} embedded lockedBotId={active.id} />
+              </Suspense>
+            </div>
+          ) : null}
+          {section &&
+          section !== "board" &&
+          section !== "todos" &&
+          section !== "artifacts" &&
+          active ? (
             <div className="rk-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-[17px]">
               <BotSettings
                 key={active.id}

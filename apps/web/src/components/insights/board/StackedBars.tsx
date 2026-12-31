@@ -102,39 +102,42 @@ export function StackedBars({
           let start = 0;
           return (
             <g key={bucket.key}>
-              {series.map((entry) => {
-                const value = values[bucket.key]?.[entry.key] ?? 0;
-                const offset = start;
-                start += value;
-                if (value <= 0) return null;
-                const yTop = pad.top + innerH * (1 - (offset + value) / max);
-                const barHeight = Math.max(0, innerH * (value / max));
-                return (
-                  <rect
-                    key={entry.key}
-                    x={x}
-                    y={yTop}
-                    width={barWidth}
-                    height={barHeight}
-                    fill={entry.color}
-                    rx={Math.min(2, barWidth / 2)}
-                    opacity={activeIndex === null || activeIndex === index ? 1 : 0.55}
-                  />
-                );
-              })}
               {selectedKey === bucket.key ? (
                 <rect
                   x={pad.left + slot * index + 1}
-                  y={pad.top + 4}
+                  y={pad.top - 4}
                   width={Math.max(1, slot - 2)}
-                  height={innerH - 4}
-                  fill="none"
-                  stroke="var(--board-series-1)"
-                  strokeWidth={1}
-                  strokeDasharray="3 3"
-                  rx={4}
+                  height={innerH + 4}
+                  fill="var(--board-active-bg)"
+                  rx={5}
                 />
               ) : null}
+              <g
+                className="board-bar-group"
+                style={{ animationDelay: `${Math.min(index, 36) * 14}ms` }}
+              >
+                {series.map((entry) => {
+                  const value = values[bucket.key]?.[entry.key] ?? 0;
+                  const offset = start;
+                  start += value;
+                  if (value <= 0) return null;
+                  const yTop = pad.top + innerH * (1 - (offset + value) / max);
+                  const barHeight = Math.max(0, innerH * (value / max));
+                  return (
+                    <rect
+                      key={entry.key}
+                      className="board-bar-seg"
+                      x={x}
+                      y={yTop}
+                      width={barWidth}
+                      height={barHeight}
+                      fill={entry.color}
+                      rx={Math.min(3, barWidth / 2)}
+                      opacity={activeIndex === null || activeIndex === index ? 1 : 0.5}
+                    />
+                  );
+                })}
+              </g>
             </g>
           );
         })}

@@ -2,7 +2,7 @@ import { AlertCircle, Loader2, MoreHorizontal } from "lucide-react";
 import type { MouseEvent } from "react";
 import { cardStatus, displayTitle } from "./format";
 import { SourceIcon } from "./icons";
-import { type CardCallbacks, primaryTitle } from "./SourceCard";
+import type { CardCallbacks } from "./SourceCard";
 import type { WarehouseSource } from "./types";
 
 /** Compact "navigation page" tile: icon + name, actions appear on hover or focus. */
@@ -13,7 +13,7 @@ export function SourceTile({
 }: {
   source: WarehouseSource;
   menuOpen: boolean;
-  actions: Pick<CardCallbacks, "onPrimary" | "onMenu">;
+  actions: Pick<CardCallbacks, "onInside" | "onMenu">;
 }) {
   const status = cardStatus(source);
   const title = displayTitle(source);
@@ -28,9 +28,9 @@ export function SourceTile({
     >
       <button
         type="button"
-        title={primaryTitle(source)}
-        aria-label={`打开 ${title}`}
-        onClick={() => actions.onPrimary(source)}
+        title={displayTitle(source)}
+        aria-label={`查看 ${title} 的资料详情`}
+        onClick={() => actions.onInside(source)}
         className="flex h-full w-full flex-col items-center justify-center gap-1.5 rounded-xl px-2 pb-2.5 pt-3.5 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <SourceIcon kind={source.kind} size="tile" />

@@ -312,6 +312,7 @@
     checklist: [],
     changed: [],
     undone: false,
+    confirmUndo: false,
     notice: null,
     result: '',
     waiting: false,
@@ -347,6 +348,7 @@
     S.checklist = [];
     S.changed = [];
     S.undone = false;
+    S.confirmUndo = false;
     S.notice = null;
     S.result = '';
     S.waiting = false;
@@ -382,11 +384,15 @@
             <button class="close-x" id="modalX" aria-label="关闭">×</button>
           </div>
           <p class="modal-sub">Crying | 财务经理 · 12:05 的回复</p>
+          <p class="modal-hint" style="margin:-4px 0 10px">选原因或写一句说明，提交后这个 Bot 会查证处理，进度看顶栏右侧。</p>
           <div class="reason-grid" id="reasonGrid">
-            ${REASONS.map(r => `<button class="reason" data-reason="${r}">${r}</button>`).join('')}
+            ${REASONS.slice(0, 4).map(r => `<button class="reason" data-reason="${r}">${r}</button>`).join('')}
           </div>
-          <textarea id="fbNote" rows="3" maxlength="300" placeholder="也可以用自己的话补充（可选），比如：应该 2 分钟就完成"></textarea>
-          <p class="modal-hint">提交后会由 Crying 提出修复方案，经超级管理员复核后修复并验证；进度和结果会显示在顶栏右侧的反馈胶囊里，点开可看处理过程（收起后也能从「反馈记录」再打开）。</p>
+          <button type="button" class="link-btn" id="moreReasons" style="margin:2px 0 8px;border:0;background:none;padding:4px 0;color:var(--muted)" aria-expanded="false">更多原因 ▾</button>
+          <div class="reason-grid" id="moreReasonGrid" hidden>
+            ${REASONS.slice(4).map(r => `<button class="reason" data-reason="${r}">${r}</button>`).join('')}
+          </div>
+          <textarea id="fbNote" rows="3" maxlength="300" placeholder="补充说明（可选），比如：应该 2 分钟就完成"></textarea>
           <div class="modal-actions">
             <button class="btn ghost" id="modalCancel">取消</button>
             <button class="btn primary" id="fbSubmit" disabled>提交反馈</button>
@@ -406,22 +412,36 @@
     $('#modalX').onclick = closeModal;
     $('#modalCancel').onclick = closeModal;
 
-    $('#reasonGrid').addEventListener('click', (e) => {
-      const btn = e.target.closest('.reason');
-      if (!btn) return;
-      const r = btn.dataset.reason;
-      if (pickedReasons.has(r)) { pickedReasons.delete(r); btn.classList.remove('on'); }
-      else { pickedReasons.add(r); btn.classList.add('on'); }
-      refreshSubmit();
-    });
+    function bindReasons(grid){
+      grid.addEventListener('click', (e) => {
+        const btn = e.target.closest('.reason');
+        if (!btn) return;
+        const r = btn.dataset.reason;
+        if (pickedReasons.has(r)) { pickedReasons.delete(r); btn.classList.remove('on'); }
+        else { pickedReasons.add(r); btn.classList.add('on'); }
+        refreshSubmit();
+      });
+    }
+    bindReasons($('#reasonGrid'));
+    bindReasons($('#moreReasonGrid'));
+    $('#moreReasons').onclick = () => {
+      const grid = $('#moreReasonGrid');
+      grid.hidden = !grid.hidden;
+      $('#moreReasons').setAttribute('aria-expanded', String(!grid.hidden));
+      $('#moreReasons').textContent = grid.hidden ? '更多原因 ▾' : '收起更多原因 ▴';
+    };
     note.addEventListener('input', () => { noteText = note.value; refreshSubmit(); });
 
     submit.onclick = () => {
       if (submit.disabled) return;
       S.hasFeedback = true;
+      S.phase = 'propose';
+      S.panelOpen = false;
       $('#downBtn').classList.add('active');
       $('#actionHint').style.display = 'none';
       closeModal();
+      render();
+      toast('已提交，Bot 开始处理');
       play();
     };
     note.focus();
@@ -447,27 +467,26 @@
 
   function pillInfo(){
     if (S.outcome === 'resolved') return { done:true, text:'反馈结果：已解决' };
-    if (S.outcome === 'not_root_fixable') return { warn:true, text:'反馈结果：无法根因修复' };
+    if (S.outcome === 'not_root_fixable') return { warn:true, text:'反馈结果：无法根本修复' };
     if (S.outcome === 'unverifiable') return { warn:true, text:'反馈结果：已修改，未能验证' };
-    if (S.outcome === 'unresolved') return { warn:true, text:'反馈结果：未能解决' };
+    if (S.outcome === 'unresolved') return { warn:true, text:'反馈结果：暂未解决' };
     switch (S.phase){
-      case 'propose': return { busy:true, text:'反馈处理中 · 提出方案' };
-      case 'discuss': return { busy:true, text:`反馈处理中 · 讨论方案 ${Math.min(S.round,3)}/3` };
-      case 'fix': return { busy:true, text:'反馈处理中 · 修复中' };
-      case 'selfverify': return { busy:true, text:'反馈处理中 · 自验' };
-      case 'review': return { busy:true, text:'反馈处理中 · 待复核' };
-      case 'deliver': return { busy:true, text:'反馈处理中 · 交付中' };
+      case 'propose': return { busy:true, text:'反馈处理中 · 正在查证' };
+      case 'discuss': return { busy:true, text:S.round > 0 ? '反馈处理中 · 正在讨论方案' : '反馈处理中 · 正在查证' };
+      case 'fix': return { busy:true, text:'反馈处理中 · 正在修复并自验' };
+      case 'selfverify': return { busy:true, text:'反馈处理中 · 正在修复并自验' };
+      case 'review': return { busy:true, text:'反馈处理中 · 等待复核结果' };
+      case 'deliver': return { busy:true, text:'反馈处理中 · 正在整理结论' };
       default: return null;
     }
   }
 
   function stepIndex(){
     switch (S.phase){
-      case 'propose': return 0;
-      case 'discuss': return 1;
-      case 'fix': return 2;
-      case 'selfverify': case 'review': return 3;
-      case 'deliver': return 4;
+      case 'propose': case 'discuss': return 0;
+      case 'fix': case 'selfverify': return 1;
+      case 'review': return 2;
+      case 'deliver': return 3;
       default: return -1;
     }
   }
@@ -479,13 +498,13 @@
     const v = l.verdict ? VERDICTS[l.verdict] : null;
     const badge = v ? `<span class="v-badge ${v.tone}">${v.label}</span>` : '';
     return `<div class="letter ${isBot ? 'bot' : 'admin'}">
-      <div class="letter-head">
+      <div class="letter-head" role="button" tabindex="0" data-action="toggle-letter" aria-expanded="false" style="cursor:pointer">
         <span class="lav">${isBot ? 'C' : '管'}</span>
-        <span><b>${from}</b> → ${to}</span>
-        <span class="letter-kind">${l.kind} · ${l.time}</span>
+        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${from}</b> → ${to} · ${l.kind} ${l.time}</span>
+        ${badge ? `<span class="v-badge ${v.tone}">${v.label}</span>` : ''}
+        <span class="chev" style="color:#9d9c97">▸</span>
       </div>
-      <div class="letter-body">${l.body.replace(/\n/g, '<br>')}</div>
-      ${badge ? `<div class="letter-foot">${badge}</div>` : ''}
+      <div class="letter-body" hidden>${l.body.replace(/\n/g, '<br>')}</div>
     </div>`;
   }
 
@@ -495,13 +514,13 @@
     if (!S.hasFeedback || S.dismissed){ p.classList.remove('open'); panelScrollKey = ''; return; }
     p.classList.toggle('open', S.panelOpen);
 
-    const labels = ['提方案','讨论','修复','验证','交付'];
+    const labels = ['查证','修复','验证','交付'];
     const active = stepIndex();
     const stepsHtml = labels.map((label, i) => {
       let cls = '';
       if (S.outcome === 'resolved') cls = 'done';
-      else if (S.outcome === 'not_root_fixable') cls = i <= 1 ? 'done' : 'skipped';
-      else if (S.outcome === 'unverifiable' || S.outcome === 'unresolved') cls = i <= 3 ? 'done' : 'skipped';
+      else if (S.outcome === 'not_root_fixable') cls = i === 0 ? 'done' : 'skipped';
+      else if (S.outcome === 'unverifiable' || S.outcome === 'unresolved') cls = i <= 2 ? 'done' : 'skipped';
       else if (i < active) cls = 'done';
       else if (i === active) cls = 'active';
       return `<div class="step ${cls}"><span class="dot"></span><span>${label}</span></div>`;
@@ -514,12 +533,12 @@
       ? S.letters.map(letterHtml).join('')
       : `<div class="waiting"><span>正在整理问题与上下文…</span></div>`;
 
-    const waitingText = S.phase === 'review' ? '等待超级管理员验证'
-      : S.phase === 'fix' ? '等待 Crying 修复与自验'
-      : '等待超级管理员回复';
+    const waitingText = S.phase === 'review' ? '等待超级管理员复核'
+      : (S.phase === 'fix' || S.phase === 'selfverify') ? '等待 Crying 修复与自验'
+      : (S.round > 0 ? '等待超级管理员回复' : '等待 Crying 查证并提出方案');
     const waitingHtml = S.waiting
       ? `<div class="waiting"><span>${waitingText}…</span>
-           <button data-action="resend">${S.resent ? '已重新发送 ✓' : '重新发送'}</button></div>` : '';
+           <button data-action="resend" style="min-height:32px">${S.resent ? '正在处理中' : '催一下'}</button></div>` : '';
 
     const execHtml = S.exec.length
       ? S.exec.map(e => `<div class="exec-item"><span class="t">${e.t}</span><span>${e.text}</span></div>`).join('')
@@ -547,8 +566,13 @@
                 <div class="name">${c.name}</div>
                 <div class="sub">${S.undone ? '已撤销 · 已恢复为修改前的版本' : '改前已自动留档，可一键撤销'}</div>
               </div>
-              <button class="mini-btn" data-action="undo" ${S.undone ? 'disabled' : ''}>${S.undone ? '已撤销' : '撤销这次修改'}</button>
+              ${S.undone
+                ? `<button class="mini-btn" disabled>已撤销</button>`
+                : (S.confirmUndo
+                  ? `<span style="display:flex;gap:6px;align-items:center"><button class="mini-btn" data-action="undo">确认撤销</button><button class="mini-btn" data-action="cancel-undo">取消</button></span>`
+                  : `<button class="mini-btn" data-action="undo">撤销这次修改</button>`)}
             </div>
+            ${S.confirmUndo && !S.undone ? `<div class="sub" style="margin-top:6px">撤销会把改过的文件恢复成修改前的内容，确定吗？</div>` : ''}
           </div>`).join('')}
         </div>` : '';
 
@@ -581,7 +605,7 @@
       </div>
       ${resultHtml}
       ${S.outcome
-        ? `<div class="panel-foot"><button class="link-btn" data-action="dismiss">知道了</button></div>` : ''}
+        ? `<div class="panel-foot"><button class="link-btn" data-action="dismiss">收起</button></div>` : ''}
     `;
     const key = `${S.phase}|${S.outcome}|${S.panelOpen}|${S.runId}|${S.undone}`;
     if (key !== panelScrollKey){
@@ -899,17 +923,27 @@
     if (!btn) return;
     const act = btn.dataset.action;
     if (act === 'collapse'){ S.panelOpen = false; render(); }
-    if (act === 'dismiss'){ S.dismissed = true; S.panelOpen = false; render(); }
+    if (act === 'dismiss'){ S.dismissed = true; S.panelOpen = false; render(); toast('已收起，记录可在「反馈记录」查看'); }
     if (act === 'resend'){
       S.resent = true; render();
       setTimeout(() => { S.resent = false; render(); }, 1800);
     }
     if (act === 'undo'){
       if (S.undone) return;
-      S.undone = true;
+      if (!S.confirmUndo){ S.confirmUndo = true; render(); return; }
+      S.undone = true; S.confirmUndo = false;
       S.exec.push({ t:'刚刚', text:'按你的操作恢复修改前的文件（已撤销）' });
       render();
-      toast('已撤销这次修改，文件恢复原样');
+      toast('已撤销修改，文件已恢复');
+    }
+    if (act === 'cancel-undo'){ S.confirmUndo = false; render(); }
+    if (act === 'toggle-letter'){
+      const body = btn.parentElement.querySelector('.letter-body');
+      const open = body.hidden;
+      body.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      const chev = btn.querySelector('.chev');
+      if (chev) chev.textContent = open ? '▾' : '▸';
     }
   });
 

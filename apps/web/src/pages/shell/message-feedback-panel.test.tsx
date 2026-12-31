@@ -40,7 +40,7 @@ function button(text: string) {
 
 function render(
   submitting = false,
-  initial: { reasons?: readonly FeedbackReason[]; note?: string } = {},
+  initial: { reasons?: readonly FeedbackReason[]; note?: string; submitError?: string } = {},
 ) {
   const onSubmit = vi.fn();
   const onOpenChange = vi.fn();
@@ -50,6 +50,7 @@ function render(
         open
         onOpenChange={onOpenChange}
         submitting={submitting}
+        submitError={initial.submitError}
         initialReasons={initial.reasons}
         initialNote={initial.note}
         onSubmit={onSubmit}
@@ -90,11 +91,30 @@ it("lets a written note stand in for a reason", () => {
 it("collects several reasons and drops one that is clicked again", () => {
   const onSubmit = render();
   act(() => button("Too slow").click());
+  act(() => button("更多原因").click());
   act(() => button("Repeats mistakes").click());
   act(() => button("Too slow").click());
   typeNote("the same table broke again");
   act(() => button("提交反馈").click());
   expect(onSubmit).toHaveBeenCalledWith(["repeated_mistake"], "the same table broke again");
+});
+
+it("keeps the four common reasons first and folds the rest behind 更多原因", () => {
+  render();
+  for (const label of [
+    "Misunderstood my question",
+    "Vague or unspecific",
+    "Too slow",
+    "Something else",
+  ]) {
+    expect(button(label)).toBeTruthy();
+  }
+  expect(() => button("Repeats mistakes")).toThrow();
+  act(() => button("更多原因").click());
+  expect(button("Repeats mistakes")).toBeTruthy();
+  expect(button("Forgets earlier context")).toBeTruthy();
+  act(() => button("收起更多原因").click());
+  expect(() => button("Repeats mistakes")).toThrow();
 });
 
 it("shows the reasons and note a saved verdict already carries", () => {
@@ -111,11 +131,28 @@ it("shows the reasons and note a saved verdict already carries", () => {
   expect(onSubmit).toHaveBeenCalledWith(["forgot"], "刚才说过的规则又忘了");
 });
 
-it("stays unsent while a previous submission is in flight", () => {
+it("stays unsent while a previous submission is in flight and says it is submitting", () => {
   const onSubmit = render(true);
-  act(() => button("Wrong context").click());
-  expect(button("提交反馈").hasAttribute("disabled")).toBe(true);
+  act(() => button("Too slow").click());
+  const pending = button("提交中…");
+  expect(pending.hasAttribute("disabled")).toBe(true);
+  expect(pending.getAttribute("aria-busy")).toBe("true");
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("shows a failed submit inside the dialog and retries from there", () => {
+  const onSubmit = render(false, { submitError: "网络错误，请重试" });
+  expect(document.body.querySelector("[role='alert']")?.textContent).toContain("网络错误，请重试");
+  act(() => button("Too slow").click());
+  act(() => button("重试").click());
+  expect(onSubmit).toHaveBeenCalledWith(["too_slow"], "");
+});
+
+it("keeps the cancel action quiet on the left and the submit action on the right", () => {
+  render();
+  const cancel = button("取消");
+  const submit = button("提交反馈");
+  expect(cancel.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it("closes without submitting when cancelled", () => {

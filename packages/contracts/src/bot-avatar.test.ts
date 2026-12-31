@@ -20,6 +20,11 @@ describe("bot avatar values", () => {
       color: "#8B5CF6",
       shapeIndex: 3,
     });
+    expect(parseBotAvatarValue("#8B5CF6::mate_19")).toEqual({
+      kind: "mate",
+      color: "#8B5CF6",
+      mateIndex: 3,
+    });
     expect(parseBotAvatarValue("data:image/png;base64,abc")).toEqual({
       kind: "image",
       imageUrl: "data:image/png;base64,abc",
@@ -39,6 +44,16 @@ describe("bot avatar values", () => {
     expect(isBotAvatarValue("#8B5CF6::shape_0")).toBe(true);
     expect(isBotAvatarValue("data:image/webp;base64,aGVsbG8=")).toBe(true);
     expect(isBotAvatarValue("#8B5CF6::shape_3junk")).toBe(false);
+    expect(parseBotAvatarValue("#8B5CF6::mate_11")).toEqual({
+      kind: "mate",
+      color: "#8B5CF6",
+      mateIndex: 11,
+    });
+    expect(isBotAvatarValue("#8B5CF6::mate_15")).toBe(true);
+    expect(isBotAvatarValue("#8B5CF6::mate_x")).toBe(false);
+    expect(UpdateBotInput.safeParse({ botId: "bot-1", color: "#8B5CF6::mate_9" }).success).toBe(
+      true,
+    );
     expect(
       isBotAvatarValue(`data:image/png;base64,${"A".repeat(BOT_AVATAR_VALUE_MAX_LENGTH)}`),
     ).toBe(false);

@@ -5,6 +5,17 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import type { Duplex } from "node:stream";
+import {
+  type BotTemplate,
+  botTemplate,
+  botTemplateSkillText,
+} from "../../../packages/contracts/src/bot-templates.ts";
+import {
+  COMPANION_MEMORY_MD_TEMPLATE,
+  COMPANION_USER_MD_TEMPLATE,
+  companionPersona,
+} from "../../../packages/contracts/src/companion-personas.ts";
+import { resolveGroupTargets } from "../../../packages/core/src/group-mentions.ts";
 import type { AgentRegistration } from "../../../packages/kernel-runtime/src/agents.ts";
 import { OpenClawApprovalSettings } from "../../../packages/kernel-runtime/src/approval-settings.ts";
 import type {
@@ -26,17 +37,10 @@ import {
   routineSchedule,
 } from "../../../packages/kernel-runtime/src/routines.ts";
 import { SkillDocuments } from "../../../packages/kernel-runtime/src/skill-documents.ts";
-import { ChannelOwners } from "./channel-owners.ts";
-import { WebSearchSettings } from "./web-search-settings.ts";
-import type { WebSearchSettingsInput } from "./web-search-settings.ts";
 import { SuperAdministrator } from "../../../packages/workbench/src/admin.ts";
 import { BotHealth } from "../../../packages/workbench/src/bot-health.ts";
-import { botIntroPrompt } from "../../../packages/workbench/src/bot-intro.ts";
-import {
-  botTemplate,
-  botTemplateSkillText,
-  type BotTemplate,
-} from "../../../packages/contracts/src/bot-templates.ts";
+import { botIntroPrompt, companionIntroPrompt } from "../../../packages/workbench/src/bot-intro.ts";
+import { companionTurnGuidance } from "../../../packages/workbench/src/companion-guidance.ts";
 import { ConnectionCredentials } from "../../../packages/workbench/src/connection-credentials.ts";
 import { ConnectionSignIn } from "../../../packages/workbench/src/connection-sign-in.ts";
 import type {
@@ -66,21 +70,23 @@ import {
 } from "../../../packages/workbench/src/contracts.ts";
 import { dailyReviewGuidance } from "../../../packages/workbench/src/daily-review.ts";
 import {
+  DesignReviews,
+  designReviewGuidance,
+} from "../../../packages/workbench/src/design-reviews.ts";
+import {
   externalOfficeImportAppend,
   importExternalOfficeFiles,
 } from "../../../packages/workbench/src/external-office-import.ts";
+import {
+  FeedbackTickets,
+  feedbackTicketGuidance,
+} from "../../../packages/workbench/src/feedback-tickets.ts";
 import { maxFileBytes } from "../../../packages/workbench/src/files.ts";
-import { resolveGroupTargets } from "../../../packages/core/src/group-mentions.ts";
-import { mentionedBotIds } from "../../../packages/workbench/src/peer-letters.ts";
 import {
   IdleReview,
   idleReviewGuidance,
   idleReviewInstructions,
 } from "../../../packages/workbench/src/idle-review.ts";
-import {
-  FeedbackTickets,
-  feedbackTicketGuidance,
-} from "../../../packages/workbench/src/feedback-tickets.ts";
 import type { InteractionAnswer } from "../../../packages/workbench/src/interactions.ts";
 import type { Marketplace } from "../../../packages/workbench/src/marketplace.ts";
 import { externalConnectionDirectory } from "../../../packages/workbench/src/mcp-directory.ts";
@@ -89,6 +95,7 @@ import {
   recordModelRequestUsage,
 } from "../../../packages/workbench/src/model-usage.ts";
 import { officeRoutingAppend } from "../../../packages/workbench/src/office-routing.ts";
+import { mentionedBotIds } from "../../../packages/workbench/src/peer-letters.ts";
 import type { WorkbenchService } from "../../../packages/workbench/src/service.ts";
 import type {
   ServiceAuthorizations,
@@ -103,11 +110,12 @@ import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { recordToolUsage } from "../../../packages/workbench/src/tool-usage.ts";
 import { WarehouseFail } from "../../../packages/workbench/src/warehouse/index.ts";
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
+import { createBoardHttp } from "./board-http.ts";
 import { BotChannels, CHANNEL_IDS } from "./bot-channels.ts";
 import { BotRemoval } from "./bot-removal.ts";
 import { localCalls } from "./calls.ts";
-import { LocalUsage } from "./local-usage.ts";
-import { readUserProfile, userProfileGuidance, writeUserProfile } from "./user-profile.ts";
+import { ChannelOwners } from "./channel-owners.ts";
+import { FileFence } from "./file-fence.ts";
 import {
   dayBounds,
   insightsAbilities,
@@ -122,18 +130,18 @@ import {
   loadInsightsWorld,
   periodOf,
 } from "./insights.ts";
+import { LocalUsage } from "./local-usage.ts";
 import type { RemoteClient } from "./remote-client.ts";
-import { describeRunActivity } from "./run-activity.ts";
-import { buildRoutineOverview } from "./task-routines.ts";
 import { RemoteClientError } from "./remote-client.ts";
 import type { RemoteGroups } from "./remote-groups.ts";
 import { RemoteGroupError } from "./remote-groups.ts";
 import type { RemoteStatus } from "./remote-server.ts";
 import { openTailscaleApp } from "./remote-server.ts";
+import { describeRunActivity } from "./run-activity.ts";
 import {
   openSkydive,
-  sendSkydiveControl,
   type SkydiveControlAction,
+  sendSkydiveControl,
   skydiveAppPath,
   skydiveUiSnapshot,
   skydiveUiState,
@@ -143,7 +151,9 @@ import { SkydivePermissions } from "./skydive-permissions.ts";
 import { SkydiveSettings } from "./skydive-settings.ts";
 import type { AuditSettingsInput } from "./system-settings.ts";
 import { SystemSettings } from "./system-settings.ts";
+import { buildRoutineOverview } from "./task-routines.ts";
 import { nameTurnTitles, readKernelConfig } from "./turn-titles.ts";
+import { readUserProfile, userProfileGuidance, writeUserProfile } from "./user-profile.ts";
 import { localVoice } from "./voice.ts";
 import { createVoiceLive } from "./voice-live.ts";
 import {
@@ -153,7 +163,8 @@ import {
   grantContextSources,
 } from "./warehouse-context.ts";
 import { createWarehouseHttp, type WarehouseBundle } from "./warehouse-http.ts";
-import { FileFence } from "./file-fence.ts";
+import type { WebSearchSettingsInput } from "./web-search-settings.ts";
+import { WebSearchSettings } from "./web-search-settings.ts";
 
 class HttpFailure extends Error {
   readonly status: number;
@@ -183,7 +194,11 @@ function peerMentionsGuidance(store: WorkbenchStore, runId: string): string {
   const lines = ids.flatMap((id) => {
     const bot = bots.find((candidate) => candidate.id === id);
     if (!bot) return [];
-    const role = [bot.description, bot.identity].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 400);
+    const role = [bot.description, bot.identity]
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .slice(0, 400);
     return [`- ${bot.name}（id: ${bot.id}）：${role}`];
   });
   if (!lines.length) return "";
@@ -217,11 +232,12 @@ function mentionedBotRefs(
   const seen = new Set<string>();
   const refs: { id: string; name: string }[] = [];
   for (const entry of mentions) {
-    const id = typeof entry === "string"
-      ? entry
-      : entry && typeof entry === "object" && (entry as { kind?: unknown }).kind === "bot"
-        ? (entry as { id?: unknown }).id
-        : undefined;
+    const id =
+      typeof entry === "string"
+        ? entry
+        : entry && typeof entry === "object" && (entry as { kind?: unknown }).kind === "bot"
+          ? (entry as { id?: unknown }).id
+          : undefined;
     if (typeof id !== "string" || seen.has(id)) continue;
     const name = bots.find((candidate) => candidate.id === id)?.name.trim();
     if (!name) continue;
@@ -235,22 +251,30 @@ function mentionedBotRefs(
  * Names selected in the composer become `[Bot: name](bot:<id>)` tokens so the Bot keeps the
  * exact peer (not just its current name) while the transcript still reads as @name.
  */
-export function withBotMentionTokens(store: WorkbenchStore, text: string, mentions: unknown): string {
+export function withBotMentionTokens(
+  store: WorkbenchStore,
+  text: string,
+  mentions: unknown,
+): string {
   if (!Array.isArray(mentions) || !mentions.length) return text;
   const bots = store.list<Bot>("bots", -1);
   let output = text;
   for (const entry of mentions) {
-    const id = typeof entry === "string"
-      ? entry
-      : entry && typeof entry === "object" && (entry as { kind?: unknown }).kind === "bot"
-        ? (entry as { id?: unknown }).id
-        : undefined;
+    const id =
+      typeof entry === "string"
+        ? entry
+        : entry && typeof entry === "object" && (entry as { kind?: unknown }).kind === "bot"
+          ? (entry as { id?: unknown }).id
+          : undefined;
     if (typeof id !== "string") continue;
     const bot = bots.find((candidate) => candidate.id === id);
     const name = bot?.name.trim();
     if (!name) continue;
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    output = output.replace(new RegExp(`@${escaped}(?![\\p{L}\\p{N}_-])`, "gu"), `[Bot: ${name}](bot:${id})`);
+    output = output.replace(
+      new RegExp(`@${escaped}(?![\\p{L}\\p{N}_-])`, "gu"),
+      `[Bot: ${name}](bot:${id})`,
+    );
   }
   return output;
 }
@@ -300,6 +324,8 @@ type ApiOptions = {
   remoteHost?: () => string;
   /** 资料仓库: sources, maps and the project runtimes (see warehouse-http.ts). */
   warehouse?: WarehouseBundle;
+  /** Session dashboard proxy: the local kernel gateway origin for widget documents. */
+  board?: { kernelOrigin: string };
 };
 
 /** Minimal surface of the voice task bridge the HTTP layer needs. */
@@ -553,7 +579,8 @@ async function fileBody(request: IncomingMessage): Promise<Buffer> {
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > maxFileBytes) throw new HttpFailure(413, `File exceeds ${maxFileBytes / (1024 * 1024)} MB`);
+    if (size > maxFileBytes)
+      throw new HttpFailure(413, `File exceeds ${maxFileBytes / (1024 * 1024)} MB`);
     chunks.push(Buffer.from(chunk));
   }
   return Buffer.concat(chunks);
@@ -563,7 +590,9 @@ async function fileBody(request: IncomingMessage): Promise<Buffer> {
  * Saved UI choices used the upstream prefix before the rename. Serve them under the LivingBot
  * prefix so an existing installation keeps its settings without rewriting stored rows.
  */
-function migrateLegacyPreferenceKeys(preferences: Record<string, unknown>): Record<string, unknown> {
+function migrateLegacyPreferenceKeys(
+  preferences: Record<string, unknown>,
+): Record<string, unknown> {
   const legacyPrefix = "rakazo";
   const currentPrefix = "livingbot";
   const isLegacy = (key: string) =>
@@ -719,8 +748,7 @@ export function createWorkbenchApi(options: ApiOptions) {
           chosen.modelId
         ) {
           ref = `${chosen.credentialId.slice("local:".length)}/${chosen.modelId}`;
-          thinking =
-            typeof chosen.thinkingLevel === "string" ? chosen.thinkingLevel : null;
+          thinking = typeof chosen.thinkingLevel === "string" ? chosen.thinkingLevel : null;
         }
         return {
           agentId: bot.agentId as string,
@@ -781,6 +809,7 @@ export function createWorkbenchApi(options: ApiOptions) {
     store: options.service.store,
   });
   const feedbackTickets = new FeedbackTickets(options.service, options.botWorkspaces);
+  const designReviews = new DesignReviews(options.service);
   const connectionCredentials = options.connections
     ? new ConnectionCredentials(
         options.service.store,
@@ -812,6 +841,18 @@ export function createWorkbenchApi(options: ApiOptions) {
         fail: (status, message, code) => new HttpFailure(status, message, code),
       })
     : undefined;
+  const boardHttp = options.board
+    ? createBoardHttp({
+        store: options.service.store,
+        kernel: options.service.kernel,
+        kernelOrigin: options.board.kernelOrigin,
+        token: options.token,
+        authenticate,
+        input: (request) => body(request),
+        send: json,
+        fail: (status, message, code) => new HttpFailure(status, message, code),
+      })
+    : undefined;
   const fileFence = new FileFence({
     store: options.service.store,
     ...(options.botWorkspaces ? { botWorkspaces: options.botWorkspaces } : {}),
@@ -836,7 +877,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       for (const routine of routines?.list().filter((item) => item.botId === id) ?? []) {
         if (!routine.nativeId) {
           if (routine.enabled)
-            throw new HttpFailure(409, "例行任务尚未就绪，归档未完成，请稍后重试");
+            throw new HttpFailure(409, "定时任务尚未就绪，归档未完成，请稍后重试");
           continue;
         }
         await routines!.refresh(routine.id);
@@ -904,16 +945,21 @@ export function createWorkbenchApi(options: ApiOptions) {
         submissionId: id,
         botId: bot.id,
         conversationId: conversation.id,
-        message: botIntroPrompt(
-          space?.name ?? "",
-          template
-            ? {
-                name: template.name,
-                skills: template.skills,
-                schedules: template.schedules.map((entry) => `${entry.when}（${entry.what}）`),
-              }
-            : undefined,
-        ),
+        message:
+          bot.kind === "companion"
+            ? companionIntroPrompt(bot.name)
+            : botIntroPrompt(
+                space?.name ?? "",
+                template
+                  ? {
+                      name: template.name,
+                      skills: template.skills,
+                      schedules: template.schedules.map(
+                        (entry) => `${entry.when}（${entry.what}）`,
+                      ),
+                    }
+                  : undefined,
+              ),
         hiddenInput: true,
       })
       .catch((error: unknown) => {
@@ -1103,6 +1149,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     if (warehouseHttp && (await warehouseHttp(url, request, response, method))) return;
+    if (boardHttp && (await boardHttp(url, request, response, method))) return;
     if (method === "POST" && url.pathname === "/api/kernel/bot-health") {
       if (!options.nativeToolToken || !health) throw new HttpFailure(404, "Bot 体检不可用");
       authenticate(request, options.nativeToolToken);
@@ -1185,7 +1232,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       const layeredEntry = (preferenceKey: string, id: string | undefined) => {
         if (!id) return {} as Record<string, unknown>;
         const raw = preferences?.[preferenceKey];
-        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {} as Record<string, unknown>;
+        if (!raw || typeof raw !== "object" || Array.isArray(raw))
+          return {} as Record<string, unknown>;
         const entry = (raw as Record<string, unknown>)[id];
         return entry && typeof entry === "object" && !Array.isArray(entry)
           ? (entry as Record<string, unknown>)
@@ -1198,6 +1246,22 @@ export function createWorkbenchApi(options: ApiOptions) {
           ? `## 本 Bot 的补充规则（${(bot?.name ?? "Bot").trim()}，只对这个 Bot 生效，与共享规则同时有效）\n${botSettings.rules.trim().slice(0, 4000)}`
           : "";
       const rules = [sharedRulesForTurn, botRulesText].filter(Boolean).join("\n\n");
+      // 伙伴（companion）走另一套引导：不发工作法，只发伙伴规则 + 本轮时间/间隔/上次话题。
+      // 放在回合末尾（append），长会话里不会被当背景忽略。
+      if (bot?.kind === "companion") {
+        json(response, 200, {
+          context: companionTurnGuidance({
+            store,
+            bot,
+            sessionKey,
+            rules,
+            userProfile,
+            sharedScene,
+          }),
+          placement: "append",
+        });
+        return;
+      }
       const conclusionFirst =
         typeof botSettings.conclusionFirst === "boolean"
           ? botSettings.conclusionFirst
@@ -1213,7 +1277,9 @@ export function createWorkbenchApi(options: ApiOptions) {
         // and gets ignored next to a long conversation; the review then answers as if it had
         // received nothing at all.
         json(response, 200, {
-          context: [rules, spaceRules, userProfile, review, sharedScene].filter(Boolean).join("\n\n"),
+          context: [rules, spaceRules, userProfile, review, sharedScene]
+            .filter(Boolean)
+            .join("\n\n"),
           placement: "append",
         });
         return;
@@ -1234,6 +1300,17 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (feedbackGuide) {
         json(response, 200, {
           context: [rules, spaceRules, userProfile, feedbackGuide, sharedScene]
+            .filter(Boolean)
+            .join("\n\n"),
+          placement: "append",
+        });
+        return;
+      }
+      // A dashboard design review run (designer revision, super admin review, resumed builder).
+      const designGuide = designReviewGuidance(store, runId);
+      if (designGuide) {
+        json(response, 200, {
+          context: [rules, spaceRules, userProfile, designGuide, sharedScene]
             .filter(Boolean)
             .join("\n\n"),
           placement: "append",
@@ -1289,6 +1366,11 @@ export function createWorkbenchApi(options: ApiOptions) {
         ? store.get<Conversation>("conversations", privateSession[1]!)
         : undefined;
       if (bot && conversation?.kind === "private" && conversation.botIds.includes(bot.id)) {
+        // The scratchpad tool has always existed, but nothing told the model when to reach for
+        // it, so it only wrote when explicitly asked. Say when a to-do is worth recording.
+        sections.push(
+          "记待办：用户交代了之后还要办的事（赴约、寄件、订票、查通知、回复某人），这一轮办不完或不在这一轮办的，主动用 livingbot_scratchpad 记成待办——一条一件事，时间、对象、金额等关键信息写进 notes；用户说「帮我记一下」更要马上记。这一轮就能办好的事不要记；已经办完的用 complete 标完成。记完在回复里一句话说清记了哪几条，用户点顶栏的待办按钮就能看到。",
+        );
         const todos = store
           .listScratchpad(bot.id)
           .map((item) => `- ${item.title}${item.notes ? `：${item.notes}` : ""}`)
@@ -1318,10 +1400,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       // turn only. Later turns start clean unless the user picks sources again.
       const contextSources =
         bot && conversation?.kind === "private" && conversation.botIds.includes(bot.id)
-          ? contextSourcesGuidance(
-              options.warehouse?.service,
-              runContextSourceIds(store, runId),
-            )
+          ? contextSourcesGuidance(options.warehouse?.service, runContextSourceIds(store, runId))
           : "";
       // A turn whose message @-mentions another Bot: name each one and how to write to it.
       const peers = peerMentionsGuidance(store, runId);
@@ -1375,17 +1454,17 @@ export function createWorkbenchApi(options: ApiOptions) {
         const title = string(input.title, "title").trim();
         if (!title || title.length > 240) throw new HttpFailure(400, "Invalid title");
         const now = new Date().toISOString();
-        json(response, 200, {
-          item: store.saveScratchpad({
-            id: randomUUID(),
-            botId: bot.id,
-            title,
-            status: "open",
-            notes: typeof input.notes === "string" ? input.notes.slice(0, 2000) : "",
-            createdAt: now,
-            updatedAt: now,
-          }),
+        const item = store.saveScratchpad({
+          id: randomUUID(),
+          botId: bot.id,
+          title,
+          status: "open",
+          notes: typeof input.notes === "string" ? input.notes.slice(0, 2000) : "",
+          createdAt: now,
+          updatedAt: now,
         });
+        store.recordEvent("scratchpad.changed", bot.id, { botId: bot.id });
+        json(response, 200, { item });
         return;
       }
       const itemId = string(input.itemId, "itemId");
@@ -1400,11 +1479,14 @@ export function createWorkbenchApi(options: ApiOptions) {
                   ? { status: input.status }
                   : {}),
               };
-        json(response, 200, { item: store.updateScratchpad(bot.id, itemId, changes) });
+        const item = store.updateScratchpad(bot.id, itemId, changes);
+        store.recordEvent("scratchpad.changed", bot.id, { botId: bot.id });
+        json(response, 200, { item });
         return;
       }
       if (operation === "remove") {
         store.removeScratchpad(bot.id, itemId);
+        store.recordEvent("scratchpad.changed", bot.id, { botId: bot.id });
         json(response, 200, { ok: true });
         return;
       }
@@ -1491,8 +1573,12 @@ export function createWorkbenchApi(options: ApiOptions) {
       const requester = requesterRaw
         ? {
             ...(typeof requesterRaw.channel === "string" ? { channel: requesterRaw.channel } : {}),
-            ...(typeof requesterRaw.accountId === "string" ? { accountId: requesterRaw.accountId } : {}),
-            ...(typeof requesterRaw.senderId === "string" ? { senderId: requesterRaw.senderId } : {}),
+            ...(typeof requesterRaw.accountId === "string"
+              ? { accountId: requesterRaw.accountId }
+              : {}),
+            ...(typeof requesterRaw.senderId === "string"
+              ? { senderId: requesterRaw.senderId }
+              : {}),
             ...(typeof requesterRaw.senderIsOwner === "boolean"
               ? { senderIsOwner: requesterRaw.senderIsOwner }
               : {}),
@@ -1831,9 +1917,11 @@ export function createWorkbenchApi(options: ApiOptions) {
         runId: string(input.runId, "runId"),
         toolCallId: string(input.toolCallId, "toolCallId"),
         to: string(input.to, "to"),
-        type: (input.type === "handoff" ? "handoff" : input.type === "question" ? "question" : "") as
-          | "question"
-          | "handoff",
+        type: (input.type === "handoff"
+          ? "handoff"
+          : input.type === "question"
+            ? "question"
+            : "") as "question" | "handoff",
         subject: string(input.subject, "subject"),
         body: string(input.body, "body"),
       });
@@ -1842,7 +1930,8 @@ export function createWorkbenchApi(options: ApiOptions) {
     }
     if (method === "GET" && url.pathname === "/api/peer-letters") {
       const roomId = url.searchParams.get("roomId") ?? undefined;
-      const letters = store.list<PeerLetter>("peerLetters", -1)
+      const letters = store
+        .list<PeerLetter>("peerLetters", -1)
         .filter((letter) => !roomId || letter.roomId === roomId)
         .sort((a, b) => a.createdAt - b.createdAt);
       json(response, 200, { letters });
@@ -1900,7 +1989,63 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, feedbackTickets.ticketsWithLetters());
       return;
     }
-    const feedbackTicketAction = /^\/api\/feedback-tickets\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
+    if (method === "POST" && url.pathname.startsWith("/api/kernel/design-reviews/")) {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      const authority = {
+        agentId: string(input.agentId, "agentId"),
+        sessionKey: string(input.sessionKey, "sessionKey"),
+        runId: string(input.runId, "runId"),
+        toolCallId: typeof input.toolCallId === "string" ? input.toolCallId : "",
+      };
+      const action = url.pathname.slice("/api/kernel/design-reviews/".length);
+      try {
+        if (action === "submit") {
+          const receipt = await designReviews.submitDesign({
+            ...authority,
+            title: string(input.title, "title"),
+            plan: string(input.plan, "plan"),
+            preview: string(input.preview, "preview"),
+          });
+          json(response, 200, receipt);
+          return;
+        }
+        if (action === "letter") {
+          const receipt = await designReviews.sendLetter({
+            ...authority,
+            verdict: string(input.verdict, "verdict"),
+            subject: typeof input.subject === "string" ? input.subject : "",
+            body: typeof input.body === "string" ? input.body : "",
+            ...(typeof input.preview === "string" ? { preview: input.preview } : {}),
+          });
+          json(response, 200, receipt);
+          return;
+        }
+      } catch (error) {
+        throw new HttpFailure(400, error instanceof Error ? error.message : String(error));
+      }
+      throw new HttpFailure(404, "Unknown design review action");
+    }
+    if (method === "GET" && url.pathname === "/api/design-reviews") {
+      json(response, 200, designReviews.reviewsWithLetters());
+      return;
+    }
+    const designReviewAction = /^\/api\/design-reviews\/([^/]+)\/(resend|dismiss)$/.exec(
+      url.pathname,
+    );
+    if (designReviewAction && method === "POST") {
+      const ticketId = decodeURIComponent(designReviewAction[1]!);
+      if (designReviewAction[2] === "resend") {
+        json(response, 200, await designReviews.resend(ticketId));
+        return;
+      }
+      json(response, 200, { ticket: designReviews.dismiss(ticketId) });
+      return;
+    }
+    const feedbackTicketAction = /^\/api\/feedback-tickets\/([^/]+)(?:\/([^/]+))?$/.exec(
+      url.pathname,
+    );
     if (feedbackTicketAction) {
       const ticketId = decodeURIComponent(feedbackTicketAction[1]!);
       const action = feedbackTicketAction[2] ?? "";
@@ -2028,6 +2173,21 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     authenticate(request, options.token);
+    if (method === "POST" && url.pathname.startsWith("/api/peer-letters/")) {
+      const rest = url.pathname.slice("/api/peer-letters/".length);
+      const slash = rest.indexOf("/");
+      const letterId = decodeURIComponent(slash === -1 ? rest : rest.slice(0, slash));
+      const action = slash === -1 ? "" : rest.slice(slash + 1);
+      if (action === "cancel") {
+        json(response, 200, { letter: await options.service.withdrawPeerLetter(letterId) });
+        return;
+      }
+      if (action === "retry") {
+        json(response, 202, { letter: await options.service.retryPeerLetter(letterId) });
+        return;
+      }
+      throw new HttpFailure(404, "Unknown peer letter action");
+    }
     if (url.pathname === "/api/file-fence/settings" && method === "GET") {
       json(response, 200, fileFence.settings());
       return;
@@ -2042,7 +2202,9 @@ export function createWorkbenchApi(options: ApiOptions) {
           ...(typeof input.autoAddToWarehouse === "boolean"
             ? { autoAddToWarehouse: input.autoAddToWarehouse }
             : {}),
-          ...(typeof input.askedAutoScan === "boolean" ? { askedAutoScan: input.askedAutoScan } : {}),
+          ...(typeof input.askedAutoScan === "boolean"
+            ? { askedAutoScan: input.askedAutoScan }
+            : {}),
         }),
       );
       return;
@@ -2512,7 +2674,10 @@ export function createWorkbenchApi(options: ApiOptions) {
       });
       return;
     }
-    if (method === "POST" && (url.pathname === "/api/skydive/wake" || url.pathname === "/api/skydive/open")) {
+    if (
+      method === "POST" &&
+      (url.pathname === "/api/skydive/wake" || url.pathname === "/api/skydive/open")
+    ) {
       // Apply the model settings before the app comes up so its brain starts with them.
       await skydiveModel.sync().catch(() => undefined);
       const running = (await skydiveUiState()) !== null;
@@ -3218,8 +3383,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       const id = `feedback:${messageId}`;
       if (sentiment === null) {
         // Withdrawing a verdict removes the row, so the record never claims a rating the
-        // reader no longer stands behind.
+        // reader no longer stands behind. A down vote's open ticket stops with it.
         store.remove("feedback", id);
+        feedbackTickets.withdraw(messageId);
         json(response, 200, { ok: true });
         return;
       }
@@ -3247,6 +3413,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       };
       store.put("feedback", saved);
       // A down vote opens (or updates) its one feedback ticket; the hidden internal flow takes over.
+      // Changing the verdict to an up vote withdraws an open ticket the same way a cancel does.
       if (down) {
         void feedbackTickets.feedbackDown(saved).catch((error: unknown) => {
           store.recordEvent("operation.failed", id, {
@@ -3254,6 +3421,8 @@ export function createWorkbenchApi(options: ApiOptions) {
             message: error instanceof Error ? error.message : String(error),
           });
         });
+      } else {
+        feedbackTickets.withdraw(messageId);
       }
       json(response, 200, { ok: true });
       return;
@@ -3275,6 +3444,8 @@ export function createWorkbenchApi(options: ApiOptions) {
             conversation.helperFor === undefined &&
             conversation.peerInboxFor === undefined &&
             conversation.feedbackTicketFor === undefined &&
+            conversation.designReviewFor === undefined &&
+            conversation.warehouseExploreFor === undefined &&
             (!spaceId || (conversation.spaceId ?? "local") === spaceId) &&
             (!conversationFilter || conversation.id === conversationFilter),
         );
@@ -3288,7 +3459,11 @@ export function createWorkbenchApi(options: ApiOptions) {
       };
       const target = (conversation: Conversation): SearchTarget => {
         if (conversation.kind === "group")
-          return { groupId: conversation.id, groupName: conversation.title, title: conversation.title };
+          return {
+            groupId: conversation.id,
+            groupName: conversation.title,
+            title: conversation.title,
+          };
         const botId = conversation.botIds[0] ?? conversation.id;
         const name = bots.get(botId)?.name ?? conversation.title;
         return { botId, botName: name, title: name };
@@ -3299,8 +3474,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         .filter((conversation) => target(conversation).title.toLowerCase().includes(needle))
         .sort(
           (a, b) =>
-            (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt) ||
-            a.id.localeCompare(b.id),
+            (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt) || a.id.localeCompare(b.id),
         )
         .slice(0, 20)
         .map((conversation) => ({
@@ -3388,7 +3562,9 @@ export function createWorkbenchApi(options: ApiOptions) {
         200,
         method === "GET"
           ? await webSearchSettings.read()
-          : await webSearchSettings.save((await body(request)) as unknown as WebSearchSettingsInput),
+          : await webSearchSettings.save(
+              (await body(request)) as unknown as WebSearchSettingsInput,
+            ),
       );
       return;
     }
@@ -3423,7 +3599,11 @@ export function createWorkbenchApi(options: ApiOptions) {
       // Apply to the native sessions first: the stored flag never claims a state the kernel refused.
       if (options.service.abilities) {
         for (const botId of conversation.botIds) {
-          await options.service.abilities.prepareWebSearch(botId, store.engineSessionKey(id, botId), enabled);
+          await options.service.abilities.prepareWebSearch(
+            botId,
+            store.engineSessionKey(id, botId),
+            enabled,
+          );
         }
       }
       json(
@@ -3572,8 +3752,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     if (method === "GET" && url.pathname === "/api/preferences") {
-      const preferences =
-        store.get<Record<string, unknown>>("settings", "preferences") ?? { id: "preferences" };
+      const preferences = store.get<Record<string, unknown>>("settings", "preferences") ?? {
+        id: "preferences",
+      };
       json(response, 200, migrateLegacyPreferenceKeys(preferences));
       return;
     }
@@ -3847,7 +4028,14 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!options.botWorkspaces || !options.agentRegistration)
         throw new HttpFailure(503, "Bot registration is unavailable");
       const input = await body(request);
-      const name = string(input.name, "name").trim();
+      const kind = input.kind === "companion" ? "companion" : "work";
+      const persona =
+        kind === "companion"
+          ? companionPersona(typeof input.personaId === "string" ? input.personaId : undefined)
+          : null;
+      if (kind === "companion" && !persona) throw new HttpFailure(400, "找不到这个伙伴人格");
+      const requestedName = typeof input.name === "string" ? input.name.trim() : "";
+      const name = (requestedName || persona?.name || "").trim();
       if (!name || name.length > 80) throw new HttpFailure(400, "请输入 1–80 字的 Bot 名称");
       const spaceId = typeof input.spaceId === "string" ? input.spaceId : "local";
       const existing =
@@ -3869,10 +4057,16 @@ export function createWorkbenchApi(options: ApiOptions) {
           : randomUUID();
       if (store.get<Bot>("bots", id)) throw new HttpFailure(409, "Bot identity already exists");
       const agentId = `bot-${id.replaceAll("-", "").toLowerCase()}`;
-      const identity = typeof input.identity === "string" ? input.identity : "";
+      const identity =
+        typeof input.identity === "string" && (input.identity.trim() || !persona)
+          ? input.identity
+          : (persona?.soulMd ?? "");
       if (identity.length > 20_000) throw new HttpFailure(400, "Bot instructions exceed the limit");
-      const template = typeof input.templateId === "string" ? botTemplate(input.templateId) : null;
-      if (typeof input.templateId === "string" && !template) {
+      const template =
+        kind === "work" && typeof input.templateId === "string"
+          ? botTemplate(input.templateId)
+          : null;
+      if (kind === "work" && typeof input.templateId === "string" && !template) {
         throw new HttpFailure(400, "找不到这个 Bot 模板");
       }
       const keptSkills = template
@@ -3888,6 +4082,20 @@ export function createWorkbenchApi(options: ApiOptions) {
           name: "SOUL.md",
           content: identity,
         });
+      if (persona) {
+        // 伙伴的其余人格文件一次写好；用户和它之后都能在设置里改。
+        for (const [fileName, content] of [
+          ["IDENTITY.md", persona.identityMd],
+          ["USER.md", COMPANION_USER_MD_TEMPLATE],
+          ["MEMORY.md", COMPANION_MEMORY_MD_TEMPLATE],
+        ] as const) {
+          await options.service.kernel.request("agents.files.set", {
+            agentId,
+            name: fileName,
+            content,
+          });
+        }
+      }
       if (template) {
         // Skills are copied once into the new bot's workspace; later catalog changes never touch it.
         for (const skill of keptSkills) {
@@ -3909,8 +4117,13 @@ export function createWorkbenchApi(options: ApiOptions) {
         name,
         identity,
         spaceId,
-        description: typeof input.description === "string" ? input.description : "",
-        color: typeof input.color === "string" ? input.color : "teal",
+        kind,
+        ...(persona ? { personaId: persona.id } : {}),
+        description:
+          typeof input.description === "string" && input.description.trim()
+            ? input.description
+            : (persona?.tagline ?? ""),
+        color: typeof input.color === "string" ? input.color : (persona?.color ?? "teal"),
         ...(typeof input.avatarSet === "string" ? { avatarSet: input.avatarSet } : {}),
         ...(typeof input.spawnKey === "string" ? { spawnKey: input.spawnKey } : {}),
         notifyOnFinish: input.notifyOnFinish !== false,
@@ -3919,13 +4132,16 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (template) await installTemplateSchedules(created, template);
       await startBotIntro(created, template);
       // System work exists from the Bot's first day; a later kernel restart
-      // reconciles it if this call could not reach the gateway yet.
-      void options.service.routines
-        ?.ensureDailyReview(created.id)
-        .then(() => options.service.routines?.ensureBotHealth(created.id))
-        .then(() => options.service.routines?.ensureMemoryOrganization(created.id))
-        .then(() => options.service.routines?.ensureWorkspaceOrganization(created.id))
-        .catch(() => undefined);
+      // reconciles it if this call could not reach the gateway yet. Companions keep
+      // their own rhythm: work routines would run汇报式 turns in their chat.
+      if (kind === "work") {
+        void options.service.routines
+          ?.ensureDailyReview(created.id)
+          .then(() => options.service.routines?.ensureBotHealth(created.id))
+          .then(() => options.service.routines?.ensureMemoryOrganization(created.id))
+          .then(() => options.service.routines?.ensureWorkspaceOrganization(created.id))
+          .catch(() => undefined);
+      }
       json(response, 201, created);
       return;
     }
@@ -4023,9 +4239,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       });
       if (typeof patch.name === "string" && updated.name !== current.name) {
         // Channel cards read the agent's kernel identity, so a rename has to follow the Bot.
-        await options.agentRegistration?.syncIdentities?.([
-          { agentId: updated.agentId, identity: { name: updated.name } },
-        ])
+        await options.agentRegistration
+          ?.syncIdentities?.([{ agentId: updated.agentId, identity: { name: updated.name } }])
           .catch((error: unknown) => console.error(`bot identity sync failed: ${String(error)}`));
       }
       // A new group can change this Bot's effective model and approval mode.
@@ -4761,7 +4976,9 @@ export function createWorkbenchApi(options: ApiOptions) {
         createdAt: now,
         updatedAt: now,
       };
-      json(response, 201, store.saveScratchpad(item));
+      const saved = store.saveScratchpad(item);
+      store.recordEvent("scratchpad.changed", item.botId, { botId: item.botId });
+      json(response, 201, saved);
       return;
     }
     const scratchpad = /^\/api\/scratchpad\/([^/]+)\/([^/]+)$/.exec(url.pathname);
@@ -4786,7 +5003,9 @@ export function createWorkbenchApi(options: ApiOptions) {
           throw new HttpFailure(400, "Invalid to-do notes");
         changes.notes = input.notes.trim();
       }
-      json(response, 200, store.updateScratchpad(current.botId, itemId, changes));
+      const updated = store.updateScratchpad(current.botId, itemId, changes);
+      store.recordEvent("scratchpad.changed", current.botId, { botId: current.botId });
+      json(response, 200, updated);
       return;
     }
     if (scratchpad && method === "DELETE") {
@@ -4794,6 +5013,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       const current = store.get<ScratchpadItem>("scratchpad", itemId);
       if (!current || current.removedAt) throw new HttpFailure(404, "To-do not found");
       store.removeScratchpad(current.botId, itemId);
+      store.recordEvent("scratchpad.changed", current.botId, { botId: current.botId });
       json(response, 200, { ok: true });
       return;
     }
@@ -5567,7 +5787,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       const limit = limitParam === null ? undefined : Number(limitParam);
       if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 500))
         throw new HttpFailure(400, "Invalid message limit");
-      const before = url.searchParams.has("before") ? Number(url.searchParams.get("before")) : undefined;
+      const before = url.searchParams.has("before")
+        ? Number(url.searchParams.get("before"))
+        : undefined;
       if (before !== undefined && (!Number.isSafeInteger(before) || before < 0))
         throw new HttpFailure(400, "Invalid message cursor");
       const around = url.searchParams.get("around") ?? undefined;
@@ -5631,7 +5853,10 @@ export function createWorkbenchApi(options: ApiOptions) {
         let start: number;
         if (around !== undefined) {
           const found = rows.findIndex((row) => row.message.id === around);
-          start = found >= 0 ? Math.max(0, found - Math.floor(pageSize / 2)) : Math.max(0, rows.length - pageSize);
+          start =
+            found >= 0
+              ? Math.max(0, found - Math.floor(pageSize / 2))
+              : Math.max(0, rows.length - pageSize);
           end = Math.min(rows.length, start + pageSize);
         } else {
           if (before !== undefined) end = Math.min(before, rows.length);

@@ -116,7 +116,7 @@ export function peerLineText(input: {
   answerBy?: string;
 }): string {
   if (input.phase === "answered") {
-    return `${input.fromName} 已读 ${input.answerBy ?? input.toName} 的回复`;
+    return `${input.fromName} 已收到 ${input.answerBy ?? input.toName} 的回复`;
   }
   return `${input.fromName} 向 ${input.toName} ${kindLabel(input.type)}`;
 }

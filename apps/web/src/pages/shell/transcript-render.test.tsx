@@ -124,7 +124,7 @@ function Host({
   const peer = useCallback(() => undefined, []);
   const refresh = useCallback(async () => undefined, []);
   const answer = useCallback(async () => undefined, []);
-  const feedback = useCallback(async () => true, []);
+  const feedback = useCallback(async () => ({ ok: true }), []);
   return (
     <Transcript
       scrollRef={scrollRef}

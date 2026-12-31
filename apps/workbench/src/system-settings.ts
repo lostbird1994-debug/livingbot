@@ -236,7 +236,7 @@ ${facts}
     )
       throw new Error("请检查能力审计设置");
     new Intl.DateTimeFormat("en", { timeZone: input.timezone }).format();
-    if (!this.service.routines) throw new Error("原生例行任务不可用");
+    if (!this.service.routines) throw new Error("原生定时任务不可用");
     if (input.enabled && this.modelReady && !(await this.modelReady()))
       throw new Error("请先配置模型，再开启能力审计");
     this.saving.add(key);

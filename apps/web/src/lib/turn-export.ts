@@ -101,15 +101,34 @@ body { padding: 48px 20px; background: var(--background, #fff); color: var(--for
 </html>`;
 }
 
-/** Copies the turn as one self-contained HTML file's text, ready to paste anywhere. */
-export async function copyTurnSnapshot(input: { turnId: string; title: string }): Promise<boolean> {
-  if (!navigator.clipboard) return false;
+/** A file name every desktop OS accepts, built from the turn's title. */
+export function turnSnapshotFileName(title: string): string {
+  const base = title
+    .replace(/[\\/:*?"<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    // Windows drops trailing dots and spaces, so keep them out of the name itself.
+    .replace(/[. ]+$/g, "");
+  return `${base || "conversation"}.html`;
+}
+
+/**
+ * Saves the turn as one self-contained HTML file: the reader gets a page they can open,
+ * keep or send, not text they still have to paste into a file.
+ */
+export function downloadTurnSnapshot(input: { turnId: string; title: string }): boolean {
   const html = buildTurnSnapshotHtml(input);
   if (!html) return false;
-  try {
-    await navigator.clipboard.writeText(html);
-    return true;
-  } catch {
-    return false;
-  }
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = turnSnapshotFileName(input.title);
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Hold the URL until the browser has taken the file, then free it.
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
 }

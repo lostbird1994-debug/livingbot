@@ -5,6 +5,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@livingbot/ui-web";
 import {
@@ -12,7 +13,6 @@ import {
   Eye,
   History,
   Menu,
-  MessageSquare,
   MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
@@ -21,10 +21,12 @@ import {
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
+import { DesignReviewTicketWidget } from "../../components/design-review-tickets";
 import { FeedbackTicketWidget } from "../../components/feedback-tickets";
-import { peerRosterStatus, usePeerLetters } from "../../components/peer-letters";
+import { peerActivity, usePeerLetters } from "../../components/peer-letters";
 import { SharedGroupBadge } from "../../components/SharedGroupBadge";
 import { ChannelBadges } from "./channel-badges";
+import { TodoQuickPanel } from "./todo-quick-panel";
 
 /** The chat's title bar: a bare title and its rarer actions on the page background, with no rule under it. */
 export function ChatHeader({
@@ -33,6 +35,8 @@ export function ChatHeader({
   activeGroup,
   activeSnapshot,
   panelOpen,
+  todoOpen,
+  onTodoOpenChange,
   onOpenNavigation,
   onTogglePanel,
   onNewSession,
@@ -49,6 +53,8 @@ export function ChatHeader({
   activeGroup: Group | undefined;
   activeSnapshot: ThreadSnapshot | null;
   panelOpen: boolean;
+  todoOpen: boolean;
+  onTodoOpenChange: (open: boolean) => void;
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
   /** Present while the chat has only its main session open and no tabs are shown. */
@@ -67,14 +73,19 @@ export function ChatHeader({
 }) {
   const { t } = useLingui();
   const peerLetters = usePeerLetters();
-  const [feedbackPanelOpen, setFeedbackPanelOpen] = useState(false);
-  // Like a typing indicator: what the Bot is waiting on right now shows under the chat title.
+  // Fixed workflows (feedback handling, design review, …) share the top-right slot; one panel open at a time.
+  const [openWorkflow, setOpenWorkflow] = useState<"feedback" | "design" | null>(null);
+  // A feedback capsule from another Bot keeps its owner in its label while this chat is on screen.
+  const contextBotName = inGroup ? activeGroup?.name : active?.name;
+  // A single Bot's chat only shows that Bot's records; groups have no single owner to scope to.
+  const contextBotId = !inGroup ? active?.id : undefined;
+  // Like a typing indicator: what this chat is waiting on (or being asked by) right now.
   const peerStatus = inGroup
     ? activeGroup
-      ? peerRosterStatus(peerLetters, "group", activeGroup.id)
+      ? peerActivity(peerLetters, "group", activeGroup.id)
       : undefined
     : active
-      ? peerRosterStatus(peerLetters, "bot", active.id)
+      ? peerActivity(peerLetters, "bot", active.id)
       : undefined;
   return (
     <div className="app-drag relative z-10 flex items-center gap-2 px-3 py-2 md:px-[22px]">
@@ -113,13 +124,27 @@ export function ChatHeader({
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/45" />
               <span className="relative inline-flex size-1.5 rounded-full bg-primary/75" />
             </span>
-            <span className="truncate">{peerStatus}</span>
+            <span className="truncate">{peerStatus.text}</span>
           </span>
         ) : null}
       </div>
       {!inGroup && active ? <ChannelBadges botId={active.id} onOpen={onOpenChannels} /> : null}
       <div className="ms-auto flex shrink-0 items-center gap-1">
-        <FeedbackTicketWidget open={feedbackPanelOpen} onOpenChange={setFeedbackPanelOpen} />
+        <FeedbackTicketWidget
+          open={openWorkflow === "feedback"}
+          onOpenChange={(next) => setOpenWorkflow(next ? "feedback" : null)}
+          contextBotId={contextBotId}
+          contextBotName={contextBotName}
+        />
+        <DesignReviewTicketWidget
+          open={openWorkflow === "design"}
+          onOpenChange={(next) => setOpenWorkflow(next ? "design" : null)}
+          contextBotId={contextBotId}
+          contextBotName={contextBotName}
+        />
+        {!inGroup && active ? (
+          <TodoQuickPanel bot={active} open={todoOpen} onOpenChange={onTodoOpenChange} />
+        ) : null}
         {/* The panel owns its own collapse button; this is the way back once it is closed. */}
         <Button
           variant="ghost"
@@ -177,16 +202,13 @@ export function ChatHeader({
                 导出此 Bot
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem onClick={() => setFeedbackPanelOpen(true)}>
-              <MessageSquare />
-              反馈记录
-            </DropdownMenuItem>
             {onShowAllMessages ? (
               <DropdownMenuItem onClick={onShowAllMessages}>
                 <Eye />
                 <Trans>Show all messages</Trans>
               </DropdownMenuItem>
             ) : null}
+            {onClearConversation ? <DropdownMenuSeparator /> : null}
             {onClearConversation ? (
               <DropdownMenuItem onClick={onClearConversation} className="text-destructive">
                 <Trash2 />

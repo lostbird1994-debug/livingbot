@@ -1,6 +1,6 @@
 import type { Bot } from "@livingbot/contracts";
 import { toast } from "@livingbot/ui-web";
-import { Check, ChevronRight, PencilLine, X } from "lucide-react";
+import { Check, ChevronRight, Loader2, PencilLine, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { readableError } from "../../lib/readable-error";
 import { editOrganize, sourceAction } from "./api";
@@ -10,15 +10,18 @@ import {
   FACT_ICONS,
   formatUpdated,
   nodeNote,
+  organizeErrorText,
   projectFacts,
   statsLine,
 } from "./format";
 import { NodeIcon, SourceIcon } from "./icons";
-import { GuideMarkdown, type OrganizePatch } from "./OrganizeReview";
 import { OrganizeEditorDialog } from "./OrganizeEditor";
+import { GuideMarkdown, type OrganizePatch } from "./OrganizeReview";
+import type { CardCallbacks } from "./SourceCard";
 import { TagChips } from "./Tags";
 import type { MapNode, WarehouseSource } from "./types";
 import { useSourceMap } from "./useWarehouse";
+import { ExplorePanel } from "./Workflow";
 
 type TreeItem = { node: MapNode; children: TreeItem[] };
 
@@ -44,24 +47,40 @@ export function buildTree(nodes: MapNode[]): TreeItem[] {
   return roots.map(build);
 }
 
+function WaitingNote({ since }: { since?: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 20_000);
+    return () => clearInterval(timer);
+  }, []);
+  const started = since ? Date.parse(since) : Number.NaN;
+  const minutes = Number.isFinite(started) ? Math.max(0, Math.floor((now - started) / 60_000)) : 0;
+  return (
+    <span className="text-[11.5px] text-muted-foreground">
+      {minutes >= 1 ? `已用 ${minutes} 分钟 · ` : ""}
+      通常几分钟，好了会在这里让你确认
+    </span>
+  );
+}
+
 /**
- * Right-hand drawer: what the curator says this source is (pitch, guide, key folders),
- * then the raw collapsible tree at the bottom. A granted Bot sees the whole source.
+ * Right-hand drawer: one place for everything about a source — the curator's
+ * result and confirmation, deep explore, project facts, and the raw tree.
  */
 export function InsideDrawer({
   source,
   bots = [],
   curatorName,
+  actions,
   onClose,
   onChanged,
-  onConfirm,
 }: {
   source: WarehouseSource;
   bots?: Bot[];
   curatorName: string;
+  actions: CardCallbacks;
   onClose: () => void;
   onChanged?: () => void;
-  onConfirm?: (patch?: OrganizePatch) => void;
 }) {
   const scanning = source.status === "scanning";
   const idle = source.status === "idle";
@@ -85,7 +104,11 @@ export function InsideDrawer({
   const pending = Boolean(pendingProposal);
   const shown = pendingProposal ?? active;
   const hasGuide = Boolean(shown?.guide);
-  const hasResult = Boolean(shown?.pitch || shown?.guide || organize?.status === "organizing");
+  const organizing = organize?.status === "organizing";
+  const feedback = organize?.feedback?.trim();
+  const failedNoProposal = organize?.status === "failed" && !pendingProposal;
+  const needsOrganize = !active && !pendingProposal && !organizing && !failedNoProposal;
+  const hasResult = Boolean(shown?.pitch || shown?.guide || organizing);
   const treeOpen = treeChoice ?? !hasGuide;
   const botName = (id: string) => bots.find((bot) => bot.id === id)?.name ?? id;
 
@@ -131,23 +154,27 @@ export function InsideDrawer({
   async function saveGuide(patch: OrganizePatch) {
     if (savingGuide) return;
     if (pending) {
-      onConfirm?.(patch);
+      actions.onConfirm(source, patch);
       setEditing(false);
       return;
     }
     setSavingGuide(true);
     try {
+      const pitch = (patch.pitch ?? shown?.pitch ?? "").trim();
       await editOrganize(source.id, {
         title: patch.title ?? "",
         tags: patch.tags ?? [],
-        pitch: patch.pitch ?? "",
+        pitch,
         guide: patch.guide ?? "",
+        ...(!pitch ? { guideOnly: true } : {}),
+        ...(organize?.updatedAt ? { baseUpdatedAt: organize.updatedAt } : {}),
       });
       toast.success("已保存");
       setEditing(false);
       onChanged?.();
     } catch (cause) {
       toast.error(readableError(errorText(cause)));
+      onChanged?.();
     } finally {
       setSavingGuide(false);
     }
@@ -267,8 +294,55 @@ export function InsideDrawer({
 
         <div className="flex-1 overflow-y-auto px-2.5 pb-7 pt-2.5">
           {source.kind === "miaoda" && !hasResult ? (
-            <div className="mx-2 mt-1 rounded-xl bg-accent/45 px-4 py-3 text-[13px] leading-[1.55] text-muted-foreground">
+            <div className="mx-2 mt-1 mb-3 rounded-xl bg-accent/45 px-4 py-3 text-[13px] leading-[1.55] text-muted-foreground">
               这个妙搭应用需要登录飞书才能打开，资料仓库读不到它的目录；点开卡片可直接查看。
+            </div>
+          ) : null}
+          {organizing ? (
+            <div className="mx-2 mb-3 flex flex-col gap-1 rounded-xl bg-accent/45 px-4 py-3 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1.5">
+                <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin" />
+                {active && !active.guideOnly
+                  ? `${curatorName}正在重新看这份资料…`
+                  : `${curatorName}正在翻看这份资料…`}
+              </span>
+              {feedback ? <span className="truncate">按你的要求：{feedback}</span> : null}
+              <WaitingNote since={organize?.requestedAt} />
+            </div>
+          ) : failedNoProposal ? (
+            <div className="mx-2 mb-3 flex items-center gap-2 rounded-xl bg-accent/45 px-4 py-3 text-xs text-muted-foreground">
+              <span className="min-w-0 flex-1" title={organizeErrorText(organize?.error)}>
+                {organizeErrorText(organize?.error)}
+              </span>
+              <button
+                type="button"
+                onClick={() => actions.onOrganize(source, feedback)}
+                className="min-h-[28px] shrink-0 font-medium text-foreground underline underline-offset-2"
+              >
+                再试一次
+              </button>
+            </div>
+          ) : needsOrganize ? (
+            <div className="mx-2 mb-3 flex items-center justify-between gap-2 rounded-xl bg-accent/45 px-4 py-3 text-xs text-muted-foreground">
+              <span>还没整理</span>
+              <button
+                type="button"
+                onClick={() => actions.onOrganize(source)}
+                className="min-h-[28px] shrink-0 font-medium text-foreground underline underline-offset-2"
+              >
+                让{curatorName}整理
+              </button>
+            </div>
+          ) : active && !active.pitch && !organizing ? (
+            <div className="mx-2 mb-3 flex items-center justify-between gap-2 rounded-xl bg-accent/45 px-4 py-3 text-xs text-muted-foreground">
+              <span>备注还没整理成说明书</span>
+              <button
+                type="button"
+                onClick={() => actions.onOrganize(source)}
+                className="min-h-[28px] shrink-0 font-medium text-foreground underline underline-offset-2"
+              >
+                让{curatorName}整理
+              </button>
             </div>
           ) : null}
           {hasResult ? (
@@ -300,7 +374,11 @@ export function InsideDrawer({
                       一句话定位
                     </div>
                     <p className="m-0 mt-1 text-[13px] leading-[1.55] text-foreground">
-                      {shown?.pitch ?? `${curatorName}正在翻看这份资料…`}
+                      {shown?.pitch?.trim()
+                        ? shown.pitch
+                        : shown?.guide
+                          ? "还没整理出一句话定位"
+                          : `${curatorName}正在翻看这份资料…`}
                     </p>
                     <TagChips tags={shown?.tags ?? []} />
                   </div>
@@ -335,6 +413,23 @@ export function InsideDrawer({
                       : "确认后暂不授权给 Bot"}
                   </div>
                 ) : null}
+                {pending && organize?.status === "failed" ? (
+                  <div className="mt-2 flex items-center gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+                    <span
+                      className="min-w-0 flex-1 truncate"
+                      title={organizeErrorText(organize?.error)}
+                    >
+                      {organizeErrorText(organize?.error)}，上面这版还可以确认
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => actions.onOrganize(source, feedback)}
+                      className="min-h-[28px] shrink-0 font-medium text-foreground underline underline-offset-2"
+                    >
+                      再试一次
+                    </button>
+                  </div>
+                ) : null}
               </div>
               {shown?.highlights?.length ? (
                 <div className="mt-2 px-2">
@@ -360,12 +455,12 @@ export function InsideDrawer({
                   </div>
                 </div>
               ) : null}
-              {pending && !editing && onConfirm ? (
+              {pending && !editing ? (
                 <div className="mt-3 flex items-center gap-1.5 px-2">
                   <button
                     type="button"
-                    onClick={() => onConfirm()}
-                    className="inline-flex h-7 items-center gap-1 rounded-lg bg-foreground px-2.5 text-xs font-medium text-background hover:opacity-90"
+                    onClick={() => actions.onConfirm(source)}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:opacity-90"
                   >
                     <Check aria-hidden="true" className="size-3" strokeWidth={2.4} />
                     对，就这样
@@ -373,7 +468,7 @@ export function InsideDrawer({
                   <button
                     type="button"
                     onClick={() => setEditing(true)}
-                    className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
                   >
                     <PencilLine aria-hidden="true" className="size-3" />
                     改一下
@@ -382,6 +477,15 @@ export function InsideDrawer({
               ) : null}
             </section>
           ) : null}
+
+          <section className="mb-4 px-2">
+            <div className="mb-1.5 px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              深度探索
+            </div>
+            <div className="rounded-xl bg-accent/45 px-4 py-3">
+              <ExplorePanel source={source} curatorName={curatorName} actions={actions} />
+            </div>
+          </section>
 
           {source.kind === "project" ? (
             <section className="mb-4 px-2">
@@ -482,6 +586,14 @@ export function InsideDrawer({
           curatorName={curatorName}
           saving={savingGuide}
           onSave={(patch) => void saveGuide(patch)}
+          onFeedback={
+            pending
+              ? (message) => {
+                  setEditing(false);
+                  actions.onOrganize(source, message);
+                }
+              : undefined
+          }
           onClose={() => setEditing(false)}
         />
       ) : null}

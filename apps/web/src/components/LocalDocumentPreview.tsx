@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, LayoutDashboard, Pin } from "lucide-react";
 import { Button } from "@livingbot/ui-web";
 import { NativePreviewFrame as PreviewFrame } from "@livingbot/ui-web/native-preview";
+import { requestOpenBoard, useBoardHasWidget } from "../lib/board-presence";
 import { localPreviewClient as client } from "../lib/local-workbench";
 import type { ThreadMessage } from "@livingbot/contracts";
 
@@ -20,6 +21,8 @@ export function LocalDocumentPreview({ preview, message }: {
   const block = {id:preview.blockId,title:preview.title};
   const messageId = message.id;
   const storageKey = JSON.stringify([client.origin, messageId, block.id]);
+  const pinned = useBoardHasWidget(message.threadId, block.title);
+  const canPin = Boolean(message.botId && message.role === "bot");
   const [html, setHtml] = useState<string>();
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
@@ -55,7 +58,24 @@ export function LocalDocumentPreview({ preview, message }: {
     return () => { active = false; };
   }, [client, messageId, block.id, attempt]);
   return <section className="min-w-0 space-y-2" aria-label={block.title}>
-    <div className="flex items-center justify-between gap-2 text-muted-foreground"><span>{block.title}</span>
+    <div className="flex items-center justify-between gap-2 text-muted-foreground">
+      <span className="min-w-0 flex-1 truncate">{block.title}</span>
+      {pinned ? (
+        <Button variant="ghost" size="xs" className="shrink-0 gap-1 text-primary"
+          title="在右侧看板中查看"
+          onClick={() => requestOpenBoard(message.threadId)}>
+          <LayoutDashboard size={12} />
+          已固定到看板
+        </Button>
+      ) : canPin ? (
+        <Button variant="ghost" size="xs" className="shrink-0 gap-1 text-muted-foreground"
+          disabled={sendingPrompt}
+          title="让 Bot 把这张卡片固定到右侧看板"
+          onClick={() => void sendPrompt(`把「${block.title}」这个小组件固定到右侧看板。`)}>
+          <Pin size={12} />
+          固定到看板
+        </Button>
+      ) : null}
       {html !== undefined && <Button variant="ghost" size="icon-sm" aria-label="导出预览"
         onClick={() => download("preview.html", html, "text/html;charset=utf-8")}><Download /></Button>}
     </div>

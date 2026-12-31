@@ -156,11 +156,14 @@ const COL_SIZE = "w-[68px] shrink-0 text-end tabular-nums";
 
 const EMPTY_SELECTION: ReadonlySet<string> = new Set();
 
-export function ArtifactsPage({ embedded = false }: { embedded?: boolean } = {}) {
+export function ArtifactsPage({
+  embedded = false,
+  lockedBotId,
+}: { embedded?: boolean; lockedBotId?: string } = {}) {
   const { artifactId } = useParams<{ artifactId?: string }>();
   const navigate = useNavigate();
   const { t } = useLingui();
-  const [activeBotId, setActiveBotId] = useState<string | null>(null);
+  const [activeBotId, setActiveBotId] = useState<string | null>(lockedBotId ?? null);
   const [viewMode, setViewMode] = useState<ViewMode>(readViewMode);
   const [searchDraft, setSearchDraft] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -226,6 +229,26 @@ export function ArtifactsPage({ embedded = false }: { embedded?: boolean } = {})
   // back button all land on the same document. The tab it opens lives in the shell's panel.
   const openDocument = useOpenDocument();
   const openedIdRef = useRef<string | null>(null);
+  // Beside a chat the file opens as a panel tab, so the address stays on the conversation.
+  const openArtifact = useCallback(
+    (artifact: ArtifactSummary) => {
+      if (!openDocument) return;
+      const target = artifact.groupId
+        ? { groupId: artifact.groupId }
+        : artifact.botId
+          ? { botId: artifact.botId }
+          : null;
+      if (!target) return;
+      openDocument({
+        kind: "artifact",
+        artifactId: artifact.id,
+        name: artifact.name,
+        mimeType: artifact.mimeType,
+        target,
+      });
+    },
+    [openDocument],
+  );
   useEffect(() => {
     if (!artifactId) {
       openedIdRef.current = null;
@@ -523,7 +546,7 @@ export function ArtifactsPage({ embedded = false }: { embedded?: boolean } = {})
       </header>
 
       <ArtifactFilters
-        bots={bots}
+        bots={lockedBotId ? NO_BOTS : bots}
         activeBotId={activeBotId}
         kindFilter={kindFilter}
         searchDraft={searchDraft}
@@ -547,6 +570,7 @@ export function ArtifactsPage({ embedded = false }: { embedded?: boolean } = {})
           viewMode={viewMode}
           botsById={botsById}
           activeId={artifactId}
+          onOpenArtifact={lockedBotId ? openArtifact : undefined}
           onRequestDelete={setPendingDelete}
           onOpenMenuAction={openMenuAction}
           selection={selection}
@@ -659,6 +683,7 @@ function BrowsingPane({
   viewMode,
   botsById,
   activeId,
+  onOpenArtifact,
   onRequestDelete,
   onOpenMenuAction,
   selection,
@@ -677,6 +702,8 @@ function BrowsingPane({
   botsById: Map<string, Bot>;
   /** The file showing beside the list, marked so the two panes agree on what is open. */
   activeId?: string;
+  /** Opens the file in the panel's document tabs instead of navigating to the shelf route. */
+  onOpenArtifact?: (artifact: ArtifactSummary) => void;
   onRequestDelete: (artifact: ArtifactSummary) => void;
   onOpenMenuAction: (action: "copy" | "copyPath" | "reveal", artifact: ArtifactSummary) => void;
   selection: ReadonlySet<string>;
@@ -735,6 +762,7 @@ function BrowsingPane({
               picking={picking}
               picked={selection.has(item.id)}
               onPick={onPick}
+              onOpen={onOpenArtifact}
               onOpenMenuAction={onOpenMenuAction}
               onRequestDelete={onRequestDelete}
             />
@@ -760,6 +788,7 @@ function BrowsingPane({
               picking={picking}
               picked={selection.has(item.id)}
               onPick={onPick}
+              onOpen={onOpenArtifact}
               onOpenMenuAction={onOpenMenuAction}
               onRequestDelete={onRequestDelete}
             />
@@ -1014,6 +1043,7 @@ function ArtifactCard({
   picked,
   active,
   onPick,
+  onOpen,
   onOpenMenuAction,
   onRequestDelete,
 }: {
@@ -1024,6 +1054,7 @@ function ArtifactCard({
   /** Showing beside the list right now. */
   active?: boolean;
   onPick: (id: string) => void;
+  onOpen?: (artifact: ArtifactSummary) => void;
   onOpenMenuAction: (action: "copy" | "copyPath" | "reveal", artifact: ArtifactSummary) => void;
   onRequestDelete: (artifact: ArtifactSummary) => void;
 }) {
@@ -1052,9 +1083,15 @@ function ArtifactCard({
         to={`/app/artifacts/${artifact.id}`}
         aria-current={active ? "true" : undefined}
         onClick={(event) => {
-          if (!picking) return;
-          event.preventDefault();
-          onPick(artifact.id);
+          if (picking) {
+            event.preventDefault();
+            onPick(artifact.id);
+            return;
+          }
+          if (onOpen) {
+            event.preventDefault();
+            onOpen(artifact);
+          }
         }}
         className={`flex h-full flex-col overflow-hidden rounded-2xl border bg-card text-foreground hover:bg-accent/40 ${active ? "border-primary/50 bg-accent/40" : "border-border"}`}
       >
@@ -1177,6 +1214,7 @@ function ArtifactTableRow({
   picked,
   picking,
   onPick,
+  onOpen,
   onOpenMenuAction,
   onRequestDelete,
 }: {
@@ -1186,6 +1224,7 @@ function ArtifactTableRow({
   picked?: boolean;
   picking?: boolean;
   onPick: (id: string) => void;
+  onOpen?: (artifact: ArtifactSummary) => void;
   onOpenMenuAction: (action: "copy" | "copyPath" | "reveal", artifact: ArtifactSummary) => void;
   onRequestDelete: (artifact: ArtifactSummary) => void;
 }) {
@@ -1214,6 +1253,11 @@ function ArtifactTableRow({
           if (picking || longPress.consumeClick()) {
             event.preventDefault();
             if (picking) onPick(artifact.id);
+            return;
+          }
+          if (onOpen) {
+            event.preventDefault();
+            onOpen(artifact);
           }
         }}
         className="flex items-center gap-3 py-2 ps-3 pe-10 text-[12.5px]"

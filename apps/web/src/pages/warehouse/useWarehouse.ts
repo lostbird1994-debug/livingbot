@@ -5,7 +5,14 @@ export const WAREHOUSE_KEY = ["warehouse"] as const;
 
 function busy(
   list:
-    | { status: string; runtime?: { state?: string }; organize?: { status?: string } }[]
+    | {
+        status: string;
+        runtime?: { state?: string };
+        organize?: {
+          status?: string;
+          explore?: { status?: string; pendingQuestion?: unknown };
+        };
+      }[]
     | undefined,
 ): boolean {
   return Boolean(
@@ -13,7 +20,10 @@ function busy(
       (source) =>
         source.status === "scanning" ||
         source.runtime?.state === "starting" ||
-        source.organize?.status === "organizing",
+        source.organize?.status === "organizing" ||
+        source.organize?.explore?.status === "running" ||
+        source.organize?.explore?.status === "waiting" ||
+        Boolean(source.organize?.explore?.pendingQuestion),
     ),
   );
 }

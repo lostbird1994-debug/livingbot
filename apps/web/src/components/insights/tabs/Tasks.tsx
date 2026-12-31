@@ -80,21 +80,22 @@ function TasksContent({ summary, ctx }: { summary: InsightsSummary; ctx: TabCont
     <div className="space-y-4">
       <SourceCompare summary={summary} ctx={ctx} />
       <BoardCard
-        title="非例行任务"
+        title="非定时任务"
         subtitle={
           ctx.day
-            ? `仅统计 ${ctx.day}；非例行统计跟随 Bot 筛选，不受来源筛选影响`
-            : "非例行统计跟随 Bot 筛选，不受来源筛选影响"
+            ? `仅统计 ${ctx.day}；非定时统计跟随 Bot 筛选，不受来源筛选影响`
+            : "非定时统计跟随 Bot 筛选，不受来源筛选影响"
         }
         action={
           <Segmented
-            label="非例行类型"
+            label="非定时类型"
             value={nonRoutineMode}
             onChange={setNonRoutineMode}
             options={[
               { key: "chat", label: "普通对话" },
               { key: "delegation", label: "委派" },
             ]}
+            variant="text"
           />
         }
       >
@@ -545,7 +546,7 @@ function RoutineBoard({ rows, ctx }: { rows: InsightsBreakdownRow[]; ctx: TabCon
 
   return (
     <BoardCard
-      title="例行任务榜"
+      title="定时任务榜"
       subtitle={ctx.day ? `仅统计 ${ctx.day}` : "点击任一行进入例程详情"}
       action={
         <div className="flex flex-wrap items-center gap-1.5">
@@ -559,18 +560,18 @@ function RoutineBoard({ rows, ctx }: { rows: InsightsBreakdownRow[]; ctx: TabCon
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="搜索例程或 Bot"
-              aria-label="搜索例行任务"
+              aria-label="搜索定时任务"
               className="board-input w-36 pl-7 text-xs sm:w-44"
             />
           </label>
-          {selectSort("例行任务排序", sort, ROUTINE_SORT_OPTIONS, setSort)}
+          {selectSort("定时任务排序", sort, ROUTINE_SORT_OPTIONS, setSort)}
         </div>
       }
     >
       {rows.length === 0 ? (
-        <EmptyState title="所选区间没有例行任务运行" compact />
+        <EmptyState title="所选区间没有定时任务运行" compact />
       ) : visible.length === 0 ? (
-        <EmptyState title="没有匹配的例行任务" hint="换个关键词试试" compact />
+        <EmptyState title="没有匹配的定时任务" hint="换个关键词试试" compact />
       ) : (
         <>
           <div className="mb-1 hidden grid-cols-[minmax(0,1.8fr)_repeat(9,minmax(0,0.72fr))] gap-x-3 px-1 text-[10px] text-faint-foreground lg:grid">
@@ -741,6 +742,7 @@ function EfficiencyTrend({ summary, compare }: { summary: InsightsSummary; compa
           options={EFFICIENCY_METRICS}
           value={metric}
           onChange={setMetric}
+          variant="text"
         />
       }
     >

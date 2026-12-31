@@ -1252,3 +1252,41 @@ it("draws a message to a busy chat in the waiting strip from the first frame", a
   expect(latest.queuedMessages).toEqual([]);
   expect(snapshotUpdates.at(-1)?.queue).toEqual({ paused: false, items: [item] });
 });
+
+it("clears the waiting strip when a busy chat accepts the message instead of queueing it", async () => {
+  snapshot = runningSnapshot({ queue: { paused: false, items: [] } });
+  act(() => root.render(<Harness />));
+  let finish!: (value: never) => void;
+  rpc.threads.send.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  let sending!: Promise<boolean>;
+  await act(async () => {
+    sending = latest.sendMessage("hello", [], "accepted-nonce");
+    await Promise.resolve();
+  });
+  expect(latest.queuedMessages.map((entry) => entry.id)).toEqual(["accepted-nonce"]);
+  await act(async () => {
+    finish({
+      taskId: "accepted-nonce",
+      runId: "accepted-nonce",
+      seq: -1,
+      messageId: "input:accepted-nonce",
+    } as never);
+    await sending;
+  });
+  await flush();
+  // The server answered with a transcript message rather than a waiting item, so the strip must
+  // let go of the optimistic row and the message belongs in the chat.
+  expect(latest.queuedMessages).toEqual([]);
+  expect(latest.pendingSends).toEqual([
+    expect.objectContaining({
+      nonce: "accepted-nonce",
+      status: "accepted",
+      messageId: "input:accepted-nonce",
+    }),
+  ]);
+  expect(latest.pendingSends[0]?.queueing).not.toBe(true);
+});

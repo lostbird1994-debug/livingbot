@@ -139,7 +139,11 @@ export function UserMessageText({
   );
 }
 
-/** The 资料仓库 sources a user message was sent with, drawn as chips inside its bubble. */
+/**
+ * The 资料仓库 sources a user message quoted. It sits above the bubble as quiet metadata,
+ * like the reply line, so it never reads as a button that does nothing. A long name keeps
+ * its full text in the hover title because it truncates in place.
+ */
 export function UserMessageContextSources({
   sources,
   className,
@@ -149,30 +153,35 @@ export function UserMessageContextSources({
 }) {
   if (!sources.length) return null;
   return (
-    <div
-      data-testid="message-context-sources"
-      className={cn("flex flex-wrap items-center gap-1.5", className)}
-    >
-      {sources.map((source) => {
-        const visual =
-          source.kind && source.kind in SOURCE_KINDS
-            ? SOURCE_KINDS[source.kind as SourceKind]
-            : undefined;
-        const Icon = visual?.icon;
-        return (
-          <span
-            key={source.id}
-            data-testid="message-context-source"
-            dir="auto"
-            className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-foreground/15 bg-background/60 px-2 py-0.5 text-[12px] leading-5 text-foreground"
-          >
-            {Icon ? (
-              <Icon size={12} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
-            ) : null}
-            <span className="truncate">{source.title}</span>
-          </span>
-        );
-      })}
+    <div data-testid="message-context-sources" className={cn("flex justify-end", className)}>
+      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground">
+        {sources.map((source) => {
+          const visual =
+            source.kind && source.kind in SOURCE_KINDS
+              ? SOURCE_KINDS[source.kind as SourceKind]
+              : undefined;
+          const Icon = visual?.icon;
+          return (
+            <span
+              key={source.id}
+              data-testid="message-context-source"
+              title={source.title}
+              dir="auto"
+              className="inline-flex min-w-0 max-w-full items-center gap-1"
+            >
+              {Icon ? (
+                <Icon
+                  size={12}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                  className="shrink-0 opacity-70"
+                />
+              ) : null}
+              <span className="truncate">{source.title}</span>
+            </span>
+          );
+        })}
+      </div>
     </div>
   );
 }

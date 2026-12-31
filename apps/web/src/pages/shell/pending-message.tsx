@@ -99,7 +99,8 @@ export function PendingMessage({
     const name = botId ? peerBot?.(botId)?.name?.trim() : undefined;
     return botId && name ? [{ id: botId, name }] : [];
   });
-  const hasBubble = Boolean(send.text) || contextSources.length > 0;
+  const hasBubble = Boolean(send.text);
+  const hasBody = hasBubble || pictures.length > 0 || others.length > 0;
   return (
     <div className={`group/message relative ${first ? "" : "mt-6 md:mt-8"}`}>
       <ReplyLine
@@ -118,48 +119,45 @@ export function PendingMessage({
           replyPreview: send.replyPreview,
         }}
       />
+      {contextSources.length ? (
+        <UserMessageContextSources sources={contextSources} className="mb-1" />
+      ) : null}
       <div className="relative flex items-start justify-end gap-2.5">
         <div className="relative flex w-fit min-w-0 max-w-[min(84%,39rem)] flex-col items-end gap-2">
-          <div
-            data-testid="pending-message-bubble"
-            className={`max-w-full text-chat-user-foreground${
-              hasBubble
-                ? " whitespace-pre-wrap wrap-anywhere rounded-[20px] rk-bubble-user px-[18px] py-3 text-body1"
-                : ""
-            }`}
-            dir="auto"
-          >
-            {contextSources.length ? (
-              <UserMessageContextSources
-                sources={contextSources}
-                className={`justify-end${
-                  send.text || pictures.length || others.length ? " mb-2" : ""
-                }`}
-              />
-            ) : null}
-            {pictures.length ? (
-              <div className={send.text ? "mb-2" : ""}>
-                <PendingPictures attachments={pictures} />
-              </div>
-            ) : null}
-            {others.map((attachment) => (
-              <span
-                key={attachment.id}
-                className="me-2 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-foreground/15 bg-background/60 px-2 py-1 align-middle text-sm text-foreground"
-              >
-                <Paperclip className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="truncate">{attachment.name}</span>
-              </span>
-            ))}
-            {send.text ? (
-              <UserMessageText
-                text={send.text}
-                mentions={botMentions}
-                resolveBot={peerBot}
-                onOpenBot={onOpenBot}
-              />
-            ) : null}
-          </div>
+          {hasBody ? (
+            <div
+              data-testid="pending-message-bubble"
+              className={`max-w-full text-chat-user-foreground${
+                hasBubble
+                  ? " whitespace-pre-wrap wrap-anywhere rounded-[20px] rk-bubble-user px-[18px] py-3 text-body1"
+                  : ""
+              }`}
+              dir="auto"
+            >
+              {pictures.length ? (
+                <div className={send.text ? "mb-2" : ""}>
+                  <PendingPictures attachments={pictures} />
+                </div>
+              ) : null}
+              {others.map((attachment) => (
+                <span
+                  key={attachment.id}
+                  className="me-2 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-foreground/15 bg-background/60 px-2 py-1 align-middle text-sm text-foreground"
+                >
+                  <Paperclip className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="truncate">{attachment.name}</span>
+                </span>
+              ))}
+              {send.text ? (
+                <UserMessageText
+                  text={send.text}
+                  mentions={botMentions}
+                  resolveBot={peerBot}
+                  onOpenBot={onOpenBot}
+                />
+              ) : null}
+            </div>
+          ) : null}
           {/* The rail the landed message will carry, with the same gap, margin and height the
               landed row has (the column's gap-2 plus the rail's mt-2), so the row keeps its
               exact height the moment the send is confirmed and the transcript stays put. */}

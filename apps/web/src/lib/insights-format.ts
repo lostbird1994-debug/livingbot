@@ -146,7 +146,7 @@ export function outcomeLabel(outcome: string): string {
 
 export function sourceLabel(source: InsightsSource | "chat" | "routine" | "delegation"): string {
   if (source === "chat") return "普通对话";
-  if (source === "routine") return "例行任务";
+  if (source === "routine") return "定时任务";
   if (source === "delegation") return "委派";
   return "全部来源";
 }
@@ -342,7 +342,7 @@ export function weekdayOf(day: string): string {
 
 export function sourceBucketLabel(source: string): string {
   if (source === "chat") return "普通对话";
-  if (source === "routine") return "例行任务";
+  if (source === "routine") return "定时任务";
   if (source === "delegation") return "委派";
   if (source === "other") return "其他内核调用";
   if (source === "unassigned") return "未归属 Bot";

@@ -3,7 +3,7 @@ import { isDesktopMenuCommand } from "@livingbot/contracts";
 import { useEffect, useRef } from "react";
 import { desktopBridge } from "../../lib/desktop";
 
-export type ShellShortcut = { type: DesktopMenuCommand } | { type: "bot"; index: number };
+export type ShellShortcut = { type: DesktopMenuCommand } | { type: "bot"; index: number } | { type: "todos" };
 
 /**
  * Browsers keep Cmd+F, Cmd+1–9 and their history chords, so those only reach the desktop app.
@@ -38,6 +38,10 @@ export function shellShortcut(event: KeyboardEvent, host: ShortcutHost): ShellSh
   if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
     if (key === "k") return { type: "command-menu" };
     if (key === "n") return { type: "new" };
+  }
+  // The to-do panel answers to both modifiers on every platform, and even while typing.
+  if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && key === "t") {
+    return { type: "todos" };
   }
   const primary = host.apple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   if (primary && !event.altKey && !event.shiftKey) {
@@ -98,6 +102,7 @@ export function shortcutGuide(host: ShortcutHost): ShortcutGuide[] {
     rows: [
       { keys: `${cmd} K`, label: "命令菜单" },
       { keys: `${cmd} B`, label: "显示或隐藏侧栏" },
+      { keys: `${cmd} ${shift} T`, label: "打开或关闭待办" },
       {
         keys: host.desktop ? `Ctrl ${shift} Tab` : `${cmd} ${shift} ↑`,
         label: "上一个 Bot",

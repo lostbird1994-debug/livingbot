@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { open, readdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import type { Interaction } from "../contracts.ts";
 import type { WorkbenchStore } from "../store.ts";
 import { SUPER_ADMIN_AGENT_ID } from "../system-policy.ts";
 import { connectedFeishuApps, type FeishuBotApp } from "./feishu-accounts.ts";
@@ -31,6 +32,8 @@ import { scanFiles, scanFolder } from "./scanners/local.ts";
 import { projectMarkers, scanProject } from "./scanners/project.ts";
 import { defaultFetchText, type FetchText, scanWeb } from "./scanners/web.ts";
 import type {
+  ExploreCompareRef,
+  ExploreDraft,
   FeishuBitableRead,
   FeishuDocRead,
   FeishuReadIdentity,
@@ -50,6 +53,7 @@ import type {
   SourceKind,
   SourceSample,
   SourceStatus,
+  WarehouseExplore,
   WarehouseMap,
   WarehouseOrganize,
   WarehouseRoot,
@@ -196,6 +200,48 @@ function isoAt(ms: number): string {
   return new Date(ms).toISOString();
 }
 
+/** List views only carry a short guide excerpt; full text comes from the dedicated guide call. */
+function guideBriefFields(guide: string | undefined): { guideBrief?: string; guideChars?: number } {
+  const text = (guide ?? "").trim();
+  if (!text) return {};
+  return {
+    guideBrief: text.length > 300 ? `${text.slice(0, 300)}…` : text,
+    guideChars: text.length,
+  };
+}
+
+/** Shared highlights parser: every path must exist in the source map. */
+function parseHighlights(
+  raw: unknown,
+  map: WarehouseMap,
+): OrganizeHighlight[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const paths = new Set(map.nodes.map((node) => node.path));
+  const fold = (value: string) => value.replace(/\/+$/, "");
+  const resolvePath = (value: string): string | undefined => {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    if (paths.has(trimmed)) return trimmed;
+    if (paths.has(`${fold(trimmed)}/`)) return `${fold(trimmed)}/`;
+    const match = map.nodes.find((node) => fold(node.path) === fold(trimmed));
+    return match?.path;
+  };
+  const highlights: OrganizeHighlight[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as { path?: unknown; note?: unknown };
+    const rawPath = typeof record.path === "string" ? record.path : "";
+    const note = typeof record.note === "string" ? record.note.trim() : "";
+    if (!rawPath.trim() || !note) continue;
+    const matched = resolvePath(rawPath);
+    if (!matched) throw new WarehouseFail(400, `highlights 里的路径不在地图里：${rawPath}`);
+    if (highlights.some((item) => item.path === matched)) continue;
+    highlights.push({ path: matched, note: note.slice(0, 300) });
+    if (highlights.length >= 40) break;
+  }
+  return highlights;
+}
+
 /**
  * The one door into stored sources and their maps. Every visibility decision for a Bot is
  * made here from the source's `botIds` only: a granted Bot sees the whole source.
@@ -244,6 +290,8 @@ export class WarehouseService {
     link?: string;
     name?: string;
     botIds?: string[];
+    /** Optional 备注 written by the user when adding; becomes the initial guide. */
+    note?: string;
   }): Promise<WarehouseSource> {
     let kind: SourceKind | undefined;
     let locator = (input.locator ?? "").trim();
@@ -300,6 +348,8 @@ export class WarehouseService {
     );
     if (duplicate) throw new WarehouseFail(409, `「${duplicate.name}」已经收过了`);
 
+    const note = (input.note ?? "").trim();
+    if (note.length > 20_000) throw new WarehouseFail(400, "备注太长了，控制在 20000 字以内");
     const autoScan = this.autoScanOnAdd();
     const id = `src_${randomUUID()}`;
     const source: WarehouseSource = {
@@ -316,6 +366,18 @@ export class WarehouseService {
       createdAt: isoAt(this.now()),
     };
     this.store.put("warehouseSources", source);
+    if (note) {
+      // A note the person wrote before the curator ever looked: it lives in the guide so
+      // the organizer sees and preserves it, but without a fingerprint the source still
+      // counts as un-organized and gets its first automatic pass.
+      this.saveOrganize({
+        id,
+        sourceId: id,
+        status: "idle",
+        active: { tags: [], pitch: "", guide: note, highlights: [], botIds: [], guideOnly: true },
+        updatedAt: isoAt(this.now()),
+      });
+    }
     if (autoScan) void this.refresh(id).catch(() => undefined);
     return source;
   }
@@ -438,6 +500,15 @@ export class WarehouseService {
     this.store.remove("warehouseSources", id);
     this.store.remove("warehouseMaps", id);
     this.store.remove("warehouseOrganizes", id);
+    // Another source's explore may have compared against this one; drop the dangling ref.
+    for (const organize of this.store.list<WarehouseOrganize>("warehouseOrganizes")) {
+      const compare = organize.explore?.compare;
+      if (!compare?.some((entry) => entry.id === id)) continue;
+      this.saveOrganize({
+        ...organize,
+        explore: { ...organize.explore!, compare: compare.filter((entry) => entry.id !== id) },
+      });
+    }
   }
 
   // ---- curating by a Bot ------------------------------------------------------
@@ -553,23 +624,20 @@ export class WarehouseService {
       botIds?: unknown;
     },
     knownBots: Array<{ id: string; name: string }>,
+    options: { taskId?: string } = {},
   ): WarehouseOrganize {
     const source = this.resolveSourceRef(sourceRef);
+    const current = this.organizeOf(source.id);
+    if (options.taskId && current.taskId && options.taskId !== current.taskId) {
+      throw new WarehouseFail(409, "这次整理已经过期，请重新发起");
+    }
+    if (current.status !== "organizing") {
+      throw new WarehouseFail(409, "现在没有在进行的整理，请重新发起");
+    }
     const map = this.getMap(source.id);
     if (!map) throw new WarehouseFail(409, "地图还没建好，稍后再试");
     const title = cleanTitle(input.title, source.name);
     const tags = cleanTags(input.tags);
-    const paths = new Set(map.nodes.map((node) => node.path));
-    const fold = (value: string) => value.replace(/\/+$/, "");
-    const resolvePath = (raw: string): string | undefined => {
-      const trimmed = raw.trim();
-      if (!trimmed) return undefined;
-      if (paths.has(trimmed)) return trimmed;
-      if (paths.has(`${fold(trimmed)}/`)) return `${fold(trimmed)}/`;
-      const match = map.nodes.find((node) => fold(node.path) === fold(trimmed));
-      return match?.path;
-    };
-
     const pitch = typeof input.pitch === "string" ? input.pitch.trim() : "";
     if (!pitch) throw new WarehouseFail(400, "pitch（一句话定位）不能为空");
     if (pitch.length > 200) throw new WarehouseFail(400, "pitch 太长了，控制在 40 字以内");
@@ -577,21 +645,8 @@ export class WarehouseService {
     if (!guide) throw new WarehouseFail(400, "guide（说明书）不能为空");
     if (guide.length > 20_000) throw new WarehouseFail(400, "guide 太长了");
 
-    const highlights: OrganizeHighlight[] = [];
-    if (Array.isArray(input.highlights)) {
-      for (const entry of input.highlights) {
-        if (!entry || typeof entry !== "object") continue;
-        const record = entry as { path?: unknown; note?: unknown };
-        const rawPath = typeof record.path === "string" ? record.path : "";
-        const note = typeof record.note === "string" ? record.note.trim() : "";
-        if (!rawPath.trim() || !note) continue;
-        const matched = resolvePath(rawPath);
-        if (!matched) throw new WarehouseFail(400, `highlights 里的路径不在地图里：${rawPath}`);
-        if (highlights.some((item) => item.path === matched)) continue;
-        highlights.push({ path: matched, note: note.slice(0, 300) });
-        if (highlights.length >= 40) break;
-      }
-    }
+    const parsedHighlights = parseHighlights(input.highlights, map);
+    const highlights: OrganizeHighlight[] = parsedHighlights ?? [];
 
     const botCandidates = Array.isArray(input.botIds) ? input.botIds : input.bots;
     const botIds: string[] = [];
@@ -613,7 +668,6 @@ export class WarehouseService {
       throw new WarehouseFail(400, `找不到这些 Bot：${unknown.join("、")}（可用名字见候选列表）`);
     }
 
-    const current = this.organizeOf(source.id);
     const proposal: OrganizeDraft = { title, tags, pitch, guide, highlights, botIds };
     return this.saveOrganize({
       ...current,
@@ -633,6 +687,7 @@ export class WarehouseService {
       pitch?: string;
       guide?: string;
       botIds?: string[];
+      guideOnly?: boolean;
     } = {},
   ): WarehouseOrganize {
     const source = this.getSource(sourceId);
@@ -645,7 +700,8 @@ export class WarehouseService {
         : cleanTitle(patch.title, source.name);
     const tags = patch.tags === undefined ? (base.tags ?? []) : cleanTags(patch.tags);
     const pitch = typeof patch.pitch === "string" ? patch.pitch.trim() : base.pitch;
-    if (!pitch) throw new WarehouseFail(400, "一句话定位不能是空的");
+    const allowGuideOnly = Boolean(patch.guideOnly) || Boolean(base.guideOnly);
+    if (!pitch && !allowGuideOnly) throw new WarehouseFail(400, "一句话定位不能是空的");
     if (pitch.length > 200) throw new WarehouseFail(400, "一句话定位太长了");
     const guide = typeof patch.guide === "string" ? patch.guide.trim() : base.guide;
     const botIds = this.grantsValid(patch.botIds ? patch.botIds : base.botIds);
@@ -656,6 +712,7 @@ export class WarehouseService {
       guide,
       highlights: base.highlights,
       botIds,
+      ...(pitch ? {} : { guideOnly: true }),
     };
     const fingerprint = current.fingerprint ?? this.currentFingerprint(sourceId);
 
@@ -684,24 +741,68 @@ export class WarehouseService {
       ...current,
       status: "ok",
       active: draft,
-      activeFingerprint: fingerprint,
+      activeFingerprint: pitch ? fingerprint : undefined,
       proposal: undefined,
       feedback: undefined,
       error: undefined,
     });
   }
 
+  /**
+   * The person's own note on a source. It lives in the guide text (there is no second file):
+   * before any curator pass it sits in a guide-only active draft, later it edits the guide.
+   */
+  setNote(sourceId: string, text: string, baseUpdatedAt?: string): WarehouseOrganize {
+    this.getSource(sourceId);
+    const current = this.organizeOf(sourceId);
+    if (baseUpdatedAt && current.updatedAt && baseUpdatedAt !== current.updatedAt) {
+      throw new WarehouseFail(409, "这份资料刚被更新过，请刷新后再试");
+    }
+    const note = (text ?? "").trim();
+    if (note.length > 20_000) throw new WarehouseFail(400, "备注太长了，控制在 20000 字以内");
+    if (!current.active) {
+      if (!note) return current;
+      return this.saveOrganize({
+        ...current,
+        status: current.proposal ? current.status : "idle",
+        active: { tags: [], pitch: "", guide: note, highlights: [], botIds: [], guideOnly: true },
+      });
+    }
+    if (!note && current.active.guideOnly) {
+      // Clearing a guide-only note leaves the source as if no note was written yet.
+      return this.saveOrganize({
+        ...current,
+        status: current.proposal ? "review" : "idle",
+        active: undefined,
+      });
+    }
+    const active: OrganizeDraft = { ...current.active, guide: note };
+    if (!active.pitch) active.guideOnly = true;
+    return this.saveOrganize({ ...current, active });
+  }
+
   /** Human edits the title, tags, one-liner or the guide directly; no curator round trip needed. */
   editOrganize(
     sourceId: string,
-    patch: { title?: string; tags?: string[]; pitch?: string; guide?: string },
+    patch: {
+      title?: string;
+      tags?: string[];
+      pitch?: string;
+      guide?: string;
+      baseUpdatedAt?: string;
+      guideOnly?: boolean;
+    },
   ): WarehouseOrganize {
     const source = this.getSource(sourceId);
     const current = this.organizeOf(sourceId);
+    if (patch.baseUpdatedAt && current.updatedAt && patch.baseUpdatedAt !== current.updatedAt) {
+      throw new WarehouseFail(409, "这份资料刚被更新过，请刷新后再试");
+    }
     const target = current.proposal && !current.active ? current.proposal : current.active;
     if (!target) throw new WarehouseFail(404, "还没有整理结果可以修改");
+    const allowGuideOnly = Boolean(patch.guideOnly) || Boolean(target.guideOnly);
     const pitch = patch.pitch === undefined ? target.pitch : patch.pitch.trim();
-    if (!pitch) throw new WarehouseFail(400, "一句话定位不能是空的");
+    if (!pitch && !allowGuideOnly) throw new WarehouseFail(400, "一句话定位不能是空的");
     if (pitch.length > 200) throw new WarehouseFail(400, "一句话定位太长了");
     const guide = patch.guide === undefined ? target.guide : patch.guide.trim();
     if (guide.length > 20_000) throw new WarehouseFail(400, "说明书太长了");
@@ -712,10 +813,260 @@ export class WarehouseService {
       pitch,
       guide,
     };
+    if (pitch) delete edited.guideOnly;
+    else edited.guideOnly = true;
     if (current.proposal && !current.active) {
       return this.saveOrganize({ ...current, proposal: edited });
     }
-    return this.saveOrganize({ ...current, active: edited });
+    const activeFingerprint =
+      current.activeFingerprint ?? (pitch ? this.currentFingerprint(sourceId) : undefined);
+    return this.saveOrganize({ ...current, active: edited, activeFingerprint });
+  }
+
+  // ---- deep explore -----------------------------------------------------------
+
+  exploreOf(sourceId: string): WarehouseExplore | undefined {
+    return this.organizeOf(sourceId).explore;
+  }
+
+  /**
+   * Start a deep explore on one source. Only the explore slot changes; the organize proposal
+   * and the active result stay untouched until the human adopts the explore result.
+   */
+  beginExplore(sourceId: string, compareSourceIds?: string[]): WarehouseOrganize {
+    const source = this.getSource(sourceId);
+    const current = this.organizeOf(sourceId);
+    if (
+      current.explore &&
+      (current.explore.status === "running" || current.explore.status === "waiting")
+    ) {
+      throw new WarehouseFail(409, "这份资料正在深度探索中");
+    }
+    if (source.status === "missing") throw new WarehouseFail(409, "原件找不到了，先重新定位再探索");
+    if (source.status === "scanning") throw new WarehouseFail(409, "正在扫描这份资料，稍后再探索");
+    if (current.status === "organizing") {
+      throw new WarehouseFail(409, "正在整理这份资料，等整理完再深度探索");
+    }
+    if (!this.getMap(sourceId)) throw new WarehouseFail(409, "地图还没建好，先刷新这份资料");
+    const requested = compareSourceIds ?? current.explore?.compare?.map((entry) => entry.id) ?? [];
+    const compare: ExploreCompareRef[] = [];
+    for (const raw of requested) {
+      const id = typeof raw === "string" ? raw.trim() : "";
+      if (!id || id === sourceId || compare.some((entry) => entry.id === id)) continue;
+      const other = this.store.get<WarehouseSource>("warehouseSources", id);
+      if (!other) continue;
+      compare.push({ id: other.id, title: this.organizeOf(other.id).active?.title ?? other.name });
+      if (compare.length >= 5) break;
+    }
+    const now = isoAt(this.now());
+    const active = current.active;
+    return this.saveOrganize({
+      ...current,
+      explore: {
+        status: "running",
+        requestedAt: now,
+        baseGuide: active?.guide ?? "",
+        ...(active ? { baseUpdatedAt: current.updatedAt } : {}),
+        ...(compare.length ? { compare } : {}),
+        updatedAt: now,
+      },
+    });
+  }
+
+  attachExploreTask(sourceId: string, taskId: string): void {
+    const current = this.organizeOf(sourceId);
+    if (!current.explore) return;
+    this.saveOrganize({
+      ...current,
+      explore: { ...current.explore, taskId, updatedAt: isoAt(this.now()) },
+    });
+  }
+
+  failExplore(sourceId: string, message: string): WarehouseOrganize {
+    const current = this.organizeOf(sourceId);
+    if (!current.explore) return current;
+    return this.saveOrganize({
+      ...current,
+      explore: { ...current.explore, status: "failed", error: message, updatedAt: isoAt(this.now()) },
+    });
+  }
+
+  /** Undo an explore dispatch that never reached the kernel (gateway still coming up). */
+  resetExplore(sourceId: string): WarehouseOrganize {
+    const current = this.organizeOf(sourceId);
+    if (!current.explore || current.explore.status !== "running") return current;
+    const { explore: _dropped, ...rest } = current;
+    return this.saveOrganize({ ...rest });
+  }
+
+  /** A finished explore turn without a proposal leaves the card retryable instead of spinning. */
+  reconcileExplore(sourceId: string, task: { status: string; error?: string } | undefined): void {
+    const current = this.organizeOf(sourceId);
+    const explore = current.explore;
+    if (explore?.status !== "running" || !explore.taskId) return;
+    const fail = (message: string) => {
+      this.saveOrganize({
+        ...current,
+        explore: { ...explore, status: "failed", error: message, updatedAt: isoAt(this.now()) },
+      });
+    };
+    if (!task) {
+      fail("深度探索没有完成，可以再试一次");
+      return;
+    }
+    if (task.status === "failed") {
+      fail(task.error ?? "深度探索没有完成，可以再试一次");
+      return;
+    }
+    if (task.status === "interrupted") {
+      fail("应用重启后这次探索中断了，可以再试一次");
+      return;
+    }
+    if (task.status === "completed" || task.status === "cancelled") {
+      fail("深度探索没有完成，可以再试一次");
+    }
+  }
+
+  /** Store the explore result. Only the explore slot changes; organize proposal is separate. */
+  proposeExplore(
+    sourceRef: string,
+    input: {
+      title?: unknown;
+      tags?: unknown;
+      pitch?: unknown;
+      guide?: unknown;
+      highlights?: unknown;
+    },
+  ): WarehouseOrganize {
+    const source = this.resolveSourceRef(sourceRef);
+    const current = this.organizeOf(source.id);
+    const explore = current.explore;
+    if (!explore || (explore.status !== "running" && explore.status !== "waiting")) {
+      throw new WarehouseFail(409, "现在没有在进行的深度探索");
+    }
+    const guide = typeof input.guide === "string" ? input.guide.trim() : "";
+    if (!guide) throw new WarehouseFail(400, "guide（说明书）不能为空");
+    if (guide.length > 20_000) throw new WarehouseFail(400, "说明书太长了");
+    const proposal: ExploreDraft = { guide };
+    if (typeof input.title === "string" && input.title.trim()) {
+      proposal.title = cleanTitle(input.title, source.name);
+    }
+    if (Array.isArray(input.tags)) proposal.tags = cleanTags(input.tags);
+    if (typeof input.pitch === "string" && input.pitch.trim()) {
+      const pitch = input.pitch.trim();
+      if (pitch.length > 200) throw new WarehouseFail(400, "pitch 太长了，控制在 40 字以内");
+      proposal.pitch = pitch;
+    }
+    const map = this.getMap(source.id);
+    if (map) {
+      const highlights = parseHighlights(input.highlights, map);
+      if (highlights) proposal.highlights = highlights;
+    }
+    return this.saveOrganize({
+      ...current,
+      explore: {
+        ...explore,
+        status: "review",
+        proposal,
+        error: undefined,
+        updatedAt: isoAt(this.now()),
+      },
+    });
+  }
+
+  /** Adopt the explore result: replaces the guide (and optional description fields), never botIds. */
+  adoptExplore(
+    sourceId: string,
+    patch: { title?: string; tags?: string[]; pitch?: string; guide?: string } = {},
+  ): WarehouseOrganize {
+    const source = this.getSource(sourceId);
+    const current = this.organizeOf(sourceId);
+    const explore = current.explore;
+    if (!explore?.proposal) throw new WarehouseFail(404, "还没有可采用的探索结果");
+    const proposed = explore.proposal;
+    const base = current.active;
+    const guide = (patch.guide ?? proposed.guide ?? base?.guide ?? "").trim();
+    if (guide.length > 20_000) throw new WarehouseFail(400, "说明书太长了");
+    const title =
+      patch.title === undefined
+        ? (proposed.title ?? base?.title ?? source.name)
+        : cleanTitle(patch.title, source.name);
+    const tags = patch.tags === undefined ? (proposed.tags ?? base?.tags ?? []) : cleanTags(patch.tags);
+    const pitch = (
+      patch.pitch === undefined ? (proposed.pitch ?? base?.pitch ?? "") : patch.pitch
+    ).trim();
+    if (!pitch && !base?.guideOnly) throw new WarehouseFail(400, "一句话定位不能是空的");
+    if (pitch.length > 200) throw new WarehouseFail(400, "一句话定位太长了");
+    const highlights = proposed.highlights ?? base?.highlights ?? [];
+    const draft: OrganizeDraft = {
+      title,
+      tags,
+      pitch,
+      guide,
+      highlights,
+      // The explore result never grants or removes access: Bot ids stay exactly as they were.
+      botIds: base?.botIds ?? source.botIds,
+      ...(pitch ? {} : { guideOnly: true }),
+    };
+    const map = this.getMap(sourceId);
+    if (map && highlights.length) {
+      const notes = new Map(highlights.map((item) => [item.path, item.note] as const));
+      const nextMap: WarehouseMap = {
+        ...map,
+        nodes: map.nodes.map((node) => {
+          const note = notes.get(node.path);
+          return note ? { ...node, summary: note } : node;
+        }),
+      };
+      this.store.put("warehouseMaps", nextMap);
+      this.maps.set(sourceId, nextMap);
+    }
+    const fingerprint = current.activeFingerprint ?? this.currentFingerprint(sourceId);
+    const { explore: _cleared, ...rest } = current;
+    return this.saveOrganize({
+      ...rest,
+      ...(current.proposal ? {} : { status: "ok", feedback: undefined, error: undefined }),
+      ...(current.proposal ? { status: "review" as const } : {}),
+      active: draft,
+      activeFingerprint: pitch ? fingerprint : undefined,
+    });
+  }
+
+  /** Drop an explore result without touching the active guide. */
+  discardExplore(sourceId: string): WarehouseOrganize {
+    const current = this.organizeOf(sourceId);
+    if (!current.explore) return current;
+    const { explore: _dropped, ...rest } = current;
+    return this.saveOrganize({ ...rest });
+  }
+
+  /** Mark a running explore cancelled and close its open question so it can no longer be answered. */
+  cancelExplore(sourceId: string): { taskId?: string; organize: WarehouseOrganize } {
+    const current = this.organizeOf(sourceId);
+    const explore = current.explore;
+    if (!explore) throw new WarehouseFail(404, "这份资料没有在深度探索");
+    if (explore.status !== "running" && explore.status !== "waiting") {
+      throw new WarehouseFail(409, "现在没有在进行的深度探索");
+    }
+    const taskId = explore.taskId;
+    if (taskId) {
+      for (const prompt of this.store.list<Interaction>("interactions")) {
+        if (prompt.taskId !== taskId) continue;
+        if (prompt.status !== "pending" && prompt.status !== "answering") continue;
+        this.store.put("interactions", { ...prompt, status: "cancelled" });
+      }
+    }
+    const saved = this.saveOrganize({
+      ...current,
+      explore: {
+        ...explore,
+        status: "cancelled",
+        error: undefined,
+        taskId: undefined,
+        updatedAt: isoAt(this.now()),
+      },
+    });
+    return { taskId, organize: saved };
   }
 
   /** The curator may read every source, even ones not granted to it. */
@@ -735,8 +1086,38 @@ export class WarehouseService {
         lastScannedAt: source.lastScannedAt,
         organized: organize.status,
         pitch: organize.active?.pitch,
+        ...guideBriefFields(organize.active?.guide),
       };
     });
+  }
+
+  /** Full guide text for one source the Bot may read; list views only carry a brief. */
+  guideForBot(botId: string, sourceRef: string): Record<string, unknown> {
+    const source = this.resolveSourceRef(sourceRef);
+    if (!this.canRead(source, botId)) {
+      throw new WarehouseFail(404, "没有这个来源，或者还没授权给你");
+    }
+    return this.guidePayload(source);
+  }
+
+  guideForCurator(sourceRef: string): Record<string, unknown> {
+    return this.guidePayload(this.resolveSourceRef(sourceRef));
+  }
+
+  private guidePayload(source: WarehouseSource): Record<string, unknown> {
+    const organize = this.organizeOf(source.id);
+    const guide = organize.active?.guide ?? "";
+    return {
+      id: source.id,
+      name: source.name,
+      title: organize.active?.title ?? source.name,
+      kind: source.kind,
+      ...(organize.active?.pitch ? { pitch: organize.active.pitch } : {}),
+      tags: organize.active?.tags ?? [],
+      guide,
+      guideChars: guide.length,
+      ...(organize.active?.highlights?.length ? { highlights: organize.active.highlights } : {}),
+    };
   }
 
   mapForCurator(sourceRef: string, q: MapQuery = {}): MapSlice {
@@ -952,11 +1333,11 @@ export class WarehouseService {
     if (status === "missing" || !fingerprint) return;
     if (!nodeCount && source.kind !== "miaoda") return;
     const organize = this.organizeOf(source.id);
+    // A guide-only active (the person's note before any curator pass) still counts as un-organized.
+    const hasCurated = Boolean(organize.active && !organize.active.guideOnly);
     let reason: "new" | "changed" | undefined;
-    if (!organize.active && !organize.proposal) {
-      if (organize.status === "idle" || organize.status === "failed") {
-        reason = "new";
-      } else if (organize.status === "organizing" && organize.fingerprint !== fingerprint) {
+    if (!hasCurated && !organize.proposal) {
+      if (organize.status !== "organizing" || organize.fingerprint !== fingerprint) {
         reason = "new";
       }
     } else {
@@ -1094,6 +1475,7 @@ export class WarehouseService {
           ...(organize.active?.title ? { title: organize.active.title } : {}),
           ...(organize.active?.tags?.length ? { tags: organize.active.tags } : {}),
           ...(organize.active?.pitch ? { summary: organize.active.pitch } : {}),
+          ...guideBriefFields(organize.active?.guide),
           meta: source.kind === "project" ? { startCommand: source.meta.startCommand } : undefined,
           lastScannedAt: source.lastScannedAt,
         };

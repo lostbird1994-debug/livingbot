@@ -76,90 +76,65 @@ test("photo avatar animations stay still when reduced motion is enabled", async 
   expect(second).toEqual(first);
 });
 
-test("organic avatars hold still while idle and stop working motion while offscreen or hidden", async ({
+test("companion avatars idle calmly, think while working, and pause offscreen or hidden", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/e2e/fixtures/avatar-motion.html");
   const avatar = page.locator(".avatar-organic");
   await expect(avatar).toBeVisible();
-  const motion = () =>
-    avatar.evaluate((svg: SVGSVGElement) => {
-      const states = (mode: string) =>
-        [
-          ...svg.querySelectorAll(
-            `.livingbot-organic-avatar-body-${mode}, .livingbot-organic-avatar-eyes-${mode}`,
-          ),
-        ].flatMap((element) =>
-          element
-            .getAnimations()
-            .filter((track) => track instanceof CSSAnimation)
-            .map((track) => track.playState),
-        );
+  await expect(avatar).toHaveClass(/livingbot-companion-avatar/);
+  await expect(avatar).toHaveAttribute("data-character", /.+/);
+
+  const state = () =>
+    avatar.evaluate((svg) => {
+      const style = (selector: string) => {
+        const element = svg.querySelector<SVGElement>(selector);
+        if (!element) return null;
+        const computed = getComputedStyle(element);
+        return {
+          opacity: computed.opacity,
+          animationName: computed.animationName,
+          playState: computed.animationPlayState,
+        };
+      };
       return {
-        clockPaused: svg.animationsPaused(),
-        morphing: ["idle", "working"].filter((mode) =>
-          svg.querySelector(`.livingbot-organic-avatar-body-${mode} animate`),
-        ),
-        idle: [...new Set(states("idle"))],
-        working: [...new Set(states("working"))],
+        paused: svg.getAttribute("data-paused"),
+        body: style(".lbc-body"),
+        think: style(".lbc-think"),
+        thinkDot: style(".lbc-think circle"),
       };
     });
-  // Idle avatars draw no frames: SVG motion repaints on the main thread.
-  expect(await motion()).toEqual({
-    clockPaused: false,
-    morphing: [],
-    idle: [],
-    working: ["paused"],
-  });
-  const clock = await avatar.evaluate((svg: SVGSVGElement) => svg.getCurrentTime());
-  await page.waitForTimeout(400);
-  expect(await avatar.evaluate((svg: SVGSVGElement) => svg.getCurrentTime())).toBeGreaterThan(
-    clock,
-  );
 
-  // The working morph joins the running svg clock instead of restarting it, and fades in.
-  const handoff = await avatar.evaluate(async (svg) => {
-    const body = (mode: string) =>
-      svg.querySelector<SVGPathElement>(`.livingbot-organic-avatar-body-${mode}`)!;
-    const before = svg.getCurrentTime();
+  // Idle: the body breathes, the think dots stay hidden and still.
+  const idle = await state();
+  expect(idle.body?.animationName).toBe("lbc-breathe");
+  expect(idle.body?.playState).toBe("running");
+  expect(idle.think?.opacity).toBe("0");
+  expect(idle.thinkDot?.animationName).toBe("none");
+
+  // Working: think dots fade in and pulse.
+  await avatar.evaluate((svg) => {
     svg.parentElement!.querySelector("button")!.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    return {
-      before,
-      time: svg.getCurrentTime(),
-      start: body("working").querySelector("animate")?.getStartTime(),
-      fading: body("working")
-        .getAnimations()
-        .some((track) => track instanceof CSSTransition && track.transitionProperty === "opacity"),
-    };
   });
-  expect(handoff.time).toBeGreaterThanOrEqual(handoff.before);
-  expect(handoff.start).toBeLessThan(handoff.before);
-  expect(handoff.fading).toBe(true);
   await expect(avatar).toHaveAttribute("data-working", "true");
-  expect(await motion()).toEqual({
-    clockPaused: false,
-    morphing: ["working"],
-    idle: [],
-    working: ["running"],
-  });
+  await expect.poll(async () => (await state()).think?.opacity).toBe("1");
+  const working = await state();
+  expect(working.thinkDot?.animationName).toBe("lbc-think-pulse");
+  expect(working.thinkDot?.playState).toBe("running");
 
-  const stopped = {
-    clockPaused: true,
-    morphing: ["working"],
-    idle: [],
-    working: ["paused"],
-  };
+  // Offscreen and hidden pages hold every animation still.
   await avatar.evaluate((svg) => {
     svg.closest<HTMLElement>(".avatar-example")!.style.marginTop = "2200px";
   });
   await expect(avatar).toHaveAttribute("data-paused", "true");
-  expect(await motion()).toEqual(stopped);
+  expect((await state()).body?.playState).toBe("paused");
+  expect((await state()).thinkDot?.playState).toBe("paused");
   await avatar.evaluate((svg) => {
     svg.closest<HTMLElement>(".avatar-example")!.style.marginTop = "0";
   });
   await expect(avatar).toHaveAttribute("data-paused", "false");
+  expect((await state()).body?.playState).toBe("running");
 
   const setHidden = (hidden: boolean) =>
     page.evaluate((value) => {
@@ -168,8 +143,25 @@ test("organic avatars hold still while idle and stop working motion while offscr
     }, hidden);
   await setHidden(true);
   await expect(avatar).toHaveAttribute("data-paused", "true");
-  expect(await motion()).toEqual(stopped);
+  expect((await state()).body?.playState).toBe("paused");
   await setHidden(false);
   await expect(avatar).toHaveAttribute("data-paused", "false");
-  expect((await motion()).clockPaused).toBe(false);
+  expect((await state()).body?.playState).toBe("running");
+});
+
+test("companion avatars hold still when reduced motion is enabled", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/e2e/fixtures/avatar-motion.html");
+  const avatar = page.locator(".avatar-organic");
+  await expect(avatar).toBeVisible();
+  await expect(avatar).toHaveAttribute("data-paused", "true");
+  const motion = await avatar.evaluate((svg) => {
+    const computed = (selector: string) => {
+      const style = getComputedStyle(svg.querySelector<SVGElement>(selector)!);
+      return { animationName: style.animationName, transitionProperty: style.transitionProperty };
+    };
+    return { body: computed(".lbc-body"), eye: computed(".lbc-eye-open") };
+  });
+  expect(motion.body.animationName).toBe("none");
+  expect(motion.eye.animationName).toBe("none");
 });

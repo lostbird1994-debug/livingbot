@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
-import { buildTurnSnapshotHtml, turnSnapshotTitle } from "./turn-export";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  buildTurnSnapshotHtml,
+  downloadTurnSnapshot,
+  turnSnapshotFileName,
+  turnSnapshotTitle,
+} from "./turn-export";
 
 beforeEach(() => {
   document.body.innerHTML = "";
@@ -50,6 +55,56 @@ describe("buildTurnSnapshotHtml", () => {
     expect(html).toContain('class="bg-background text-foreground"');
     style.remove();
     document.body.className = "";
+  });
+});
+
+describe("turnSnapshotFileName", () => {
+  it("names the file after the turn, without characters a file system rejects", () => {
+    expect(turnSnapshotFileName("第一轮")).toBe("第一轮.html");
+    expect(turnSnapshotFileName('a/b:c*?"<>| d')).toBe("a b c d.html");
+    expect(turnSnapshotFileName("   ")).toBe("conversation.html");
+  });
+});
+
+describe("downloadTurnSnapshot", () => {
+  it("hands the turn to the browser as an html download named after it", () => {
+    document.body.innerHTML = `<div data-turn-of="turn-1"><div>回答</div></div>`;
+    const hadCreate = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+    const hadRevoke = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+    const create = vi.fn((_blob: Blob) => "blob:turn-1");
+    const revoke = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", { value: create, configurable: true });
+    Object.defineProperty(URL, "revokeObjectURL", { value: revoke, configurable: true });
+    const clicked: HTMLAnchorElement[] = [];
+    const click = vi
+      .spyOn(HTMLElement.prototype, "click")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this instanceof HTMLAnchorElement) clicked.push(this);
+      });
+    vi.useFakeTimers();
+    try {
+      expect(downloadTurnSnapshot({ turnId: "turn-1", title: "第一轮" })).toBe(true);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create.mock.calls[0]![0].type).toContain("text/html");
+      expect(clicked).toHaveLength(1);
+      expect(clicked[0]!.download).toBe("第一轮.html");
+      expect(clicked[0]!.getAttribute("href")).toBe("blob:turn-1");
+      // The temporary link is gone once the download has been started.
+      expect(clicked[0]!.isConnected).toBe(false);
+      vi.advanceTimersByTime(1000);
+      expect(revoke).toHaveBeenCalledWith("blob:turn-1");
+    } finally {
+      vi.useRealTimers();
+      click.mockRestore();
+      if (hadCreate) Object.defineProperty(URL, "createObjectURL", hadCreate);
+      else Reflect.deleteProperty(URL, "createObjectURL");
+      if (hadRevoke) Object.defineProperty(URL, "revokeObjectURL", hadRevoke);
+      else Reflect.deleteProperty(URL, "revokeObjectURL");
+    }
+  });
+
+  it("reports failure when the turn is not drawn", () => {
+    expect(downloadTurnSnapshot({ turnId: "missing", title: "没有" })).toBe(false);
   });
 });
 

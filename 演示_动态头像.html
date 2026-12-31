@@ -1,0 +1,861 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>伙伴头像 · 动态头像概念预览</title>
+<style>
+  :root {
+    --paper: #f5eee2;
+    --paper-2: #efe4d0;
+    --ink: #3b2f29;
+    --muted: #8a7a6d;
+    --card: #fffbf4;
+    --line: #e6d8c3;
+    --accent: #d9714a;
+    --accent-deep: #b9583a;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+    background:
+      radial-gradient(1100px 520px at 12% -8%, #fff7ea 0%, rgba(255, 247, 234, 0) 62%),
+      radial-gradient(900px 480px at 92% 0%, #f8e6d2 0%, rgba(248, 230, 210, 0) 58%),
+      var(--paper);
+    min-height: 100vh;
+  }
+  .page { max-width: 1060px; margin: 0 auto; padding: 56px 24px 72px; }
+
+  .kicker {
+    font-size: 12px; letter-spacing: .18em; color: var(--accent-deep);
+    font-weight: 600; margin: 0 0 14px;
+  }
+  h1 {
+    font-family: "Songti SC", "STSong", "Noto Serif SC", serif;
+    font-size: clamp(34px, 5vw, 50px);
+    line-height: 1.12; margin: 0 0 14px; font-weight: 700; letter-spacing: .01em;
+  }
+  .lede { margin: 0; max-width: 36em; color: var(--muted); font-size: 15px; line-height: 1.75; }
+
+  .bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    margin: 30px 0 12px;
+  }
+  .bar .label { font-size: 12px; color: var(--muted); letter-spacing: .08em; margin-right: 4px; }
+  .chip {
+    appearance: none; border: 1px solid var(--line); background: rgba(255, 252, 246, .7);
+    color: var(--ink); font: inherit; font-size: 13px; padding: 8px 16px; border-radius: 999px;
+    cursor: pointer; transition: background .18s ease, color .18s ease, transform .12s ease, border-color .18s ease;
+  }
+  .chip:hover { border-color: #d6c2a6; transform: translateY(-1px); }
+  .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .chip.on { background: var(--ink); border-color: var(--ink); color: #fdf7ec; }
+
+  .avatars {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;
+    margin-top: 10px;
+  }
+  @media (max-width: 860px) { .avatars { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  .card {
+    position: relative; border-radius: 26px; padding: 16px 14px 14px;
+    background: var(--card); border: 1px solid rgba(214, 194, 166, .55);
+    box-shadow: 0 1px 0 rgba(59, 47, 41, .03), 0 22px 44px -28px rgba(59, 47, 41, .38);
+    cursor: pointer; user-select: none;
+    transition: transform .2s ease, box-shadow .2s ease;
+  }
+  .card:hover { transform: translateY(-3px); box-shadow: 0 1px 0 rgba(59,47,41,.03), 0 28px 50px -26px rgba(59,47,41,.42); }
+  .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .stage {
+    border-radius: 20px; aspect-ratio: 1 / 1; display: grid; place-items: center;
+    background: var(--tint, #f8efe2); overflow: hidden; position: relative;
+  }
+  .stage::after {
+    content: ""; position: absolute; inset: auto 0 0 0; height: 40%;
+    background: linear-gradient(180deg, rgba(255,255,255,0), rgba(255,255,255,.28));
+    pointer-events: none;
+  }
+  .char { width: 92%; height: 92%; display: block; overflow: visible; }
+
+  .meta { padding: 12px 4px 2px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .meta h3 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: .01em; }
+  .meta .species { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .meta p { grid-column: 1 / -1; }
+  .quote { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); padding: 0 4px 2px; }
+
+  .hint { margin: 14px 2px 0; font-size: 12.5px; color: var(--muted); }
+  .hint b { color: var(--ink); font-weight: 600; }
+
+  /* ------- 小剧场 ------- */
+  .theater { margin-top: 46px; }
+  .theater-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 12px; flex-wrap: wrap; }
+  .theater-head h2 {
+    font-family: "Songti SC", "STSong", "Noto Serif SC", serif;
+    font-size: 24px; margin: 0; font-weight: 700;
+  }
+  .theater-head span { font-size: 12.5px; color: var(--muted); }
+  .screen {
+    border-radius: 28px; overflow: hidden; border: 1px solid rgba(214, 194, 166, .7);
+    box-shadow: 0 28px 60px -34px rgba(59, 47, 41, .45);
+    background: #f6dcc0;
+  }
+  .screen svg { display: block; width: 100%; height: auto; }
+
+  footer { margin-top: 40px; font-size: 12px; color: var(--muted); line-height: 1.8; }
+
+  /* ------- 角色动画 ------- */
+  .body {
+    transform-box: view-box; transform-origin: 110px 200px;
+    animation: breathe 3.6s ease-in-out infinite;
+  }
+  .ears { transform-box: fill-box; transform-origin: center bottom; transition: transform .25s ease; }
+  .eye-open { transform-box: fill-box; transform-origin: center; transition: transform .09s ease; }
+  .pupil { transition: transform .18s ease; }
+  .eyes-closed, .eyes-happy { display: none; }
+  .m { display: none; }
+  .m-smile { display: block; }
+  .think, .zzz { opacity: 0; transition: opacity .25s ease; }
+  .tail { transform-box: fill-box; transform-origin: 0% 100%; animation: wag 2.8s ease-in-out infinite; }
+  .wing { transform-box: fill-box; }
+  .wing-l { transform-origin: 85% 10%; }
+  .wing-r { transform-origin: 15% 10%; }
+  .pouch { transform-box: fill-box; transform-origin: 30% 0%; }
+  .meow, .note { opacity: 0; transform-box: fill-box; transform-origin: center; }
+  .yuzu { transform-box: fill-box; transform-origin: center; }
+  .ripple { opacity: 0; transition: opacity .35s ease; }
+  .ripple ellipse { transform-box: view-box; transform-origin: 110px 198px; }
+  .fish { opacity: 0; transform-box: fill-box; transform-origin: center; transition: opacity .2s ease; }
+  .spark { opacity: 0; transform-box: fill-box; transform-origin: center; }
+
+  .card.blink .eye-open { transform: scaleY(.12); }
+
+  /* 听你说 */
+  .avatars[data-state="listening"] .pupil { transform: translateY(-3px); }
+  .avatars[data-state="listening"] .ears { transform: scale(1.05, 1.1); }
+  .avatars[data-state="listening"] .body { animation-duration: 2.9s; }
+
+  /* 思考中 */
+  .avatars[data-state="thinking"] .pupil { transform: translate(3px, -3.5px); }
+  .avatars[data-state="thinking"] .think { opacity: 1; }
+  .avatars[data-state="thinking"] .think circle { animation: dotPulse 1.05s ease-in-out infinite; }
+  .avatars[data-state="thinking"] .think circle:nth-child(2) { animation-delay: .14s; }
+  .avatars[data-state="thinking"] .think circle:nth-child(3) { animation-delay: .28s; }
+  .avatars[data-state="thinking"] .body { animation-duration: 4.4s; }
+
+  /* 说话 */
+  .avatars[data-state="speaking"] .m-smile { display: none; }
+  .avatars[data-state="speaking"] .m-open {
+    display: block; transform-box: fill-box; transform-origin: center;
+    animation: talk .34s ease-in-out infinite alternate;
+  }
+  .avatars[data-state="speaking"] .pouch { animation: pouchTalk .34s ease-in-out infinite alternate; }
+  .avatars[data-state="speaking"] .body { animation-duration: 2.2s; }
+
+  /* 打盹 */
+  .avatars[data-state="sleepy"] .eye-open { display: none; }
+  .avatars[data-state="sleepy"] .eyes-closed { display: block; }
+  .avatars[data-state="sleepy"] .m-smile { display: none; }
+  .avatars[data-state="sleepy"] .m-sleep { display: block; }
+  .avatars[data-state="sleepy"] .zzz { opacity: 1; }
+  .avatars[data-state="sleepy"] .zzz text { animation: zfloat 2.4s ease-out infinite; }
+  .avatars[data-state="sleepy"] .zzz text:nth-child(2) { animation-delay: .5s; }
+  .avatars[data-state="sleepy"] .zzz text:nth-child(3) { animation-delay: 1s; }
+  .avatars[data-state="sleepy"] .body { animation: sway 5s ease-in-out infinite; }
+  .avatars[data-state="sleepy"] .tail { animation: none; }
+
+  /* 开心：每只有自己的表达方式 */
+  .card[data-mood="happy"] .eye-open { display: none; }
+  .card[data-mood="happy"] .eyes-happy { display: block; }
+  .card[data-mood="happy"] .m-smile { display: none; }
+  .card[data-mood="happy"] .m-big { display: block; }
+
+  /* 麻薯：蹭蹭你的手，尾巴摇成小马达，喵一声 */
+  .card[data-char="cat"][data-mood="happy"] .body { animation: catNuzzle .72s ease-in-out infinite; }
+  .card[data-char="cat"][data-mood="happy"] .tail { animation-duration: .4s; }
+  .card[data-char="cat"][data-mood="happy"] .ears { animation: earWiggle .45s ease-in-out infinite; }
+  .card[data-char="cat"][data-mood="happy"] .meow { opacity: 1; animation: meowFloat 1.2s ease-out infinite; }
+
+  /* 卡布：眯眼微笑，慢悠悠点头，头顶柚子晃一晃，脚边荡开温泉波纹 */
+  .card[data-char="capy"][data-mood="happy"] .m-smile { display: block; }
+  .card[data-char="capy"][data-mood="happy"] .m-big { display: none; }
+  .card[data-char="capy"][data-mood="happy"] .body { animation: capyNod 1.7s ease-in-out infinite; }
+  .card[data-char="capy"][data-mood="happy"] .yuzu { animation: yuzuRock .9s ease-in-out infinite; }
+  .card[data-char="capy"][data-mood="happy"] .ripple { opacity: 1; }
+  .card[data-char="capy"][data-mood="happy"] .ripple ellipse { animation: rippleOut 1.9s ease-out infinite; }
+  .card[data-char="capy"][data-mood="happy"] .ripple ellipse:nth-child(2) { animation-delay: .95s; }
+
+  /* 咕咕：眼睛瞪得更圆，歪头小跳，扑棱翅膀，飘出音符和星星 */
+  .card[data-char="owl"][data-mood="happy"] .eye-open { display: block; transform: scale(1.16); }
+  .card[data-char="owl"][data-mood="happy"] .eyes-happy { display: none; }
+  .card[data-char="owl"][data-mood="happy"] .wing {
+    animation-duration: .26s; animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite; animation-direction: alternate;
+  }
+  .card[data-char="owl"][data-mood="happy"] .wing-l { animation-name: flapL; }
+  .card[data-char="owl"][data-mood="happy"] .wing-r { animation-name: flapR; }
+  .card[data-char="owl"][data-mood="happy"] .body { animation: owlHop .5s ease-in-out infinite; }
+  .card[data-char="owl"][data-mood="happy"] .note { opacity: 1; animation: noteFloat 1.1s ease-out infinite; }
+  .card[data-char="owl"][data-mood="happy"] .spark { opacity: 1; animation: twinkle .7s ease-in-out infinite alternate; }
+  .card[data-char="owl"][data-mood="happy"] .spark-2 { animation-delay: .25s; }
+
+  /* 阿鹈：仰头笑，兜子一抖一抖，蹦出一条小鱼 */
+  .card[data-char="pelican"][data-mood="happy"] .body { animation: pelLaugh .48s ease-in-out infinite alternate; }
+  .card[data-char="pelican"][data-mood="happy"] .pouch { animation: pouchJiggle .3s ease-in-out infinite alternate; }
+  .card[data-char="pelican"][data-mood="happy"] .fish { opacity: 1; animation: fishJump .95s ease-out infinite; }
+
+  /* ------- 各角色的开心动作（各不相同） ------- */
+  @keyframes catNuzzle {
+    0%, 100% { transform: translateX(-2px) rotate(-3.5deg) scale(1, 1); }
+    50% { transform: translateX(3px) rotate(4deg) scale(1.02, .98); }
+  }
+  @keyframes earWiggle {
+    0%, 100% { transform: rotate(-4deg); }
+    50% { transform: rotate(4deg); }
+  }
+  @keyframes meowFloat {
+    0% { opacity: 0; transform: translateY(6px) scale(.8); }
+    25% { opacity: 1; }
+    60% { opacity: 1; transform: translateY(-4px) scale(1); }
+    100% { opacity: 0; transform: translateY(-10px) scale(1.04); }
+  }
+  @keyframes capyNod {
+    0%, 100% { transform: translateY(0) rotate(-1.5deg) scale(1, 1); }
+    50% { transform: translateY(2px) rotate(1.5deg) scale(1.012, .986); }
+  }
+  @keyframes yuzuRock {
+    0%, 100% { transform: rotate(-8deg) translateY(0); }
+    50% { transform: rotate(8deg) translateY(-1.5px); }
+  }
+  @keyframes rippleOut {
+    0% { transform: scale(.55); opacity: .75; }
+    100% { transform: scale(1.5); opacity: 0; }
+  }
+  @keyframes flapL { from { transform: rotate(8deg); } to { transform: rotate(-26deg); } }
+  @keyframes flapR { from { transform: rotate(-8deg); } to { transform: rotate(26deg); } }
+  @keyframes owlHop {
+    0%, 100% { transform: translateY(0) scale(1, 1); }
+    40% { transform: translateY(-7px) scale(.985, 1.03); }
+    70% { transform: translateY(-2px) scale(1.01, .99); }
+  }
+  @keyframes noteFloat {
+    0% { opacity: 0; transform: translate(0, 6px) rotate(-8deg) scale(.7); }
+    25% { opacity: 1; }
+    100% { opacity: 0; transform: translate(6px, -16px) rotate(10deg) scale(1.05); }
+  }
+  @keyframes twinkle {
+    from { opacity: .25; transform: scale(.65) rotate(0deg); }
+    to { opacity: 1; transform: scale(1.1) rotate(25deg); }
+  }
+  @keyframes pelLaugh {
+    from { transform: translateY(0) rotate(-2.5deg); }
+    to { transform: translateY(-4px) rotate(2deg); }
+  }
+  @keyframes pouchJiggle {
+    from { transform: scale(1, .96) rotate(-1.5deg); }
+    to { transform: scale(1.05, 1.07) rotate(1.5deg); }
+  }
+  @keyframes fishJump {
+    0% { opacity: 0; transform: translate(-4px, 10px) rotate(-18deg) scale(.85); }
+    15% { opacity: 1; }
+    55% { transform: translate(8px, -14px) rotate(8deg) scale(1); }
+    85% { opacity: 1; }
+    100% { opacity: 0; transform: translate(14px, 4px) rotate(26deg) scale(.9); }
+  }
+
+  @keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(.984, 1.022); } }
+  @keyframes sway { 0%, 100% { transform: rotate(-1.8deg); } 50% { transform: rotate(1.8deg); } }
+  @keyframes wag { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-10deg); } }
+  @keyframes talk { from { transform: scaleY(.32); } to { transform: scaleY(1); } }
+  @keyframes pouchTalk { from { transform: scaleY(.88); } to { transform: scaleY(1.14); } }
+  @keyframes dotPulse {
+    0%, 80%, 100% { transform: translateY(0); opacity: .45; }
+    40% { transform: translateY(-4.5px); opacity: 1; }
+  }
+  @keyframes zfloat {
+    0% { transform: translate(0, 0); opacity: 0; }
+    25% { opacity: .95; }
+    100% { transform: translate(9px, -18px); opacity: 0; }
+  }
+
+  /* ------- 小剧场动画 ------- */
+  .scene .dashes { animation: dashMove 0.85s linear infinite; }
+  .scene .spin { transform-box: view-box; animation: spin 0.85s linear infinite; }
+  .scene .spin-rear { transform-origin: 352px 234px; }
+  .scene .spin-front { transform-origin: 486px 234px; }
+  .scene .crank { transform-box: view-box; transform-origin: 400px 228px; animation: spin 0.85s linear infinite; }
+  .scene .rider { animation: bobRide .42s ease-in-out infinite alternate; }
+  .scene .leg-1 { transform-box: fill-box; transform-origin: 385px 168px; animation: pedalA .85s ease-in-out infinite alternate; }
+  .scene .leg-2 { transform-box: fill-box; transform-origin: 385px 168px; animation: pedalB .85s ease-in-out infinite alternate; }
+  .scene .ribbon { transform-box: fill-box; transform-origin: 100% 50%; animation: flutter .55s ease-in-out infinite alternate; }
+  .scene .ribbon-2 { animation-delay: .18s; }
+  .scene .cloud { animation: drift linear infinite; }
+  .scene .cloud-1 { animation-duration: 46s; }
+  .scene .cloud-2 { animation-duration: 62s; animation-delay: -18s; }
+  .scene .cloud-3 { animation-duration: 74s; animation-delay: -40s; }
+  .scene .puff { animation: dust 1.05s ease-out infinite; }
+  .scene .puff-2 { animation-delay: .35s; }
+  .scene .puff-3 { animation-delay: .7s; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes dashMove { from { transform: translateX(0); } to { transform: translateX(-120px); } }
+  @keyframes bobRide { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+  @keyframes pedalA { from { transform: rotate(-17deg); } to { transform: rotate(17deg); } }
+  @keyframes pedalB { from { transform: rotate(17deg); } to { transform: rotate(-17deg); } }
+  @keyframes flutter { from { transform: rotate(-4deg) translateY(1px); } to { transform: rotate(5deg) translateY(-3px); } }
+  @keyframes drift { from { transform: translateX(60px); } to { transform: translateX(-1100px); } }
+  @keyframes dust {
+    0% { opacity: 0; transform: translate(0, 0) scale(.6); }
+    30% { opacity: .55; }
+    100% { opacity: 0; transform: translate(-34px, -8px) scale(1.4); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .scene *, .char *, .card, .thinking * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <p class="kicker">LIVINGBOT · 虚拟伙伴路线 · 动态头像概念</p>
+    <h1>会动的小家伙们</h1>
+    <p class="lede">一组虚拟伙伴头像的施工概念：纯 SVG 手绘角色 + 程序动效，离线可用、可组合。每只都有呼吸、眨眼和状态反应——点一下它，或者切换下面的状态看看。</p>
+  </header>
+
+  <div class="bar" role="group" aria-label="状态预览">
+    <span class="label">状态</span>
+    <button class="chip on" data-state-btn="idle">空闲</button>
+    <button class="chip" data-state-btn="listening">听你说</button>
+    <button class="chip" data-state-btn="thinking">思考中</button>
+    <button class="chip" data-state-btn="speaking">说话</button>
+    <button class="chip" data-state-btn="sleepy">打盹</button>
+    <button class="chip" data-state-btn="happy">开心</button>
+  </div>
+
+  <section class="avatars" id="avatars" data-state="idle" aria-label="四个伙伴头像">
+
+    <!-- 小猫 麻薯 -->
+    <article class="card" data-char="cat" tabindex="0" role="button" aria-label="小猫麻薯，点一下让它开心" style="--tint:#f9ddd0">
+      <div class="stage">
+        <svg class="char" viewBox="0 0 220 220" aria-hidden="true">
+          <defs>
+            <linearGradient id="catGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#FFF6E8"/><stop offset="1" stop-color="#FBE2C3"/>
+            </linearGradient>
+          </defs>
+          <ellipse cx="110" cy="203" rx="54" ry="8" fill="#3B2F29" opacity=".10"/>
+          <g class="body">
+            <path class="tail" d="M148 172 C186 180 202 150 186 130 C178 120 164 124 166 138" fill="none" stroke="#F2B37A" stroke-width="15" stroke-linecap="round"/>
+            <g class="ears">
+              <path d="M72 76 L58 26 Q55 17 64 22 L104 48 Z" fill="#F2B37A"/>
+              <path d="M148 76 L162 26 Q165 17 156 22 L116 48 Z" fill="#F2B37A"/>
+              <path d="M76 62 L68 38 L94 52 Z" fill="#F8D3C4"/>
+              <path d="M144 62 L152 38 L126 52 Z" fill="#F8D3C4"/>
+            </g>
+            <path d="M110 52 C160 52 176 100 176 140 C176 178 150 198 110 198 C70 198 44 178 44 140 C44 100 60 52 110 52 Z" fill="url(#catGrad)"/>
+            <path d="M74 66 C88 44 128 44 140 64 C128 58 112 62 100 68 C88 74 78 74 74 66 Z" fill="#F2B37A" opacity=".95"/>
+            <path d="M132 62 C146 62 156 70 158 82 C148 74 138 72 128 72 Z" fill="#F2B37A" opacity=".7"/>
+            <ellipse cx="110" cy="164" rx="34" ry="29" fill="#FFFBF3" opacity=".85"/>
+            <path d="M72 150 Q110 172 148 150" fill="none" stroke="#E07A4F" stroke-width="8" stroke-linecap="round"/>
+            <circle cx="110" cy="168" r="9" fill="#F5C451"/>
+            <circle cx="107" cy="165" r="2.4" fill="#FFF2C0"/>
+            <path d="M104 170 h12 M110 168 v5" stroke="#B98A2E" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+            <ellipse cx="66" cy="134" rx="11" ry="6.5" fill="#F7A8A0" opacity=".55"/>
+            <ellipse cx="154" cy="134" rx="11" ry="6.5" fill="#F7A8A0" opacity=".55"/>
+            <g stroke="#DBBD97" stroke-width="2.2" stroke-linecap="round" fill="none" opacity=".9">
+              <path d="M58 126 L34 120"/><path d="M58 135 L34 138"/>
+              <path d="M162 126 L186 120"/><path d="M162 135 L186 138"/>
+            </g>
+            <g class="eyes-open">
+              <g class="eye-open"><g class="pupil"><ellipse cx="85" cy="114" rx="6.2" ry="8.2" fill="#3B2F29"/><circle cx="83" cy="110.5" r="2.2" fill="#fff"/></g></g>
+              <g class="eye-open"><g class="pupil"><ellipse cx="135" cy="114" rx="6.2" ry="8.2" fill="#3B2F29"/><circle cx="133" cy="110.5" r="2.2" fill="#fff"/></g></g>
+            </g>
+            <g class="eyes-closed" fill="none" stroke="#3B2F29" stroke-width="3.4" stroke-linecap="round">
+              <path d="M77 114 q8 7 16 0"/><path d="M127 114 q8 7 16 0"/>
+            </g>
+            <g class="eyes-happy" fill="none" stroke="#3B2F29" stroke-width="3.6" stroke-linecap="round">
+              <path d="M77 116 q8 -9 16 0"/><path d="M127 116 q8 -9 16 0"/>
+            </g>
+            <path d="M106.5 127 Q110 124.5 113.5 127 Q112 131 110 131.5 Q108 131 106.5 127 Z" fill="#E38C86"/>
+            <g class="mouths" fill="none" stroke="#4A3A32" stroke-width="3" stroke-linecap="round">
+              <path class="m m-smile" d="M100 138 Q105 143 110 138 Q115 143 120 138"/>
+              <ellipse class="m m-open" cx="110" cy="142" rx="7.2" ry="6" fill="#7C403A" stroke="none"/>
+              <path class="m m-big" d="M98 137 Q110 159 122 137 Z" fill="#7C403A" stroke="none"/>
+              <path class="m m-sleep" d="M103 142 q7 4 14 0"/>
+            </g>
+            <g class="think" fill="#fff" stroke="#E3D6C2" stroke-width="2">
+              <circle cx="176" cy="52" r="5"/>
+              <circle cx="186" cy="38" r="7"/>
+              <circle cx="172" cy="26" r="8.5"/>
+            </g>
+            <g class="zzz" fill="#8A7A6D" font-weight="800" font-family="inherit">
+              <text x="162" y="64" font-size="14">z</text>
+              <text x="176" y="48" font-size="18">z</text>
+              <text x="192" y="30" font-size="22">z</text>
+            </g>
+            <text class="meow" x="148" y="82" font-size="15" font-weight="700" fill="#D9714A" font-family="inherit">喵~</text>
+          </g>
+        </svg>
+      </div>
+      <div class="meta"><h3>麻薯</h3><span class="species">猫 · 慵懒</span></div>
+      <p class="quote">语气软，回消息慢半拍，会记仇也会撒娇。</p>
+    </article>
+
+    <!-- 水豚 卡布 -->
+    <article class="card" data-char="capy" tabindex="0" role="button" aria-label="水豚卡布，点一下让它开心" style="--tint:#ecdcb8">
+      <div class="stage">
+        <svg class="char" viewBox="0 0 220 220" aria-hidden="true">
+          <defs>
+            <linearGradient id="capyGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#C99C6F"/><stop offset="1" stop-color="#B08157"/>
+            </linearGradient>
+          </defs>
+          <ellipse cx="110" cy="203" rx="56" ry="8" fill="#3B2F29" opacity=".10"/>
+          <g class="ripple" fill="none" stroke="#8FBCC2" stroke-width="2.6">
+            <ellipse cx="110" cy="198" rx="46" ry="10"/>
+            <ellipse cx="110" cy="198" rx="46" ry="10"/>
+          </g>
+          <g class="body">
+            <ellipse cx="86" cy="197" rx="14" ry="8" fill="#8E6644"/>
+            <ellipse cx="134" cy="197" rx="14" ry="8" fill="#8E6644"/>
+            <g class="ears">
+              <ellipse cx="72" cy="72" rx="11" ry="10" fill="#9C734C"/>
+              <ellipse cx="148" cy="72" rx="11" ry="10" fill="#9C734C"/>
+              <ellipse cx="72" cy="73" rx="5.5" ry="5" fill="#C79B76"/>
+              <ellipse cx="148" cy="73" rx="5.5" ry="5" fill="#C79B76"/>
+            </g>
+            <path d="M110 58 C158 58 174 98 174 138 C174 178 148 198 110 198 C72 198 46 178 46 138 C46 98 62 58 110 58 Z" fill="url(#capyGrad)"/>
+            <ellipse cx="110" cy="152" rx="36" ry="27" fill="#DCB88F"/>
+            <ellipse cx="101" cy="144" rx="3" ry="2.4" fill="#6E4D32"/>
+            <ellipse cx="119" cy="144" rx="3" ry="2.4" fill="#6E4D32"/>
+            <g class="yuzu">
+              <circle cx="110" cy="46" r="16" fill="#F7B649"/>
+              <circle cx="104" cy="40" r="4" fill="#FFDB8A" opacity=".8"/>
+              <path d="M110 30 q1 -7 8 -9 q-1 7 -7 9 z" fill="#7FA85A"/>
+              <path d="M110 31 q-1 -6 -8 -7 q1 6 7 8 z" fill="#6C9550"/>
+            </g>
+            <ellipse cx="76" cy="128" rx="10" ry="6" fill="#F2A48F" opacity=".5"/>
+            <ellipse cx="144" cy="128" rx="10" ry="6" fill="#F2A48F" opacity=".5"/>
+            <g class="eyes-open">
+              <g class="eye-open"><g class="pupil"><circle cx="88" cy="112" r="5.4" fill="#3B2F29"/><circle cx="86.4" cy="110.4" r="1.8" fill="#fff"/></g></g>
+              <g class="eye-open"><g class="pupil"><circle cx="132" cy="112" r="5.4" fill="#3B2F29"/><circle cx="130.4" cy="110.4" r="1.8" fill="#fff"/></g></g>
+            </g>
+            <g class="eyes-closed" fill="none" stroke="#3B2F29" stroke-width="3" stroke-linecap="round">
+              <path d="M81 113 q7 6 14 0"/><path d="M125 113 q7 6 14 0"/>
+            </g>
+            <g class="eyes-happy" fill="none" stroke="#3B2F29" stroke-width="3.2" stroke-linecap="round">
+              <path d="M81 115 q7 -8 14 0"/><path d="M125 115 q7 -8 14 0"/>
+            </g>
+            <g class="mouths" fill="none" stroke="#5E4530" stroke-width="3" stroke-linecap="round">
+              <path class="m m-smile" d="M102 162 Q110 168 118 162"/>
+              <ellipse class="m m-open" cx="110" cy="164" rx="6.4" ry="5.4" fill="#6E4034" stroke="none"/>
+              <path class="m m-big" d="M100 160 Q110 178 120 160 Z" fill="#6E4034" stroke="none"/>
+              <path class="m m-sleep" d="M104 163 q6 3 12 0"/>
+            </g>
+            <g class="think" fill="#fff" stroke="#E3D6C2" stroke-width="2">
+              <circle cx="178" cy="54" r="5"/>
+              <circle cx="188" cy="40" r="7"/>
+              <circle cx="176" cy="28" r="8.5"/>
+            </g>
+            <g class="zzz" fill="#8A7A6D" font-weight="800" font-family="inherit">
+              <text x="164" y="66" font-size="14">z</text>
+              <text x="178" y="50" font-size="18">z</text>
+              <text x="194" y="32" font-size="22">z</text>
+            </g>
+          </g>
+        </svg>
+      </div>
+      <div class="meta"><h3>卡布</h3><span class="species">水豚 · 慢悠悠</span></div>
+      <p class="quote">天塌下来也要先泡个澡，说话总是不紧不慢。</p>
+    </article>
+
+    <!-- 猫头鹰 咕咕 -->
+    <article class="card" data-char="owl" tabindex="0" role="button" aria-label="猫头鹰咕咕，点一下让它开心" style="--tint:#dcdff0">
+      <div class="stage">
+        <svg class="char" viewBox="0 0 220 220" aria-hidden="true">
+          <defs>
+            <linearGradient id="owlGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#B3A4C6"/><stop offset="1" stop-color="#8F80A8"/>
+            </linearGradient>
+          </defs>
+          <ellipse cx="110" cy="203" rx="54" ry="8" fill="#3B2F29" opacity=".10"/>
+          <g class="body">
+            <g class="ears">
+              <path d="M74 62 L58 26 L94 46 Z" fill="#9C8DB4"/>
+              <path d="M146 62 L162 26 L126 46 Z" fill="#9C8DB4"/>
+            </g>
+            <path d="M110 40 C152 40 170 92 168 140 C166 180 146 198 110 198 C74 198 54 180 52 140 C50 92 68 40 110 40 Z" fill="url(#owlGrad)"/>
+            <ellipse cx="110" cy="152" rx="40" ry="40" fill="#F5EEE4"/>
+            <g fill="none" stroke="#DACFE2" stroke-width="3" stroke-linecap="round">
+              <path d="M88 134 q7 8 14 0 q7 8 14 0 q7 8 14 0"/>
+              <path d="M84 150 q7 8 14 0 q7 8 14 0 q7 8 14 0 q7 8 14 0"/>
+              <path d="M90 166 q7 8 14 0 q7 8 14 0 q7 8 14 0"/>
+            </g>
+            <circle cx="82" cy="104" r="25" fill="#F8F4FB"/>
+            <circle cx="138" cy="104" r="25" fill="#F8F4FB"/>
+            <ellipse class="wing wing-l" cx="52" cy="150" rx="13" ry="34" fill="#9183A8"/>
+            <ellipse class="wing wing-r" cx="168" cy="150" rx="13" ry="34" fill="#9183A8"/>
+            <g class="eyes-open">
+              <g class="eye-open"><g class="pupil"><circle cx="82" cy="106" r="10" fill="#3B2F29"/><circle cx="78.5" cy="102" r="3.2" fill="#fff"/></g></g>
+              <g class="eye-open"><g class="pupil"><circle cx="138" cy="106" r="10" fill="#3B2F29"/><circle cx="134.5" cy="102" r="3.2" fill="#fff"/></g></g>
+            </g>
+            <g class="eyes-closed" fill="none" stroke="#3B2F29" stroke-width="3.6" stroke-linecap="round">
+              <path d="M72 106 q10 8 20 0"/><path d="M128 106 q10 8 20 0"/>
+            </g>
+            <g class="eyes-happy" fill="none" stroke="#3B2F29" stroke-width="3.8" stroke-linecap="round">
+              <path d="M72 108 q10 -10 20 0"/><path d="M128 108 q10 -10 20 0"/>
+            </g>
+            <path d="M110 114 L99 127 Q110 139 121 127 Z" fill="#F2A83B"/>
+            <g class="mouths">
+              <path class="m m-open" d="M103 128 Q110 143 117 128 Z" fill="#E08F28" stroke="none"/>
+              <path class="m m-big" d="M104 130 Q110 142 116 130 Z" fill="#E08F28" stroke="none"/>
+              <path class="m m-sleep" d="M104 131 q6 3 12 0" fill="none" stroke="#C77C1E" stroke-width="2.4" stroke-linecap="round"/>
+            </g>
+            <ellipse cx="58" cy="131" rx="9" ry="5" fill="#F2A48F" opacity=".5"/>
+            <ellipse cx="162" cy="131" rx="9" ry="5" fill="#F2A48F" opacity=".5"/>
+            <g stroke="#F2A83B" stroke-width="4.5" stroke-linecap="round" fill="none">
+              <path d="M92 197 l-7 7 M92 197 l0 8 M92 197 l7 7"/>
+              <path d="M128 197 l-7 7 M128 197 l0 8 M128 197 l7 7"/>
+            </g>
+            <g class="think" fill="#fff" stroke="#E3D6C2" stroke-width="2">
+              <circle cx="176" cy="52" r="5"/>
+              <circle cx="186" cy="38" r="7"/>
+              <circle cx="172" cy="26" r="8.5"/>
+            </g>
+            <g class="zzz" fill="#8A7A6D" font-weight="800" font-family="inherit">
+              <text x="162" y="64" font-size="14">z</text>
+              <text x="176" y="48" font-size="18">z</text>
+              <text x="192" y="30" font-size="22">z</text>
+            </g>
+            <g class="note" fill="#E07A4F">
+              <ellipse cx="168" cy="58" rx="5.2" ry="3.8" transform="rotate(-18 168 58)"/>
+              <path d="M172 56 V34 L184 30 V52" fill="none" stroke="#E07A4F" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <ellipse cx="180" cy="52" rx="5.2" ry="3.8" transform="rotate(-18 180 52)"/>
+            </g>
+            <g class="spark" fill="#F7B267">
+              <path transform="translate(154 32)" d="M0 -7 Q1.4 -1.4 7 0 Q1.4 1.4 0 7 Q-1.4 1.4 -7 0 Q-1.4 -1.4 0 -7 Z"/>
+            </g>
+            <g class="spark spark-2" fill="#F2A83B">
+              <path transform="translate(196 76) scale(.72)" d="M0 -7 Q1.4 -1.4 7 0 Q1.4 1.4 0 7 Q-1.4 1.4 -7 0 Q-1.4 -1.4 0 -7 Z"/>
+            </g>
+          </g>
+        </svg>
+      </div>
+      <div class="meta"><h3>咕咕</h3><span class="species">猫头鹰 · 话多</span></div>
+      <p class="quote">夜里精神，爱问"然后呢"，记性特别好。</p>
+    </article>
+
+    <!-- 鹈鹕 阿鹈 -->
+    <article class="card" data-char="pelican" tabindex="0" role="button" aria-label="鹈鹕阿鹈，点一下让它开心" style="--tint:#d6e9e4">
+      <div class="stage">
+        <svg class="char" viewBox="0 0 220 220" aria-hidden="true">
+          <defs>
+            <linearGradient id="pelGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#FFFDF8"/><stop offset="1" stop-color="#EFE6D6"/>
+            </linearGradient>
+          </defs>
+          <ellipse cx="106" cy="203" rx="52" ry="8" fill="#3B2F29" opacity=".10"/>
+          <g class="body">
+            <g stroke="#F2A83B" stroke-width="5" stroke-linecap="round" fill="none">
+              <path d="M84 196 l-2 6 M92 197 l0 6 M100 196 l2 6"/>
+              <path d="M114 196 l-2 6 M122 197 l0 6 M130 196 l2 6"/>
+            </g>
+            <g class="ears">
+              <path d="M88 44 q-6 -12 2 -18 M98 42 q-1 -12 7 -17" stroke="#E3D8C4" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+            </g>
+            <path d="M104 56 C144 56 162 100 160 144 C158 180 136 198 104 198 C72 198 50 180 48 144 C46 100 64 56 104 56 Z" fill="url(#pelGrad)"/>
+            <circle cx="100" cy="86" r="34" fill="#FFFDF8"/>
+            <g class="wing">
+              <path d="M62 128 C48 128 38 142 42 158 C46 174 66 184 84 180 C74 168 68 148 62 128 Z" fill="#EDE4D3"/>
+              <path d="M52 150 q10 14 24 18" stroke="#DCCFB8" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+            </g>
+            <path d="M74 116 Q98 130 124 116 L120 128 Q98 138 78 128 Z" fill="#7FA9C9"/>
+            <path d="M104 132 l-6 20 l10 -6 l7 7 l-3 -21 z" fill="#6C99BB"/>
+            <g class="beak">
+              <path d="M122 84 C146 78 184 84 202 96 C184 100 150 100 122 100 Z" fill="#F5A73E"/>
+              <path d="M122 84 C140 81 162 82 180 87" stroke="#FFC978" stroke-width="2.4" fill="none" opacity=".9"/>
+              <path class="pouch" d="M126 100 C150 104 184 102 199 98 C192 126 172 144 146 138 C130 134 122 118 126 100 Z" fill="#FAC978"/>
+              <path d="M136 108 C148 122 168 128 186 120" stroke="#EEB264" stroke-width="2.4" fill="none" opacity=".85" stroke-linecap="round"/>
+            </g>
+            <g class="eyes-open">
+              <g class="eye-open"><g class="pupil"><circle cx="112" cy="82" r="6" fill="#3B2F29"/><circle cx="110" cy="79.6" r="2" fill="#fff"/></g></g>
+            </g>
+            <g class="eyes-closed" fill="none" stroke="#3B2F29" stroke-width="3" stroke-linecap="round">
+              <path d="M104 84 q8 6 16 0"/>
+            </g>
+            <g class="eyes-happy" fill="none" stroke="#3B2F29" stroke-width="3.2" stroke-linecap="round">
+              <path d="M104 86 q8 -8 16 0"/>
+            </g>
+            <ellipse cx="88" cy="104" rx="9" ry="5" fill="#F2A48F" opacity=".55"/>
+            <g class="think" fill="#fff" stroke="#E3D6C2" stroke-width="2">
+              <circle cx="182" cy="46" r="5"/>
+              <circle cx="192" cy="32" r="7"/>
+              <circle cx="178" cy="20" r="8.5"/>
+            </g>
+            <g class="zzz" fill="#8A7A6D" font-weight="800" font-family="inherit">
+              <text x="166" y="58" font-size="14">z</text>
+              <text x="180" y="42" font-size="18">z</text>
+              <text x="196" y="24" font-size="22">z</text>
+            </g>
+            <g transform="translate(154 46)">
+              <g class="fish">
+                <path d="M0 0 C6 -7 17 -7 23 0 C17 7 6 7 0 0 Z" fill="#7FB0D6"/>
+                <path d="M1 0 L-8 -6 L-6 0 L-8 6 Z" fill="#6BA0C8"/>
+                <circle cx="17" cy="-1.6" r="1.8" fill="#264653"/>
+              </g>
+            </g>
+          </g>
+        </svg>
+      </div>
+      <div class="meta"><h3>阿鹈</h3><span class="species">鹈鹕 · 路痴</span></div>
+      <p class="quote">骑车上瘾，总说"我马上到"，其实又拐错弯了。</p>
+    </article>
+  </section>
+
+  <p class="hint"><b>点一下</b>任意头像：它们会用各自的方式开心——麻薯蹭着你的手喵一声，卡布头顶的柚子晃、脚边荡开温泉波纹，咕咕扑棱翅膀飘出音符，阿鹈笑到兜子里蹦出一条鱼。鼠标移动时它们会看你；到「打盹」「说话」「思考中」切换看看各自的小动作。</p>
+
+  <section class="theater">
+    <div class="theater-head">
+      <h2>小剧场 · 阿鹈骑车</h2>
+      <span>偶尔出现在空会话页，6–10 秒，放完就停</span>
+    </div>
+    <div class="screen">
+      <svg class="scene" viewBox="0 0 900 300" preserveAspectRatio="xMidYMid slice" aria-label="鹈鹕阿鹈骑自行车路过">
+        <defs>
+          <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#F6E3CC"/>
+            <stop offset="0.62" stop-color="#F8D9B8"/>
+            <stop offset="1" stop-color="#F2C9A4"/>
+          </linearGradient>
+          <linearGradient id="hillFar" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#E8C5A0"/>
+            <stop offset="1" stop-color="#E1B992"/>
+          </linearGradient>
+        </defs>
+
+        <!-- 天空 -->
+        <rect width="900" height="300" fill="url(#skyGrad)"/>
+        <circle cx="712" cy="86" r="46" fill="#F7B267" opacity=".92"/>
+        <circle cx="712" cy="86" r="66" fill="#F7B267" opacity=".18"/>
+
+        <!-- 云 -->
+        <g class="cloud cloud-1" fill="#FFF7EC" opacity=".9">
+          <ellipse cx="160" cy="70" rx="52" ry="18"/>
+          <ellipse cx="196" cy="56" rx="38" ry="20"/>
+          <ellipse cx="126" cy="58" rx="30" ry="16"/>
+        </g>
+        <g class="cloud cloud-2" fill="#FFF7EC" opacity=".8">
+          <ellipse cx="520" cy="44" rx="44" ry="15"/>
+          <ellipse cx="550" cy="34" rx="30" ry="16"/>
+          <ellipse cx="492" cy="36" rx="24" ry="12"/>
+        </g>
+        <g class="cloud cloud-3" fill="#FFF7EC" opacity=".7">
+          <ellipse cx="330" cy="112" rx="36" ry="12"/>
+          <ellipse cx="356" cy="103" rx="24" ry="13"/>
+        </g>
+
+        <!-- 远山 -->
+        <path d="M0 232 C90 196 150 206 230 224 C310 242 360 196 460 214 C560 232 600 208 700 220 C780 230 840 214 900 204 L900 300 L0 300 Z" fill="url(#hillFar)" opacity=".9"/>
+
+        <!-- 路面 -->
+        <rect x="0" y="252" width="900" height="48" fill="#E7D2AE"/>
+        <rect x="0" y="252" width="900" height="5" fill="#F2E2C6"/>
+        <g class="dashes" fill="#F9EEDB">
+          <rect x="-120" y="274" width="52" height="7" rx="3.5"/>
+          <rect x="0" y="274" width="52" height="7" rx="3.5"/>
+          <rect x="120" y="274" width="52" height="7" rx="3.5"/>
+          <rect x="240" y="274" width="52" height="7" rx="3.5"/>
+          <rect x="360" y="274" width="52" height="7" rx="3.5"/>
+          <rect x="480" y="274" width="52" height="7" rx="3.5"/>
+          <rect x="600" y="274" width="52" height="7" rx="3.5"/>
+          <rect x="720" y="274" width="52" height="7" rx="3.5"/>
+          <rect x="840" y="274" width="52" height="7" rx="3.5"/>
+          <rect x="960" y="274" width="52" height="7" rx="3.5"/>
+        </g>
+
+        <!-- 尘土 -->
+        <g fill="#EAD9BC" opacity=".8">
+          <circle class="puff" cx="300" cy="252" r="6"/>
+          <circle class="puff puff-2" cx="288" cy="246" r="8"/>
+          <circle class="puff puff-3" cx="294" cy="256" r="5"/>
+        </g>
+
+        <!-- 车与骑手 -->
+        <g class="rider">
+
+          <!-- 车轮（后） -->
+          <g class="spin spin-rear">
+            <circle cx="352" cy="234" r="30" fill="none" stroke="#4B3A30" stroke-width="6"/>
+            <circle cx="352" cy="234" r="23" fill="none" stroke="#C9B593" stroke-width="2"/>
+            <path d="M352 204 V264 M322 234 H382 M331 213 L373 255 M373 213 L331 255" stroke="#9C876D" stroke-width="2"/>
+            <circle cx="352" cy="234" r="5" fill="#4B3A30"/>
+          </g>
+
+          <!-- 车轮（前） -->
+          <g class="spin spin-front">
+            <circle cx="486" cy="234" r="30" fill="none" stroke="#4B3A30" stroke-width="6"/>
+            <circle cx="486" cy="234" r="23" fill="none" stroke="#C9B593" stroke-width="2"/>
+            <path d="M486 204 V264 M456 234 H516 M465 213 L507 255 M507 213 L465 255" stroke="#9C876D" stroke-width="2"/>
+            <circle cx="486" cy="234" r="5" fill="#4B3A30"/>
+          </g>
+
+          <!-- 车架 -->
+          <g fill="none" stroke="#3F7C74" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M400 228 L372 166"/>
+            <path d="M372 166 L446 162"/>
+            <path d="M400 228 L446 170"/>
+            <path d="M400 228 L352 234"/>
+            <path d="M372 166 L352 234"/>
+            <path d="M446 164 L486 234"/>
+            <path d="M446 164 C446 150 452 146 462 148" stroke-width="6"/>
+          </g>
+          <ellipse cx="368" cy="162" rx="19" ry="5" fill="#4B3A30" transform="rotate(-4 368 162)"/>
+
+          <!-- 曲柄 -->
+          <g class="crank">
+            <circle cx="400" cy="228" r="9" fill="#4B3A30"/>
+            <path d="M400 228 L400 208 M400 228 L400 248" stroke="#4B3A30" stroke-width="5" stroke-linecap="round"/>
+            <rect x="392" y="204" width="16" height="6" rx="3" fill="#6D5A4C"/>
+            <rect x="392" y="244" width="16" height="6" rx="3" fill="#6D5A4C"/>
+          </g>
+
+          <!-- 鹈鹕：后腿、身体、尾巴 -->
+          <path class="leg leg-2" d="M384 168 L394 204 L401 214" fill="none" stroke="#E89A2E" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M326 150 C310 144 300 152 304 162 C314 170 332 170 344 166 Z" fill="#F4ECDC"/>
+          <ellipse cx="372" cy="140" rx="47" ry="42" fill="#FFFDF8"/>
+
+          <!-- 围巾飘带 -->
+          <path class="ribbon" d="M382 122 C356 114 340 126 314 118" fill="none" stroke="#E07A4F" stroke-width="8" stroke-linecap="round"/>
+          <path class="ribbon ribbon-2" d="M382 130 C360 132 342 142 318 136" fill="none" stroke="#D06C42" stroke-width="7" stroke-linecap="round"/>
+
+          <!-- 前腿 -->
+          <path class="leg leg-1" d="M388 170 L398 206 L405 216" fill="none" stroke="#F2A83B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+
+          <!-- 脖子 + 头 -->
+          <path d="M392 118 Q394 100 412 98 L420 118 Q408 128 392 120 Z" fill="#FFFDF8"/>
+          <circle cx="410" cy="98" r="27" fill="#FFFDF8"/>
+
+          <!-- 喙 -->
+          <g>
+            <path d="M428 90 C458 84 500 90 518 102 C500 106 462 106 430 104 Z" fill="#F5A73E"/>
+            <path d="M430 90 C450 87 472 88 492 93" stroke="#FFC978" stroke-width="2.6" fill="none" opacity=".9" stroke-linecap="round"/>
+            <path d="M432 104 C458 108 500 106 516 102 C508 130 488 148 460 142 C442 138 428 122 432 104 Z" fill="#FAC978"/>
+            <path d="M442 110 C454 124 474 130 494 122" stroke="#EEB264" stroke-width="2.6" fill="none" opacity=".85" stroke-linecap="round"/>
+            <path d="M474 120 q6 -16 16 -14 q-6 6 -6 14 z" fill="#F4A64A" opacity=".55"/>
+          </g>
+
+          <!-- 眼睛：享受地眯着 -->
+          <path d="M414 92 q7 -8 14 0" fill="none" stroke="#3B2F29" stroke-width="3.4" stroke-linecap="round"/>
+          <ellipse cx="402" cy="110" rx="8" ry="4.6" fill="#F2A48F" opacity=".55"/>
+
+          <!-- 翅膀扶把 -->
+          <path d="M352 124 C386 128 414 138 436 150 C416 156 384 152 356 144 C348 138 348 130 352 124 Z" fill="#EFE6D5"/>
+          <path d="M368 134 C390 140 410 146 430 150" fill="none" stroke="#DDD0BA" stroke-width="2.4" stroke-linecap="round"/>
+
+          <!-- 围巾环 -->
+          <path d="M384 116 Q406 130 430 114" fill="none" stroke="#E07A4F" stroke-width="9" stroke-linecap="round"/>
+        </g>
+
+        <!-- 前景草 -->
+        <g fill="#D5B489" opacity=".8">
+          <ellipse cx="86" cy="298" rx="70" ry="14"/>
+          <ellipse cx="806" cy="298" rx="80" ry="14"/>
+        </g>
+      </svg>
+    </div>
+  </section>
+
+  <footer>
+    概念稿 · 全部角色为内联 SVG + CSS 关键帧，没有外部图片或视频资源；每个角色 = 物种模板 × 配色 × 配饰 × 状态，正式版会接到会话状态（你在输入 / 它在想 / 它在说 / 久未联系）。<br>
+    “鹈鹕骑车”是致敬大模型评测里的经典题目——我们把它做成了阿鹈的日常。
+  </footer>
+</div>
+
+<script>
+(function () {
+  var stage = document.getElementById("avatars");
+  var buttons = Array.prototype.slice.call(document.querySelectorAll("[data-state-btn]"));
+  var cards = Array.prototype.slice.call(document.querySelectorAll(".card"));
+  var current = "idle";
+
+  function clearTracking() {
+    document.querySelectorAll(".pupil").forEach(function (p) { p.style.transform = ""; });
+  }
+
+  function setState(next) {
+    current = next;
+    stage.dataset.state = next;
+    buttons.forEach(function (b) { b.classList.toggle("on", b.dataset.stateBtn === next); });
+    cards.forEach(function (card) {
+      if (next === "happy") card.dataset.mood = "happy";
+      else delete card.dataset.mood;
+    });
+    if (next !== "idle") clearTracking();
+  }
+
+  buttons.forEach(function (b) {
+    b.addEventListener("click", function () { setState(b.dataset.stateBtn); });
+  });
+
+  // 随机眨眼
+  cards.forEach(function (card) {
+    function loop() {
+      var wait = 2200 + Math.random() * 3600;
+      setTimeout(function () {
+        var moodHappy = card.dataset.mood === "happy";
+        if (current !== "sleepy" && current !== "happy" && !moodHappy) {
+          card.classList.add("blink");
+          setTimeout(function () { card.classList.remove("blink"); }, 130);
+        }
+        loop();
+      }, wait);
+    }
+    loop();
+  });
+
+  // 点一下：开心一下
+  cards.forEach(function (card) {
+    function pet() {
+      if (card.dataset.mood === "happy") return;
+      card.dataset.mood = "happy";
+      setTimeout(function () { if (current !== "happy") delete card.dataset.mood; }, 1700);
+    }
+    card.addEventListener("click", pet);
+    card.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pet(); }
+    });
+  });
+
+  // 支持 ?state=xxx 直接预览某个状态（做验收、截图时用）
+  var wanted = new URLSearchParams(location.search).get("state");
+  if (wanted && ["idle", "listening", "thinking", "speaking", "sleepy", "happy"].indexOf(wanted) >= 0) {
+    setState(wanted);
+  }
+
+  // 眼睛跟着鼠标
+  window.addEventListener("pointermove", function (e) {
+    if (current !== "idle") return;
+    cards.forEach(function (card) {
+      var svg = card.querySelector("svg.char");
+      if (!svg) return;
+      var r = svg.getBoundingClientRect();
+      if (!r.width) return;
+      var dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+      var dy = (e.clientY - (r.top + r.height * 0.52)) / (r.height / 2);
+      var m = Math.hypot(dx, dy);
+      if (m > 1) { dx /= m; dy /= m; }
+      var tx = (dx * 4.6).toFixed(2);
+      var ty = (dy * 3.8).toFixed(2);
+      card.querySelectorAll(".pupil").forEach(function (p) {
+        p.style.transform = "translate(" + tx + "px, " + ty + "px)";
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

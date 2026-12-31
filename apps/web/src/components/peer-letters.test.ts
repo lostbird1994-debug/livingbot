@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { PeerLetter } from "../../../../packages/workbench/src/contracts";
 import {
+  peerActivity,
   peerLetterForMessage,
   peerRosterStatus,
+  peerStatusDetail,
   peerStatusLabel,
   peerStatusLine,
   peerTypeLabel,
+  peerWaitingText,
 } from "./peer-letters";
 
 function letter(overrides: Partial<PeerLetter>): PeerLetter {
@@ -44,7 +47,7 @@ describe("peer letter labels", () => {
     expect(peerStatusLine(letter({ status: "sent" }))).toBe("销售 向 法务 提问");
     expect(
       peerStatusLine(letter({ status: "answered", answer: { text: "可以", byBotId: "legal", answeredAt: 2000 } })),
-    ).toBe("销售 已读 法务 的回复");
+    ).toBe("销售 已收到 法务 的回复");
     expect(peerStatusLine(letter({ status: "failed" }))).toBe("法务 没有给出答复");
     expect(peerStatusLine(letter({ status: "cancelled" }))).toBe("法务 没有给出答复");
   });
@@ -94,5 +97,64 @@ describe("peerRosterStatus", () => {
         "group-1",
       ),
     ).toBe("销售 已移交给 法务");
+  });
+});
+
+describe("peer status details", () => {
+  it("tells the two sides apart while a letter waits or is being handled", () => {
+    const queued = letter({ status: "sent" });
+    expect(peerStatusLabel(queued, "receiver")).toBe("排队中");
+    expect(peerStatusLabel(queued, "sender")).toBe("等待答复");
+    expect(peerStatusDetail(queued, "sender")).toBe("法务 还没开始处理，信已经送到，正在排队。");
+    const processing = letter({ status: "sent", processingAt: 1500 });
+    expect(peerStatusLabel(processing, "sender")).toBe("对方处理中");
+    expect(peerStatusLabel(processing, "receiver")).toBe("处理中");
+    expect(peerStatusDetail(processing, "sender")).toBe("法务 还在处理，回信会自动出现在这里。");
+    expect(peerStatusDetail(processing, "receiver")).toContain("正在处理");
+  });
+
+  it("explains a withdrawal, a failure and how long the wait has been", () => {
+    expect(peerStatusLabel(letter({ status: "cancelled", withdrawnAt: 3000 }))).toBe("已撤回");
+    expect(peerStatusDetail(letter({ status: "cancelled", withdrawnAt: 3000 }))).toContain("撤回");
+    const failed = letter({ status: "failed", failure: "模型超时" });
+    expect(peerStatusLabel(failed)).toBe("未答复");
+    expect(peerStatusDetail(failed, "sender")).toContain("模型超时");
+    expect(peerWaitingText(letter({ status: "sent", createdAt: 0 }), 30_000)).toBe("刚发出不到 1 分钟");
+    expect(peerWaitingText(letter({ status: "sent", createdAt: 0 }), 5 * 60_000)).toBe("已等待 5 分钟");
+    expect(peerWaitingText(letter({ status: "answered" }), 5 * 60_000)).toBeUndefined();
+  });
+});
+
+describe("peerActivity", () => {
+  it("reads a Bot row from both sides of the letter", () => {
+    const waiting = [letter({ status: "sent" })];
+    expect(peerActivity(waiting, "bot", "sales")).toEqual({
+      direction: "out",
+      text: "正在向 法务 提问",
+    });
+    expect(peerActivity(waiting, "bot", "legal")).toEqual({
+      direction: "in",
+      text: "正在回答 销售 的提问",
+    });
+    expect(
+      peerActivity([letter({ status: "sent", type: "handoff" })], "bot", "legal"),
+    ).toEqual({ direction: "in", text: "正在接手 销售 的移交" });
+    expect(peerActivity([letter({ status: "answered" })], "bot", "legal")).toBeUndefined();
+  });
+
+  it("keeps the newest active letter when a Bot sends and receives at once", () => {
+    const letters = [
+      letter({ id: "older", status: "sent", createdAt: 1000 }),
+      letter({
+        id: "newer",
+        status: "sent",
+        createdAt: 2000,
+        fromBotId: "legal",
+        fromBotName: "法务",
+        toBotId: "sales",
+        toBotName: "销售",
+      }),
+    ];
+    expect(peerActivity(letters, "bot", "sales")?.direction).toBe("in");
   });
 });

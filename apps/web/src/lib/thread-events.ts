@@ -600,6 +600,22 @@ export function reduceThreadSnapshot(
         typeof event.payload.clientNonce === "string"
           ? event.payload.clientNonce
           : known?.clientNonce,
+      ...(Array.isArray(event.payload.contextSources)
+        ? {
+            contextSources: event.payload.contextSources as NonNullable<
+              ThreadMessage["contextSources"]
+            >,
+          }
+        : known?.contextSources !== undefined
+          ? { contextSources: known.contextSources }
+          : {}),
+      ...(Array.isArray(event.payload.botMentions)
+        ? {
+            botMentions: event.payload.botMentions as NonNullable<ThreadMessage["botMentions"]>,
+          }
+        : known?.botMentions !== undefined
+          ? { botMentions: known.botMentions }
+          : {}),
       routine: typeof event.payload.routine === "boolean" ? event.payload.routine : known?.routine,
       taskResult: TaskResultSchema.safeParse(event.payload.taskResult).data ?? known?.taskResult,
       blocks,

@@ -19,10 +19,11 @@ function fakeApi() {
   };
 }
 
-test("registers six tools and refuses a missing invocation context", () => {
+test("registers seven tools and refuses a missing invocation context", () => {
   const api = fakeApi();
   registerWarehouse(api, new URL("http://127.0.0.1:1234/api/kernel/conversation-context"), "t");
   assert.deepEqual([...api.tools.keys()].sort(), [
+    "warehouse_guide",
     "warehouse_list",
     "warehouse_map",
     "warehouse_open",
@@ -62,7 +63,15 @@ test("registers six tools and refuses a missing invocation context", () => {
     runId: "r",
     assertInvocationCurrent() {},
   });
-  assert.deepEqual(propose.parameters.required, ["source", "title", "tags", "pitch", "guide"]);
+  // Propose covers both organize and deep explore, where only source and guide are mandatory.
+  assert.deepEqual(propose.parameters.required, ["source", "guide"]);
+  const guide = api.tools.get("warehouse_guide").create({
+    agentId: "a",
+    sessionKey: "s",
+    runId: "r",
+    assertInvocationCurrent() {},
+  });
+  assert.deepEqual(guide.parameters.required, ["source"]);
 });
 
 test("forwards calls with identity fields and surfaces server errors", async () => {

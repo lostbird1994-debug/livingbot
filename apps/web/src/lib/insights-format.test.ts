@@ -125,7 +125,7 @@ describe("insights-format", () => {
     expect(outcomeLabel("interrupted")).toBe("中断");
     expect(outcomeLabel("active")).toBe("运行中");
     expect(sourceLabel("chat")).toBe("普通对话");
-    expect(sourceLabel("routine")).toBe("例行任务");
+    expect(sourceLabel("routine")).toBe("定时任务");
     expect(sourceLabel("delegation")).toBe("委派");
     expect(sourceLabel("all")).toBe("全部来源");
     expect(outcomeTone("completed")).toBe("text-success");

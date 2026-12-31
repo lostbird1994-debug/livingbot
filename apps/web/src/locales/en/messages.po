@@ -170,6 +170,11 @@ msgstr "{0} selected"
 msgid "{0} TB"
 msgstr "{0} TB"
 
+#. placeholder {0}: doneItems.length
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "{0} 件事全部完成。"
+msgstr "{0} 件事全部完成。"
+
 #: src/pages/shell/computer-view.tsx
 msgid "{botName}’s computer"
 msgstr "{botName}’s computer"
@@ -198,6 +203,34 @@ msgstr "{count}+ files"
 msgid "{days}d ago"
 msgstr "{days}d ago"
 
+#. placeholder {0}: ticketStatusText(capsuleTicket)
+#: src/components/feedback-tickets.tsx
+msgid "{foreignOwner} 的反馈 · {0}"
+msgstr "{foreignOwner}'s feedback · {0}"
+
+#. placeholder {0}: ticketStatusText(capsuleTicket)
+#: src/components/feedback-tickets.tsx
+msgid "{foreignOwner} 的反馈：{0}"
+msgstr "{foreignOwner}'s feedback: {0}"
+
+#: src/components/feedback-tickets.tsx
+msgid "{foreignOwner} 的反馈处理记录"
+msgstr "{foreignOwner}'s feedback record"
+
+#. placeholder {0}: designStatusText(capsuleReview)
+#: src/components/design-review-tickets.tsx
+msgid "{foreignOwner} 的方案评审 · {0}"
+msgstr "{foreignOwner} 的方案评审 · {0}"
+
+#. placeholder {0}: designStatusText(capsuleReview)
+#: src/components/design-review-tickets.tsx
+msgid "{foreignOwner} 的设计方案：{0}"
+msgstr "{foreignOwner} 的设计方案：{0}"
+
+#: src/components/design-review-tickets.tsx
+msgid "{foreignOwner} 的设计评审记录"
+msgstr "{foreignOwner} 的设计评审记录"
+
 #: src/lib/cron.ts
 msgid "{fromName} to {toName}"
 msgstr "{fromName} to {toName}"
@@ -209,6 +242,10 @@ msgstr "{header}, column {index}"
 #: src/components/ToolActivityDisclosure.tsx
 msgid "{hidden, plural, one {Show # earlier step} other {Show # earlier steps}}"
 msgstr "{hidden, plural, one {Show # earlier step} other {Show # earlier steps}}"
+
+#: src/pages/shell/composer-slash-picker.tsx
+msgid "{hiddenCount} more skills — keep typing to filter"
+msgstr "{hiddenCount} more skills — keep typing to filter"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "{hiddenSelectedCount, plural, one {# selected model is hidden by your search.} other {# selected models are hidden by your search.}}"
@@ -400,6 +437,10 @@ msgstr "{title}, saved as {savedAs}"
 #: src/pages/PluginsOverlay.tsx
 msgid "{toolCount, plural, one {# tool} other {# tools}}"
 msgstr "{toolCount, plural, one {# tool} other {# tools}}"
+
+#: src/pages/shell/composer-slash-picker.tsx
+msgid "↑↓ to select · Enter to confirm"
+msgstr "↑↓ to select · Enter to confirm"
 
 #: src/components/integrations/space-availability.tsx
 msgid "1 space"
@@ -1051,6 +1092,11 @@ msgstr "Bot screen preview"
 msgid "Bot settings"
 msgstr "Bot settings"
 
+#. placeholder {0}: ticketLetters.length
+#: src/components/feedback-tickets.tsx
+msgid "Bot 与超级管理员的处理记录（{0}）"
+msgstr "Bot and super admin handling record ({0})"
+
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/RoutineEditor.tsx
 msgid "Bot's model"
@@ -1130,10 +1176,6 @@ msgstr "Calling you…"
 msgid "Calling…"
 msgstr "Calling…"
 
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Calls"
-msgstr "Calls"
-
 #. placeholder {0}: trashReceipt.recovery
 #: src/pages/Artifacts.tsx
 msgid "Can be recovered to: {0}"
@@ -1158,7 +1200,6 @@ msgstr "Can't read images"
 #: src/pages/model-settings/space-bots-model.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/ScratchpadSection.tsx
-#: src/pages/shell/create-bot-dialog.tsx
 #: src/pages/shell/dialogs.tsx
 #: src/pages/shell/message-view.tsx
 #: src/pages/WebSearchSettings.tsx
@@ -1235,10 +1276,6 @@ msgstr "Chat Completions"
 #: src/pages/SpaceSearch.tsx
 msgid "Chat history"
 msgstr "Chat history"
-
-#: src/pages/shell/composer-mentions.tsx
-msgid "Chat Settings"
-msgstr "Chat Settings"
 
 #: src/lib/localized-provider-hint.ts
 msgid "ChatGPT subscription"
@@ -1464,10 +1501,6 @@ msgid "Collapse {0}"
 msgstr "Collapse {0}"
 
 #: src/pages/shell/avatar-studio-popover.tsx
-msgid "Color"
-msgstr "Color"
-
-#: src/pages/shell/avatar-studio-popover.tsx
 msgid "Color {color}"
 msgstr "Color {color}"
 
@@ -1510,6 +1543,7 @@ msgstr "Complete"
 
 #: src/components/SubagentCard.tsx
 #: src/components/ToolActivityDisclosure.tsx
+#: src/pages/ScratchpadSection.tsx
 msgid "Completed"
 msgstr "Completed"
 
@@ -1722,10 +1756,6 @@ msgstr "Copied the image"
 msgid "Copied the path"
 msgstr "Copied the path"
 
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Copied this conversation"
-msgstr "Copied this conversation"
-
 #: src/pages/Artifacts.tsx
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/shell/message-hover-actions.tsx
@@ -1745,10 +1775,6 @@ msgstr "Copy code"
 msgid "Copy diagram source"
 msgstr "Copy diagram source"
 
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Copy failed"
-msgstr "Copy failed"
-
 #: src/pages/Artifacts.tsx
 msgid "Copy path"
 msgstr "Copy path"
@@ -1760,10 +1786,6 @@ msgstr "Copy prompt"
 #: src/components/markdown-copy.tsx
 msgid "Copy rows"
 msgstr "Copy rows"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Cost"
-msgstr "Cost"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Could not add"
@@ -1837,7 +1859,6 @@ msgid "Could not continue"
 msgstr "Could not continue"
 
 #: src/pages/shell/agent-import.tsx
-#: src/pages/shell/create-bot-dialog.tsx
 msgid "Could not create bot"
 msgstr "Could not create bot"
 
@@ -2116,6 +2137,7 @@ msgstr "Could not save Auto Review"
 msgid "Could not save daily maintenance settings"
 msgstr "Could not save daily maintenance settings"
 
+#: src/pages/shell/message-hover-actions.tsx
 #: src/pages/shell/use-composer-actions.ts
 msgid "Could not save feedback"
 msgstr "Could not save feedback"
@@ -2240,7 +2262,6 @@ msgid "Couldn't update your timezone"
 msgstr "Couldn't update your timezone"
 
 #: src/pages/shell/agent-import.tsx
-#: src/pages/shell/create-bot-dialog.tsx
 #: src/pages/shell/dialogs.tsx
 #: src/pages/shell/sidebar-header.tsx
 msgid "Create"
@@ -2374,7 +2395,6 @@ msgstr "Deep thought"
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/role-model-picker.tsx
 #: src/pages/ModelRoleSettings.tsx
-#: src/pages/shell/avatar-studio-popover.tsx
 msgid "Default"
 msgstr "Default"
 
@@ -2605,11 +2625,6 @@ msgstr "Done"
 msgid "Download"
 msgstr "Download"
 
-#. placeholder {0}: props.name
-#: src/components/ArtifactFileCard.tsx
-msgid "Download {0}"
-msgstr "Download {0}"
-
 #: src/components/ArtifactFileCard.tsx
 msgid "Download {name}"
 msgstr "Download {name}"
@@ -2766,6 +2781,10 @@ msgstr "Environment variables: {names}"
 msgid "Error"
 msgstr "Error"
 
+#: src/pages/shell/composer-slash-picker.tsx
+msgid "Esc to close"
+msgstr "Esc to close"
+
 #: src/pages/shell/composer-usage.tsx
 msgid "Estimated context / window"
 msgstr "Estimated context / window"
@@ -2911,10 +2930,6 @@ msgstr "Failed."
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Failure handling"
 msgstr "Failure handling"
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Feedback"
-msgstr "Feedback"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Fields that mark a change"
@@ -3197,10 +3212,6 @@ msgstr "How to check"
 msgid "I’m done"
 msgstr "I’m done"
 
-#: src/pages/shell/avatar-studio-popover.tsx
-msgid "Icon set"
-msgstr "Icon set"
-
 #: src/pages/BotRoleCardEditor.tsx
 #: src/pages/settings-nav.ts
 msgid "Identity"
@@ -3287,10 +3298,6 @@ msgstr "Inherit default"
 #: src/components/InheritanceBadge.tsx
 msgid "Inherited"
 msgstr "Inherited"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Input"
-msgstr "Input"
 
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Input opacity"
@@ -3417,6 +3424,10 @@ msgstr "Keep memories"
 msgid "Keep tool results whole"
 msgstr "Keep tool results whole"
 
+#: src/pages/shell/composer-slash-picker.tsx
+msgid "Keep typing, or press Esc to clear"
+msgstr "Keep typing, or press Esc to clear"
+
 #: src/pages/RoutineEditor.tsx
 msgid "key"
 msgstr "key"
@@ -3497,20 +3508,13 @@ msgid "Listening"
 msgstr "Listening"
 
 #: src/components/composer/HoldToTalk.tsx
+#: src/pages/shell/composer.tsx
 msgid "Listening…"
 msgstr "Listening…"
-
-#: src/components/composer/DictationInput.tsx
-msgid "Listening… Click the bars to finish."
-msgstr "Listening… Click the bars to finish."
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Listing files"
 msgstr "Listing files"
-
-#: src/pages/shell/avatar-studio-popover.tsx
-msgid "LivingBot"
-msgstr "LivingBot"
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md and TOOLS.md are not automatically included just because they exist. External messaging channels use different loading rules."
@@ -3852,7 +3856,6 @@ msgstr "Misunderstood my question"
 msgid "Mode"
 msgstr "Mode"
 
-#: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
 #: src/pages/RoutineEditor.tsx
@@ -3952,7 +3955,6 @@ msgstr "Muted"
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/bot-panel.tsx
-#: src/pages/shell/create-bot-dialog.tsx
 #: src/pages/shell/dialogs.tsx
 #: src/pages/SpaceSettingsPanel.tsx
 msgid "Name"
@@ -3969,10 +3971,6 @@ msgstr "Name this group"
 #: src/pages/RoutineEditor.tsx
 msgid "Name this routine"
 msgstr "Name this routine"
-
-#: src/pages/shell/create-bot-dialog.tsx
-msgid "Name your Bot"
-msgstr "Name your Bot"
 
 #: src/lib/roster-status.ts
 msgid "Needs an answer"
@@ -4011,7 +4009,6 @@ msgstr "New"
 
 #: src/pages/Shell.tsx
 #: src/pages/shell/bot-picker.tsx
-#: src/pages/shell/create-bot-dialog.tsx
 msgid "New bot"
 msgstr "New bot"
 
@@ -4062,7 +4059,6 @@ msgid "No bots"
 msgstr "No bots"
 
 #: src/pages/GroupPanel.tsx
-#: src/pages/shell/bot-picker.tsx
 msgid "No bots match"
 msgstr "No bots match"
 
@@ -4100,6 +4096,10 @@ msgstr "No matching models"
 #: src/pages/shell/composer.tsx
 msgid "No matching outputs"
 msgstr "No matching outputs"
+
+#: src/pages/shell/composer-slash-picker.tsx
+msgid "No matching skills"
+msgstr "No matching skills"
 
 #: src/pages/shell/composer.tsx
 msgid "No matching sources"
@@ -4267,10 +4267,6 @@ msgstr "Not used by LivingBot"
 msgid "Not working"
 msgstr "Not working"
 
-#: src/pages/shell/message-feedback-panel.tsx
-msgid "Note"
-msgstr "Note"
-
 #: src/pages/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
 msgstr "Nothing remembered yet"
@@ -4388,7 +4384,6 @@ msgstr "Open containing folder"
 msgid "Open external link?"
 msgstr "Open external link?"
 
-#: src/components/ArtifactFileCard.tsx
 #: src/components/LocalMessageFileLink.tsx
 msgid "Open folder"
 msgstr "Open folder"
@@ -4438,10 +4433,6 @@ msgstr "Optional"
 msgid "Optional header value"
 msgstr "Optional header value"
 
-#: src/pages/shell/message-feedback-panel.tsx
-msgid "Or describe it in your own words"
-msgstr "Or describe it in your own words"
-
 #: src/pages/model-settings/connection-controls.tsx
 msgid "Or paste an API key"
 msgstr "Or paste an API key"
@@ -4467,10 +4458,6 @@ msgstr "Organization instructions"
 msgid "Organizer settings"
 msgstr "Organizer settings"
 
-#: src/pages/shell/avatar-studio-popover.tsx
-msgid "Original"
-msgstr "Original"
-
 #: src/pages/shell/chat-context.tsx
 msgid "Original message unavailable"
 msgstr "Original message unavailable"
@@ -4488,10 +4475,6 @@ msgstr "Other inputs depend on the conversation"
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Other model…"
 msgstr "Other model…"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Output"
-msgstr "Output"
 
 #: src/pages/shell/composer.tsx
 msgid "Outputs"
@@ -5199,10 +5182,6 @@ msgstr "Running tests"
 msgid "Running…"
 msgstr "Running…"
 
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Runs"
-msgstr "Runs"
-
 #: src/pages/RoutineEditor.tsx
 msgid "Runs when this bot receives a verified message from this provider."
 msgstr "Runs when this bot receives a verified message from this provider."
@@ -5313,7 +5292,6 @@ msgstr "Screen not connected"
 #: src/pages/model-settings/providers-section.tsx
 #: src/pages/model-settings/role-model-picker.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/shell/bot-picker.tsx
 #: src/pages/shell/chat-model-picker.tsx
 #: src/pages/shell/command-palette.tsx
 #: src/pages/shell/shell-sidebar.tsx
@@ -5490,14 +5468,6 @@ msgstr "Settings updated"
 msgid "Settings: {label}"
 msgstr "Settings: {label}"
 
-#: src/pages/shell/composer-mentions.tsx
-msgid "Settings: General"
-msgstr "Settings: General"
-
-#: src/pages/shell/composer-mentions.tsx
-msgid "Settings: Usage"
-msgstr "Settings: Usage"
-
 #: src/pages/shell/import-setup-card.tsx
 msgid "Setup complete"
 msgstr "Setup complete"
@@ -5505,19 +5475,6 @@ msgstr "Setup complete"
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Setup help"
 msgstr "Setup help"
-
-#: src/pages/shell/avatar-studio-popover.tsx
-msgid "Shape"
-msgstr "Shape"
-
-#. placeholder {0}: index + 1
-#: src/pages/shell/avatar-studio-popover.tsx
-msgid "Shape {0}"
-msgstr "Shape {0}"
-
-#: src/pages/shell/message-hover-actions.tsx
-msgid "Share"
-msgstr "Share"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Shared"
@@ -5562,7 +5519,6 @@ msgstr "Show less"
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/ScratchpadSection.tsx
 msgid "Show more"
 msgstr "Show more"
 
@@ -5653,7 +5609,7 @@ msgid "Size"
 msgstr "Size"
 
 #. placeholder {0}: skill.name
-#: src/pages/shell/composer.tsx
+#: src/pages/shell/composer-slash-picker.tsx
 msgid "Skill {0}"
 msgstr "Skill {0}"
 
@@ -5666,6 +5622,7 @@ msgstr "Skill {position}"
 #: src/components/SidebarFooter.tsx
 #: src/pages/Shell.tsx
 #: src/pages/shell/agent-import.tsx
+#: src/pages/shell/composer-slash-picker.tsx
 msgid "Skills"
 msgstr "Skills"
 
@@ -5821,6 +5778,10 @@ msgstr "Stop computer"
 msgid "Stop teaching"
 msgstr "Stop teaching"
 
+#: src/pages/shell/composer.tsx
+msgid "Stop this turn, including any Bot handoff in progress"
+msgstr "Stop this turn, including any Bot handoff in progress"
+
 #: src/pages/shell/use-composer-actions.ts
 msgid "Stopped this conversation and cancelled {count} pending messages."
 msgstr "Stopped this conversation and cancelled {count} pending messages."
@@ -5853,10 +5814,6 @@ msgstr "Submit"
 #: src/pages/PluginsOverlay.tsx
 msgid "Submit a plugin"
 msgstr "Submit a plugin"
-
-#: src/pages/shell/message-feedback-panel.tsx
-msgid "Submit feedback"
-msgstr "Submit feedback"
 
 #: src/lib/cron.ts
 msgid "Sunday"
@@ -6248,17 +6205,9 @@ msgstr "To do"
 msgid "To-do list"
 msgstr "To-do list"
 
-#: src/pages/shell/bot-picker.tsx
-msgid "To:"
-msgstr "To:"
-
 #: src/pages/shell/chat-context.tsx
 msgid "Today"
 msgstr "Today"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Tokens"
-msgstr "Tokens"
 
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Too slow"
@@ -6288,7 +6237,6 @@ msgstr "Tools"
 msgid "Tools and connections"
 msgstr "Tools and connections"
 
-#: src/components/composer/DictationInput.tsx
 #: src/components/composer/HoldToTalk.tsx
 msgid "Transcribing…"
 msgstr "Transcribing…"
@@ -6440,7 +6388,6 @@ msgid "Urgent"
 msgstr "Urgent"
 
 #: src/components/SidebarFooter.tsx
-#: src/pages/settings-nav.ts
 msgid "Usage"
 msgstr "Usage"
 
@@ -6684,10 +6631,6 @@ msgstr "What to return"
 msgid "What to watch"
 msgstr "What to watch"
 
-#: src/pages/shell/message-feedback-panel.tsx
-msgid "What went wrong?"
-msgstr "What went wrong?"
-
 #: src/pages/RoutineEditor.tsx
 msgid "When a webhook fires"
 msgstr "When a webhook fires"
@@ -6818,9 +6761,89 @@ msgstr "Your voice provider is out of credit."
 msgid "Your voice provider key was rejected."
 msgstr "Your voice provider key was rejected."
 
+#: src/components/feedback-tickets.tsx
+msgid "交付"
+msgstr "Deliver"
+
+#: src/components/feedback-tickets.tsx
+msgid "你撤回了这次点踩，处理已停止。"
+msgstr "You withdrew this down vote; handling has stopped."
+
+#: src/components/feedback-tickets.tsx
+msgid "修复"
+msgstr "Fix"
+
+#: src/components/feedback-tickets.tsx
+msgid "修复方案没有谈成。你可以补充更具体的要求后再点踩，或直接找管理员反馈。"
+msgstr "No fix plan was agreed. Add more specific details and down-vote again, or contact an admin."
+
+#. placeholder {0}: review.round
+#. placeholder {1}: review.maxRounds
+#: src/components/design-review-tickets.tsx
+msgid "修改方案中（{0}/{1}）"
+msgstr "修改方案中（{0}/{1}）"
+
+#: src/components/workflow-tickets.tsx
+msgid "催一下"
+msgstr "Nudge"
+
+#: src/components/design-review-tickets.tsx
+#: src/components/feedback-tickets.tsx
+msgid "全部 Bot"
+msgstr "All Bots"
+
+#. placeholder {0}: ordered.length
+#: src/components/design-review-tickets.tsx
+msgid "全部 Bot · 共 {0} 份"
+msgstr "全部 Bot · 共 {0} 份"
+
+#. placeholder {0}: ordered.length
+#: src/components/feedback-tickets.tsx
+msgid "全部 Bot · 共 {0} 条"
+msgstr "All Bots · {0} total"
+
+#: src/components/workflow-tickets.tsx
+msgid "关闭"
+msgstr "Close"
+
+#: src/components/feedback-tickets.tsx
+msgid "关闭反馈记录"
+msgstr "Close feedback record"
+
 #: src/components/SidebarFooter.tsx
 msgid "出错了，点击重试"
 msgstr "Something went wrong. Click to retry"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "删除"
+msgstr "删除"
+
+#. placeholder {0}: ticketStatusText(capsuleTicket)
+#: src/components/feedback-tickets.tsx
+msgid "反馈处理中 · {0}"
+msgstr "Feedback in progress · {0}"
+
+#. placeholder {0}: ticketStatusText(capsuleTicket)
+#: src/components/feedback-tickets.tsx
+msgid "反馈结果：{0}"
+msgstr "Feedback result: {0}"
+
+#: src/components/feedback-tickets.tsx
+msgid "反馈记录"
+msgstr "Feedback record"
+
+#: src/components/feedback-tickets.tsx
+msgid "反馈记录（{openCount} 条处理中）"
+msgstr "Feedback record ({openCount} in progress)"
+
+#: src/components/feedback-tickets.tsx
+msgid "反馈记录（{total} 条）"
+msgstr "Feedback record ({total})"
+
+#: src/components/feedback-tickets.tsx
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "取消"
+msgstr "Cancel"
 
 #: src/components/SidebarFooter.tsx
 msgid "叫 Sky 开始对话"
@@ -6830,13 +6853,288 @@ msgstr "Say “Sky” to start talking"
 msgid "右键：摆放字幕或设置"
 msgstr "Right-click for captions or settings"
 
+#. placeholder {0}: bot.name
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "在下面直接记一条，或在聊天里跟 {0} 说「记一下：…」，它记下的都会出现在这里。"
+msgstr "在下面直接记一条，或在聊天里跟 {0} 说「记一下：…」，它记下的都会出现在这里。"
+
+#: src/components/feedback-tickets.tsx
+msgid "在任意回复下点踩，处理进度会显示在这里。"
+msgstr "Down-vote any reply and its progress will show up here."
+
+#: src/components/design-review-tickets.tsx
+#: src/components/feedback-tickets.tsx
+msgid "处理过程"
+msgstr "Progress log"
+
+#: src/components/feedback-tickets.tsx
+msgid "处理进度"
+msgstr "Progress"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "备注"
+msgstr "备注"
+
+#. placeholder {0}: item.title
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "完成：{0}"
+msgstr "完成：{0}"
+
+#: src/components/design-review-tickets.tsx
+msgid "定稿制作"
+msgstr "定稿制作"
+
+#: src/components/design-review-tickets.tsx
+#: src/components/feedback-tickets.tsx
+msgid "对方正在处理中"
+msgstr "It's already being handled"
+
+#. placeholder {0}: entries.length
+#: src/components/workflow-tickets.tsx
+msgid "展开全部（共 {0} 条）"
+msgstr "Show all ({0} entries)"
+
+#: src/components/feedback-tickets.tsx
+msgid "已修改"
+msgstr "Modified"
+
+#: src/components/feedback-tickets.tsx
+msgid "已修改，未能验证"
+msgstr "Changed, not verified"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "已删除"
+msgstr "已删除"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "已完成"
+msgstr "已完成"
+
+#: src/components/design-review-tickets.tsx
+msgid "已定稿"
+msgstr "已定稿"
+
+#. placeholder {0}: review.adminBotName
+#: src/components/design-review-tickets.tsx
+msgid "已定稿：{0} 已同意方案"
+msgstr "已定稿：{0} 已同意方案"
+
+#: src/components/design-review-tickets.tsx
+msgid "已定稿：跳过评审，直接制作"
+msgstr "已定稿：跳过评审，直接制作"
+
+#: src/components/design-review-tickets.tsx
+msgid "已定稿：轮次用尽，按最后一轮方案制作"
+msgstr "已定稿：轮次用尽，按最后一轮方案制作"
+
+#: src/components/design-review-tickets.tsx
+msgid "已定稿（轮次用尽）"
+msgstr "已定稿（轮次用尽）"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "已提交，Bot 开始处理"
+msgstr "Submitted; the Bot is on it"
+
+#: src/components/feedback-tickets.tsx
+msgid "已撤回"
+msgstr "Withdrawn"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "已撤回点踩，处理已停止"
+msgstr "Down vote withdrawn; handling stopped"
+
+#: src/components/feedback-tickets.tsx
+msgid "已撤销"
+msgstr "Reverted"
+
+#: src/components/feedback-tickets.tsx
+msgid "已撤销修改，文件已恢复"
+msgstr "Changes reverted; files restored"
+
+#: src/components/design-review-tickets.tsx
+msgid "已收起"
+msgstr "已收起"
+
+#: src/components/feedback-tickets.tsx
+msgid "已收起，记录可在「反馈记录」查看"
+msgstr "Dismissed; find it under Feedback record"
+
+#: src/components/design-review-tickets.tsx
+#: src/components/feedback-tickets.tsx
+msgid "已经催了，正在处理中"
+msgstr "Nudged; it's being handled"
+
+#: src/components/feedback-tickets.tsx
+msgid "已解决"
+msgstr "Resolved"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "待办"
+msgstr "待办"
+
+#. placeholder {0}: openItems.length
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "待办，{0} 件未完成"
+msgstr "待办，{0} 件未完成"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "待办（{shortcut}）"
+msgstr "待办（{shortcut}）"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "待办读取失败。"
+msgstr "待办读取失败。"
+
+#. placeholder {0}: item.title
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "恢复未完成：{0}"
+msgstr "恢复未完成：{0}"
+
+#: src/components/feedback-tickets.tsx
+msgid "打开反馈记录"
+msgstr "Open feedback record"
+
+#: src/components/feedback-tickets.tsx
+msgid "打开反馈记录，{openCount} 条处理中"
+msgstr "Open feedback record, {openCount} in progress"
+
+#: src/components/feedback-tickets.tsx
+msgid "打开反馈记录，共 {total} 条"
+msgstr "Open feedback record, {total} total"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "提交中…"
+msgstr "Submitting…"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "提交反馈"
+msgstr "Submit feedback"
+
+#: src/components/design-review-tickets.tsx
+msgid "提交方案"
+msgstr "提交方案"
+
+#: src/components/design-review-tickets.tsx
+msgid "提交者就是超级管理员，本次跳过评审，方案直接定稿。"
+msgstr "提交者就是超级管理员，本次跳过评审，方案直接定稿。"
+
 #: src/components/SidebarFooter.tsx
 msgid "摆放字幕…"
 msgstr "Place captions…"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "撤回点踩"
+msgstr "Withdraw down vote"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "撤销"
+msgstr "撤销"
+
+#: src/components/feedback-tickets.tsx
+msgid "撤销会把改过的文件恢复成修改前的内容，确定吗？"
+msgstr "Reverting restores the changed files to their previous contents. Continue?"
+
+#: src/components/feedback-tickets.tsx
+msgid "撤销这次修改"
+msgstr "Revert these changes"
+
+#: src/components/design-review-tickets.tsx
+#: src/components/feedback-tickets.tsx
+msgid "操作失败"
+msgstr "Action failed"
+
+#: src/components/design-review-tickets.tsx
+#: src/components/feedback-tickets.tsx
+#: src/components/workflow-tickets.tsx
+msgid "收起"
+msgstr "Dismiss"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "收起更多原因"
+msgstr "Show fewer reasons"
+
+#: src/components/feedback-tickets.tsx
+msgid "改动已经完成，但没法安全地重新跑一遍验证。建议你亲手试一次刚才的操作，有问题可以再次点踩。"
+msgstr "The change is done, but it could not be safely re-verified. Try the action yourself; down-vote again if anything is still off."
+
+#: src/components/feedback-tickets.tsx
+msgid "改过的文件"
+msgstr "Changed files"
+
+#: src/components/design-review-tickets.tsx
+msgid "文字版方案"
+msgstr "文字版方案"
+
+#: src/components/feedback-tickets.tsx
+msgid "新建"
+msgstr "New"
+
+#: src/components/design-review-tickets.tsx
+msgid "新建看板组件前，方案会先交超管评审，进度显示在这里。"
+msgstr "新建看板组件前，方案会先交超管评审，进度显示在这里。"
+
+#. placeholder {0}: designStatusText(capsuleReview)
+#: src/components/design-review-tickets.tsx
+msgid "方案评审中 · {0}"
+msgstr "方案评审中 · {0}"
+
+#: src/components/feedback-tickets.tsx
+msgid "无法根本修复"
+msgstr "Can't fix at the root"
+
+#: src/components/design-review-tickets.tsx
+#: src/components/feedback-tickets.tsx
+#: src/components/workflow-tickets.tsx
+msgid "暂时连不上，正在继续重试…"
+msgstr "Temporarily unreachable; still retrying…"
+
+#: src/components/feedback-tickets.tsx
+msgid "暂未解决"
+msgstr "Not resolved yet"
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "更多原因"
+msgstr "More reasons"
+
+#: src/components/feedback-tickets.tsx
+msgid "未达成一致"
+msgstr "No agreement"
+
+#: src/components/feedback-tickets.tsx
+msgid "本次没有第二人复核，由它本人核对改动。"
+msgstr "No second reviewer this time; the Bot checked its own changes."
+
+#: src/components/feedback-tickets.tsx
+msgid "查看反馈处理进度"
+msgstr "View feedback progress"
+
+#: src/components/design-review-tickets.tsx
+msgid "查看设计方案评审进度"
+msgstr "查看设计方案评审进度"
+
+#: src/components/feedback-tickets.tsx
+msgid "查证"
+msgstr "Investigate"
+
 #: src/pages/shell/composer-usage.tsx
 msgid "模型请求耗时"
 msgstr "模型请求耗时"
+
+#: src/components/feedback-tickets.tsx
+msgid "正在修复并自验"
+msgstr "Fixing and self-checking"
+
+#: src/components/feedback-tickets.tsx
+msgid "正在修改"
+msgstr "Applying changes"
+
+#: src/components/feedback-tickets.tsx
+msgid "正在加载反馈记录…"
+msgstr "Loading feedback record…"
+
+#: src/components/design-review-tickets.tsx
+msgid "正在加载设计方案评审…"
+msgstr "正在加载设计方案评审…"
 
 #: src/components/SidebarFooter.tsx
 msgid "正在听，点击停止"
@@ -6858,6 +7156,38 @@ msgstr "Answering. Click to stop"
 msgid "正在思考，点击停止"
 msgstr "Thinking. Click to stop"
 
+#: src/components/feedback-tickets.tsx
+msgid "正在整理结论"
+msgstr "Preparing the summary…"
+
+#: src/components/feedback-tickets.tsx
+msgid "正在查证"
+msgstr "Investigating"
+
+#: src/components/feedback-tickets.tsx
+msgid "正在讨论方案"
+msgstr "Discussing a plan"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "没保存上，再试一次"
+msgstr "没保存上，再试一次"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "没删掉，再试一次"
+msgstr "没删掉，再试一次"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "没恢复上，再试一次"
+msgstr "没恢复上，再试一次"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "没记上，再试一次"
+msgstr "没记上，再试一次"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "添加待办"
+msgstr "添加待办"
+
 #: src/pages/settings-nav.ts
 msgid "渠道"
 msgstr "渠道"
@@ -6866,6 +7196,149 @@ msgstr "渠道"
 msgid "留空使用官方地址"
 msgstr "留空使用官方地址"
 
+#: src/components/feedback-tickets.tsx
+msgid "确认撤销"
+msgstr "Confirm revert"
+
+#: src/components/workflow-tickets.tsx
+msgid "等太久？催一下"
+msgstr "Waiting too long? Nudge"
+
+#. placeholder {0}: review.botName
+#. placeholder {1}: review.round
+#. placeholder {2}: review.maxRounds
+#: src/components/design-review-tickets.tsx
+msgid "等待 {0} 修改方案（第 {1}/{2} 轮）"
+msgstr "等待 {0} 修改方案（第 {1}/{2} 轮）"
+
+#. placeholder {0}: selected.adminBotName
+#: src/components/feedback-tickets.tsx
+msgid "等待 {0} 复核"
+msgstr "Waiting for {0} to review"
+
+#. placeholder {0}: review.adminBotName
+#. placeholder {1}: review.round
+#. placeholder {2}: review.maxRounds
+#: src/components/design-review-tickets.tsx
+msgid "等待 {0} 评审（第 {1}/{2} 轮）"
+msgstr "等待 {0} 评审（第 {1}/{2} 轮）"
+
+#: src/components/feedback-tickets.tsx
+msgid "等待 {displayBotName} 处理"
+msgstr "Waiting for {displayBotName} to act"
+
+#: src/components/feedback-tickets.tsx
+msgid "等待 {displayBotName} 查证并提出方案"
+msgstr "Waiting for {displayBotName} to investigate and propose a plan"
+
+#: src/components/feedback-tickets.tsx
+msgid "等待复核结果"
+msgstr "Waiting for review"
+
+#. placeholder {0}: review.round
+#. placeholder {1}: review.maxRounds
+#: src/components/design-review-tickets.tsx
+msgid "等待超管评审（{0}/{1}）"
+msgstr "等待超管评审（{0}/{1}）"
+
+#: src/components/feedback-tickets.tsx
+msgid "结论已确定，正在整理说明…"
+msgstr "Conclusion reached; writing it up…"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "记一件待办，回车保存"
+msgstr "记一件待办，回车保存"
+
 #: src/components/SidebarFooter.tsx
 msgid "设置…"
 msgstr "Settings…"
+
+#. placeholder {0}: designStatusText(capsuleReview)
+#: src/components/design-review-tickets.tsx
+msgid "设计方案：{0}"
+msgstr "设计方案：{0}"
+
+#: src/components/design-review-tickets.tsx
+msgid "设计方案评审"
+msgstr "设计方案评审"
+
+#: src/components/design-review-tickets.tsx
+msgid "设计方案静态预览"
+msgstr "设计方案静态预览"
+
+#. placeholder {0}: reviewLetters.length
+#: src/components/design-review-tickets.tsx
+msgid "评审记录（{0}）"
+msgstr "评审记录（{0}）"
+
+#: src/components/design-review-tickets.tsx
+msgid "评审进度"
+msgstr "评审进度"
+
+#: src/components/design-review-tickets.tsx
+msgid "超管评审"
+msgstr "超管评审"
+
+#: src/components/feedback-tickets.tsx
+msgid "超级管理员"
+msgstr "Super admin"
+
+#: src/components/feedback-tickets.tsx
+msgid "还没有反馈记录"
+msgstr "No feedback records yet"
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "还没有待办"
+msgstr "还没有待办"
+
+#: src/components/design-review-tickets.tsx
+msgid "还没有设计方案评审"
+msgstr "还没有设计方案评审"
+
+#: src/components/design-review-tickets.tsx
+#: src/components/feedback-tickets.tsx
+msgid "这个 Bot"
+msgstr "this Bot"
+
+#. placeholder {0}: ordered.length
+#: src/components/design-review-tickets.tsx
+msgid "这个 Bot · 共 {0} 份"
+msgstr "这个 Bot · 共 {0} 份"
+
+#. placeholder {0}: ordered.length
+#: src/components/feedback-tickets.tsx
+msgid "这个 Bot · 共 {0} 条"
+msgstr "这个 Bot · 共 {0} 条"
+
+#: src/components/feedback-tickets.tsx
+msgid "这件事需要平台层面处理，这个 Bot 自己改不了。可以把这条结论转给管理员，等平台修复后再试。"
+msgstr "This needs a platform-level fix that the Bot can't make itself. You can forward this to an admin and try again after it's fixed."
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "这条回复哪里不满意？"
+msgstr "What went wrong with this reply?"
+
+#: src/components/feedback-tickets.tsx
+msgid "这次没能修好。你可以再次点踩补充信息，或换一种说法再试一次。"
+msgstr "It wasn't fixed this time. Down-vote again with more detail, or rephrase and try again."
+
+#: src/pages/shell/message-feedback-panel.tsx
+msgid "选原因或写一句说明，提交后这个 Bot 会查证处理，进度看顶栏右侧。"
+msgstr "Pick a reason or add a note; after you submit, the Bot will investigate. Track progress at the top right."
+
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "都做完了"
+msgstr "都做完了"
+
+#: src/pages/shell/message-feedback-panel.tsx
+#: src/pages/shell/todo-quick-panel.tsx
+msgid "重试"
+msgstr "Retry"
+
+#: src/components/design-review-tickets.tsx
+msgid "静态预览"
+msgstr "静态预览"
+
+#: src/components/feedback-tickets.tsx
+msgid "验证"
+msgstr "Verify"

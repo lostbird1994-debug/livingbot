@@ -303,7 +303,9 @@ export class EngineProjector {
         ["completed", "failed"].includes(current.state) &&
         !room?.sharedGroupId &&
         // A letter wake in a Bot's hidden inbox answers its sender itself; no toast.
-        !room?.peerInboxFor
+        !room?.peerInboxFor &&
+        // Warehouse deep explore reports through the source card, never a toast.
+        !room?.warehouseExploreFor
       ) {
         this.store.notifyResult(task.id, run.id, task.reportConversationId === task.conversationId ? message.id : `report:${task.id}`);
       }

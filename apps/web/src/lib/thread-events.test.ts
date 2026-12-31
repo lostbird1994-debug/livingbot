@@ -50,6 +50,53 @@ describe("thread event reduction", () => {
     }));
     expect(updated?.messages[0]?.clientNonce).toBe("early-send");
   });
+  it("keeps a user message's context sources and bot mentions across live updates", () => {
+    const sources = [{ id: "src_1", title: "融弘华创财务数据库", kind: "local_dir" }];
+    const mentions = [{ id: "bot-2", name: "林知" }];
+    const initial = snapshot([
+      {
+        ...message("question", [{ kind: "text", text: "问" }], 0),
+        role: "user",
+        contextSources: sources,
+        botMentions: mentions,
+      },
+    ]);
+    // The live journal record carries only the words; the chips on the bubble must survive it.
+    const updated = reduceThreadSnapshot(
+      initial,
+      event({
+        type: "thread.message.updated",
+        seq: 5,
+        payload: {
+          messageId: "question",
+          role: "user",
+          localTranscript: true,
+          localLiveMessage: true,
+          blocks: [{ kind: "text", text: "问" }],
+        },
+      }),
+    );
+    expect(updated?.messages[0]?.contextSources).toEqual(sources);
+    expect(updated?.messages[0]?.botMentions).toEqual(mentions);
+    // A payload that does carry them wins over the previous copy.
+    const refreshed = reduceThreadSnapshot(
+      updated,
+      event({
+        type: "thread.message.updated",
+        seq: 6,
+        payload: {
+          messageId: "question",
+          role: "user",
+          blocks: [{ kind: "text", text: "问" }],
+          contextSources: [sources[0], { id: "src_2", title: "合同扫描件" }],
+        },
+      }),
+    );
+    expect(refreshed?.messages[0]?.contextSources?.map((source) => source.id)).toEqual([
+      "src_1",
+      "src_2",
+    ]);
+  });
   it("places a restored local reply fragment by transcript time after its interruption", () => {
     const initial = snapshot([
       { ...message("before", [{ kind: "text", text: "Before" }], 1), createdAt: "2026-01-01T00:00:01.000Z" },

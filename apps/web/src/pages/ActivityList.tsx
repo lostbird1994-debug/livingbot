@@ -14,7 +14,12 @@ import {
 } from "@livingbot/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
-import { peerStatusLabel, peerTypeLabel, usePeerLetters } from "../components/peer-letters";
+import {
+  PeerStatusBadge,
+  PeerThreadDialog,
+  peerTypeLabel,
+  usePeerLetters,
+} from "../components/peer-letters";
 import type { ActivityListFilters } from "../lib/activity-list-filters";
 import {
   activityFiltersActive,
@@ -69,6 +74,8 @@ export function ActivityList({
     () => [...peerLetters].sort((a, b) => b.createdAt - a.createdAt).slice(0, 20),
     [peerLetters],
   );
+  // Which letter exchange the reader opened; every letter in that thread shows in the dialog.
+  const [peerThread, setPeerThread] = useState<string | null>(null);
   // "Try again" shows its progress in place of the error it answers.
   const [retrying, setRetrying] = useState(false);
   const loading = active.isPending || recent.isPending || retrying;
@@ -137,10 +144,12 @@ export function ActivityList({
             Bot 往来
           </div>
           {recentLetters.map((letter) => (
-            <div
+            <button
               key={letter.id}
+              type="button"
               data-testid="activity-peer-row"
-              className="flex items-baseline gap-2 rounded-xl px-2.5 py-[7px] text-sm"
+              onClick={() => setPeerThread(letter.rootRequestId)}
+              className="flex w-full items-baseline gap-2 rounded-xl px-2.5 py-[7px] text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="min-w-0 flex-1 truncate">
                 <span className="font-medium text-foreground">{letter.fromBotName}</span>
@@ -151,14 +160,13 @@ export function ActivityList({
                   {peerTypeLabel(letter.type)}
                   {" · "}
                   {letter.subject || "（无主题）"}
-                  {" · "}
-                  {peerStatusLabel(letter)}
                 </span>
               </span>
+              <PeerStatusBadge letter={letter} />
               <span className="shrink-0 text-xs text-muted-foreground/80">
                 {formatRelativeTime(new Date(letter.createdAt).toISOString())}
               </span>
-            </div>
+            </button>
           ))}
         </section>
       ) : null}
@@ -190,6 +198,12 @@ export function ActivityList({
             <ActivityRow key={run.runId} run={run} onOpen={() => onOpenRun(run)} />
           ))}
         </section>
+      ) : null}
+      {peerThread ? (
+        <PeerThreadDialog
+          letters={peerLetters.filter((letter) => letter.rootRequestId === peerThread)}
+          onClose={() => setPeerThread(null)}
+        />
       ) : null}
     </div>
   );

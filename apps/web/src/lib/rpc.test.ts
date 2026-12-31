@@ -237,8 +237,8 @@ describe("space-bound clients", () => {
 
   it("sends its own space whichever space is selected", async () => {
     const sent = stubSelection("space-selected");
-    await rpcForSpace("space-other").usage.summary();
-    await rpc.usage.summary();
+    await rpcForSpace("space-other").usage.thread({ botId: "bot-1" });
+    await rpc.usage.thread({ botId: "bot-1" });
     expect(sent).toEqual(["space-other", "space-selected"]);
   });
 

@@ -75,7 +75,7 @@ export default definePluginEntry({
             name: "livingbot_scratchpad",
             label: "管理待办",
             description:
-              "Manage this Bot's product to-do list in its private chat. Operations: list, add, update, complete, remove. Use this for persistent product to-dos, not temporary steps in the current task. The tool is unavailable in group chats.",
+              "Manage this Bot's to-do list in its private chat (the user reaches it from the to-do button in the chat header). Operations: list, add, update, complete, remove. Use add for things the user asks you to remember or says they need to do later — one item per call, with dates, people and other details in notes. Do not record temporary steps of the current task; mark an item done with complete once it is finished. The tool is unavailable in group chats.",
             parameters: {
               type: "object",
               additionalProperties: false,
@@ -906,6 +906,144 @@ export default definePluginEntry({
         },
       },
       { name: "livingbot_feedback_finish", workspaceAccess: false },
+    );
+    // Design-review tools: submit exists outside the hidden review conversation; the letter tool
+    // exists only inside one (between the designing Bot and the super admin reviewer).
+    const designReviewSession = (context) =>
+      typeof context.sessionKey === "string" &&
+      context.sessionKey.includes(":livingbot:group:design-review-internal-");
+    const designVerdicts = ["提交方案", "同意", "需修改"];
+    const postDesignReview = async (path, payload, signal) => {
+      const response = await fetch(new URL(`/api/kernel/design-reviews/${path}`, target), {
+        method: "POST",
+        redirect: "error",
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+          : AbortSignal.timeout(30_000),
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      return { ok: response.ok, result };
+    };
+    api.registerTool(
+      {
+        contextVersion: 2,
+        create(context) {
+          if (designReviewSession(context)) return null;
+          if (!context.agentId || !context.sessionKey || !context.runId) return null;
+          return {
+            name: "livingbot_design_review",
+            label: "提交看板组件设计评审",
+            description:
+              "Submit a new dashboard component design for mandatory super-admin design review. Use ONLY when building a NEW dashboard component/page (not for small edits to an existing one): first interview the user with ask_user, then design with the existing UI skills and widget_guidelines and render a static preview HTML, then call this tool BEFORE writing any widget_code or building the component. Parameters: title (component name), plan (the complete text design: user needs, layout and hierarchy, blocks with data sources, interactions and states, style rationale), preview (a complete standalone static preview HTML page, inline CSS, <=40000 chars). The system creates a review ticket, shows a progress capsule at the top-right of the chat and wakes you again when the design is finalized (either the super admin approved it, or the 3 review rounds are used up and the last proposal is final). When the tool result says stage is 'finalized' (you are the super admin yourself, review skipped) continue building now; otherwise reply briefly to the user that the design was submitted for review and end this turn. After it is finalized the system wakes you in this conversation to build the component per the final plan.",
+            parameters: {
+              type: "object",
+              additionalProperties: false,
+              required: ["title", "plan", "preview"],
+              properties: {
+                title: {
+                  type: "string",
+                  minLength: 1,
+                  description: "Short name of the dashboard component.",
+                },
+                plan: {
+                  type: "string",
+                  minLength: 1,
+                  description:
+                    "The complete text design proposal (<=20000 characters): user needs, layout, blocks, data sources, interactions and states, style and color rationale.",
+                },
+                preview: {
+                  type: "string",
+                  minLength: 1,
+                  description:
+                    "Complete standalone static preview HTML of the design (inline CSS, no local file references, <=40000 characters).",
+                },
+              },
+            },
+            async execute(toolCallId, args, signal) {
+              context.assertInvocationCurrent();
+              const { ok, result } = await postDesignReview(
+                "submit",
+                {
+                  title: args.title,
+                  plan: args.plan,
+                  preview: args.preview,
+                  agentId: context.agentId,
+                  sessionKey: context.sessionKey,
+                  runId: context.runId,
+                  toolCallId,
+                },
+                signal,
+              );
+              context.assertInvocationCurrent();
+              if (!ok) throw new Error(result.error ?? "Design review submission failed");
+              return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+            },
+          };
+        },
+      },
+      { name: "livingbot_design_review", workspaceAccess: false },
+    );
+    api.registerTool(
+      {
+        contextVersion: 2,
+        create(context) {
+          if (!designReviewSession(context)) return null;
+          if (!context.agentId || !context.sessionKey || !context.runId) return null;
+          return {
+            name: "livingbot_design_letter",
+            label: "设计方案评审通信",
+            description:
+              "Send or answer a letter in this hidden design-review conversation (the designing Bot and the super administrator discuss a dashboard design only through this tool). The system advances on the verdict field, never on prose: as the designing Bot use 提交方案 (body = the complete revised text plan, optional preview = the complete revised static preview HTML, <=40000 chars; omit preview to keep the previous one); as super administrator use 同意 or 需修改 (body = concrete change points). Start the body by repeating the same verdict word; only send when it is your turn. Review is capped at 3 rounds: a third 需修改 finalizes the last proposal as-is.",
+            parameters: {
+              type: "object",
+              additionalProperties: false,
+              required: ["verdict", "subject", "body"],
+              properties: {
+                verdict: { type: "string", enum: designVerdicts },
+                subject: {
+                  type: "string",
+                  minLength: 1,
+                  description: "One short line naming the topic.",
+                },
+                body: {
+                  type: "string",
+                  minLength: 1,
+                  description:
+                    "The whole letter for the other side: the revised plan or the review feedback.",
+                },
+                preview: {
+                  type: "string",
+                  description:
+                    "Designer only and optional: the complete revised static preview HTML when the preview changed.",
+                },
+              },
+            },
+            async execute(toolCallId, args, signal) {
+              context.assertInvocationCurrent();
+              const { ok, result } = await postDesignReview(
+                "letter",
+                {
+                  verdict: args.verdict,
+                  subject: args.subject,
+                  body: args.body,
+                  ...(args.preview !== undefined ? { preview: args.preview } : {}),
+                  agentId: context.agentId,
+                  sessionKey: context.sessionKey,
+                  runId: context.runId,
+                  toolCallId,
+                },
+                signal,
+              );
+              context.assertInvocationCurrent();
+              if (!ok) throw new Error(result.error ?? "Design review letter failed");
+              return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+            },
+          };
+        },
+      },
+      { name: "livingbot_design_letter", workspaceAccess: false },
     );
     api.registerTool(
       {

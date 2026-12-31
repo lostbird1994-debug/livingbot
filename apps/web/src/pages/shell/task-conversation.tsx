@@ -36,9 +36,9 @@ import { errorText } from "../../lib/user-error";
 import { BackgroundTaskBar } from "./background-task-bar";
 import { Composer } from "./composer";
 import { ComposerUsage } from "./composer-usage";
-import { useConversationUsage } from "./use-conversation-usage";
 import { ConversationFindPanel } from "./conversation-find-panel";
 import { Transcript } from "./transcript";
+import { useConversationUsage } from "./use-conversation-usage";
 import { useFindRequest } from "./use-find-request";
 
 interface DraftSelection {
@@ -433,9 +433,9 @@ export function TaskConversation({
                 reasons,
                 ...(note ? { note } : {}),
               });
-              return true;
-            } catch {
-              return false;
+              return { ok: true };
+            } catch (error) {
+              return { ok: false, error: errorText(error, "提交反馈失败，请重试") };
             }
           }}
           onJumpToMessage={(messageId) => setScrollRequest({ messageId, nonce: Date.now() })}
@@ -445,7 +445,7 @@ export function TaskConversation({
             await refresh();
           }}
           onBotChanged={onChanged}
-          onAddRoutine={() => setError("请在主聊天的任务清单中添加例行任务")}
+          onAddRoutine={() => setError("请在主聊天的任务清单中添加定时任务")}
           voiceReady={false}
           speakingMessageId={null}
           onSpeak={() => {}}
@@ -459,11 +459,7 @@ export function TaskConversation({
         </div>
       )}
       <div className="relative z-20 -mt-7">
-        <BackgroundTaskBar
-          rpc={rpc}
-          queries={queries}
-          conversationId={session?.threadId}
-        />
+        <BackgroundTaskBar rpc={rpc} queries={queries} conversationId={session?.threadId} />
         <Composer
           draftKey={draftKey}
           artifactTarget={artifactTarget}

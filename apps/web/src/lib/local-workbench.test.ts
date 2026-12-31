@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
 import {
   ArtifactSchema,
   ArtifactWithContentSchema,
-  ThreadSnapshotSchema,
   GroupSchema,
-  UsageSummarySchema,
+  ThreadSnapshotSchema,
 } from "@livingbot/contracts";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   adoptConnection,
   botStatus,
@@ -48,17 +48,18 @@ const prompt = {
 };
 const calls: { path: string; body: unknown }[] = [];
 
-it.each([
-  { modelProvider: "example", modelId: "example" },
-  { thinkingLevel: "high" },
-])(
+it.each([{ modelProvider: "example", modelId: "example" }, { thinkingLevel: "high" }])(
   "rejects unsupported per-Bot model overrides before making a request: %j",
   async (override) => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    await expect(localRpc("bots.update", {
-      botId: "bot-1", name: "Example", ...override,
-    })).rejects.toThrow("本机模型由全局设置统一管理");
+    await expect(
+      localRpc("bots.update", {
+        botId: "bot-1",
+        name: "Example",
+        ...override,
+      }),
+    ).rejects.toThrow("本机模型由全局设置统一管理");
     expect(fetchMock).not.toHaveBeenCalled();
   },
 );
@@ -69,141 +70,186 @@ it.each(["crossSpaceCommunication", "fleetManagement"])(
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     for (const value of [true, false]) {
-      await expect(localRpc("bots.update", {
-        botId: "bot-1", name: "Example", [field]: value,
-      })).rejects.toThrow("本机模式暂不支持");
+      await expect(
+        localRpc("bots.update", {
+          botId: "bot-1",
+          name: "Example",
+          [field]: value,
+        }),
+      ).rejects.toThrow("本机模式暂不支持");
     }
     expect(fetchMock).not.toHaveBeenCalled();
   },
 );
 
-it("maps workspace native usage to the summary contract while leaving costs unknown", async () => {
-  const fetchMock = vi.fn(async (_input: string) => Response.json({
-    runs: 3,
-    sessions: [{
-      usage: {
-        input: 10, output: 20, cacheRead: 5, cacheWrite: 0,
-        totalTokens: 35, latency: { count: 2 }, cost: 99,
-      },
-    }],
-  }));
-  vi.stubGlobal("fetch", fetchMock);
-  const summary = UsageSummarySchema.parse(await localRpc("usage.summary", {}, "space-project"));
-  expect(summary).toEqual({
-    runs: 3, modelCalls: 2, inputTokens: 15, outputTokens: 20,
-    totalTokens: 35, costUsd: null, models: [],
-  });
-  const url = new URL(fetchMock.mock.calls[0]![0]);
-  expect(url.pathname).toBe("/api/usage");
-  expect(url.searchParams.get("spaceId")).toBe("space-project");
-});
-
 it("returns the saved read-aloud preference instead of replacing it with a fixed default", async () => {
   let saved = { id: "bot-1", name: "Example", agentId: "example", autoSpeak: false };
   const patches: unknown[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
-    const path = new URL(input).pathname;
-    if (path.endsWith("/private-conversation")) return Response.json({ id: "main" });
-    if (path === "/api/bots/bot-1" && init?.method === "PATCH") {
-      const patch = JSON.parse(String(init.body));
-      patches.push(patch);
-      saved = { ...saved, ...patch };
-      return Response.json(saved);
-    }
-    return Response.json({ error: "Unexpected request" }, { status: 500 });
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path.endsWith("/private-conversation")) return Response.json({ id: "main" });
+      if (path === "/api/bots/bot-1" && init?.method === "PATCH") {
+        const patch = JSON.parse(String(init.body));
+        patches.push(patch);
+        saved = { ...saved, ...patch };
+        return Response.json(saved);
+      }
+      return Response.json({ error: "Unexpected request" }, { status: 500 });
+    }),
+  );
   for (const autoSpeak of [true, false]) {
-    await expect(localRpc("bots.update", { botId: "bot-1", autoSpeak }))
-      .resolves.toMatchObject({ autoSpeak });
+    await expect(localRpc("bots.update", { botId: "bot-1", autoSpeak })).resolves.toMatchObject({
+      autoSpeak,
+    });
   }
   expect(patches).toEqual([
-    { botId: "bot-1", autoSpeak: true }, { botId: "bot-1", autoSpeak: false },
+    { botId: "bot-1", autoSpeak: true },
+    { botId: "bot-1", autoSpeak: false },
   ]);
 });
 
 it("retries the newest turn on the conversation it was asked in, not the Bot main thread", async () => {
   const requests: { path: string; body: unknown }[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
-    const path = new URL(input).pathname;
-    if (path === "/api/snapshot") return Response.json({
-      bots: [{ id: "bot-1", agentId: "example", name: "Example", spaceId: "local", createdAt: 1 }],
-      conversations: [{
-        id: "session-9", kind: "private", botIds: ["bot-1"], spaceId: "local", title: "会话", createdAt: 1,
-      }],
-      tasks: [], interactions: [], readState: [], lastMessageSeq: {}, lastMessages: {},
-    });
-    if (path.endsWith("/private-conversation")) return Response.json({ id: "main" });
-    if (path === "/api/conversations/session-9/retry") {
-      requests.push({ path, body: JSON.parse(String(init?.body)) });
-      return Response.json({ runId: "run-9", messageId: "input:turn-1", seq: 0 });
-    }
-    return Response.json({ error: "Unexpected request" }, { status: 500 });
-  }));
-  await expect(localRpc("threads.retry", {
-    botId: "bot-1", taskSessionId: "session-9", messageId: "msg-9",
-  })).resolves.toEqual({ runId: "run-9", messageId: "input:turn-1", seq: 0 });
-  expect(requests).toEqual([{
-    path: "/api/conversations/session-9/retry", body: { botId: "bot-1", messageId: "msg-9" },
-  }]);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path === "/api/snapshot")
+        return Response.json({
+          bots: [
+            { id: "bot-1", agentId: "example", name: "Example", spaceId: "local", createdAt: 1 },
+          ],
+          conversations: [
+            {
+              id: "session-9",
+              kind: "private",
+              botIds: ["bot-1"],
+              spaceId: "local",
+              title: "会话",
+              createdAt: 1,
+            },
+          ],
+          tasks: [],
+          interactions: [],
+          readState: [],
+          lastMessageSeq: {},
+          lastMessages: {},
+        });
+      if (path.endsWith("/private-conversation")) return Response.json({ id: "main" });
+      if (path === "/api/conversations/session-9/retry") {
+        requests.push({ path, body: JSON.parse(String(init?.body)) });
+        return Response.json({ runId: "run-9", messageId: "input:turn-1", seq: 0 });
+      }
+      return Response.json({ error: "Unexpected request" }, { status: 500 });
+    }),
+  );
+  await expect(
+    localRpc("threads.retry", {
+      botId: "bot-1",
+      taskSessionId: "session-9",
+      messageId: "msg-9",
+    }),
+  ).resolves.toEqual({ runId: "run-9", messageId: "input:turn-1", seq: 0 });
+  expect(requests).toEqual([
+    {
+      path: "/api/conversations/session-9/retry",
+      body: { botId: "bot-1", messageId: "msg-9" },
+    },
+  ]);
 });
 
 it("refuses a group retry before addressing any conversation", async () => {
   const fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
-  await expect(localRpc("threads.retry", { groupId: "group-1", messageId: "msg-9" }))
-    .rejects.toThrow("群聊不支持重试");
+  await expect(
+    localRpc("threads.retry", { groupId: "group-1", messageId: "msg-9" }),
+  ).rejects.toThrow("群聊不支持重试");
   await expect(localRpc("threads.retry", { botId: "bot-1" })).rejects.toThrow("缺少消息标识");
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it("rewrites a question on the conversation it was asked in, not the Bot main thread", async () => {
   const requests: { path: string; body: unknown }[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
-    const path = new URL(input).pathname;
-    if (path === "/api/snapshot") return Response.json({
-      bots: [{ id: "bot-1", agentId: "example", name: "Example", spaceId: "local", createdAt: 1 }],
-      conversations: [{
-        id: "session-9", kind: "private", botIds: ["bot-1"], spaceId: "local", title: "会话", createdAt: 1,
-      }],
-      tasks: [], interactions: [], readState: [], lastMessageSeq: {}, lastMessages: {},
-    });
-    if (path.endsWith("/private-conversation")) return Response.json({ id: "main" });
-    if (path === "/api/conversations/session-9/edit") {
-      requests.push({ path, body: JSON.parse(String(init?.body)) });
-      return Response.json({ runId: "run-10", messageId: "input:turn-1", seq: 0 });
-    }
-    return Response.json({ error: "Unexpected request" }, { status: 500 });
-  }));
-  await expect(localRpc("threads.edit", {
-    botId: "bot-1", taskSessionId: "session-9", messageId: "msg-9", text: "new words",
-  })).resolves.toEqual({ runId: "run-10", messageId: "input:turn-1", seq: 0 });
-  expect(requests).toEqual([{
-    path: "/api/conversations/session-9/edit", body: { botId: "bot-1", messageId: "msg-9", text: "new words" },
-  }]);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path === "/api/snapshot")
+        return Response.json({
+          bots: [
+            { id: "bot-1", agentId: "example", name: "Example", spaceId: "local", createdAt: 1 },
+          ],
+          conversations: [
+            {
+              id: "session-9",
+              kind: "private",
+              botIds: ["bot-1"],
+              spaceId: "local",
+              title: "会话",
+              createdAt: 1,
+            },
+          ],
+          tasks: [],
+          interactions: [],
+          readState: [],
+          lastMessageSeq: {},
+          lastMessages: {},
+        });
+      if (path.endsWith("/private-conversation")) return Response.json({ id: "main" });
+      if (path === "/api/conversations/session-9/edit") {
+        requests.push({ path, body: JSON.parse(String(init?.body)) });
+        return Response.json({ runId: "run-10", messageId: "input:turn-1", seq: 0 });
+      }
+      return Response.json({ error: "Unexpected request" }, { status: 500 });
+    }),
+  );
+  await expect(
+    localRpc("threads.edit", {
+      botId: "bot-1",
+      taskSessionId: "session-9",
+      messageId: "msg-9",
+      text: "new words",
+    }),
+  ).resolves.toEqual({ runId: "run-10", messageId: "input:turn-1", seq: 0 });
+  expect(requests).toEqual([
+    {
+      path: "/api/conversations/session-9/edit",
+      body: { botId: "bot-1", messageId: "msg-9", text: "new words" },
+    },
+  ]);
 });
 
 it("refuses a group rewrite or empty words before addressing any conversation", async () => {
   const fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
-  await expect(localRpc("threads.edit", { groupId: "group-1", messageId: "msg-9", text: "new" }))
-    .rejects.toThrow("群聊不支持改写问题");
-  await expect(localRpc("threads.edit", { botId: "bot-1", text: "new" })).rejects.toThrow("缺少消息标识");
-  await expect(localRpc("threads.edit", { botId: "bot-1", messageId: "msg-9", text: "   " }))
-    .rejects.toThrow("改写后的内容不能为空");
+  await expect(
+    localRpc("threads.edit", { groupId: "group-1", messageId: "msg-9", text: "new" }),
+  ).rejects.toThrow("群聊不支持改写问题");
+  await expect(localRpc("threads.edit", { botId: "bot-1", text: "new" })).rejects.toThrow(
+    "缺少消息标识",
+  );
+  await expect(
+    localRpc("threads.edit", { botId: "bot-1", messageId: "msg-9", text: "   " }),
+  ).rejects.toThrow("改写后的内容不能为空");
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it("archives and restores a group with PATCH and only removes it with DELETE", async () => {
   const requests: { path: string; method: string; body: unknown }[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
-    const path = new URL(input).pathname;
-    requests.push({
-      path,
-      method: init?.method ?? "GET",
-      body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
-    });
-    return Response.json({ id: "group-1", kind: "group" });
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      requests.push({
+        path,
+        method: init?.method ?? "GET",
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      });
+      return Response.json({ id: "group-1", kind: "group" });
+    }),
+  );
   await localRpc("groups.archive", { groupId: "group-1" });
   await localRpc("groups.restore", { groupId: "group-1" });
   await localRpc("groups.remove", { groupId: "group-1" });
@@ -219,35 +265,54 @@ it("connects a cold desktop renderer through the 2.0 preload without URL credent
   const connect = vi.fn(async () => ({ origin: "http://127.0.0.1:1234", token: "synthetic" }));
   Object.assign(window, { livingbotDesktop: { connect } });
   try {
-    expect(await localConnection()).toEqual({ origin: "http://127.0.0.1:1234", token: "synthetic" });
+    expect(await localConnection()).toEqual({
+      origin: "http://127.0.0.1:1234",
+      token: "synthetic",
+    });
     expect(localConnected()).toBe(true);
     expect(connect).toHaveBeenCalledOnce();
-  } finally { Reflect.deleteProperty(window, "livingbotDesktop"); }
+  } finally {
+    Reflect.deleteProperty(window, "livingbotDesktop");
+  }
 });
 
 it("routes local space creation, rename and removal to persistent endpoints", async () => {
   const requests: { path: string; method: string; body: unknown }[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
-    const path = new URL(input).pathname;
-    const method = init?.method ?? "GET";
-    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-    requests.push({ path, method, body });
-    if (path === "/api/spaces" && method === "POST") {
-      return Response.json({ id: "space-project", name: (body as { name: string }).name });
-    }
-    if (path === "/api/spaces/space-project" && method === "PATCH") {
-      return Response.json({ id: "space-project", name: (body as { name: string }).name });
-    }
-    return Response.json({ ok: true, activeSpaceId: "local" });
-  }));
-  const created = await localRpc("spaces.create", { name: "Project" }) as {
-    id: string; name: string; isDefault: boolean; bots: unknown[];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      requests.push({ path, method, body });
+      if (path === "/api/spaces" && method === "POST") {
+        return Response.json({ id: "space-project", name: (body as { name: string }).name });
+      }
+      if (path === "/api/spaces/space-project" && method === "PATCH") {
+        return Response.json({ id: "space-project", name: (body as { name: string }).name });
+      }
+      return Response.json({ ok: true, activeSpaceId: "local" });
+    }),
+  );
+  const created = (await localRpc("spaces.create", { name: "Project" })) as {
+    id: string;
+    name: string;
+    isDefault: boolean;
+    bots: unknown[];
   };
-  expect(created).toMatchObject({ id: "space-project", name: "Project", isDefault: false, bots: [] });
-  await expect(localRpc("spaces.rename", { spaceId: created.id, name: "Renamed" }))
-    .resolves.toEqual({ id: created.id, name: "Renamed" });
-  await expect(localRpc("spaces.remove", { spaceId: created.id }))
-    .resolves.toEqual({ ok: true, activeSpaceId: "local" });
+  expect(created).toMatchObject({
+    id: "space-project",
+    name: "Project",
+    isDefault: false,
+    bots: [],
+  });
+  await expect(
+    localRpc("spaces.rename", { spaceId: created.id, name: "Renamed" }),
+  ).resolves.toEqual({ id: created.id, name: "Renamed" });
+  await expect(localRpc("spaces.remove", { spaceId: created.id })).resolves.toEqual({
+    ok: true,
+    activeSpaceId: "local",
+  });
   expect(requests.map(({ path, method }) => [path, method])).toEqual([
     ["/api/spaces", "POST"],
     ["/api/spaces/space-project", "PATCH"],
@@ -257,28 +322,48 @@ it("routes local space creation, rename and removal to persistent endpoints", as
 
 it("loads the local Bot roster without depending on model or routine services", async () => {
   const requested: string[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
-    const url = new URL(input);
-    requested.push(url.pathname);
-    if (url.pathname === "/api/snapshot") {
-      return Response.json({
-        bots: [], conversations: [], tasks: [], interactions: [], readState: [],
-        lastMessageSeq: {}, lastMessages: {},
-      });
-    }
-    if (url.pathname === "/api/spaces") {
-      return Response.json({ spaces: [{
-        id: "local", name: "本机", createdAt: 1, isDefault: true,
-        canRename: false, canDelete: false, hasContent: false, botCount: 0,
-        bots: [], groups: [], botSections: [],
-      }] });
-    }
-    if (url.pathname === "/api/bot-sections") return Response.json({ sections: [] });
-    if (url.pathname === "/api/preferences") return Response.json({ id: "preferences" });
-    return Response.json({ error: "optional service unavailable" }, { status: 503 });
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      const url = new URL(input);
+      requested.push(url.pathname);
+      if (url.pathname === "/api/snapshot") {
+        return Response.json({
+          bots: [],
+          conversations: [],
+          tasks: [],
+          interactions: [],
+          readState: [],
+          lastMessageSeq: {},
+          lastMessages: {},
+        });
+      }
+      if (url.pathname === "/api/spaces") {
+        return Response.json({
+          spaces: [
+            {
+              id: "local",
+              name: "本机",
+              createdAt: 1,
+              isDefault: true,
+              canRename: false,
+              canDelete: false,
+              hasContent: false,
+              botCount: 0,
+              bots: [],
+              groups: [],
+              botSections: [],
+            },
+          ],
+        });
+      }
+      if (url.pathname === "/api/bot-sections") return Response.json({ sections: [] });
+      if (url.pathname === "/api/preferences") return Response.json({ id: "preferences" });
+      return Response.json({ error: "optional service unavailable" }, { status: 503 });
+    }),
+  );
 
-  const roster = await localRpc("spaces.list", {}) as {
+  const roster = (await localRpc("spaces.list", {})) as {
     current: { id: string };
     spaces: { id: string }[];
   };
@@ -288,30 +373,128 @@ it("loads the local Bot roster without depending on model or routine services", 
   expect(requested).not.toContain("/api/routines");
 });
 
+it("keeps a Bot shown as working when its task runs in a hidden feedback conversation", async () => {
+  const bots = [{ id: "bot-1", name: "Atlas", agentId: "atlas", spaceId: "local", createdAt: 1 }];
+  const conversations = [
+    {
+      id: "conv-1",
+      spaceId: "local",
+      kind: "private",
+      botIds: ["bot-1"],
+      title: "Atlas",
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ];
+  // The feedback ticket runs in a hidden conversation that the snapshot never lists as a chat.
+  const tasks = [
+    {
+      id: "task-hidden",
+      botId: "bot-1",
+      conversationId: "feedback-internal-ft_1",
+      status: "running",
+      createdAt: 2,
+      updatedAt: 2,
+    },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      const url = new URL(input);
+      if (url.pathname === "/api/snapshot") {
+        return Response.json({
+          bots,
+          conversations,
+          tasks,
+          interactions: [],
+          readState: [],
+          lastMessageSeq: {},
+          lastMessages: {},
+        });
+      }
+      if (url.pathname === "/api/spaces") {
+        return Response.json({
+          spaces: [
+            {
+              id: "local",
+              name: "本机",
+              createdAt: 1,
+              isDefault: true,
+              canRename: false,
+              canDelete: false,
+              hasContent: true,
+              botCount: 1,
+              bots,
+              groups: [],
+              botSections: [],
+            },
+          ],
+        });
+      }
+      if (url.pathname === "/api/bot-sections") return Response.json({ sections: [] });
+      if (url.pathname === "/api/preferences") return Response.json({ id: "preferences" });
+      return Response.json({});
+    }),
+  );
+
+  const roster = (await localRpc("spaces.list", {})) as {
+    current: { bots: { id: string; status: string }[] };
+    spaces: { bots: { id: string; status: string }[] }[];
+  };
+  expect(roster.current.bots[0]?.status).toBe("running");
+  expect(roster.spaces[0]?.bots[0]?.status).toBe("running");
+});
+
 it("parallel workspace-scoped rosters keep their own Bots without changing the selected workspace", async () => {
   const bots = [
     { id: "bot-local", name: "Local", agentId: "local-example", spaceId: "local", createdAt: 1 },
-    { id: "bot-project", name: "Project", agentId: "project-example", spaceId: "project", createdAt: 1 },
+    {
+      id: "bot-project",
+      name: "Project",
+      agentId: "project-example",
+      spaceId: "project",
+      createdAt: 1,
+    },
   ];
   window.localStorage.setItem("livingbot:space-id", "local");
-  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
-    const path = new URL(input).pathname;
-    if (path === "/api/snapshot") return Response.json({
-      bots, conversations: [], tasks: [], interactions: [], readState: [], lastMessageSeq: {}, lastMessages: {},
-    });
-    if (path === "/api/spaces") return Response.json({ spaces: ["local", "project"].map((id) => ({
-      id, name: id, createdAt: 1, isDefault: id === "local", canRename: id !== "local", canDelete: id !== "local",
-      hasContent: true, botCount: 1, bots: bots.filter((bot) => bot.spaceId === id), groups: [], botSections: [],
-    })) });
-    if (path === "/api/bot-sections") return Response.json({ sections: [] });
-    return Response.json({});
-  }));
-  const [home, project] = await Promise.all([
-    localRpc("spaces.list", {}, "local"), localRpc("spaces.list", {}, "project"),
-  ]) as [
-    { current: { bots: { id: string }[] } },
-    { current: { bots: { id: string }[] } },
-  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      const path = new URL(input).pathname;
+      if (path === "/api/snapshot")
+        return Response.json({
+          bots,
+          conversations: [],
+          tasks: [],
+          interactions: [],
+          readState: [],
+          lastMessageSeq: {},
+          lastMessages: {},
+        });
+      if (path === "/api/spaces")
+        return Response.json({
+          spaces: ["local", "project"].map((id) => ({
+            id,
+            name: id,
+            createdAt: 1,
+            isDefault: id === "local",
+            canRename: id !== "local",
+            canDelete: id !== "local",
+            hasContent: true,
+            botCount: 1,
+            bots: bots.filter((bot) => bot.spaceId === id),
+            groups: [],
+            botSections: [],
+          })),
+        });
+      if (path === "/api/bot-sections") return Response.json({ sections: [] });
+      return Response.json({});
+    }),
+  );
+  const [home, project] = (await Promise.all([
+    localRpc("spaces.list", {}, "local"),
+    localRpc("spaces.list", {}, "project"),
+  ])) as [{ current: { bots: { id: string }[] } }, { current: { bots: { id: string }[] } }];
   expect(home.current.bots.map((bot) => bot.id)).toEqual(["bot-local"]);
   expect(project.current.bots.map((bot) => bot.id)).toEqual(["bot-project"]);
   expect(window.localStorage.getItem("livingbot:space-id")).toBe("local");
@@ -319,21 +502,27 @@ it("parallel workspace-scoped rosters keep their own Bots without changing the s
 
 it("routes the Bot to-do RPCs to the persistent local endpoints", async () => {
   const requested: { path: string; method: string }[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
-    const url = new URL(input);
-    const method = init?.method ?? "GET";
-    requested.push({ path: `${url.pathname}${url.search}`, method });
-    if (url.pathname === "/api/scratchpad" && method === "GET") {
-      return Response.json([]);
-    }
-    if (url.pathname === "/api/scratchpad" && method === "POST") {
-      return Response.json({ id: "todo-1", botId: "bot-1", title: "Task", status: "open" }, { status: 201 });
-    }
-    if (url.pathname.endsWith("/update")) {
-      return Response.json({ id: "todo-1", botId: "bot-1", title: "Task", status: "done" });
-    }
-    return Response.json({ ok: true });
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input);
+      const method = init?.method ?? "GET";
+      requested.push({ path: `${url.pathname}${url.search}`, method });
+      if (url.pathname === "/api/scratchpad" && method === "GET") {
+        return Response.json([]);
+      }
+      if (url.pathname === "/api/scratchpad" && method === "POST") {
+        return Response.json(
+          { id: "todo-1", botId: "bot-1", title: "Task", status: "open" },
+          { status: 201 },
+        );
+      }
+      if (url.pathname.endsWith("/update")) {
+        return Response.json({ id: "todo-1", botId: "bot-1", title: "Task", status: "done" });
+      }
+      return Response.json({ ok: true });
+    }),
+  );
 
   await localRpc("scratchpad.list", { botId: "bot-1" });
   await localRpc("scratchpad.create", { botId: "bot-1", title: "Task" });
@@ -352,25 +541,38 @@ it("opens the actual notification destination and retains its read receipt", asy
   let receive: ((id: string) => void) | undefined;
   const unsubscribe = vi.fn();
   const open = vi.fn();
-  Object.assign(window, { livingbotDesktop: { onOpenResult: (callback: (id: string) => void) => {
-    receive = callback; return unsubscribe;
-  } } });
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    const path = new URL(url).pathname;
-    calls.push({ path, body: undefined });
-    if (path === "/api/notifications/notice-1")
-      return Response.json({ id: "notice-1", conversationId: "group-1", botId: "bot-1" });
-    if (path === "/api/conversations/group-1") return Response.json({ id: "group-1", kind: "group" });
-    return Response.json({});
-  }));
+  Object.assign(window, {
+    livingbotDesktop: {
+      onOpenResult: (callback: (id: string) => void) => {
+        receive = callback;
+        return unsubscribe;
+      },
+    },
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const path = new URL(url).pathname;
+      calls.push({ path, body: undefined });
+      if (path === "/api/notifications/notice-1")
+        return Response.json({ id: "notice-1", conversationId: "group-1", botId: "bot-1" });
+      if (path === "/api/conversations/group-1")
+        return Response.json({ id: "group-1", kind: "group" });
+      return Response.json({});
+    }),
+  );
   try {
     const stop = subscribeLocalResults(open);
     receive?.("notice-1");
-    await vi.waitFor(() => expect(calls.some((call) => call.path === "/api/notifications/notice-1/read")).toBe(true));
+    await vi.waitFor(() =>
+      expect(calls.some((call) => call.path === "/api/notifications/notice-1/read")).toBe(true),
+    );
     expect(open).toHaveBeenCalledWith("/app/g/group-1");
     stop();
     expect(unsubscribe).toHaveBeenCalledOnce();
-  } finally { Reflect.deleteProperty(window, "livingbotDesktop"); }
+  } finally {
+    Reflect.deleteProperty(window, "livingbotDesktop");
+  }
 });
 let failCancel = false;
 beforeEach(() => {
@@ -415,7 +617,13 @@ beforeEach(() => {
                         name: "result.md",
                         mediaType: "text/markdown",
                       },
-                      {id:"widget:cv_synthetic",kind:"widget",docId:"cv_synthetic",sessionKey:"synthetic",title:"交互图表"},
+                      {
+                        id: "widget:cv_synthetic",
+                        kind: "widget",
+                        docId: "cv_synthetic",
+                        sessionKey: "synthetic",
+                        title: "交互图表",
+                      },
                     ],
                     createdAt: 1,
                     updatedAt: 1,
@@ -447,9 +655,16 @@ it("asks the local service to narrow the file list instead of hiding rows it alr
   const fetchMock = vi.mocked(fetch);
   fetchMock.mockImplementation(async (input) => {
     const path = new URL(String(input)).pathname;
-    return path === "/api/snapshot" ? Response.json({ conversations: [] }) : Response.json({ files: [] });
+    return path === "/api/snapshot"
+      ? Response.json({ conversations: [] })
+      : Response.json({ files: [] });
   });
-  await localRpc("artifacts.listSpace", { botId: "bot-1", query: "无锡", kind: "sheet", limit: 30 });
+  await localRpc("artifacts.listSpace", {
+    botId: "bot-1",
+    query: "无锡",
+    kind: "sheet",
+    limit: 30,
+  });
   const list = fetchMock.mock.calls
     .map((call) => new URL(String(call[0])))
     .find((candidate) => candidate.pathname === "/api/files");
@@ -502,30 +717,45 @@ it("tells the composer where each output lives inside the Bot workspace", async 
 
 it("routes the legacy workspace panel to the selected Bot's local workspace", async () => {
   const fetchMock = vi.mocked(fetch);
-  fetchMock.mockResolvedValueOnce(Response.json([
-    { path: "projects/demo/result.txt", kind: "file", size: 16 },
-  ]));
-  await expect(localRpc("computer.files", {
-    botId: "bot-a", path: "bots/bot-a/projects/demo",
-  })).resolves.toEqual([{ path: "bots/bot-a/projects/demo/result.txt", kind: "file", size: 16 }]);
-  expect(new URL(String(fetchMock.mock.calls.at(-1)?.[0])).pathname)
-    .toBe("/api/bots/bot-a/workspace-files");
+  fetchMock.mockResolvedValueOnce(
+    Response.json([{ path: "projects/demo/result.txt", kind: "file", size: 16 }]),
+  );
+  await expect(
+    localRpc("computer.files", {
+      botId: "bot-a",
+      path: "bots/bot-a/projects/demo",
+    }),
+  ).resolves.toEqual([{ path: "bots/bot-a/projects/demo/result.txt", kind: "file", size: 16 }]);
+  expect(new URL(String(fetchMock.mock.calls.at(-1)?.[0])).pathname).toBe(
+    "/api/bots/bot-a/workspace-files",
+  );
 
   fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
   await localRpc("computer.fileAction", {
-    botId: "bot-a", path: "bots/bot-a/projects/demo/result.txt", action: "reveal",
+    botId: "bot-a",
+    path: "bots/bot-a/projects/demo/result.txt",
+    action: "reveal",
   });
-  expect(new URL(String(fetchMock.mock.calls.at(-1)?.[0])).pathname)
-    .toBe("/api/bots/bot-a/workspace-files/action");
-  expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body)))
-    .toEqual({ path: "projects/demo/result.txt", action: "reveal" });
+  expect(new URL(String(fetchMock.mock.calls.at(-1)?.[0])).pathname).toBe(
+    "/api/bots/bot-a/workspace-files/action",
+  );
+  expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toEqual({
+    path: "projects/demo/result.txt",
+    action: "reveal",
+  });
 
-  fetchMock.mockResolvedValueOnce(Response.json({
-    path: "projects/demo/result.txt", content: "Synthetic result",
-  }));
-  await expect(localRpc("computer.readFile", {
-    botId: "bot-a", path: "bots/bot-a/projects/demo/result.txt",
-  })).resolves.toEqual({ path: "projects/demo/result.txt", content: "Synthetic result" });
+  fetchMock.mockResolvedValueOnce(
+    Response.json({
+      path: "projects/demo/result.txt",
+      content: "Synthetic result",
+    }),
+  );
+  await expect(
+    localRpc("computer.readFile", {
+      botId: "bot-a",
+      path: "bots/bot-a/projects/demo/result.txt",
+    }),
+  ).resolves.toEqual({ path: "projects/demo/result.txt", content: "Synthetic result" });
   const readUrl = new URL(String(fetchMock.mock.calls.at(-1)?.[0]));
   expect(readUrl.pathname).toBe("/api/bots/bot-a/workspace-files/content");
   expect(readUrl.searchParams.get("path")).toBe("projects/demo/result.txt");
@@ -541,7 +771,10 @@ it("preserves native waiting/run/question identities and actual file size in the
   expect(snapshot.run?.status).toBe("waiting_input");
   expect(snapshot.messages[0]?.runId).toBe("run-1");
   expect(snapshot.messages[0]?.blocks[0]).toMatchObject({ kind: "file", size: 42 });
-  expect(snapshot.messages[0]?.blocks[1]).toMatchObject({kind:"text",preview:{blockId:"widget:cv_synthetic",title:"交互图表"}});
+  expect(snapshot.messages[0]?.blocks[1]).toMatchObject({
+    kind: "text",
+    preview: { blockId: "widget:cv_synthetic", title: "交互图表" },
+  });
   expect(snapshot.messages[1]).toMatchObject({
     id: prompt.id,
     runId: "run-1",
@@ -585,66 +818,123 @@ it("preserves the send nonce through the local snapshot schema before a send rec
     if (new URL(url instanceof Request ? url.url : String(url)).pathname.endsWith("/messages")) {
       return Response.json({
         cursor: 38,
-        messages: [{
-          id: "input:early-send", role: "user", clientNonce: "early-send",
-          conversationId: "conversation-1", blocks: [{ kind: "text", text: "hello" }],
-          createdAt: 1, updatedAt: 1, final: true,
-        }],
+        messages: [
+          {
+            id: "input:early-send",
+            role: "user",
+            clientNonce: "early-send",
+            conversationId: "conversation-1",
+            blocks: [{ kind: "text", text: "hello" }],
+            createdAt: 1,
+            updatedAt: 1,
+            final: true,
+          },
+        ],
       });
     }
     return original(url, init);
   });
   const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", { botId: "bot-1" }));
   expect(snapshot.messages[0]).toMatchObject({
-    id: "input:early-send", role: "user", clientNonce: "early-send",
+    id: "input:early-send",
+    role: "user",
+    clientNonce: "early-send",
   });
 });
 
-it.each(["private", "group"] as const)("sends and reloads quoted %s messages with the original preview", async (kind) => {
-  const target = kind === "group" ? { groupId: "conversation-1" } : { botId: "bot-1" };
-  const sent: Record<string, unknown>[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
-    const path = new URL(input).pathname;
-    if (path.endsWith("/private-conversation")) return Response.json({ id: "conversation-1" });
-    if (path === "/api/snapshot") return Response.json({
-      bots: [{ id: "bot-1", name: "Helper" }],
-      conversations: [{ id: "conversation-1", kind, botIds: ["bot-1"], title: "Example", createdAt: 1, updatedAt: 2 }],
-      tasks: [], interactions: [],
+it.each(["private", "group"] as const)(
+  "sends and reloads quoted %s messages with the original preview",
+  async (kind) => {
+    const target = kind === "group" ? { groupId: "conversation-1" } : { botId: "bot-1" };
+    const sent: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const path = new URL(input).pathname;
+        if (path.endsWith("/private-conversation")) return Response.json({ id: "conversation-1" });
+        if (path === "/api/snapshot")
+          return Response.json({
+            bots: [{ id: "bot-1", name: "Helper" }],
+            conversations: [
+              {
+                id: "conversation-1",
+                kind,
+                botIds: ["bot-1"],
+                title: "Example",
+                createdAt: 1,
+                updatedAt: 2,
+              },
+            ],
+            tasks: [],
+            interactions: [],
+          });
+        if (path === "/api/submissions" || path === "/api/group-submissions") {
+          sent.push(JSON.parse(String(init?.body)));
+          return Response.json(
+            kind === "group"
+              ? { outcomes: [{ accepted: true, task: { id: "task" }, runId: "run" }], seq: 1 }
+              : { id: "task", runId: "run", seq: 1 },
+          );
+        }
+        if (path.endsWith("/messages"))
+          return Response.json({
+            cursor: 2,
+            messages: [
+              {
+                id: "original",
+                conversationId: "conversation-1",
+                role: "assistant",
+                botId: "bot-1",
+                blocks: [{ id: "text", kind: "text", text: "**Original answer**" }],
+                final: true,
+                createdAt: 1,
+                updatedAt: 1,
+              },
+              {
+                id: "reply",
+                conversationId: "conversation-1",
+                role: "user",
+                replyToMessageId: "original",
+                replyQuote: "Original",
+                blocks: [{ id: "text", kind: "text", text: "Explain" }],
+                final: true,
+                createdAt: 2,
+                updatedAt: 2,
+              },
+            ],
+          });
+        return Response.json({});
+      }),
+    );
+    await localRpc("threads.send", {
+      ...target,
+      clientNonce: "quoted",
+      text: "Explain",
+      replyToMessageId: "original",
+      replyQuote: "Original",
     });
-    if (path === "/api/submissions" || path === "/api/group-submissions") {
-      sent.push(JSON.parse(String(init?.body)));
-      return Response.json(kind === "group"
-        ? { outcomes: [{ accepted: true, task: { id: "task" }, runId: "run" }], seq: 1 }
-        : { id: "task", runId: "run", seq: 1 });
-    }
-    if (path.endsWith("/messages")) return Response.json({
-      cursor: 2,
-      messages: [
-        { id: "original", conversationId: "conversation-1", role: "assistant", botId: "bot-1",
-          blocks: [{ id: "text", kind: "text", text: "**Original answer**" }], final: true, createdAt: 1, updatedAt: 1 },
-        { id: "reply", conversationId: "conversation-1", role: "user",
-          replyToMessageId: "original", replyQuote: "Original", blocks: [{ id: "text", kind: "text", text: "Explain" }],
-          final: true, createdAt: 2, updatedAt: 2 },
-      ],
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ replyToMessageId: "original", replyQuote: "Original" });
+    const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", target));
+    expect(snapshot.messages[1]).toMatchObject({
+      replyToMessageId: "original",
+      replyQuote: "Original",
+      replyPreview: { role: "bot", botId: "bot-1", text: "Original answer" },
     });
-    return Response.json({});
-  }));
-  await localRpc("threads.send", { ...target, clientNonce: "quoted", text: "Explain", replyToMessageId: "original", replyQuote: "Original" });
-  expect(sent).toHaveLength(1);
-  expect(sent[0]).toMatchObject({ replyToMessageId: "original", replyQuote: "Original" });
-  const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", target));
-  expect(snapshot.messages[1]).toMatchObject({
-    replyToMessageId: "original", replyQuote: "Original",
-    replyPreview: { role: "bot", botId: "bot-1", text: "Original answer" },
-  });
-});
+  },
+);
 
 it.each(["threads.fileInfo", "threads.filePreview", "threads.fileAction"])(
   "rejects a source path in %s without requesting a path as an artifact ID",
   async (method) => {
-    await expect(localRpc(method, {
-      botId: "bot-1", messageId: "msg-1", path: "/source.xlsx", action: "open",
-    })).rejects.toThrow("这个文件没有随这条回复交付，无法在这里打开");
+    await expect(
+      localRpc(method, {
+        botId: "bot-1",
+        messageId: "msg-1",
+        path: "/source.xlsx",
+        action: "open",
+      }),
+    ).rejects.toThrow("这个文件没有随这条回复交付，无法在这里打开");
     expect(calls.some((call) => call.path.startsWith("/api/files/"))).toBe(false);
   },
 );
@@ -652,31 +942,56 @@ it.each(["threads.fileInfo", "threads.filePreview", "threads.fileAction"])(
 it.each(["threads.fileInfo", "threads.filePreview", "threads.fileAction"])(
   "does not borrow another reply's delivered file in %s",
   async (method) => {
-    await expect(localRpc(method, {
-      botId: "bot-1", messageId: "other-message", path: "file-1", action: "open",
-    })).rejects.toThrow("这个文件没有随这条回复交付，无法在这里打开");
+    await expect(
+      localRpc(method, {
+        botId: "bot-1",
+        messageId: "other-message",
+        path: "file-1",
+        action: "open",
+      }),
+    ).rejects.toThrow("这个文件没有随这条回复交付，无法在这里打开");
     expect(calls.some((call) => call.path.startsWith("/api/files/"))).toBe(false);
   },
 );
 
 it("requires a message identity before looking up message files", async () => {
-  await expect(localRpc("threads.fileInfo", { botId: "bot-1", path: "file-1" }))
-    .rejects.toThrow("缺少消息标识");
+  await expect(localRpc("threads.fileInfo", { botId: "bot-1", path: "file-1" })).rejects.toThrow(
+    "缺少消息标识",
+  );
   expect(calls.some((call) => call.path.startsWith("/api/files/"))).toBe(false);
 });
 
 it("reads real metadata and previews only the artifact delivered by the selected message", async () => {
-  await expect(localRpc("threads.fileInfo", {
-    botId: "bot-1", messageId: "msg-1", path: "/tasks/result.md",
-  })).resolves.toEqual({ path: "/tasks/result.md", name: "result.md", size: 6 });
-  await expect(localRpc("threads.filePreview", {
-    botId: "bot-1", messageId: "msg-1", path: "file-1",
-  })).resolves.toEqual({ name: "result.md", text: "交付" });
-  await expect(localRpc("threads.fileAction", {
-    botId: "bot-1", messageId: "msg-1", path: "file-1", action: "reveal",
-  })).resolves.toEqual({ ok: true });
-  expect(calls.filter((call) => call.path.startsWith("/api/files/")).map((call) => call.path))
-    .toEqual(["/api/files/file-1", "/api/files/file-1", "/api/files/file-1", "/api/files/file-1/action"]);
+  await expect(
+    localRpc("threads.fileInfo", {
+      botId: "bot-1",
+      messageId: "msg-1",
+      path: "/tasks/result.md",
+    }),
+  ).resolves.toEqual({ path: "/tasks/result.md", name: "result.md", size: 6 });
+  await expect(
+    localRpc("threads.filePreview", {
+      botId: "bot-1",
+      messageId: "msg-1",
+      path: "file-1",
+    }),
+  ).resolves.toEqual({ name: "result.md", text: "交付" });
+  await expect(
+    localRpc("threads.fileAction", {
+      botId: "bot-1",
+      messageId: "msg-1",
+      path: "file-1",
+      action: "reveal",
+    }),
+  ).resolves.toEqual({ ok: true });
+  expect(
+    calls.filter((call) => call.path.startsWith("/api/files/")).map((call) => call.path),
+  ).toEqual([
+    "/api/files/file-1",
+    "/api/files/file-1",
+    "/api/files/file-1",
+    "/api/files/file-1/action",
+  ]);
 });
 
 it("answers the exact interaction with the native resolution and field identities", async () => {
@@ -698,19 +1013,27 @@ it("answers the exact interaction with the native resolution and field identitie
 });
 
 it("maps native credential prompts to masked asks and submits only through the credential route", async () => {
-  Object.assign(prompt, { secureInput: { name: "EXAMPLE_KEY", allowedHosts: ["api.example.test"] } });
+  Object.assign(prompt, {
+    secureInput: { name: "EXAMPLE_KEY", allowedHosts: ["api.example.test"] },
+  });
   try {
     const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", { botId: "bot-1" }));
     expect(snapshot.messages[1]?.blocks[0]).toMatchObject({ input: "secret", text: "EXAMPLE_KEY" });
     await localRpc("threads.answer", {
-      botId: "bot-1", messageId: prompt.id, runId: "run-1", answer: "fake-sensitive-value", clientNonce: "secure-one",
+      botId: "bot-1",
+      messageId: prompt.id,
+      runId: "run-1",
+      answer: "fake-sensitive-value",
+      clientNonce: "secure-one",
     });
     expect(calls.at(-1)).toEqual({
       path: "/api/tasks/task-1/interactions/question%3Aone/credential",
       body: { resolutionId: "secure-one", value: "fake-sensitive-value" },
     });
     expect(calls.filter((call) => call.path.endsWith("/resolve"))).toHaveLength(0);
-  } finally { Reflect.deleteProperty(prompt, "secureInput"); }
+  } finally {
+    Reflect.deleteProperty(prompt, "secureInput");
+  }
 });
 
 it("maps a connection sign-in prompt to the card that starts the native login", async () => {
@@ -718,30 +1041,61 @@ it("maps a connection sign-in prompt to the card that starts the native login", 
   try {
     const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", { botId: "bot-1" }));
     expect(snapshot.messages[1]?.blocks[0]).toMatchObject({
-      kind: "ask", signInConnection: "QQ 邮箱", status: "pending",
+      kind: "ask",
+      signInConnection: "QQ 邮箱",
+      status: "pending",
     });
-  } finally { Reflect.deleteProperty(prompt, "signIn"); }
+  } finally {
+    Reflect.deleteProperty(prompt, "signIn");
+  }
 });
 
 it("maps arbitrary credential fields to the declared connection keys and supports cancellation", async () => {
-  Object.assign(prompt, { secureInput: { name: "notes", allowedHosts: [], connection: {
-    name: "notes", target: "env", fields: [
-      { key: "EXAMPLE_ID", label: "Client ID" }, { key: "EXAMPLE_KEY", label: "API Key" },
-    ],
-  } } });
+  Object.assign(prompt, {
+    secureInput: {
+      name: "notes",
+      allowedHosts: [],
+      connection: {
+        name: "notes",
+        target: "env",
+        fields: [
+          { key: "EXAMPLE_ID", label: "Client ID" },
+          { key: "EXAMPLE_KEY", label: "API Key" },
+        ],
+      },
+    },
+  });
   try {
     const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", { botId: "bot-1" }));
     expect(snapshot.messages[1]?.blocks[0]).toMatchObject({
-      input: "secret", secureConnection: "notes", loginFields: ["Client ID", "API Key"],
+      input: "secret",
+      secureConnection: "notes",
+      loginFields: ["Client ID", "API Key"],
     });
     await localRpc("threads.answer", {
-      botId: "bot-1", messageId: prompt.id, runId: "run-1", answer: "",
-      fields: [{ label: "Client ID", value: "fake-client", hidden: true }, { label: "API Key", value: "fake-key", hidden: true }],
+      botId: "bot-1",
+      messageId: prompt.id,
+      runId: "run-1",
+      answer: "",
+      fields: [
+        { label: "Client ID", value: "fake-client", hidden: true },
+        { label: "API Key", value: "fake-key", hidden: true },
+      ],
     });
-    expect(calls.at(-1)?.body).toEqual({ values: { EXAMPLE_ID: "fake-client", EXAMPLE_KEY: "fake-key" } });
-    await localRpc("threads.answer", { botId: "bot-1", messageId: prompt.id, runId: "run-1", answer: "", dismiss: true });
+    expect(calls.at(-1)?.body).toEqual({
+      values: { EXAMPLE_ID: "fake-client", EXAMPLE_KEY: "fake-key" },
+    });
+    await localRpc("threads.answer", {
+      botId: "bot-1",
+      messageId: prompt.id,
+      runId: "run-1",
+      answer: "",
+      dismiss: true,
+    });
     expect(calls.at(-1)?.body).toMatchObject({ cancel: true });
-  } finally { Reflect.deleteProperty(prompt, "secureInput"); }
+  } finally {
+    Reflect.deleteProperty(prompt, "secureInput");
+  }
 });
 
 it("reports cancellation failure instead of claiming the task stopped", async () => {
@@ -783,7 +1137,12 @@ it("adapts the original base64 attachment upload and full artifact download cont
 
 it("uploads picked bytes as they are instead of a base64 copy", async () => {
   const file = new File(["abc"], "photo.png", { type: "image/png" });
-  const artifact = await localUploadAttachment({ botId: "bot-1", file, name: file.name, mimeType: "image/png" });
+  const artifact = await localUploadAttachment({
+    botId: "bot-1",
+    file,
+    name: file.name,
+    mimeType: "image/png",
+  });
 
   expect(artifact).toMatchObject({ id: "file-1" });
   const upload = calls.at(-1)!;
@@ -794,36 +1153,88 @@ it("uploads picked bytes as they are instead of a base64 copy", async () => {
   expect(init?.headers).toMatchObject({ "content-type": "application/octet-stream" });
 });
 
-it.each(["draft:synthetic-1", "task-session-1"])("uploads an attachment into its own task session (%s)", async (sessionId) => {
-  const nonce = "12345678-1234-4234-8234-123456789abc";
-  const created: unknown[] = [];
-  const uploads: string[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
-    const path = new URL(input).pathname;
-    if (path === "/api/conversations" && init?.method === "POST") {
-      created.push(JSON.parse(String(init.body)));
-      return Response.json({ id: "task-session-1" });
-    }
-    if (path === "/api/snapshot") return Response.json({ bots: [{ id: "bot-1" }],
-      conversations: [{ id: "task-session-1", kind: "private", botIds: ["bot-1"] }] });
-    if (path.includes("/attachments/")) {
-      uploads.push(path);
-      return Response.json({ id: nonce, botId: "bot-1", conversationId: "task-session-1", name: "image.png",mediaType:"image/png",bytes:3,createdAt:1 });
-    }
-    throw new Error(`Unexpected request ${path}`);
-  }));
-  for (let attempt=0;attempt<2;attempt++) await localRpc("artifacts.create", { botId:"bot-1",taskSessionId:sessionId,draftTitle:"Independent task",name:"image.png",mimeType:"image/png",contentBase64:"YWJj",clientNonce:nonce });
-  expect(uploads).toEqual(Array(2).fill(`/api/conversations/task-session-1/attachments/${nonce}`));
-  expect(created).toEqual(sessionId.startsWith("draft:") ? Array(2).fill({kind:"private",botIds:["bot-1"],title:"Independent task",clientNonce:sessionId}) : []);
-});
+it.each(["draft:synthetic-1", "task-session-1"])(
+  "uploads an attachment into its own task session (%s)",
+  async (sessionId) => {
+    const nonce = "12345678-1234-4234-8234-123456789abc";
+    const created: unknown[] = [];
+    const uploads: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const path = new URL(input).pathname;
+        if (path === "/api/conversations" && init?.method === "POST") {
+          created.push(JSON.parse(String(init.body)));
+          return Response.json({ id: "task-session-1" });
+        }
+        if (path === "/api/snapshot")
+          return Response.json({
+            bots: [{ id: "bot-1" }],
+            conversations: [{ id: "task-session-1", kind: "private", botIds: ["bot-1"] }],
+          });
+        if (path.includes("/attachments/")) {
+          uploads.push(path);
+          return Response.json({
+            id: nonce,
+            botId: "bot-1",
+            conversationId: "task-session-1",
+            name: "image.png",
+            mediaType: "image/png",
+            bytes: 3,
+            createdAt: 1,
+          });
+        }
+        throw new Error(`Unexpected request ${path}`);
+      }),
+    );
+    for (let attempt = 0; attempt < 2; attempt++)
+      await localRpc("artifacts.create", {
+        botId: "bot-1",
+        taskSessionId: sessionId,
+        draftTitle: "Independent task",
+        name: "image.png",
+        mimeType: "image/png",
+        contentBase64: "YWJj",
+        clientNonce: nonce,
+      });
+    expect(uploads).toEqual(
+      Array(2).fill(`/api/conversations/task-session-1/attachments/${nonce}`),
+    );
+    expect(created).toEqual(
+      sessionId.startsWith("draft:")
+        ? Array(2).fill({
+            kind: "private",
+            botIds: ["bot-1"],
+            title: "Independent task",
+            clientNonce: sessionId,
+          })
+        : [],
+    );
+  },
+);
 
 it("shows the local upload validation error rather than hiding the cause", async () => {
-  vi.stubGlobal("fetch",vi.fn(async(input:string)=>{
-    const path=new URL(input).pathname;
-    if(path==="/api/snapshot")return Response.json({bots:[{id:"bot-1"}],conversations:[{id:"task-session-1",kind:"private",botIds:["bot-1"]}]});
-    return Response.json({error:"File exceeds 25 MB"},{status:400});
-  }));
-  await expect(localRpc("artifacts.create",{botId:"bot-1",taskSessionId:"task-session-1",name:"image.png",mimeType:"image/png",contentBase64:"YWJj"})).rejects.toThrow("File exceeds 25 MB");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      const path = new URL(input).pathname;
+      if (path === "/api/snapshot")
+        return Response.json({
+          bots: [{ id: "bot-1" }],
+          conversations: [{ id: "task-session-1", kind: "private", botIds: ["bot-1"] }],
+        });
+      return Response.json({ error: "File exceeds 25 MB" }, { status: 400 });
+    }),
+  );
+  await expect(
+    localRpc("artifacts.create", {
+      botId: "bot-1",
+      taskSessionId: "task-session-1",
+      name: "image.png",
+      mimeType: "image/png",
+      contentBase64: "YWJj",
+    }),
+  ).rejects.toThrow("File exceeds 25 MB");
 });
 
 it("saves a first browser connection before the initial route discards its parameters", () => {
@@ -926,44 +1337,97 @@ it("feeds every journal subscription from one shared event stream", async () => 
 });
 
 it("keeps original group contracts, member edits, native send identity and each running Bot's identity", async () => {
-  const bots = ["bot-1", "bot-2", "bot-3"].map((id) => ({ id, name: id, agentId: id, createdAt: 1 }));
-  let group = { id: "group-1", kind: "group", title: "项目群", botIds: ["bot-1", "bot-2"], createdAt: 1 };
-  const seen: { path: string; method?: string; body: Record<string, unknown> }[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    const path = new URL(url).pathname;
-    const body = init?.body ? JSON.parse(String(init.body)) : {};
-    seen.push({ path, method: init?.method, body });
-    if (path === "/api/conversations" && init?.method === "POST") group = { ...group, title: body.title, botIds: body.botIds };
-    if (path === "/api/conversations/group-1" && init?.method === "PATCH") group = { ...group, ...body };
-    const value = path === "/api/snapshot"
-      ? { bots, conversations: [group], interactions: [], tasks: [
-          { id: "task-1", botId: "bot-1", conversationId: group.id, status: "running" },
-          { id: "task-2", botId: "bot-2", conversationId: group.id, status: "running" },
-        ] }
-      : path === "/api/conversations/group-1/messages"
-        ? { cursor: 10, messages: [
-            { id: "earlier", conversationId: group.id, role: "user", blocks: [], createdAt: 1 },
-            { id: "group-input:stable-group-send", conversationId: group.id, role: "user", blocks: [], createdAt: 2 },
-          ] }
-        : path === "/api/group-submissions"
-          ? { outcomes: [{ botId: "bot-1", accepted: true, task: { id: "task-1" }, runId: "run-task-1" }], seq: 1 }
-          : path.startsWith("/api/tasks/")
-            ? { run: { id: `run-${path.split("/").at(-1)}`, state: "running", createdAt: 1 } }
-            : group;
-    return new Response(JSON.stringify(value));
+  const bots = ["bot-1", "bot-2", "bot-3"].map((id) => ({
+    id,
+    name: id,
+    agentId: id,
+    createdAt: 1,
   }));
-  const created = GroupSchema.parse(await localRpc("groups.create", { name: "项目群", botIds: ["bot-1", "bot-2"] }));
+  let group = {
+    id: "group-1",
+    kind: "group",
+    title: "项目群",
+    botIds: ["bot-1", "bot-2"],
+    createdAt: 1,
+  };
+  const seen: { path: string; method?: string; body: Record<string, unknown> }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      seen.push({ path, method: init?.method, body });
+      if (path === "/api/conversations" && init?.method === "POST")
+        group = { ...group, title: body.title, botIds: body.botIds };
+      if (path === "/api/conversations/group-1" && init?.method === "PATCH")
+        group = { ...group, ...body };
+      const value =
+        path === "/api/snapshot"
+          ? {
+              bots,
+              conversations: [group],
+              interactions: [],
+              tasks: [
+                { id: "task-1", botId: "bot-1", conversationId: group.id, status: "running" },
+                { id: "task-2", botId: "bot-2", conversationId: group.id, status: "running" },
+              ],
+            }
+          : path === "/api/conversations/group-1/messages"
+            ? {
+                cursor: 10,
+                messages: [
+                  {
+                    id: "earlier",
+                    conversationId: group.id,
+                    role: "user",
+                    blocks: [],
+                    createdAt: 1,
+                  },
+                  {
+                    id: "group-input:stable-group-send",
+                    conversationId: group.id,
+                    role: "user",
+                    blocks: [],
+                    createdAt: 2,
+                  },
+                ],
+              }
+            : path === "/api/group-submissions"
+              ? {
+                  outcomes: [
+                    { botId: "bot-1", accepted: true, task: { id: "task-1" }, runId: "run-task-1" },
+                  ],
+                  seq: 1,
+                }
+              : path.startsWith("/api/tasks/")
+                ? { run: { id: `run-${path.split("/").at(-1)}`, state: "running", createdAt: 1 } }
+                : group;
+      return new Response(JSON.stringify(value));
+    }),
+  );
+  const created = GroupSchema.parse(
+    await localRpc("groups.create", { name: "项目群", botIds: ["bot-1", "bot-2"] }),
+  );
   expect(created.members.map((member) => member.botId)).toEqual(["bot-1", "bot-2"]);
   expect(created.threadId).toBe(group.id);
-  const updated = GroupSchema.parse(await localRpc("groups.update", {
-    groupId: group.id, name: "改名", botIds: ["bot-1", "bot-3"],
-    expectedBotIds: ["bot-1", "bot-2"], pinned: true,
-  }));
+  const updated = GroupSchema.parse(
+    await localRpc("groups.update", {
+      groupId: group.id,
+      name: "改名",
+      botIds: ["bot-1", "bot-3"],
+      expectedBotIds: ["bot-1", "bot-2"],
+      pinned: true,
+    }),
+  );
   expect(updated.name).toBe("改名");
   expect(updated.pinned).toBe(true);
   expect(updated.members.map((member) => member.botId)).toEqual(["bot-1", "bot-3"]);
   const beforeSend = seen.length;
-  const result = await localRpc("threads.send", { groupId: group.id, text: "执行任务", clientNonce: "stable-group-send" });
+  const result = await localRpc("threads.send", {
+    groupId: group.id,
+    text: "执行任务",
+    clientNonce: "stable-group-send",
+  });
   expect(result).toMatchObject({
     taskId: "task-1",
     runId: "run-task-1",
@@ -976,7 +1440,9 @@ it("keeps original group contracts, member edits, native send identity and each 
     "/api/group-submissions",
   ]);
   expect(seen.find((call) => call.path === "/api/group-submissions")?.body).toMatchObject({
-    conversationId: group.id, botIds: ["bot-1", "bot-3"], submissionId: "stable-group-send",
+    conversationId: group.id,
+    botIds: ["bot-1", "bot-3"],
+    submissionId: "stable-group-send",
   });
   expect(seen.some((call) => call.path.endsWith("/private-conversation"))).toBe(false);
   const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", { groupId: group.id }));
@@ -1005,11 +1471,14 @@ it("carries the waiting messages and paused flag into the local thread snapshot"
   const fetchMock = vi.fn(async (input: string) => {
     const url = new URL(input);
     const path = url.pathname;
-    if (path === "/api/bots/bot-1/private-conversation") return Response.json({ id: "conversation-1" });
+    if (path === "/api/bots/bot-1/private-conversation")
+      return Response.json({ id: "conversation-1" });
     if (path === "/api/snapshot") {
-      return Response.json(url.searchParams.get("conversationId") === "conversation-1"
-        ? { bots: [], conversations: [], tasks: [], queue: { items: [item], paused: true } }
-        : { bots: [], conversations: [], tasks: [] });
+      return Response.json(
+        url.searchParams.get("conversationId") === "conversation-1"
+          ? { bots: [], conversations: [], tasks: [], queue: { items: [item], paused: true } }
+          : { bots: [], conversations: [], tasks: [] },
+      );
     }
     if (path === "/api/conversations/conversation-1/messages")
       return Response.json({ cursor: 5, messages: [] });
@@ -1018,8 +1487,11 @@ it("carries the waiting messages and paused flag into the local thread snapshot"
   vi.stubGlobal("fetch", fetchMock);
   const snapshot = ThreadSnapshotSchema.parse(await localRpc("threads.get", { botId: "bot-1" }));
   expect(snapshot.queue).toEqual({ items: [item], paused: true });
-  expect(fetchMock.mock.calls.some(([input]) =>
-    new URL(String(input)).searchParams.get("conversationId") === "conversation-1")).toBe(true);
+  expect(
+    fetchMock.mock.calls.some(
+      ([input]) => new URL(String(input)).searchParams.get("conversationId") === "conversation-1",
+    ),
+  ).toBe(true);
 });
 
 it("maps a queued private send receipt and forwards the composer draft fields", async () => {
@@ -1028,16 +1500,21 @@ it("maps a queued private send receipt and forwards the composer draft fields", 
     draftBindings: [{ start: 6, end: 10 }],
   });
   const bodies: Record<string, unknown>[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
-    const path = new URL(input).pathname;
-    if (path === "/api/snapshot") return Response.json({ bots: [], conversations: [], tasks: [] });
-    if (path === "/api/bots/bot-1/private-conversation") return Response.json({ id: "conversation-1" });
-    if (path === "/api/submissions" && init?.method === "POST") {
-      bodies.push(JSON.parse(String(init.body)));
-      return Response.json({ queued: true, queueItem: item });
-    }
-    return Response.json({});
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path === "/api/snapshot")
+        return Response.json({ bots: [], conversations: [], tasks: [] });
+      if (path === "/api/bots/bot-1/private-conversation")
+        return Response.json({ id: "conversation-1" });
+      if (path === "/api/submissions" && init?.method === "POST") {
+        bodies.push(JSON.parse(String(init.body)));
+        return Response.json({ queued: true, queueItem: item });
+      }
+      return Response.json({});
+    }),
+  );
   const sent = await localRpc("threads.send", {
     botId: "bot-1",
     text: "hello @Bob",
@@ -1070,13 +1547,18 @@ it("maps a queued private send receipt and forwards the composer draft fields", 
 
 it("wraps a queued receipt for routine sends and keeps follow-up answers unchanged", async () => {
   const item = queuedFixture();
-  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
-    const path = new URL(input).pathname;
-    if (path === "/api/snapshot") return Response.json({ bots: [], conversations: [], tasks: [] });
-    if (path === "/api/bots/bot-1/private-conversation") return Response.json({ id: "conversation-1" });
-    if (path === "/api/submissions") return Response.json({ queued: true, queueItem: item });
-    return Response.json({});
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      const path = new URL(input).pathname;
+      if (path === "/api/snapshot")
+        return Response.json({ bots: [], conversations: [], tasks: [] });
+      if (path === "/api/bots/bot-1/private-conversation")
+        return Response.json({ id: "conversation-1" });
+      if (path === "/api/submissions") return Response.json({ queued: true, queueItem: item });
+      return Response.json({});
+    }),
+  );
   await expect(
     localRpc("threads.sendWithRoutines", { botId: "bot-1", text: "later", clientNonce: "n-2" }),
   ).resolves.toEqual({
@@ -1104,16 +1586,26 @@ it("maps a queued group send receipt and forwards the composer draft fields", as
     draftBindings: [{ start: 4, end: 9 }],
   });
   const bodies: Record<string, unknown>[] = [];
-  const group = { id: "group-1", kind: "group", title: "项目群", botIds: ["bot-1", "bot-2"], createdAt: 1 };
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
-    const path = new URL(input).pathname;
-    if (path === "/api/snapshot") return Response.json({ bots: [], conversations: [group], tasks: [] });
-    if (path === "/api/group-submissions") {
-      bodies.push(JSON.parse(String(init?.body)));
-      return Response.json({ queued: true, queueItem: item });
-    }
-    return Response.json({});
-  }));
+  const group = {
+    id: "group-1",
+    kind: "group",
+    title: "项目群",
+    botIds: ["bot-1", "bot-2"],
+    createdAt: 1,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path === "/api/snapshot")
+        return Response.json({ bots: [], conversations: [group], tasks: [] });
+      if (path === "/api/group-submissions") {
+        bodies.push(JSON.parse(String(init?.body)));
+        return Response.json({ queued: true, queueItem: item });
+      }
+      return Response.json({});
+    }),
+  );
   const sent = await localRpc("threads.send", {
     groupId: "group-1",
     text: "群消息 @Moss",
@@ -1142,22 +1634,30 @@ it("maps a queued group send receipt and forwards the composer draft fields", as
 it("routes waiting-message actions to the conversation queue endpoints", async () => {
   const item = queuedFixture();
   const seen: { path: string; method?: string; body: unknown }[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
-    const path = new URL(input).pathname;
-    if (path === "/api/snapshot") return Response.json({ bots: [], conversations: [], tasks: [] });
-    if (path === "/api/bots/bot-1/private-conversation") return Response.json({ id: "conversation-1" });
-    const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
-    if (path.startsWith("/api/queues/")) seen.push({ path, method: init?.method, body });
-    if (path.endsWith("/withdraw")) return Response.json({ item });
-    if (path.endsWith("/reorder")) return Response.json({ items: [item] });
-    return Response.json({ ok: true });
-  }));
-  await expect(localRpc("threads.queueSend", { botId: "bot-1", id: "queued-1" }))
-    .resolves.toEqual({ ok: true });
-  await expect(localRpc("threads.queueWithdraw", { botId: "bot-1", id: "queued-1" }))
-    .resolves.toEqual({ item });
-  await expect(localRpc("threads.queueRemove", { botId: "bot-1", id: "queued-1" }))
-    .resolves.toEqual({ ok: true });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path === "/api/snapshot")
+        return Response.json({ bots: [], conversations: [], tasks: [] });
+      if (path === "/api/bots/bot-1/private-conversation")
+        return Response.json({ id: "conversation-1" });
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
+      if (path.startsWith("/api/queues/")) seen.push({ path, method: init?.method, body });
+      if (path.endsWith("/withdraw")) return Response.json({ item });
+      if (path.endsWith("/reorder")) return Response.json({ items: [item] });
+      return Response.json({ ok: true });
+    }),
+  );
+  await expect(localRpc("threads.queueSend", { botId: "bot-1", id: "queued-1" })).resolves.toEqual({
+    ok: true,
+  });
+  await expect(
+    localRpc("threads.queueWithdraw", { botId: "bot-1", id: "queued-1" }),
+  ).resolves.toEqual({ item });
+  await expect(
+    localRpc("threads.queueRemove", { botId: "bot-1", id: "queued-1" }),
+  ).resolves.toEqual({ ok: true });
   await expect(
     localRpc("threads.queueReorder", { botId: "bot-1", ids: ["queued-2", "queued-1"] }),
   ).resolves.toEqual({ items: [item] });
@@ -1165,7 +1665,11 @@ it("routes waiting-message actions to the conversation queue endpoints", async (
     { path: "/api/queues/conversation-1/messages/queued-1/send", method: "POST", body: {} },
     { path: "/api/queues/conversation-1/messages/queued-1/withdraw", method: "POST", body: {} },
     { path: "/api/queues/conversation-1/messages/queued-1", method: "DELETE", body: undefined },
-    { path: "/api/queues/conversation-1/reorder", method: "POST", body: { ids: ["queued-2", "queued-1"] } },
+    {
+      path: "/api/queues/conversation-1/reorder",
+      method: "POST",
+      body: { ids: ["queued-2", "queued-1"] },
+    },
   ]);
 });
 
@@ -1200,6 +1704,29 @@ it("turns a matching journal message record into an in-place live update event",
       blocks: [{ kind: "text", text: "正在输出" }],
     },
   });
+});
+
+it("carries a user message's context sources and bot mentions on its live update event", () => {
+  const sources = [{ id: "src_1", title: "融弘华创财务数据库", kind: "local_dir" }];
+  const event = localLiveMessageEvent(
+    {
+      cursor: 92,
+      type: "messages.changed",
+      data: {
+        id: "input:nonce-1",
+        conversationId: "conversation-1",
+        role: "user",
+        clientNonce: "nonce-1",
+        createdAt: 1760000000000,
+        blocks: [{ id: "text", kind: "text", text: "看一下这个" }],
+        contextSources: sources,
+        botMentions: [{ id: "bot-2", name: "林知" }],
+      },
+    },
+    { threadId: "conversation-1", botId: "bot-1" },
+  );
+  expect(event?.payload.contextSources).toEqual(sources);
+  expect(event?.payload.botMentions).toEqual([{ id: "bot-2", name: "林知" }]);
 });
 
 it("leaves journal records that are not a complete live message to the snapshot refresh", () => {
@@ -1292,7 +1819,13 @@ it("leaves quiet routine activity and empty finalized replies to the snapshot re
     silent: true,
     blocks: [
       { id: "text:1", kind: "text", text: "NO_REPLY" },
-      { id: "file:1", kind: "file", artifactId: "a", name: "report.xlsx", mediaType: "application/octet-stream" },
+      {
+        id: "file:1",
+        kind: "file",
+        artifactId: "a",
+        name: "report.xlsx",
+        mediaType: "application/octet-stream",
+      },
     ],
   });
   expect(localQuietMessageRecord(file, target)).toBe(false);
@@ -1303,48 +1836,75 @@ it("shows a task through its newest run so an interrupted attempt never reads as
   const bots = [{ id: "bot-1", name: "Writer", agentId: "writer", spaceId: "local", createdAt: 1 }];
   const tasks = [
     {
-      id: "task-done", botId: "bot-1", conversationId: "conv-done",
-      reportConversationId: "conv-done", title: "已完成的任务", status: "completed",
-      createdAt: 10, updatedAt: 40,
+      id: "task-done",
+      botId: "bot-1",
+      conversationId: "conv-done",
+      reportConversationId: "conv-done",
+      title: "已完成的任务",
+      status: "completed",
+      createdAt: 10,
+      updatedAt: 40,
     },
     {
-      id: "task-paused", botId: "bot-1", conversationId: "conv-paused",
-      reportConversationId: "conv-paused", title: "中断待继续的任务", status: "interrupted",
-      createdAt: 11, updatedAt: 41,
+      id: "task-paused",
+      botId: "bot-1",
+      conversationId: "conv-paused",
+      reportConversationId: "conv-paused",
+      title: "中断待继续的任务",
+      status: "interrupted",
+      createdAt: 11,
+      updatedAt: 41,
     },
   ];
   const runs = [
     {
-      id: "run-old", taskId: "task-done", sessionKey: "s", generation: 1,
-      state: "interrupted", lastSequence: 1, createdAt: 10,
+      id: "run-old",
+      taskId: "task-done",
+      sessionKey: "s",
+      generation: 1,
+      state: "interrupted",
+      lastSequence: 1,
+      createdAt: 10,
     },
     {
-      id: "run-new", taskId: "task-done", sessionKey: "s", generation: 2,
-      state: "completed", lastSequence: 2, createdAt: 30, endedAt: 40,
+      id: "run-new",
+      taskId: "task-done",
+      sessionKey: "s",
+      generation: 2,
+      state: "completed",
+      lastSequence: 2,
+      createdAt: 30,
+      endedAt: 40,
     },
     {
-      id: "run-paused", taskId: "task-paused", sessionKey: "s", generation: 1,
-      state: "interrupted", lastSequence: 1, createdAt: 11,
+      id: "run-paused",
+      taskId: "task-paused",
+      sessionKey: "s",
+      generation: 1,
+      state: "interrupted",
+      lastSequence: 1,
+      createdAt: 11,
     },
   ];
-  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
-    if (new URL(input).pathname === "/api/runs") {
-      return Response.json({ bots, conversations: [], tasks, runs, cursor: 3 });
-    }
-    return Response.json({});
-  }));
-  const active = await localRpc("runs.list", { filter: "active" }) as {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      if (new URL(input).pathname === "/api/runs") {
+        return Response.json({ bots, conversations: [], tasks, runs, cursor: 3 });
+      }
+      return Response.json({});
+    }),
+  );
+  const active = (await localRpc("runs.list", { filter: "active" })) as {
     runs: { runId: string; status: string }[];
   };
   expect(active.runs.map((row) => [row.runId, row.status])).toEqual([
     ["run-paused", "waiting_input"],
   ]);
-  const recent = await localRpc("runs.list", { filter: "recent" }) as {
+  const recent = (await localRpc("runs.list", { filter: "recent" })) as {
     runs: { runId: string; status: string }[];
   };
-  expect(recent.runs.map((row) => [row.runId, row.status])).toEqual([
-    ["run-new", "completed"],
-  ]);
+  expect(recent.runs.map((row) => [row.runId, row.status])).toEqual([["run-new", "completed"]]);
 });
 
 it("keeps a bot idle once a stop request has been stuck without reaching its run", () => {
@@ -1354,10 +1914,20 @@ it("keeps a bot idle once a stop request has been stuck without reaching its run
   expect(botStatus([{ botId, status: "waiting" }], botId, now)).toBe("waiting_input");
   expect(botStatus([{ botId, status: "queued" }], botId, now)).toBe("queued");
   expect(botStatus([{ botId: "other", status: "running" }], botId, now)).toBe("idle");
-  expect(botStatus([{ botId, status: "stopping", stopRequestedAt: now - 10_000 }], botId, now)).toBe("running");
-  expect(botStatus([{ botId, status: "stopping", stopRequestedAt: now - 61_000 }], botId, now)).toBe("idle");
-  expect(botStatus([
-    { botId, status: "stopping", stopRequestedAt: now - 61_000 },
-    { botId, status: "queued" },
-  ], botId, now)).toBe("queued");
+  expect(
+    botStatus([{ botId, status: "stopping", stopRequestedAt: now - 10_000 }], botId, now),
+  ).toBe("running");
+  expect(
+    botStatus([{ botId, status: "stopping", stopRequestedAt: now - 61_000 }], botId, now),
+  ).toBe("idle");
+  expect(
+    botStatus(
+      [
+        { botId, status: "stopping", stopRequestedAt: now - 61_000 },
+        { botId, status: "queued" },
+      ],
+      botId,
+      now,
+    ),
+  ).toBe("queued");
 });

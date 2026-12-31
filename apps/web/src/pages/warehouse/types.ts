@@ -82,6 +82,48 @@ export type OrganizeDraft = {
   guide: string;
   highlights: Array<{ path: string; note: string }>;
   botIds: string[];
+  /** 用户只写了备注、还没经过整理：pitch 可以为空。 */
+  guideOnly?: boolean;
+};
+
+export type ExploreStatus = "running" | "waiting" | "review" | "failed" | "cancelled";
+
+export type ExploreCompareRef = { id: string; title: string };
+
+export type ExploreDraft = {
+  title?: string;
+  tags?: string[];
+  pitch?: string;
+  guide?: string;
+  highlights?: Array<{ path: string; note: string }>;
+};
+
+export type ExplorePendingQuestion = {
+  id: string;
+  taskId: string;
+  createdAt?: number;
+  expiresAt?: number;
+  questions: Array<{
+    id: string;
+    header: string;
+    question: string;
+    multiSelect: boolean;
+    allowOther: boolean;
+    options: Array<{ label: string; value: string; description?: string }>;
+  }>;
+};
+
+export type WarehouseExplore = {
+  status: ExploreStatus;
+  taskId?: string;
+  requestedAt?: string;
+  baseGuide?: string;
+  baseUpdatedAt?: string;
+  compare?: ExploreCompareRef[];
+  proposal?: ExploreDraft;
+  error?: string;
+  pendingQuestion?: ExplorePendingQuestion;
+  updatedAt?: string;
 };
 
 export type WarehouseOrganize = {
@@ -93,6 +135,7 @@ export type WarehouseOrganize = {
   feedback?: string;
   error?: string;
   updatedAt?: string;
+  explore?: WarehouseExplore;
 };
 
 export type WarehouseSettings = {
@@ -111,6 +154,8 @@ export type AddSourceInput = {
   paths?: string[];
   name?: string;
   botIds?: string[];
+  /** 选填备注：这份资料的背景、权威性、什么时候用。 */
+  note?: string;
 };
 
 /** The person's own Feishu login; reads inherit what that account can already open. */

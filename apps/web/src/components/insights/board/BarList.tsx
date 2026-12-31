@@ -35,7 +35,7 @@ export function BarList({
   const peak = Math.max(1, ...rows.map((row) => row.value));
   return (
     <ul className="space-y-2.5">
-      {rows.map((row) => {
+      {rows.map((row, index) => {
         const width = row.share != null ? row.share : row.value / peak;
         const pct = Math.min(1, Math.max(0, width)) * 100;
         const body = (
@@ -65,10 +65,11 @@ export function BarList({
               aria-hidden="true"
             >
               <span
-                className="block h-full rounded-full"
+                className="board-bar-fill block h-full rounded-full"
                 style={{
                   width: `${pct.toFixed(1)}%`,
                   background: row.color ?? "var(--board-series-1)",
+                  animationDelay: `${Math.min(index, 10) * 45}ms`,
                 }}
               />
             </span>

@@ -282,6 +282,50 @@ export function projectFacts(source: WarehouseSource, nowMs = Date.now()): FactR
   return [branchRow, commandRow, commitRow, dirsRow];
 }
 
+export type CardTone = "calm" | "busy" | "attention";
+
+export type CardStatusInfo = { label: string; tone: CardTone };
+
+/**
+ * The quiet one-word state at the bottom-right of a card: what is going on with
+ * this source right now, and whether anything is waiting for the person.
+ */
+export function cardStatusInfo(source: WarehouseSource): CardStatusInfo {
+  const organize = source.organize;
+  const explore = organize?.explore;
+  if (organize?.status === "organizing") return { label: "整理中", tone: "busy" };
+  if (organize?.proposal && (organize.status === "review" || organize.status === "failed")) {
+    return { label: "待确认", tone: "attention" };
+  }
+  if (explore?.status === "waiting" && explore.pendingQuestion) {
+    return { label: "等你回答", tone: "attention" };
+  }
+  if (explore?.status === "review") return { label: "探索待采用", tone: "attention" };
+  if (explore?.status === "running" || explore?.status === "waiting") {
+    return { label: "探索中", tone: "busy" };
+  }
+  if (explore?.status === "failed") return { label: "探索没完成", tone: "attention" };
+  if (source.status === "scanning") return { label: "正在建立目录", tone: "busy" };
+  if (source.status === "idle") return { label: "还没建立目录", tone: "attention" };
+  if (source.status === "missing") return { label: "找不到原件", tone: "attention" };
+  if (organize?.status === "failed") return { label: "整理没完成", tone: "attention" };
+  switch (cardStatus(source)) {
+    case "starting":
+      return { label: "正在启动", tone: "busy" };
+    case "running":
+      return { label: "运行中", tone: "calm" };
+    case "failed":
+      return { label: "启动失败", tone: "attention" };
+    case "partial":
+      return {
+        label: feishuIssue(source) ? "飞书要处理一下" : `有 ${source.missed} 项没读到`,
+        tone: "attention",
+      };
+    default:
+      return { label: "已就绪", tone: "calm" };
+  }
+}
+
 /** What to show on the right of a tree row: summary, script list, row count, or nothing. */
 export function nodeNote(node: MapNode): string {
   if (node.summary) return node.summary;

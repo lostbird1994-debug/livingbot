@@ -133,6 +133,7 @@ export function PendingQueue({
                 const { prefixes, body } = previewOf(item);
                 const preview = body || prefixes.join(" ");
                 const pending = item.pending === true;
+                const failed = item.error !== undefined;
                 return (
                   <li
                     key={item.id}
@@ -175,9 +176,9 @@ export function PendingQueue({
                       />
                     </span>
                     <span
-                      className="min-w-0 flex-1 truncate text-foreground/80"
+                      className={`min-w-0 flex-1 truncate ${failed ? "text-destructive" : "text-foreground/80"}`}
                       dir="auto"
-                      title={preview}
+                      title={failed ? `${preview}\n${item.error}` : preview}
                     >
                       {prefixes.length ? (
                         <span className="text-muted-foreground">{prefixes.join(" ")} </span>

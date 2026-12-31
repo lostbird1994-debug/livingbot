@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import type { BotAvatarSet } from "@livingbot/contracts";
-import { DEFAULT_BOT_AVATAR_COLOR } from "@livingbot/ui-web";
+import { companionAvatarFor } from "@livingbot/core";
+import { BOT_AVATAR_COLORS, DEFAULT_BOT_AVATAR_COLOR, parseBotAvatar } from "@livingbot/ui-web";
 import type { ReactNode } from "react";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
@@ -18,24 +19,15 @@ let container: HTMLDivElement;
 let root: Root;
 const changed = vi.fn<(value: string, avatarSet?: BotAvatarSet) => void>();
 
-function Harness({
-  value: initial,
-  avatarSet: initialSet,
-}: {
-  value: string;
-  avatarSet?: BotAvatarSet;
-}) {
+function Harness({ value: initial }: { value: string }) {
   const [value, setValue] = useState(initial);
-  const [avatarSet, setAvatarSet] = useState(initialSet);
   return (
     <AvatarStudioPopover
       value={value}
       identity="sample-bot"
-      avatarSet={avatarSet}
       onChange={(next, nextSet) => {
         changed(next, nextSet);
         setValue(next);
-        if (nextSet !== undefined) setAvatarSet(nextSet);
       }}
     />
   );
@@ -68,49 +60,57 @@ function button(name: string) {
 async function click(name: string) {
   await act(async () => button(name).click());
 }
-async function render(value: string, avatarSet?: BotAvatarSet, key = "initial") {
-  await act(async () => root.render(<Harness key={key} value={value} avatarSet={avatarSet} />));
+async function render(value: string, key = "initial") {
+  await act(async () => root.render(<Harness key={key} value={value} />));
 }
 
-describe("selectable bot icon sets", () => {
-  it("keeps a legacy appearance on open, saves a LivingBot switch, and restores the saved set on reload", async () => {
+describe("avatar studio", () => {
+  it("offers the sixteen companion animals without an icon-set switch", async () => {
+    const own = companionAvatarFor("sample-bot");
     await render("#10B981");
     await click("Customize bot avatar");
-    expect(button("Original").getAttribute("aria-selected")).toBe("true");
-    expect(document.querySelector(".livingbot-organic-avatar")).not.toBeNull();
     expect(changed).not.toHaveBeenCalled();
-    await click("LivingBot");
-    expect(changed).toHaveBeenLastCalledWith("#10B981", "livingbot");
-    expect(document.querySelector(".livingbot-logo-avatar")).not.toBeNull();
-    await render("#10B981", "livingbot", "reload");
-    await click("Customize bot avatar");
-    expect(button("LivingBot").getAttribute("aria-selected")).toBe("true");
-    await click("Original");
-    expect(changed).toHaveBeenLastCalledWith("#10B981", "organic");
-    expect(document.querySelector(".livingbot-organic-avatar")).not.toBeNull();
-    expect(button("wedge")).toBeDefined();
+    expect(document.querySelector(".livingbot-companion-avatar")).not.toBeNull();
+    expect(button(own.species).getAttribute("aria-pressed")).toBe("true");
+    expect(() => button("Original")).toThrow();
+    expect(() => button("LivingBot")).toThrow();
+    expect(() => button("wedge")).toThrow();
+    expect(document.querySelector('[data-testid="avatar-studio-default"]')).toBeNull();
+    // 16 animals + the colour palette.
+    expect(
+      document.querySelectorAll('[data-testid="avatar-studio-bot-tab"] button[aria-pressed]'),
+    ).toHaveLength(16 + BOT_AVATAR_COLORS.length);
   });
 
-  it("leaves a photo intact until the user explicitly selects another set", async () => {
+  it("pins the chosen animal and keeps it while changing colour", async () => {
+    await render("#10B981");
+    await click("Customize bot avatar");
+    await click("熊猫");
+    expect(changed).toHaveBeenLastCalledWith("#10B981::mate_4", undefined);
+    const color = BOT_AVATAR_COLORS.find((hex) => hex.toLowerCase() !== "#10b981")!;
+    await click(`Color ${color}`);
+    expect(changed).toHaveBeenLastCalledWith(`${color}::mate_4`, undefined);
+  });
+
+  it("restores the bot's own animal on reset", async () => {
+    const own = companionAvatarFor("sample-bot");
+    await render(`${DEFAULT_BOT_AVATAR_COLOR}::mate_4`);
+    await click("Customize bot avatar");
+    expect(button("熊猫").getAttribute("aria-pressed")).toBe("true");
+    await click("Reset");
+    expect(changed).toHaveBeenLastCalledWith(DEFAULT_BOT_AVATAR_COLOR, undefined);
+    expect(button(own.species).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("leaves a photo intact until the user explicitly picks an animal", async () => {
     const photo = "data:image/png;base64,abc";
     await render(photo);
     expect(document.querySelector(`img[src="${photo}"]`)).not.toBeNull();
     await click("Customize bot avatar");
     expect(changed).not.toHaveBeenCalled();
     expect(document.querySelector(`img[src="${photo}"]`)).not.toBeNull();
-    await click("LivingBot");
-    expect(changed).toHaveBeenLastCalledWith(DEFAULT_BOT_AVATAR_COLOR, "livingbot");
+    await click("猫");
+    expect(changed).toHaveBeenLastCalledWith(`${parseBotAvatar(photo).color}::mate_0`, undefined);
     expect(document.querySelector(`img[src="${photo}"]`)).toBeNull();
-  });
-
-  it("keeps explicit original shapes and their chosen set while changing colour", async () => {
-    await render("#8B5CF6::shape_2", "organic");
-    await click("Customize bot avatar");
-    expect(changed).not.toHaveBeenCalled();
-    await click("Color #10B981");
-    expect(changed).toHaveBeenLastCalledWith("#10B981::shape_2", undefined);
-    expect(button("Original").getAttribute("aria-selected")).toBe("true");
-    await click("LivingBot");
-    expect(changed).toHaveBeenLastCalledWith("#10B981", "livingbot");
   });
 });

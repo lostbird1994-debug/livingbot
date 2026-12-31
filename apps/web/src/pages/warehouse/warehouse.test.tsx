@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { Bot } from "@livingbot/contracts";
+import { toast } from "@livingbot/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -12,6 +13,7 @@ import { FeishuConnectGuide } from "./FeishuConnectGuide";
 import { InsideDrawer } from "./InsideDrawer";
 import { type CardCallbacks, SourceCard, SourceMenu } from "./SourceCard";
 import type { WarehouseSource } from "./types";
+import { writeWarehouseViewMode } from "./view-mode";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -35,6 +37,13 @@ const api = vi.hoisted(() => ({
   organizeSource: vi.fn(),
   confirmOrganize: vi.fn(),
   editOrganize: vi.fn(),
+  saveNote: vi.fn(),
+  exploreSource: vi.fn(),
+  cancelExplore: vi.fn(),
+  retryExplore: vi.fn(),
+  adoptExplore: vi.fn(),
+  discardExplore: vi.fn(),
+  resolveExploreQuestion: vi.fn(),
   readWarehouseSettings: vi.fn(),
   saveWarehouseSettings: vi.fn(),
   warehouseRequest: vi.fn(),
@@ -78,6 +87,13 @@ const noopActions: CardCallbacks = {
   onOrganize: () => {},
   onConfirm: () => {},
   onTag: () => {},
+  onExplore: () => {},
+  onCancelExplore: () => {},
+  onRetryExplore: () => {},
+  onAdoptExplore: () => {},
+  onDiscardExplore: () => {},
+  onAnswerExplore: () => {},
+  onSkipExplore: () => {},
   onConnectFeishu: () => {},
 };
 
@@ -109,6 +125,35 @@ function source(overrides: Partial<WarehouseSource> = {}): WarehouseSource {
     lastScannedAt: "2026-12-20T00:00:00.000Z",
     ...overrides,
   };
+}
+
+function cardView(overrides: Partial<WarehouseSource>, actions: Partial<CardCallbacks> = {}) {
+  return render(
+    <SourceCard
+      source={source(overrides)}
+      bots={bots}
+      menuOpen={false}
+      whoOpen={false}
+      actions={{ ...noopActions, ...actions }}
+    />,
+  );
+}
+
+function drawerView(
+  overrides: Partial<WarehouseSource>,
+  actions: Partial<CardCallbacks> = {},
+  extras: { onChanged?: () => void } = {},
+) {
+  return render(
+    <InsideDrawer
+      source={source(overrides)}
+      bots={bots}
+      curatorName="超级管理员"
+      actions={{ ...noopActions, ...actions }}
+      onClose={() => {}}
+      onChanged={extras.onChanged}
+    />,
+  );
 }
 
 const mounted: { root: Root; container: HTMLElement; client: QueryClient }[] = [];
@@ -212,6 +257,13 @@ beforeEach(() => {
   api.organizeSource.mockReset();
   api.confirmOrganize.mockReset();
   api.editOrganize.mockReset();
+  api.saveNote.mockReset();
+  api.exploreSource.mockReset();
+  api.cancelExplore.mockReset().mockResolvedValue({});
+  api.retryExplore.mockReset();
+  api.adoptExplore.mockReset().mockResolvedValue({});
+  api.discardExplore.mockReset().mockResolvedValue({});
+  api.resolveExploreQuestion.mockReset().mockResolvedValue({});
   api.readWarehouseSettings.mockReset().mockResolvedValue({ curatorBotId: "b1", bots: [] });
   api.saveWarehouseSettings.mockReset();
   vi.stubGlobal("open", vi.fn());
@@ -222,18 +274,9 @@ afterEach(async () => {
   for (const entry of [...mounted]) await unmount(entry);
 });
 
-describe("卡片异常行", () => {
+describe("卡片状态词", () => {
   it("扫描中只显示正在建立目录，不叠着找不到原件或刷新缺失", async () => {
-    const view = render(
-      <SourceCard
-        source={source({ status: "scanning", error: "旧错误", missed: 4 })}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={noopActions}
-      />,
-    );
+    const view = cardView({ status: "scanning", error: "旧错误", missed: 4 });
     await flush(1);
     const text = (view.container.textContent ?? "").replace(/\s+/g, "");
     expect(text).toContain("正在建立目录");
@@ -241,112 +284,79 @@ describe("卡片异常行", () => {
     expect(text).not.toContain("刷新时");
   });
 
-  it("缺失时显示找不到原件和重新定位入口", async () => {
-    const view = render(
-      <SourceCard
-        source={source({ status: "missing" })}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={noopActions}
-      />,
-    );
+  it("缺失时卡片显示找不到原件，不再铺开操作", async () => {
+    const view = cardView({ status: "missing" });
     await flush(1);
     const text = view.container.textContent ?? "";
     expect(text).toContain("找不到原件");
-    expect(text).toContain("重新定位");
     expect(text).not.toContain("正在建立目录");
+    expect(text).not.toContain("重新定位");
   });
 
-  it("飞书来源按失败原因显示四种提示：未连接 / 看不到 / 过期 / 没响应", async () => {
-    const feishuSource = (feishuError: string) =>
-      source({
+  it("整理与探索有待办时给出对应状态词", async () => {
+    const review = cardView({
+      organize: {
+        sourceId: "s1",
+        status: "review",
+        proposal: { pitch: "新定位", guide: "#", highlights: [], botIds: [] },
+      },
+    });
+    await flush(1);
+    expect(review.container.textContent).toContain("待确认");
+    await unmount(review);
+
+    const organizing = cardView({
+      organize: { sourceId: "s1", status: "organizing" },
+    });
+    await flush(1);
+    expect(organizing.container.textContent).toContain("整理中");
+    await unmount(organizing);
+
+    const waiting = cardView({
+      organize: {
+        sourceId: "s1",
+        status: "ok",
+        explore: {
+          status: "waiting",
+          pendingQuestion: { id: "question:q1", taskId: "task-1", questions: [] },
+        },
+      },
+    });
+    await flush(1);
+    expect(waiting.container.textContent).toContain("等你回答");
+    await unmount(waiting);
+
+    const exploreReview = cardView({
+      organize: {
+        sourceId: "s1",
+        status: "ok",
+        explore: {
+          status: "review",
+          proposal: { pitch: "新定位", guide: "新说明" },
+        },
+      },
+    });
+    await flush(1);
+    expect(exploreReview.container.textContent).toContain("探索待采用");
+  });
+
+  it("飞书来源没读全时卡片显示飞书要处理一下，具体入口在等你处理里", async () => {
+    for (const code of [
+      "feishu_not_connected",
+      "feishu_no_permission",
+      "feishu_token_expired",
+      "feishu_unavailable",
+    ]) {
+      const view = cardView({
         kind: "feishu_bitable",
         status: "partial",
         missed: 1,
-        meta: { feishuError },
+        meta: { feishuError: code },
       });
-    const connected = vi.fn();
-    const actions: CardCallbacks = { ...noopActions, onConnectFeishu: connected };
-    const feishu = feishuIntegration({
-      user: { connected: true, name: "张三", status: "ok" },
-      identity: "user",
-    });
-
-    const notConnected = render(
-      <SourceCard
-        source={feishuSource("feishu_not_connected")}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={actions}
-      />,
-    );
-    await flush(1);
-    expect(notConnected.container.textContent).toContain("还没连接飞书");
-    await click(buttonByText(notConnected.container, "连接我的飞书"));
-    expect(connected).toHaveBeenCalledTimes(1);
-
-    const noPermission = render(
-      <SourceCard
-        source={feishuSource("feishu_no_permission")}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        feishu={feishu}
-        actions={actions}
-      />,
-    );
-    await flush(1);
-    expect(noPermission.container.textContent).toContain("你的飞书账号（张三）看不到这份资料");
-
-    // 用应用身份读不到时，不该说成「你的飞书账号看不到」，而是引导连接本人飞书
-    const appNoPermission = render(
-      <SourceCard
-        source={feishuSource("feishu_no_permission")}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        feishu={feishuIntegration({ identity: "app" })}
-        actions={actions}
-      />,
-    );
-    await flush(1);
-    expect(appNoPermission.container.textContent).toContain("飞书应用没有这份资料的权限");
-    await click(buttonByText(appNoPermission.container, "连接我的飞书"));
-    expect(connected).toHaveBeenCalledTimes(2);
-
-    const expired = render(
-      <SourceCard
-        source={feishuSource("feishu_token_expired")}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={actions}
-      />,
-    );
-    await flush(1);
-    expect(expired.container.textContent).toContain("飞书登录已过期");
-    expect(expired.container.textContent).toContain("重新连接");
-
-    const unavailable = render(
-      <SourceCard
-        source={feishuSource("feishu_unavailable")}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={actions}
-      />,
-    );
-    await flush(1);
-    expect(unavailable.container.textContent).toContain("飞书暂时没响应");
-    expect(unavailable.container.textContent).toContain("重试");
+      await flush(1);
+      expect(view.container.textContent).toContain("飞书要处理一下");
+      await unmount(view);
+    }
   });
 });
 
@@ -408,7 +418,7 @@ describe("WarehousePage", () => {
     expect(api.startFeishuOAuth).not.toHaveBeenCalled();
   });
 
-  it("卡片上的「连接我的飞书」会先弹出引导窗，而不是直接跳浏览器", async () => {
+  it("「等你处理」里的飞书提醒会先弹出引导窗，而不是直接跳浏览器", async () => {
     api.listSources.mockResolvedValue([
       source({
         id: "f1",
@@ -422,7 +432,7 @@ describe("WarehousePage", () => {
     ]);
     const view = render(<WarehousePage bots={bots} />);
     await flush(3);
-    await click(buttonByText(view.container, "连接我的飞书"));
+    await click(buttonByText(view.container, "还没连接飞书"));
     expect(view.container.textContent).toContain("打开飞书开放平台");
     expect(view.container.textContent).toContain("重定向 URL");
     expect(api.startFeishuOAuth).not.toHaveBeenCalled();
@@ -440,28 +450,42 @@ describe("WarehousePage", () => {
     expect(text).not.toContain("精简");
   });
 
-  it("详细/精简切换会写入 localStorage，并在重新打开时恢复", async () => {
+  it("显示方式来自共享的 localStorage 设置，变化时列表实时切换详细/精简", async () => {
     api.listSources.mockResolvedValue([
-      source(),
-      source({ id: "s2", name: "官网", kind: "web", locator: "https://example.com" }),
+      source({
+        organize: {
+          sourceId: "s1",
+          status: "ok",
+          active: {
+            pitch: "团队合同与模板都在这里",
+            guide: "说明",
+            highlights: [],
+            botIds: [],
+          },
+        },
+      }),
     ]);
     const view = render(<WarehousePage bots={bots} />);
     await flush();
-    expect(view.container.textContent).not.toContain("个来源");
-    expect(view.container.querySelectorAll("[data-source-id]").length).toBe(2);
+    expect(view.container.querySelectorAll("[data-source-id]").length).toBe(1);
+    expect(view.container.textContent).toContain("团队合同与模板都在这里");
 
-    await click(buttonByText(view.container, "精简"));
+    await act(async () => {
+      writeWarehouseViewMode("compact");
+    });
     expect(window.localStorage.getItem("lb-warehouse-view")).toBe("compact");
-    expect(buttonByText(view.container, "精简").getAttribute("aria-pressed")).toBe("true");
-    expect(view.container.querySelectorAll("[data-source-id]").length).toBe(2);
+    expect(view.container.querySelectorAll("[data-source-id]").length).toBe(1);
+    expect(view.container.textContent).not.toContain("团队合同与模板都在这里");
 
     await unmount(view);
     const reopened = render(<WarehousePage bots={bots} />);
     await flush();
-    expect(buttonByText(reopened.container, "精简").getAttribute("aria-pressed")).toBe("true");
-
-    await click(buttonByText(reopened.container, "详细"));
+    expect(reopened.container.textContent).not.toContain("团队合同与模板都在这里");
+    await act(async () => {
+      writeWarehouseViewMode("detail");
+    });
     expect(window.localStorage.getItem("lb-warehouse-view")).toBe("detail");
+    expect(reopened.container.textContent).toContain("团队合同与模板都在这里");
   });
 
   it("按分类筛选：顶部下拉按来源类型过滤，并可切回全部", async () => {
@@ -518,25 +542,38 @@ describe("WarehousePage", () => {
     expect(view.container.textContent).not.toContain("个来源");
   });
 
-  it("自动扫描是勾选框，点击后保存设置", async () => {
-    api.listSources.mockResolvedValue([source()]);
-    api.saveWarehouseSettings.mockResolvedValue({
-      curatorBotId: "b1",
-      bots: [],
-      autoScanOnAdd: false,
-    });
+  it("顶部不再放自动扫描与显示方式开关；有待确认的来源时在「等你处理」里直达", async () => {
+    api.listSources.mockResolvedValue([
+      source({
+        organize: {
+          sourceId: "s1",
+          status: "review",
+          proposal: {
+            title: "合同模板库",
+            pitch: "合同归档与模板",
+            guide: "# 内容\n- 合同",
+            highlights: [],
+            botIds: [],
+          },
+          updatedAt: "2026-12-26T00:00:00.000Z",
+        },
+      }),
+    ]);
     const view = render(<WarehousePage bots={bots} />);
     await flush();
-    const checkbox = view.container.querySelector(
-      'input[type="checkbox"][aria-label="自动扫描"]',
-    ) as HTMLInputElement | null;
-    expect(checkbox).toBeTruthy();
-    expect(checkbox?.checked).toBe(true);
-    expect(view.container.textContent).not.toContain("加入后自动建档");
+    expect(view.container.querySelector('input[aria-label="自动扫描"]')).toBeNull();
+    expect(view.container.textContent).not.toContain("精简");
+    expect(view.container.textContent).not.toContain("详细");
+    const text = view.container.textContent ?? "";
+    expect(text).toContain("等你处理");
+    expect(text).toContain("整理好了，等你确认");
 
-    await click(checkbox!);
+    await click(buttonByText(view.container, "整理好了，等你确认"));
     await flush();
-    expect(api.saveWarehouseSettings).toHaveBeenCalledWith({ autoScanOnAdd: false });
+    expect(view.container.querySelector('[role="dialog"][aria-label="资料详情"]')).toBeTruthy();
+    expect(view.container.textContent).toContain("合同模板库");
+    expect(view.container.textContent).toContain("对，就这样");
+    expect(view.container.textContent).toContain("深度探索");
   });
 
   it("顶部搜索匹配标题、标签、一句话定位、网址、文件名和说明书正文", async () => {
@@ -926,6 +963,7 @@ describe("Bot 整理", () => {
     status: "ok" as const,
     active: {
       pitch: "团队合同与模板都在这里",
+      tags: ["合同", "模板"],
       guide: "# 内容\n- 合同模板\n- 已签合同",
       highlights: [],
       botIds: [],
@@ -933,27 +971,24 @@ describe("Bot 整理", () => {
     updatedAt: "2026-12-26T00:00:00.000Z",
   };
 
-  it("卡片正文只显示一句话定位，不再拉取原始目录", async () => {
+  it("卡片只显示类型、一句话定位和标签；点整张卡片打开资料详情", async () => {
     const onInside = vi.fn();
-    const view = render(
-      <SourceCard
-        source={source({ organize: organizeBase })}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={{ ...noopActions, onInside }}
-      />,
-    );
+    const view = cardView({ organize: organizeBase }, { onInside });
     await flush(1);
     const text = view.container.textContent ?? "";
+    expect(text).toContain("本地文件夹");
     expect(text).toContain("团队合同与模板都在这里");
-    expect(text).toContain("重点 0 处");
+    expect(text).toContain("#合同");
     expect(text).not.toContain("里面有什么");
+    expect(text).not.toContain("重点");
     expect(api.sourceMap).not.toHaveBeenCalled();
 
-    await click(buttonByText(view.container, "资料详情"));
-    expect(onInside).toHaveBeenCalled();
+    await click(buttonByText(view.container, "#合同"));
+    expect(onInside).not.toHaveBeenCalled();
+    await click(
+      view.container.querySelector('button[aria-label="查看 合同 的资料详情"]') as Element,
+    );
+    expect(onInside).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }));
   });
 
   it("项目卡片的要点（分支/启动命令/最近提交/目录）收进资料详情，卡片上不再撑高", async () => {
@@ -970,16 +1005,7 @@ describe("Bot 整理", () => {
       },
       organize: organizeBase,
     } as Partial<WarehouseSource>);
-    const card = render(
-      <SourceCard
-        source={project}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={noopActions}
-      />,
-    );
+    const card = cardView(project);
     await flush(1);
     const cardText = card.container.textContent ?? "";
     expect(cardText).toContain("团队合同与模板都在这里");
@@ -988,9 +1014,7 @@ describe("Bot 整理", () => {
     expect(cardText).not.toContain("数据范围改为按角色判定");
     await unmount(card);
 
-    const drawer = render(
-      <InsideDrawer source={project} curatorName="超级管理员" onClose={() => {}} />,
-    );
+    const drawer = drawerView(project);
     await flush(2);
     const drawerText = drawer.container.textContent ?? "";
     expect(drawerText).toContain("项目状态");
@@ -1001,7 +1025,7 @@ describe("Bot 整理", () => {
     expect(drawerText).toContain("829 个文件");
   });
 
-  it("妙搭应用卡片不写说明文字，和别的来源一样显示整理区", async () => {
+  it("妙搭应用卡片只显示类型与定位；还没整理时在抽屉里提供整理入口", async () => {
     const base = source({
       kind: "miaoda",
       name: "hon-flex.feishuapp.com",
@@ -1009,16 +1033,7 @@ describe("Bot 整理", () => {
       stats: {},
       organize: organizeBase,
     });
-    const view = render(
-      <SourceCard
-        source={base}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={noopActions}
-      />,
-    );
+    const view = cardView(base);
     await flush(1);
     const text = view.container.textContent ?? "";
     expect(text).toContain("妙搭应用");
@@ -1026,22 +1041,12 @@ describe("Bot 整理", () => {
     expect(text).not.toContain("读不到它的目录");
     await unmount(view);
 
-    const bare = render(
-      <SourceCard
-        source={{ ...base, organize: undefined }}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={noopActions}
-      />,
-    );
+    const bare = drawerView({ ...base, organize: undefined });
     await flush(1);
     const bareText = bare.container.textContent ?? "";
-    expect(bareText).toContain("妙搭应用");
+    expect(bareText).toContain("需要登录飞书才能打开");
     expect(bareText).toContain("还没整理");
     expect(bareText).toContain("让超级管理员整理");
-    expect(bareText).not.toContain("读不到它的目录");
   });
 
   it("菜单入口叫查看资料详情，抽屉里整理结果与原始目录分块显示", async () => {
@@ -1057,13 +1062,7 @@ describe("Bot 整理", () => {
     expect(menu.container.textContent).toContain("查看资料详情");
     expect(menu.container.textContent).not.toContain("里面有什么");
 
-    const drawer = render(
-      <InsideDrawer
-        source={source({ organize: organizeBase })}
-        curatorName="超级管理员"
-        onClose={() => {}}
-      />,
-    );
+    const drawer = drawerView({ organize: organizeBase });
     await flush(2);
     const text = drawer.container.textContent ?? "";
     expect(drawer.container.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
@@ -1094,6 +1093,10 @@ describe("Bot 整理", () => {
     await flush();
     expect(view.container.querySelector('button[aria-label="负责整理仓库的 Bot"]')).toBeNull();
     expect(view.container.textContent).not.toContain("整理：");
+    await click(
+      view.container.querySelector('button[aria-label="查看 合同 的资料详情"]') as Element,
+    );
+    await flush();
     expect(view.container.textContent).toContain("让超级管理员整理");
 
     await click(buttonByText(view.container, "添加资料"));
@@ -1107,33 +1110,27 @@ describe("Bot 整理", () => {
 
   it("整理生效后卡片显示新标题和可点的标签，左下角不再显示时间", async () => {
     const onTag = vi.fn();
-    const view = render(
-      <SourceCard
-        source={source({
-          kind: "miaoda",
-          name: "hon-flex.feishuapp.cn",
-          locator: "https://hon-flex.feishuapp.cn/app/app_17",
-          stats: {},
-          organize: {
-            sourceId: "s1",
-            status: "ok",
-            active: {
-              title: "燧弘存货看板",
-              tags: ["财务", "看板"],
-              pitch: "按工厂看账面库存与涨跌",
-              guide: "# 用法\n按页签查看",
-              highlights: [],
-              botIds: [],
-            },
-            updatedAt: "2026-12-26T00:00:00.000Z",
+    const view = cardView(
+      {
+        kind: "miaoda",
+        name: "hon-flex.feishuapp.cn",
+        locator: "https://hon-flex.feishuapp.cn/app/app_17",
+        stats: {},
+        organize: {
+          sourceId: "s1",
+          status: "ok",
+          active: {
+            title: "燧弘存货看板",
+            tags: ["财务", "看板"],
+            pitch: "按工厂看账面库存与涨跌",
+            guide: "# 用法\n按页签查看",
+            highlights: [],
+            botIds: [],
           },
-        })}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={{ ...noopActions, onTag }}
-      />,
+          updatedAt: "2026-12-26T00:00:00.000Z",
+        },
+      },
+      { onTag },
     );
     await flush(1);
     const text = view.container.textContent ?? "";
@@ -1142,16 +1139,17 @@ describe("Bot 整理", () => {
     expect(text).toContain("#财务");
     expect(text).toContain("#看板");
     expect(text).not.toContain("更新");
-    expect(view.container.querySelector('button[aria-label="打开 燧弘存货看板"]')).toBeTruthy();
+    expect(
+      view.container.querySelector('button[aria-label="查看 燧弘存货看板 的资料详情"]'),
+    ).toBeTruthy();
 
     await click(buttonByText(view.container, "#财务"));
     expect(onTag).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }), "财务");
   });
 
-  it("待确认时卡片内联确认，改一下可编辑标题、标签和一句话再确认", async () => {
+  it("待确认时卡片只显示待确认；点开抽屉可确认，改一下可编辑后确认", async () => {
     const confirm = vi.fn();
     const onInside = vi.fn();
-    const actions: CardCallbacks = { ...noopActions, onConfirm: confirm, onInside };
     const proposal = {
       title: "合同模板库",
       tags: ["法务"],
@@ -1160,36 +1158,47 @@ describe("Bot 整理", () => {
       highlights: [],
       botIds: [],
     };
-    const view = render(
-      <SourceCard
-        source={source({
-          organize: {
-            sourceId: "s1",
-            status: "review",
-            proposal,
-            updatedAt: "2026-12-26T00:00:00.000Z",
-          },
-        })}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={actions}
-      />,
+    const cad = cardView(
+      {
+        organize: {
+          sourceId: "s1",
+          status: "review",
+          proposal,
+          updatedAt: "2026-12-26T00:00:00.000Z",
+        },
+      },
+      { onInside },
     );
     await flush(1);
-    expect(view.container.textContent).toContain("超级管理员整理好了，等你确认");
+    const cardText = cad.container.textContent ?? "";
+    expect(cardText).toContain("待确认");
+    expect(cardText).toContain("合同");
+    expect(cardText).not.toContain("合同模板库");
+    expect(cardText).not.toContain("合同归档与模板");
+    await click(
+      cad.container.querySelector('button[aria-label="查看 合同 的资料详情"]') as Element,
+    );
+    expect(onInside).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }));
+    await unmount(cad);
+
+    const view = drawerView(
+      {
+        organize: {
+          sourceId: "s1",
+          status: "review",
+          proposal,
+          updatedAt: "2026-12-26T00:00:00.000Z",
+        },
+      },
+      { onConfirm: confirm },
+    );
+    await flush(1);
     expect(view.container.textContent).toContain("合同模板库");
     expect(view.container.textContent).toContain("合同归档与模板");
     expect(view.container.textContent).toContain("#法务");
-    // 确认前卡片标题仍是原名，确认后才换成新标题
-    expect(view.container.textContent).toContain("合同");
-
-    await click(buttonByText(view.container, "查看说明书"));
-    expect(onInside).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }));
 
     await click(buttonByText(view.container, "对，就这样"));
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }), undefined);
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }));
 
     await click(buttonByText(view.container, "改一下"));
     const dialog = editorDialog(view.container) as HTMLElement;
@@ -1227,21 +1236,16 @@ describe("Bot 整理", () => {
       highlights: [{ path: "docs/", note: "正式文档" }],
       botIds: ["b1", "b2"],
     };
-    const view = render(
-      <InsideDrawer
-        source={source({
-          organize: {
-            sourceId: "s1",
-            status: "review",
-            proposal,
-            updatedAt: "2026-12-26T00:00:00.000Z",
-          },
-        })}
-        bots={bots}
-        curatorName="超级管理员"
-        onClose={() => {}}
-        onConfirm={confirm}
-      />,
+    const view = drawerView(
+      {
+        organize: {
+          sourceId: "s1",
+          status: "review",
+          proposal,
+          updatedAt: "2026-12-26T00:00:00.000Z",
+        },
+      },
+      { onConfirm: confirm },
     );
     await flush(2);
     const text = view.container.textContent ?? "";
@@ -1256,7 +1260,7 @@ describe("Bot 整理", () => {
     expect(text).toContain("确认后给这些 Bot 用：飞书经理、开发助手");
 
     await click(buttonByText(view.container, "对，就这样"));
-    expect(confirm).toHaveBeenCalledWith();
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }));
 
     await click(buttonByText(view.container, "改一下"));
     const dialog = editorDialog(view.container) as HTMLElement;
@@ -1271,7 +1275,7 @@ describe("Bot 整理", () => {
     expect(pitchInput?.value).toBe("合同归档与模板");
     await changeValue(pitchInput, "改过的定位");
     await click(buttonByText(dialog, "保存并确认"));
-    expect(confirm).toHaveBeenLastCalledWith({
+    expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ id: "s1" }), {
       title: "合同模板库",
       tags: ["法务", "模板"],
       pitch: "改过的定位",
@@ -1284,28 +1288,24 @@ describe("Bot 整理", () => {
   it("已生效时抽屉里点编辑弹居中大窗，保存后写回标题、标签和说明书", async () => {
     api.editOrganize.mockReset().mockResolvedValue({});
     const onChanged = vi.fn();
-    const view = render(
-      <InsideDrawer
-        source={source({
-          organize: {
-            sourceId: "s1",
-            status: "ok",
-            active: {
-              title: "合同管理",
-              tags: ["法务", "模板"],
-              pitch: "团队合同与模板都在这里",
-              guide: "# 内容\n- 合同模板\n- 已签合同",
-              highlights: [],
-              botIds: [],
-            },
-            updatedAt: "2026-12-26T00:00:00.000Z",
+    const view = drawerView(
+      {
+        organize: {
+          sourceId: "s1",
+          status: "ok",
+          active: {
+            title: "合同管理",
+            tags: ["法务", "模板"],
+            pitch: "团队合同与模板都在这里",
+            guide: "# 内容\n- 合同模板\n- 已签合同",
+            highlights: [],
+            botIds: [],
           },
-        })}
-        bots={bots}
-        curatorName="超级管理员"
-        onClose={() => {}}
-        onChanged={onChanged}
-      />,
+          updatedAt: "2026-12-26T00:00:00.000Z",
+        },
+      },
+      {},
+      { onChanged },
     );
     await flush(2);
     expect(view.container.textContent).toContain("合同管理");
@@ -1329,29 +1329,22 @@ describe("Bot 整理", () => {
       tags: ["法务", "模板", "归档"],
       pitch: "改过的定位",
       guide: "# 内容\n- 合同模板\n- 已签合同",
+      baseUpdatedAt: "2026-12-26T00:00:00.000Z",
     });
     expect(onChanged).toHaveBeenCalled();
     expect(editorDialog(view.container)).toBeNull();
   });
 
   it("重整理待确认时抽屉先显示新版本，并提示会替换当前版本", async () => {
-    const view = render(
-      <InsideDrawer
-        source={source({
-          organize: {
-            sourceId: "s1",
-            status: "review",
-            active: { pitch: "旧定位", guide: "# 旧说明", highlights: [], botIds: [] },
-            proposal: { pitch: "新定位", guide: "# 新说明", highlights: [], botIds: [] },
-            updatedAt: "2026-12-26T00:00:00.000Z",
-          },
-        })}
-        bots={bots}
-        curatorName="超级管理员"
-        onClose={() => {}}
-        onConfirm={() => {}}
-      />,
-    );
+    const view = drawerView({
+      organize: {
+        sourceId: "s1",
+        status: "review",
+        active: { pitch: "旧定位", guide: "# 旧说明", highlights: [], botIds: [] },
+        proposal: { pitch: "新定位", guide: "# 新说明", highlights: [], botIds: [] },
+        updatedAt: "2026-12-26T00:00:00.000Z",
+      },
+    });
     await flush(2);
     const text = view.container.textContent ?? "";
     expect(text).toContain("新定位");
@@ -1360,79 +1353,57 @@ describe("Bot 整理", () => {
   });
 
   it("妙搭应用的读不到目录说明只出现在抽屉的空状态里", async () => {
-    const withGuide = render(
-      <InsideDrawer
-        source={source({ kind: "miaoda", stats: {}, organize: organizeBase })}
-        bots={bots}
-        curatorName="超级管理员"
-        onClose={() => {}}
-      />,
-    );
+    const withGuide = drawerView({ kind: "miaoda", stats: {}, organize: organizeBase });
     await flush(2);
     expect(withGuide.container.textContent).toContain("团队合同与模板都在这里");
     expect(withGuide.container.textContent).not.toContain("读不到它的目录");
     await unmount(withGuide);
 
-    const empty = render(
-      <InsideDrawer
-        source={source({ kind: "miaoda", stats: {}, organize: undefined })}
-        bots={bots}
-        curatorName="超级管理员"
-        onClose={() => {}}
-      />,
-    );
+    const empty = drawerView({ kind: "miaoda", stats: {}, organize: undefined });
     await flush(2);
     const text = empty.container.textContent ?? "";
     expect(text).toContain("需要登录飞书才能打开");
     expect(text).toContain("读不到它的目录");
   });
 
-  it("整理中在卡片上显示整理人正在翻看", async () => {
-    const view = render(
-      <SourceCard
-        source={source({
-          organize: {
-            sourceId: "s1",
-            status: "organizing",
-            updatedAt: "2026-12-26T00:00:00.000Z",
-          },
-        })}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={noopActions}
-      />,
-    );
+  it("整理中卡片显示整理中，抽屉里说明整理人正在翻看", async () => {
+    const organizing = {
+      organize: {
+        sourceId: "s1",
+        status: "organizing" as const,
+        updatedAt: "2026-12-26T00:00:00.000Z",
+      },
+    };
+    const cad = cardView(organizing);
     await flush(1);
-    expect(view.container.textContent).toContain("超级管理员正在翻看这份资料");
+    const cardText = cad.container.textContent ?? "";
+    expect(cardText).toContain("整理中");
+    expect(cardText).not.toContain("正在翻看");
+    await unmount(cad);
+
+    const drawer = drawerView(organizing);
+    await flush(1);
+    expect(drawer.container.textContent).toContain("超级管理员正在翻看这份资料");
   });
 
-  it("重整理失败时仍可确认原提案，并把断连报错说成人话", async () => {
+  it("重整理失败时仍可在抽屉里确认原提案，并把断连报错说成人话", async () => {
     const confirm = vi.fn();
-    const actions: CardCallbacks = { ...noopActions, onConfirm: confirm };
-    const view = render(
-      <SourceCard
-        source={source({
-          organize: {
-            sourceId: "s1",
-            status: "failed",
-            error: "gateway not connected",
-            proposal: {
-              pitch: "合同归档与模板",
-              guide: "# 内容\n- 合同",
-              highlights: [],
-              botIds: [],
-            },
-            updatedAt: "2026-12-26T00:00:00.000Z",
+    const view = drawerView(
+      {
+        organize: {
+          sourceId: "s1",
+          status: "failed",
+          error: "gateway not connected",
+          proposal: {
+            pitch: "合同归档与模板",
+            guide: "# 内容\n- 合同",
+            highlights: [],
+            botIds: [],
           },
-        })}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={actions}
-      />,
+          updatedAt: "2026-12-26T00:00:00.000Z",
+        },
+      },
+      { onConfirm: confirm },
     );
     await flush(1);
     const text = view.container.textContent ?? "";
@@ -1443,39 +1414,337 @@ describe("Bot 整理", () => {
     expect(confirm).toHaveBeenCalled();
   });
 
-  it("确认卡片写明授权范围与将替换的生效版本", async () => {
-    const view = render(
-      <SourceCard
-        source={source({
+  it("确认抽屉写明授权范围与将替换的生效版本", async () => {
+    const view = drawerView({
+      botIds: ["b1"],
+      organize: {
+        sourceId: "s1",
+        status: "review",
+        active: {
+          pitch: "旧版本",
+          guide: "# 旧",
+          highlights: [],
           botIds: ["b1"],
-          organize: {
-            sourceId: "s1",
-            status: "review",
-            active: {
-              pitch: "旧版本",
-              guide: "# 旧",
-              highlights: [],
-              botIds: ["b1"],
-            },
-            proposal: {
-              pitch: "合同归档与模板",
-              guide: "# 内容\n- 合同",
-              highlights: [{ path: "docs/", note: "正式文档" }],
-              botIds: ["b1", "b2"],
-            },
-            updatedAt: "2026-12-26T00:00:00.000Z",
-          },
-        })}
-        bots={bots}
-        curatorName="超级管理员"
-        menuOpen={false}
-        whoOpen={false}
-        actions={noopActions}
-      />,
-    );
+        },
+        proposal: {
+          pitch: "合同归档与模板",
+          guide: "# 内容\n- 合同",
+          highlights: [{ path: "docs/", note: "正式文档" }],
+          botIds: ["b1", "b2"],
+        },
+        updatedAt: "2026-12-26T00:00:00.000Z",
+      },
+    });
     await flush(1);
     const text = view.container.textContent ?? "";
-    expect(text).toContain("给 2 个 Bot 用（新增：开发助手）");
-    expect(text).toContain("确认后会替换现在生效的版本");
+    expect(text).toContain("确认后给这些 Bot 用：飞书经理、开发助手（新授权）");
+    expect(text).toContain("确认后会替换当前生效的版本（旧版本）");
+  });
+});
+
+describe("备注与深度探索", () => {
+  it("添加资料时可以写备注；空白备注不传给后端", async () => {
+    const chooseDirectory = vi.fn().mockResolvedValue("/Users/me/合同");
+    (window as unknown as { livingbotDesktop?: unknown }).livingbotDesktop = {
+      dialog: { chooseDirectory },
+    };
+    api.addSource.mockResolvedValue(source({ id: "new", name: "合同" }));
+    const view = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
+    await click(buttonByText(view.container, "把文件夹或文件拖到这里"));
+    await flush();
+    const note = view.container.querySelector(
+      'textarea[aria-label="备注（可选）"]',
+    ) as HTMLTextAreaElement;
+    expect(note).toBeTruthy();
+    await changeValue(note, "  2026 年法务部版，优先用它  ");
+    await click(buttonByText(view.container, "添加"));
+    await flush();
+    expect(api.addSource).toHaveBeenLastCalledWith(
+      expect.objectContaining({ note: "2026 年法务部版，优先用它" }),
+    );
+    await unmount(view);
+
+    const second = render(<AddSourceDialog bots={bots} onClose={vi.fn()} onAdded={vi.fn()} />);
+    await click(buttonByText(second.container, "把文件夹或文件拖到这里"));
+    await flush();
+    const blank = second.container.querySelector(
+      'textarea[aria-label="备注（可选）"]',
+    ) as HTMLTextAreaElement;
+    await changeValue(blank, "   ");
+    await click(buttonByText(second.container, "添加"));
+    await flush();
+    const sent = api.addSource.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(sent.note).toBeUndefined();
+  });
+
+  it("只写了备注的卡片显示你的备注；抽屉里提供整理入口", async () => {
+    const organize = {
+      sourceId: "s1",
+      status: "idle" as const,
+      active: {
+        pitch: "",
+        guide: "这是用户写的备注：2026 年法务部版",
+        highlights: [],
+        botIds: [],
+        guideOnly: true,
+      },
+    };
+    const view = cardView({ organize });
+    await flush(1);
+    const text = view.container.textContent ?? "";
+    expect(text).toContain("你的备注");
+    expect(text).toContain("2026 年法务部版");
+    expect(view.container.querySelector('button[aria-label="查看 合同 的资料详情"]')).toBeTruthy();
+    await unmount(view);
+
+    const drawer = drawerView({ organize });
+    await flush(2);
+    expect(drawer.container.textContent).toContain("备注还没整理成说明书");
+    expect(drawer.container.textContent).toContain("让超级管理员整理");
+  });
+
+  it("抽屉里的深度探索入口在整理中禁用，可用时通知打开说明", async () => {
+    const explore = vi.fn();
+    const actions: Partial<CardCallbacks> = { onExplore: explore };
+    const busy = drawerView(
+      {
+        organize: {
+          sourceId: "s1",
+          status: "organizing",
+          updatedAt: "2026-12-28T00:00:00.000Z",
+        },
+      },
+      actions,
+    );
+    await flush(1);
+    const disabled = buttonByText(busy.container, "深度探索") as HTMLButtonElement;
+    expect(disabled.disabled).toBe(true);
+    expect(busy.container.textContent).toContain("正在整理这份资料，等它完成再探索");
+    await click(disabled);
+    expect(explore).not.toHaveBeenCalled();
+    await unmount(busy);
+
+    const ready = drawerView({}, actions);
+    await flush(1);
+    await click(buttonByText(ready.container, "深度探索"));
+    expect(explore).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }));
+  });
+
+  it("探索运行中可取消，结束时显示新旧对照并可采用或放弃", async () => {
+    const cancel = vi.fn();
+    const adopt = vi.fn();
+    const discard = vi.fn();
+    const actions: Partial<CardCallbacks> = {
+      onCancelExplore: cancel,
+      onAdoptExplore: adopt,
+      onDiscardExplore: discard,
+    };
+    const running = drawerView(
+      {
+        organize: {
+          sourceId: "s1",
+          status: "ok",
+          explore: {
+            status: "running",
+            requestedAt: "2026-12-28T00:00:00.000Z",
+            updatedAt: "2026-12-28T00:00:00.000Z",
+          },
+        },
+      },
+      actions,
+    );
+    await flush(1);
+    expect(running.container.textContent).toContain("正在把这份资料整个读透");
+    await click(buttonByText(running.container, "取消"));
+    expect(cancel).toHaveBeenCalled();
+    await unmount(running);
+
+    const review = drawerView(
+      {
+        organize: {
+          sourceId: "s1",
+          status: "ok",
+          active: {
+            pitch: "旧定位",
+            guide: "旧说明",
+            highlights: [],
+            botIds: ["b1"],
+          },
+          explore: {
+            status: "review",
+            baseGuide: "旧说明",
+            proposal: { title: "新标题", pitch: "新定位", guide: "新的说明书全文" },
+            compare: [{ id: "s2", title: "报价单" }],
+            updatedAt: "2026-12-28T00:00:00.000Z",
+          },
+        },
+      },
+      actions,
+    );
+    await flush(1);
+    const text = review.container.textContent ?? "";
+    expect(text).toContain("旧定位");
+    expect(text).toContain("新定位");
+    expect(text).toContain("新的说明书全文");
+    expect(text).toContain("已对照 1 份资料");
+    await click(buttonByText(review.container, "采用新说明书"));
+    expect(adopt).toHaveBeenCalled();
+    await click(buttonByText(review.container, "放弃"));
+    expect(discard).not.toHaveBeenCalled();
+    await click(buttonByText(review.container, "确认放弃"));
+    expect(discard).toHaveBeenCalled();
+  });
+
+  it("探索等回答时展示问题选项、自填框和跳过，提交后回传答案", async () => {
+    const answer = vi.fn();
+    const skip = vi.fn();
+    const actions: Partial<CardCallbacks> = {
+      onAnswerExplore: answer,
+      onSkipExplore: skip,
+    };
+    const question = {
+      id: "question:q1",
+      taskId: "task-1",
+      questions: [
+        {
+          id: "q1",
+          header: "口径",
+          question: "合同里哪一版金额是最新的？",
+          multiSelect: false,
+          allowOther: true,
+          options: [
+            { label: "最新版", value: "latest" },
+            { label: "旧版", value: "old" },
+          ],
+        },
+      ],
+    };
+    const view = drawerView(
+      {
+        organize: {
+          sourceId: "s1",
+          status: "ok",
+          explore: { status: "waiting", pendingQuestion: question },
+        },
+      },
+      actions,
+    );
+    await flush(1);
+    expect(view.container.textContent).toContain("合同里哪一版金额是最新的？");
+    const submit = buttonByText(view.container, "提交回答") as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    await click(buttonByText(view.container, "最新版"));
+    expect((buttonByText(view.container, "提交回答") as HTMLButtonElement).disabled).toBe(false);
+    await click(buttonByText(view.container, "提交回答"));
+    expect(answer).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }), question, {
+      q1: ["latest"],
+    });
+    await click(buttonByText(view.container, "跳过这题"));
+    expect(skip).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }), question);
+  });
+
+  it("WarehousePage 在抽屉里点深度探索先弹说明；对比默认关，打开后可选其他资料", async () => {
+    api.listSources.mockResolvedValue([
+      source({ id: "s1", name: "合同" }),
+      source({ id: "s2", name: "报价单", locator: "/tmp/报价单" }),
+    ]);
+    api.exploreSource.mockResolvedValue(source());
+    const view = render(<WarehousePage bots={bots} />);
+    await flush(3);
+    await click(
+      view.container.querySelector('button[aria-label="查看 合同 的资料详情"]') as Element,
+    );
+    await flush();
+    await click(buttonByText(view.container, "深度探索"));
+    expect(api.exploreSource).not.toHaveBeenCalled();
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].find((node) =>
+      (node.textContent ?? "").includes("是否和其他资料对比"),
+    ) as HTMLElement;
+    expect(dialog).toBeTruthy();
+    expect(dialog.textContent).toContain("是否和其他资料对比");
+    expect(dialog.textContent).toContain("通常要几分钟");
+    const toggle = dialog.querySelector(
+      'input[aria-label="是否和其他资料对比"]',
+    ) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    await click(buttonByText(dialog, "开始深度探索"));
+    await flush(2);
+    expect(api.exploreSource).toHaveBeenCalledWith("s1", []);
+    await unmount(view);
+
+    api.exploreSource.mockClear();
+    const second = render(<WarehousePage bots={bots} />);
+    await flush(3);
+    await click(
+      second.container.querySelector('button[aria-label="查看 合同 的资料详情"]') as Element,
+    );
+    await flush();
+    await click(buttonByText(second.container, "深度探索"));
+    const nextDialog = [...document.querySelectorAll('[role="dialog"]')].find((node) =>
+      (node.textContent ?? "").includes("是否和其他资料对比"),
+    ) as HTMLElement;
+    await click(nextDialog.querySelector('input[aria-label="是否和其他资料对比"]') as Element);
+    const compareBox = [...nextDialog.querySelectorAll("label")]
+      .find((label) => (label.textContent ?? "").includes("报价单"))
+      ?.querySelector("input") as HTMLInputElement;
+    expect(compareBox).toBeTruthy();
+    await click(compareBox);
+    await click(buttonByText(nextDialog, "开始深度探索"));
+    await flush(2);
+    expect(api.exploreSource).toHaveBeenCalledWith("s1", ["s2"]);
+  });
+
+  it("抽屉编辑只有备注的说明书时带 guideOnly，冲突时把后端提示报出来", async () => {
+    const onChanged = vi.fn();
+    api.editOrganize.mockReset().mockResolvedValue({});
+    const view = drawerView(
+      {
+        organize: {
+          sourceId: "s1",
+          status: "idle",
+          active: {
+            title: "",
+            tags: [],
+            pitch: "",
+            guide: "用户写的备注",
+            highlights: [],
+            botIds: [],
+            guideOnly: true,
+          },
+          updatedAt: "2026-12-28T00:00:00.000Z",
+        },
+      },
+      {},
+      { onChanged },
+    );
+    await flush(2);
+    expect(view.container.textContent).toContain("还没整理出一句话定位");
+    await click(buttonByText(view.container, "编辑"));
+    const dialog = editorDialog(view.container) as HTMLElement;
+    const guide = dialog.querySelector('textarea[aria-label="说明书"]') as HTMLTextAreaElement;
+    await changeValue(guide, "用户改过的备注");
+    await click(buttonByText(dialog, "保存"));
+    await flush(2);
+    expect(api.editOrganize).toHaveBeenCalledWith(
+      "s1",
+      expect.objectContaining({ guide: "用户改过的备注", guideOnly: true }),
+    );
+    await unmount(view);
+
+    api.editOrganize.mockRejectedValue(new Error("这份资料刚被更新过，请刷新后再试"));
+    (toast.error as ReturnType<typeof vi.fn>).mockClear();
+    const conflict = drawerView({
+      organize: {
+        sourceId: "s1",
+        status: "ok",
+        active: { pitch: "定位", guide: "旧说明", highlights: [], botIds: [] },
+        updatedAt: "2026-12-28T00:00:00.000Z",
+      },
+    });
+    await flush(2);
+    await click(buttonByText(conflict.container, "编辑"));
+    await click(buttonByText(editorDialog(conflict.container) as HTMLElement, "保存"));
+    await flush(2);
+    expect(toast.error).toHaveBeenCalledWith("这份资料刚被更新过，请刷新后再试");
   });
 });

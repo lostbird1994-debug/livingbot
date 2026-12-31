@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { ArtifactKind } from "@livingbot/contracts";
 import { artifactKind } from "@livingbot/contracts";
-import type { ComposerMention, ComposerMentionBinding, SlashActionId } from "@livingbot/core";
+import type { ComposerMention, ComposerMentionBinding } from "@livingbot/core";
 import { composerMentionSegments, mentionChipKey } from "@livingbot/core";
 import { BotAvatar, resolvePersonaColorDef } from "@livingbot/ui-web";
 import {
@@ -28,17 +28,6 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SOURCE_KINDS } from "../warehouse/format";
 import type { SourceKind } from "../warehouse/types";
 import { FALLBACK_BOT_COLOR } from "./chat-shared";
-
-export function slashActionLabel(id: SlashActionId) {
-  switch (id) {
-    case "chat-settings":
-      return t`Chat Settings`;
-    case "settings-general":
-      return t`Settings: General`;
-    case "settings-usage":
-      return t`Settings: Usage`;
-  }
-}
 
 const OUTPUT_ICONS: Record<ArtifactKind, typeof File> = {
   image: FileImage,

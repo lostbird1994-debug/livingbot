@@ -13,6 +13,25 @@ vi.mock("@lingui/react/macro", () => ({
     t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
   }),
 }));
+vi.mock("@lingui/core/macro", () => ({
+  t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
+}));
+vi.mock("../../lib/local-workbench", () => ({
+  localConnected: () => false,
+  localFeedbackTickets: vi.fn(async () => ({ tickets: [], letters: [] })),
+  localFeedbackTicketAction: vi.fn(async () => ({})),
+  useLocalInventoryUpdates: () => undefined,
+}));
+const toast = vi.hoisted(() =>
+  Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+  }),
+);
+vi.mock("@livingbot/ui-web", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@livingbot/ui-web")>();
+  return { ...actual, toast };
+});
 
 const { MessageHoverActions } = await import("./message-hover-actions");
 
@@ -34,6 +53,9 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  toast.mockClear();
+  toast.success.mockClear();
+  toast.error.mockClear();
 });
 
 afterEach(() => {
@@ -45,7 +67,21 @@ afterEach(() => {
 function helpful() {
   const found = container.querySelector('button[aria-label="Helpful"]');
   if (!found) throw new Error("missing Helpful");
-  return found;
+  return found as HTMLButtonElement;
+}
+
+function notHelpful() {
+  const found = container.querySelector('button[aria-label="Not helpful"]');
+  if (!found) throw new Error("missing Not helpful");
+  return found as HTMLButtonElement;
+}
+
+function button(text: string) {
+  const found = [...document.body.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent?.trim() === text,
+  );
+  if (!found) throw new Error(`missing button: ${text}`);
+  return found as HTMLButtonElement;
 }
 
 async function mount(onFeedback: MessageFeedbackHandler, message: ThreadMessage = reply) {
@@ -62,17 +98,17 @@ async function mount(onFeedback: MessageFeedbackHandler, message: ThreadMessage 
 }
 
 it("shows a verdict the reply came back with, without another click", async () => {
-  await mount(async () => true, { ...reply, feedback: "up" });
+  await mount(async () => ({ ok: true }), { ...reply, feedback: "up" });
 
   expect(helpful().getAttribute("aria-pressed")).toBe("true");
   expect(helpful().querySelector("svg")?.getAttribute("fill")).toBe("currentColor");
 });
 
 it("fills the thumb red the moment it is pressed, before the verdict is saved", async () => {
-  let settle: (saved: boolean) => void = () => undefined;
+  let settle: (saved: { ok: true } | { ok: false }) => void = () => undefined;
   await mount(
     () =>
-      new Promise<boolean>((resolve) => {
+      new Promise<{ ok: true } | { ok: false }>((resolve) => {
         settle = resolve;
       }),
   );
@@ -87,7 +123,7 @@ it("fills the thumb red the moment it is pressed, before the verdict is saved", 
   // leftover idle tone would quietly win over the red one.
   expect(helpful().className).not.toContain("text-muted-foreground");
 
-  await act(async () => settle(true));
+  await act(async () => settle({ ok: true }));
   expect(helpful().getAttribute("aria-pressed")).toBe("true");
 });
 
@@ -95,7 +131,7 @@ it("takes the thumbs-up back when it is pressed a second time", async () => {
   const sent: (string | null)[] = [];
   await mount(async (_message, sentiment) => {
     sent.push(sentiment);
-    return true;
+    return { ok: true };
   });
 
   await act(async () => {
@@ -111,7 +147,7 @@ it("takes the thumbs-up back when it is pressed a second time", async () => {
 });
 
 it("gives the pressed state back when the verdict never reaches the server", async () => {
-  await mount(async () => false);
+  await mount(async () => ({ ok: false }));
 
   await act(async () => {
     helpful().dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -121,20 +157,105 @@ it("gives the pressed state back when the verdict never reaches the server", asy
   expect(helpful().querySelector("svg")?.getAttribute("fill")).toBe("none");
 });
 
+it("opens the down-vote dialog and confirms the submission at once", async () => {
+  const calls: unknown[][] = [];
+  await mount(async (...args) => {
+    calls.push(args);
+    return { ok: true };
+  });
+  await act(async () => {
+    notHelpful().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  await act(async () => button("Too slow").click());
+  const textarea = document.body.querySelector("textarea")!;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  await act(async () => {
+    setValue?.call(textarea, "等了很久");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("提交反馈").click());
+
+  expect(calls).toHaveLength(1);
+  expect(calls[0]![0]).toMatchObject({ id: "reply-1" });
+  expect(calls[0]!.slice(1)).toEqual(["down", ["too_slow"], "等了很久"]);
+  expect(toast.success).toHaveBeenCalledWith("已提交，Bot 开始处理");
+});
+
+it("shows a failed submit inside the dialog and retries without touching the composer", async () => {
+  let attempt = 0;
+  const onFeedback: MessageFeedbackHandler = async () => {
+    attempt += 1;
+    return attempt === 1 ? { ok: false, error: "网络错误，请重试" } : { ok: true };
+  };
+  await mount(onFeedback);
+  await act(async () => {
+    notHelpful().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  await act(async () => button("Too slow").click());
+  await act(async () => button("提交反馈").click());
+
+  const alert = document.body.querySelector("[role='alert']");
+  expect(alert?.textContent).toContain("网络错误，请重试");
+  expect(document.body.querySelector("textarea")?.value).toBe("");
+
+  await act(async () => button("重试").click());
+  expect(attempt).toBe(2);
+  expect(document.body.querySelector("[role='alert']")).toBeNull();
+});
+
+it("takes a down vote back when the pressed thumb is clicked again", async () => {
+  const sent: (string | null)[] = [];
+  await mount(
+    async (_message, sentiment) => {
+      sent.push(sentiment);
+      return { ok: true };
+    },
+    {
+      ...reply,
+      feedback: "down",
+      feedbackReasons: ["too_slow"],
+      feedbackNote: "等了很久才出结果",
+    },
+  );
+  const withdraw = container.querySelector('button[aria-label="撤回点踩"]') as HTMLButtonElement;
+  expect(withdraw).not.toBeNull();
+  expect(withdraw.getAttribute("aria-pressed")).toBe("true");
+
+  await act(async () => {
+    withdraw.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(sent).toEqual([null]);
+  expect(withdraw.getAttribute("aria-pressed")).toBe("false");
+  expect(toast.success).toHaveBeenCalledWith("已撤回点踩，处理已停止");
+
+  // Pointing it down again reopens the dialog with the reasons and note already saved.
+  await act(async () => {
+    notHelpful().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const note = document.body.querySelector("textarea");
+  expect(note?.value).toBe("等了很久才出结果");
+  const tooSlow = [...document.body.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent?.trim() === "Too slow",
+  );
+  expect(tooSlow?.getAttribute("aria-pressed")).toBe("true");
+});
+
 it("reopens the down-vote panel with the reasons and note already saved", async () => {
-  await mount(async () => true, {
+  await mount(async () => ({ ok: true }), {
     ...reply,
     feedback: "down",
     feedbackReasons: ["too_slow"],
     feedbackNote: "等了很久才出结果",
   });
-  const down = container.querySelector('button[aria-label="Not helpful"]');
-  if (!down) throw new Error("missing Not helpful");
-
+  // Withdraw first, then open the dialog again: it starts from the saved verdict.
   await act(async () => {
-    down.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    container
+      .querySelector('button[aria-label="撤回点踩"]')
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
-
+  await act(async () => {
+    notHelpful().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
   const note = document.body.querySelector("textarea");
   expect(note?.value).toBe("等了很久才出结果");
   const tooSlow = [...document.body.querySelectorAll("button")].find(

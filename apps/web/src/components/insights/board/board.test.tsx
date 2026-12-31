@@ -151,7 +151,7 @@ describe("Segmented and LegendChips", () => {
       <LegendChips
         items={[
           { key: "chat", label: "普通对话", color: "red", detail: "60%" },
-          { key: "routine", label: "例行任务", color: "blue" },
+          { key: "routine", label: "定时任务", color: "blue" },
         ]}
         hidden={new Set(["routine"])}
         onToggle={onToggle}

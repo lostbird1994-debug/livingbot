@@ -101,7 +101,7 @@ test("peer-letter wording names the peer as another Bot and keeps envelopes out 
   assert.match(failed, /没有给出答复/);
   assert.match(failed, /不要编造/);
   assert.equal(peerLineText({ fromName: "销售", toName: "法务", type: "question", phase: "sent" }), "销售 向 法务 提问");
-  assert.equal(peerLineText({ fromName: "销售", toName: "法务", type: "handoff", phase: "answered" }), "销售 已读 法务 的回复");
+  assert.equal(peerLineText({ fromName: "销售", toName: "法务", type: "handoff", phase: "answered" }), "销售 已收到 法务 的回复");
   assert.equal(pauseLineText(), "已在 3 次移交后暂停。回复即可继续");
   assert.equal(peerSentLineText({ fromName: "销售", toName: "法务", type: "handoff", subject: "条款" }), "销售 向 法务 移交：条款");
 });
@@ -542,5 +542,72 @@ test("a peer turn that ends without any text fails the letter instead of faking 
     assert.equal(updated.answer, undefined);
     assert.match(f.kernel.sent[2]!.message, /没有给出答复/);
     assert.ok(f.store.get("messages", `peer-line:${sent.letterId}:failed`));
+  } finally { f.service.detach(); f.store.close(); }
+});
+
+test("a letter shows when the receiver starts it and can be withdrawn by the sender", async () => {
+  const f = fixture(["销售", "法务"]);
+  const [sales, legal] = f.bots as [Bot, Bot];
+  try {
+    f.store.createConversation("group", [sales.id, legal.id], "Team");
+    const room = f.store.privateConversation(sales.id);
+    await f.service.submit({ submissionId: "ask-withdraw", conversationId: room.id, botId: sales.id, message: "问问法务" });
+    startRun(f.kernel, 0);
+    const sent = await f.service.sendPeerLetter({
+      agentId: sales.agentId, sessionKey: f.kernel.sent[0]!.sessionKey, runId: f.kernel.sent[0]!.idempotencyKey,
+      toolCallId: "tool-withdraw", to: legal.id, type: "question", subject: "合同", body: "能签吗？",
+    });
+    const queued = f.store.get<PeerLetter>("peerLetters", sent.letterId)!;
+    assert.equal(queued.processingAt, undefined, "queued until the receiver's turn runs");
+
+    startRun(f.kernel, 1);
+    const running = f.store.get<PeerLetter>("peerLetters", sent.letterId)!;
+    assert.equal(typeof running.processingAt, "number");
+
+    const withdrawn = await f.service.withdrawPeerLetter(sent.letterId);
+    assert.equal(withdrawn.status, "cancelled");
+    assert.equal(typeof withdrawn.withdrawnAt, "number");
+    assert.ok(
+      ["stopping", "cancelled"].includes(f.store.get<Task>("tasks", queued.wakeTaskId!)!.status),
+      "the receiver's wake turn is cancelled",
+    );
+    // Withdrawing again is a no-op, and a settled letter is never withdrawn.
+    assert.equal((await f.service.withdrawPeerLetter(sent.letterId)).status, "cancelled");
+    await assert.rejects(f.service.withdrawPeerLetter("letter:missing"), /找不到这封信/);
+  } finally { f.service.detach(); f.store.close(); }
+});
+
+test("an unanswered letter records why it failed and can be asked again", async () => {
+  const f = fixture(["销售", "法务"]);
+  const [sales, legal] = f.bots as [Bot, Bot];
+  try {
+    f.store.createConversation("group", [sales.id, legal.id], "Team");
+    const room = f.store.privateConversation(sales.id);
+    await f.service.submit({ submissionId: "ask-retry", conversationId: room.id, botId: sales.id, message: "问问法务" });
+    startRun(f.kernel, 0);
+    const sent = await f.service.sendPeerLetter({
+      agentId: sales.agentId, sessionKey: f.kernel.sent[0]!.sessionKey, runId: f.kernel.sent[0]!.idempotencyKey,
+      toolCallId: "tool-retry", to: legal.id, type: "question", subject: "合同", body: "能签吗？",
+    });
+    startRun(f.kernel, 1);
+    finishTurn(f.kernel, 1, "", "error");
+    await waitFor(() => f.store.get<PeerLetter>("peerLetters", sent.letterId)!.status === "failed");
+    const failed = f.store.get<PeerLetter>("peerLetters", sent.letterId)!;
+    assert.ok(failed.failure && failed.failure.length > 0);
+
+    const sentBefore = f.kernel.sent.length;
+    const retried = await f.service.retryPeerLetter(sent.letterId);
+    assert.notEqual(retried.id, sent.letterId);
+    assert.equal(retried.status, "sent");
+    assert.equal(retried.subject, "合同");
+    assert.equal(retried.body, "能签吗？");
+    assert.equal(retried.rootRequestId, `peer-retry:${sent.letterId}:${retried.createdAt}`);
+    assert.ok(retried.wakeTaskId);
+    assert.equal(f.kernel.sent.length, sentBefore + 1);
+    assert.equal(f.kernel.sent.at(-1)!.sessionKey, f.store.engineSessionKey(f.store.peerInboxConversation(legal.id).id, legal.id));
+    assert.ok(f.store.get("messages", `peer-line:${retried.id}:sent`));
+    // Asking again for a letter that is already in flight returns it untouched.
+    assert.equal((await f.service.retryPeerLetter(retried.id)).id, retried.id);
+    await assert.rejects(f.service.retryPeerLetter("letter:missing"), /找不到这封信/);
   } finally { f.service.detach(); f.store.close(); }
 });

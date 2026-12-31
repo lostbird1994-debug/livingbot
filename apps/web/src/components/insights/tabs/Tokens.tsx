@@ -516,19 +516,27 @@ function TokenTrendCard({ tokens, compare }: { tokens: InsightsTokensResponse; c
       }`}
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented label="拆分维度" options={DIM_OPTIONS} value={dim} onChange={changeDim} />
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <Segmented
+            label="拆分维度"
+            options={DIM_OPTIONS}
+            value={dim}
+            onChange={changeDim}
+            variant="text"
+          />
           <Segmented
             label="统计指标"
             options={METRIC_OPTIONS}
             value={metric}
             onChange={setMetric}
+            variant="text"
           />
           <Segmented
             label="图形类型"
             options={CHART_OPTIONS}
             value={chartKind}
             onChange={setChartKind}
+            variant="text"
           />
         </div>
         <LegendChips

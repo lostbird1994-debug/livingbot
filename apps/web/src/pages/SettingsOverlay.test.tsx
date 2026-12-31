@@ -55,7 +55,6 @@ vi.mock("./AccountSettingsOverlay", () => ({
   ComputerSettingsPanel: () => null,
   GeneralSettingsPanels: () => <div data-testid="general-pages" />,
   UpdatesSettingsPanel: () => null,
-  UsageSettingsPanel: () => <div data-testid="usage-pages" />,
 }));
 vi.mock("./SpaceSettingsPanel", () => ({
   SpaceSettingsPanel: ({ space }: { space: { name: string } }) => (
@@ -132,9 +131,6 @@ vi.mock("../lib/query", () => ({
     },
     memory: {
       providerConfig: { queryOptions: () => ({ queryKey: ["memory"], queryFn: async () => null }) },
-    },
-    usage: {
-      summary: { queryOptions: () => ({ queryKey: ["usage"], queryFn: async () => null }) },
     },
     spaceSettings: {
       overrides: { queryOptions: () => ({ queryKey: ["overrides"], queryFn: async () => [] }) },
@@ -326,7 +322,6 @@ it("shows the current scope categories and keeps scope switching available", asy
     expect(container.querySelector(".settings-page-heading")?.textContent).toContain("Models");
     expect(nav(container, "models")).not.toBeNull();
     // Workspace pages stay out of the account panel.
-    expect(nav(container, "usage")).toBeNull();
     expect(nav(container, "space-models")).toBeNull();
     // The account panel says it covers every workspace, and offers nothing to pick.
     const scope = container.querySelector('[data-testid="settings-scope"]');
@@ -357,7 +352,6 @@ it("opens the workspace panel with that workspace's pages", async () => {
       "space-file-fence",
       "space-tools",
       "memory",
-      "usage",
     ]) {
       expect(nav(container, id)).not.toBeNull();
     }

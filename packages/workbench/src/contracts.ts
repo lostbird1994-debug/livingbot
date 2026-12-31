@@ -6,6 +6,10 @@ export type Bot = {
   spaceId?: string;
   agentId: string;
   name: string;
+  /** "work" (default) or "companion"; fixed when the Bot is created. */
+  kind?: "work" | "companion";
+  /** Companion persona template the Bot was seeded from. */
+  personaId?: string;
   description: string;
   identity: string;
   color: string;
@@ -72,6 +76,10 @@ export type Conversation = {
   peerInboxFor?: string;
   /** Hidden conversation for one down-vote feedback ticket; never shown in navigation. */
   feedbackTicketFor?: string;
+  /** Hidden conversation for one dashboard design review ticket; never shown in navigation. */
+  designReviewFor?: string;
+  /** Hidden conversation where one warehouse source's deep explore runs; never shown in navigation. */
+  warehouseExploreFor?: string;
   /** 资料仓库来源 ids the user pinned in this private conversation's composer as its context. */
   contextSourceIds?: string[];
   /** Per-conversation web search switch. Absent means the default (on once a provider is configured). */
@@ -108,6 +116,12 @@ export type PeerLetter = {
   hop: number;
   answer?: { text: string; byBotId: string; answeredAt: number };
   wakeTaskId?: string;
+  /** When the receiver's turn actually started running (absent while it is still queued). */
+  processingAt?: number;
+  /** Why the receiver's turn ended without an answer, when it failed. */
+  failure?: string;
+  /** When the sender's owner withdrew the letter (status becomes cancelled). */
+  withdrawnAt?: number;
   operationId: string;
   status: PeerLetterStatus;
   createdAt: number;
@@ -160,6 +174,8 @@ export type Task = {
   idleReview?: { reviewId: string };
   /** Marks a turn that belongs to a down-vote feedback ticket and which side it plays. */
   feedbackTicket?: { ticketId: string; role: "owner" | "reviewer" };
+  /** Marks a turn that belongs to a dashboard design review: designer, reviewer, or the resumed builder. */
+  designReview?: { ticketId: string; role: "owner" | "reviewer" | "builder" };
   processes?: TaskProcess[];
 };
 
@@ -505,6 +521,9 @@ export type QueuedMessage = {
   draftBindings?: unknown[];
   /** Delivery order within the conversation; lower goes first. */
   position: number;
+  /** Why the last delivery attempt failed; the row stays visible with this until acted on. */
+  error?: string;
+  failedAt?: number;
   createdAt: number;
   updatedAt?: number;
 };
@@ -704,7 +723,9 @@ export type FeedbackTicketOutcome =
   | "not_root_fixable"
   | "unverifiable"
   | "unresolved"
-  | "no_agreement";
+  | "no_agreement"
+  /** The reader withdrew the down vote before the ticket finished; its work was stopped. */
+  | "withdrawn";
 
 export type FeedbackTicketChange = {
   id: string;
@@ -737,6 +758,8 @@ export type FeedbackTicket = {
   conversationId: string;
   botId: string;
   botName: string;
+  /** The Bot's avatar colour, filled in on read so the record wears the same face as the chat. */
+  botColor?: string;
   adminBotId: string;
   adminBotName: string;
   /** No second person reviewed this ticket (the downvoted Bot is the super admin itself). */
@@ -768,6 +791,72 @@ export type FeedbackTicket = {
   createdAt: number;
   updatedAt: number;
   closedAt?: number;
+};
+
+/** What either side declares with a design-review letter; the system advances only on this field. */
+export type DesignReviewVerdict = "提交方案" | "同意" | "需修改";
+export const DESIGNER_DESIGN_VERDICTS = ["提交方案"] as const satisfies readonly DesignReviewVerdict[];
+export const ADMIN_DESIGN_VERDICTS = ["同意", "需修改"] as const satisfies readonly DesignReviewVerdict[];
+export const DESIGN_REVIEW_VERDICTS = [
+  ...DESIGNER_DESIGN_VERDICTS,
+  ...ADMIN_DESIGN_VERDICTS,
+] as const;
+
+export type DesignReviewLetter = {
+  id: string;
+  ticketId: string;
+  role: "owner" | "reviewer";
+  fromBotId: string;
+  fromBotName: string;
+  toBotId: string;
+  toBotName: string;
+  verdict: DesignReviewVerdict;
+  subject: string;
+  body: string;
+  round: number;
+  createdAt: number;
+};
+
+export type DesignReviewStage = "reviewing" | "revising" | "finalized";
+
+export type DesignReviewLogEntry = {
+  at: number;
+  text: string;
+  tone?: "info" | "ok" | "warn";
+};
+
+export type DesignReview = {
+  id: string;
+  /** The user conversation where the dashboard was requested and where building resumes. */
+  conversationId: string;
+  botId: string;
+  botName: string;
+  /** The Bot's avatar colour, filled in on read so the record wears the same face as the chat. */
+  botColor?: string;
+  adminBotId: string;
+  adminBotName: string;
+  /** The designer itself is the super admin: review is skipped and the plan is final at once. */
+  noSecondReview?: boolean;
+  title: string;
+  /** Latest user request in the original conversation, captured at submission for the reviewer. */
+  request?: string;
+  stage: DesignReviewStage;
+  /** Which side the system is waiting for; absent once finalized. */
+  awaiting?: "owner" | "reviewer";
+  /** Proposal rounds submitted so far (1..maxRounds). */
+  round: number;
+  maxRounds: number;
+  internalConversationId: string;
+  /** Latest submitted text plan and static preview HTML. */
+  plan: string;
+  previewHtml: string;
+  /** The review budget ran out while the reviewer still asked for changes; the last plan is final. */
+  forced?: boolean;
+  finalizedAt?: number;
+  dismissedAt?: number;
+  log: DesignReviewLogEntry[];
+  createdAt: number;
+  updatedAt: number;
 };
 
 export type QuestionField = {

@@ -15,6 +15,9 @@ export function resolveBotAvatarSet(value?: string | null): BotAvatarSet {
 /** Matches the eight shipped mascot shapes in `@livingbot/core`. */
 export const BOT_AVATAR_SHAPE_COUNT = 8;
 
+/** Number of companion animals a bot can pin with the `::mate_N` suffix. */
+export const BOT_AVATAR_MATE_COUNT = 16;
+
 /**
  * 256x256 webp data URLs from Avatar Studio stay well under this. Cap writes so
  * a pasted raw photo cannot bloat every bot list payload.
@@ -23,17 +26,27 @@ export const BOT_AVATAR_VALUE_MAX_LENGTH = 200_000;
 
 const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const SHAPE_SUFFIX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})::shape_\d+$/;
+const MATE_SUFFIX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})::mate_\d+$/;
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export type ParsedBotAvatar =
   | { kind: "image"; imageUrl: string }
   | { kind: "shape"; color: string; shapeIndex: number }
+  | { kind: "mate"; color: string; mateIndex: number }
   | { kind: "color"; color: string }
   | { kind: "other"; raw: string };
 
 export function parseBotAvatarValue(raw: string): ParsedBotAvatar {
   if (raw.startsWith("data:image/")) {
     return { kind: "image", imageUrl: raw };
+  }
+  if (raw.includes("::mate_")) {
+    const parts = raw.split("::mate_");
+    const color = parts[0] || "#F97316";
+    const rawMate = parts[1] ?? "0";
+    const parsedMate = /^\d+$/.test(rawMate) ? Number(rawMate) : 0;
+    const mateIndex = Number.isSafeInteger(parsedMate) ? parsedMate % BOT_AVATAR_MATE_COUNT : 0;
+    return { kind: "mate", color, mateIndex };
   }
   if (raw.includes("::shape_")) {
     const parts = raw.split("::shape_");
@@ -50,7 +63,9 @@ export function parseBotAvatarValue(raw: string): ParsedBotAvatar {
 /** True for values we persist on `bots.color` (hex, encoded shape, or data image). */
 export function isBotAvatarValue(raw: string): boolean {
   if (!raw || raw.length > BOT_AVATAR_VALUE_MAX_LENGTH) return false;
-  return HEX_COLOR.test(raw) || SHAPE_SUFFIX.test(raw) || DATA_IMAGE.test(raw);
+  return (
+    HEX_COLOR.test(raw) || SHAPE_SUFFIX.test(raw) || MATE_SUFFIX.test(raw) || DATA_IMAGE.test(raw)
+  );
 }
 
 export const BotAvatarValueSchema = z

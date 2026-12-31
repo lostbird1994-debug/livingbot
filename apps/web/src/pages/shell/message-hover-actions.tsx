@@ -5,24 +5,27 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   toast,
 } from "@livingbot/ui-web";
 import {
   Copy,
+  Download,
   MoreHorizontal,
   Pencil,
   Reply,
   RotateCcw,
-  Share,
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
+import type { CSSProperties } from "react";
 import { useState } from "react";
+import { noteFeedbackSubmitted, noteFeedbackWithdrawn } from "../../components/feedback-tickets";
 import { MessageHoverMetadata } from "../../components/MessageHoverMetadata";
 import type { MessageFeedbackHandler } from "../../lib/message-feedback";
 import { copyableMessageText } from "../../lib/message-text";
-import { copyTurnSnapshot, turnSnapshotTitle } from "../../lib/turn-export";
+import { downloadTurnSnapshot, turnSnapshotTitle } from "../../lib/turn-export";
 import { MessageFeedbackDialog } from "./message-feedback-panel";
 
 export function MessageHoverActions({
@@ -53,6 +56,7 @@ export function MessageHoverActions({
   const { t } = useLingui();
   const [moreOpen, setMoreOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [verdict, setVerdict] = useState<FeedbackSentiment | null>(message.feedback ?? null);
@@ -71,7 +75,7 @@ export function MessageHoverActions({
     return <MessageHoverMetadata align={align} reserved />;
   }
 
-  /** `null` withdraws the thumbs-up: pressing it again is how a reader takes it back. */
+  /** `null` withdraws a verdict: pressing a lit thumb again is how a reader takes it back. */
   async function rate(
     sentiment: FeedbackSentiment | null,
     reasons: FeedbackReason[] = [],
@@ -81,18 +85,37 @@ export function MessageHoverActions({
     const previous = verdict;
     const previousFeedback = savedFeedback;
     setVerdict(sentiment);
+    setFeedbackError(undefined);
     setSubmitting(true);
     try {
-      if (await onFeedback(message, sentiment, reasons, note)) {
-        setSavedFeedback(
-          sentiment === "down" ? { reasons: [...reasons], note } : { reasons: [], note: "" },
-        );
+      const result = await onFeedback(message, sentiment, reasons, note);
+      if (result.ok) {
+        if (sentiment === "down") {
+          setSavedFeedback({ reasons: [...reasons], note });
+        } else if (!(sentiment === null && previous === "down")) {
+          // Taking a down vote back keeps its reasons around; pointing it down again starts from them.
+          setSavedFeedback({ reasons: [], note: "" });
+        }
         setFeedbackOpen(false);
+        if (sentiment === "down") {
+          // Confirm at once: the capsule appears without waiting for the next poll.
+          noteFeedbackSubmitted(message.id, reasons, note);
+          toast.success(t`已提交，Bot 开始处理`);
+        } else if (previous === "down") {
+          // Changing or taking back a down vote also stops the ticket it opened.
+          noteFeedbackWithdrawn(message.id);
+          if (sentiment === null) toast.success(t`已撤回点踩，处理已停止`);
+        }
       } else {
-        // A failed submit leaves the panel open and the button as it was.
+        // A failed submit leaves the panel open with the reason in place, never the composer's error line.
         setVerdict(previous);
         setSavedFeedback(previousFeedback);
+        setFeedbackError(result.error || t`Could not save feedback`);
       }
+    } catch (error) {
+      setVerdict(previous);
+      setSavedFeedback(previousFeedback);
+      setFeedbackError(error instanceof Error ? error.message : t`Could not save feedback`);
     } finally {
       setSubmitting(false);
     }
@@ -116,13 +139,14 @@ export function MessageHoverActions({
     );
   }
 
-  async function shareTurn() {
-    const copied = await copyTurnSnapshot({
+  function exportTurn() {
+    setMoreOpen(false);
+    const saved = downloadTurnSnapshot({
       turnId: turnId ?? message.id,
       title: turnSnapshotTitle(message),
     });
-    if (copied) toast.success(t`Copied this conversation`);
-    else toast.error(t`Copy failed`);
+    if (saved) toast.success("已导出本轮为网页文件");
+    else toast.error("导出失败");
   }
 
   const iconButtonClass =
@@ -202,10 +226,17 @@ export function MessageHoverActions({
               </button>
               <button
                 type="button"
-                aria-label={t`Not helpful`}
+                aria-label={verdict === "down" ? t`撤回点踩` : t`Not helpful`}
                 aria-pressed={verdict === "down"}
                 disabled={submitting}
-                onClick={() => setFeedbackOpen(true)}
+                onClick={() => {
+                  if (verdict === "down") {
+                    void rate(null);
+                  } else {
+                    setFeedbackError(undefined);
+                    setFeedbackOpen(true);
+                  }
+                }}
                 className={`${iconButtonClass} ${verdict === "down" ? ratedTone : idleTone}`}
               >
                 <ThumbsDown
@@ -232,14 +263,6 @@ export function MessageHoverActions({
           ) : null}
           <button
             type="button"
-            aria-label={t`Share`}
-            onClick={() => void shareTurn()}
-            className={`${iconButtonClass} ${idleTone}`}
-          >
-            <Share size={15} strokeWidth={1.7} />
-          </button>
-          <button
-            type="button"
             aria-label={t`Reply`}
             onClick={() => onReply(message)}
             className={`${iconButtonClass} ${idleTone}`}
@@ -249,16 +272,36 @@ export function MessageHoverActions({
           <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
             <DropdownMenuTrigger
               aria-label={t`More`}
-              className={`${iconButtonClass} ${idleTone} data-[state=open]:text-foreground`}
+              className={`${iconButtonClass} ${idleTone} data-[popup-open]:text-foreground`}
             >
               <MoreHorizontal size={15} strokeWidth={1.7} />
             </DropdownMenuTrigger>
+            {/* Lighter than the shared menu surface: it grows out of the quiet icon rail, so a
+                heavy card floating over the transcript would read as abrupt. */}
             <DropdownMenuContent
               align={align === "end" ? "start" : "end"}
-              className="w-auto min-w-40"
+              sideOffset={4}
+              style={
+                {
+                  "--tw-enter-scale": "0.98",
+                  "--tw-enter-translate-y": "-4px",
+                } as CSSProperties
+              }
+              className="w-auto min-w-40 rounded-xl p-1.5 shadow-[0_10px_28px_-10px_rgba(0,0,0,0.16),0_2px_6px_-2px_rgba(0,0,0,0.05)] ring-foreground/8 duration-150 ease-out"
             >
-              <DropdownMenuItem onClick={copyConversationIds}>
-                <Copy size={14} strokeWidth={1.7} />
+              <DropdownMenuItem
+                onClick={exportTurn}
+                className="gap-2 rounded-lg px-2 py-1.5 text-[13px]"
+              >
+                <Download size={14} strokeWidth={1.7} className="size-3.5 text-muted-foreground" />
+                导出本轮为网页文件
+              </DropdownMenuItem>
+              <DropdownMenuSeparator className="mx-0 my-1 bg-border/60" />
+              <DropdownMenuItem
+                onClick={copyConversationIds}
+                className="gap-2 rounded-lg px-2 py-1.5 text-[13px]"
+              >
+                <Copy size={14} strokeWidth={1.7} className="size-3.5 text-muted-foreground" />
                 复制对话 ID
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -267,8 +310,12 @@ export function MessageHoverActions({
       </MessageHoverMetadata>
       <MessageFeedbackDialog
         open={feedbackOpen}
-        onOpenChange={setFeedbackOpen}
+        onOpenChange={(next) => {
+          if (next) setFeedbackError(undefined);
+          setFeedbackOpen(next);
+        }}
         submitting={submitting}
+        submitError={feedbackError}
         initialReasons={savedFeedback.reasons}
         initialNote={savedFeedback.note}
         onSubmit={(reasons, note) => void rate("down", reasons, note)}

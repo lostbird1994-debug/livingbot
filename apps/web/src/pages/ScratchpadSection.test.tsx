@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 const rpcMock = vi.hoisted(() => ({
-  scratchpad: { list: vi.fn(), create: vi.fn(), remove: vi.fn() },
+  scratchpad: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() },
 }));
 vi.mock("../lib/rpc", () => ({
   rpc: rpcMock,
@@ -32,6 +32,7 @@ afterEach(() => {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   rpcMock.scratchpad.list.mockReset().mockResolvedValue([]);
   rpcMock.scratchpad.create.mockReset();
+  rpcMock.scratchpad.update.mockReset();
   rpcMock.scratchpad.remove.mockReset();
 });
 
@@ -184,7 +185,7 @@ it("renders open and parked work without status chrome and removes a wrapped ite
   }
 });
 
-it("shows only the first five items until Show more", async () => {
+it("shows every open item and asks for completed ones too", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.mocked(rpc.scratchpad.list).mockResolvedValueOnce(
     Array.from({ length: 7 }, (_, i) => ({
@@ -201,17 +202,59 @@ it("shows only the first five items until Show more", async () => {
   const root = createRoot(host);
   try {
     await mount(root, "fixture");
-    expect(host.querySelectorAll('[role="checkbox"]')).toHaveLength(5);
-    expect(host.textContent).not.toContain("Task 6");
-    await act(async () =>
-      [...host.querySelectorAll("button")]
-        .find((node) => node.textContent === "Show more")!
-        .click(),
-    );
     expect(host.querySelectorAll('[role="checkbox"]')).toHaveLength(7);
     expect(host.textContent).toContain("Task 6");
+    expect(rpcMock.scratchpad.list).toHaveBeenCalledWith(
+      { botId: "fixture", includeDone: true },
+      expect.anything(),
+    );
+    expect([...host.querySelectorAll("button")].some((node) => node.textContent === "Show more")).toBe(
+      false,
+    );
   } finally {
     await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps completed items behind a Completed disclosure and reopens them", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const open = workItem("open", "Open task");
+  const done = { ...workItem("done", "Done task"), status: "done" as const };
+  const reopened = { ...done, status: "open" as const };
+  rpcMock.scratchpad.list
+    .mockResolvedValueOnce([open, done])
+    .mockResolvedValueOnce([open, reopened]);
+  rpcMock.scratchpad.update.mockResolvedValue(reopened);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await mount(root, "bot-fixture");
+    expect(host.textContent).toContain("Open task");
+    expect(host.textContent).not.toContain("Done task");
+    const toggle = [...host.querySelectorAll("button")].find((node) =>
+      node.textContent?.startsWith("Completed"),
+    )!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.textContent).toContain("1");
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(host.textContent).toContain("Done task");
+    const reopen = host.querySelector<HTMLButtonElement>('[aria-label="Reopen"]')!;
+    expect(reopen).not.toBeNull();
+    await act(async () => reopen.click());
+    expect(rpc.scratchpad.update).toHaveBeenCalledWith({ itemId: "done", status: "open" });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(host.querySelector('[aria-label="Reopen"]')).toBeNull();
+    expect(
+      [...host.querySelectorAll("button")].some((node) =>
+        node.textContent?.startsWith("Completed"),
+      ),
+    ).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
     vi.unstubAllGlobals();
   }
 });

@@ -164,9 +164,9 @@ export type SkillGroupView = {
 
 /**
  * The bot's skills as a directory, not a stack of cards: one row per skill, its subject line
- * readable in full. The kebab name is the identifier, so it stays quiet above the sentence that
- * says when the skill is used — that sentence is what people scan, and the old two-line clamp used
- * to cut it in half.
+ * readable in full. The Chinese heading from SKILL.md is the visible name; the kebab identifier
+ * stays on the button's tooltip and in the detail page, and the sentence under the title keeps
+ * the trigger condition whole.
  */
 export function SkillsIndex({
   groups,
@@ -189,8 +189,8 @@ export function SkillsIndex({
             className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
           />
           <Input
-            aria-label="筛选技能"
-            placeholder="筛选技能"
+            aria-label="搜索技能"
+            placeholder="搜索技能"
             value={term ?? ""}
             onChange={(event) => onTermChange(event.target.value)}
             className="h-8 rounded-md border-transparent bg-muted/60 ps-8 text-[13px]"
@@ -198,6 +198,9 @@ export function SkillsIndex({
         </div>
       ) : null}
       <div className="space-y-7">
+        {groups.length === 0 ? (
+          <p className="text-[13px] leading-[1.55] text-muted-foreground">没有找到相关技能</p>
+        ) : null}
         {groups.map((group) => (
           <section key={group.key}>
             <h3 className="flex items-baseline gap-1.5 pb-1 text-[12px] font-medium text-foreground">
@@ -219,11 +222,11 @@ export function SkillsIndex({
                       onClick={() => onOpen(item)}
                       className="group/row relative block w-full rounded-lg px-2 py-2.5 text-start transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                     >
-                      <span className="block truncate font-mono text-[11px] leading-4 text-muted-foreground">
-                        {item.name}
+                      <span className="block truncate text-[13px] font-medium leading-5 text-foreground">
+                        {item.title ?? item.name}
                       </span>
                       {item.description ? (
-                        <span className="mt-1 block pe-6 text-[13px] leading-[1.55] text-foreground">
+                        <span className="mt-0.5 block pe-6 text-[12.5px] leading-[1.55] text-muted-foreground">
                           {item.description}
                         </span>
                       ) : null}
@@ -263,7 +266,7 @@ export function SkillPage({
       <PanelHeader
         inset
         onBack={onBack}
-        title={<span className="font-mono text-[11.5px]">{skill.name}</span>}
+        title={skill.title ?? skill.name}
         actions={
           onModify ? (
             <Button
@@ -300,7 +303,9 @@ function scrollParentOf(node: HTMLElement | null) {
 }
 
 function matches(item: SkillSummary, query: string) {
-  return `${item.name} ${item.description}`.toLocaleLowerCase().includes(query);
+  return `${item.title ?? ""} ${item.name} ${item.description}`
+    .toLocaleLowerCase()
+    .includes(query);
 }
 
 export function ExclusiveSkills({ botId }: { botId: string }) {
@@ -391,16 +396,13 @@ export function ExclusiveSkills({ botId }: { botId: string }) {
           {String(state.error)}
         </p>
       )}
-      {state.data &&
-        (visible.length ? (
-          <SkillsIndex
-            groups={visible}
-            onOpen={show}
-            {...(filtered ? { term, onTermChange: setTerm } : {})}
-          />
-        ) : (
-          <p className="text-[13px] text-muted-foreground">没有找到相关技能</p>
-        ))}
+      {state.data && (
+        <SkillsIndex
+          groups={visible}
+          onOpen={show}
+          {...(filtered ? { term, onTermChange: setTerm } : {})}
+        />
+      )}
     </div>
   );
 }

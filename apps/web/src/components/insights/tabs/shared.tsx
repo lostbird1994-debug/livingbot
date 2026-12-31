@@ -96,7 +96,7 @@ export function TabState({ query, children }: { query: QueryState; children: Rea
     return <TabError message={friendlyError(query.error)} onRetry={() => void query.refetch()} />;
   }
   return (
-    <div className="relative space-y-4">
+    <div className="relative space-y-2">
       {query.isFetching ? (
         <div className="board-progress-track absolute -top-2 right-0 left-0 z-10">
           <div className="board-progress-bar" />

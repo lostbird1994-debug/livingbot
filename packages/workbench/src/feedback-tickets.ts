@@ -45,6 +45,7 @@ const OUTCOME_LABELS: Record<FeedbackTicketOutcome, string> = {
   unverifiable: "已修改，但无法安全验证",
   unresolved: "未能解决（重做机会已用尽）",
   no_agreement: "未达成一致（方案讨论轮次用尽）",
+  withdrawn: "用户已撤回反馈",
 };
 
 const STAGE_LABELS: Record<FeedbackTicket["stage"], string> = {
@@ -57,7 +58,9 @@ const STAGE_LABELS: Record<FeedbackTicket["stage"], string> = {
 
 const activeStatuses = new Set<Task["status"]>(["queued", "running", "waiting", "stopping"]);
 
-type FeedbackTicketsService = Pick<WorkbenchService, "submit"> & { store: WorkbenchStore };
+type FeedbackTicketsService = Pick<WorkbenchService, "submit" | "cancel"> & {
+  store: WorkbenchStore;
+};
 
 /** Builds the human-readable list of reasons the user picked. */
 function reasonSummary(ticket: Pick<FeedbackTicket, "reasons">): string {
@@ -194,14 +197,18 @@ export class FeedbackTickets {
     const letters = this.store
       .list<FeedbackLetter>("feedbackLetters", -1)
       .sort((a, b) => a.createdAt - b.createdAt);
-    const tickets = this.list().map((ticket) => ({
-      ...ticket,
-      changes: ticket.changes.map((change) => ({
-        ...change,
-        before: change.before === null ? null : change.before.slice(0, 6000),
-        after: change.after.slice(0, 6000),
-      })),
-    }));
+    const tickets = this.list().map((ticket) => {
+      const bot = this.store.get<Bot>("bots", ticket.botId);
+      return {
+        ...ticket,
+        ...(bot ? { botColor: bot.color } : {}),
+        changes: ticket.changes.map((change) => ({
+          ...change,
+          before: change.before === null ? null : change.before.slice(0, 6000),
+          after: change.after.slice(0, 6000),
+        })),
+      };
+    });
     return { tickets, letters };
   }
 
@@ -269,6 +276,9 @@ export class FeedbackTickets {
     feedback: StoredFeedback,
   ): Promise<"started" | "updated" | "reopened" | "skipped"> {
     if (feedback.sentiment !== "down") return "skipped";
+    // A withdraw can land while this call is queued: only a still-standing down vote opens a ticket.
+    const current = this.store.get<StoredFeedback>("feedback", feedback.id);
+    if (!current || current.sentiment !== "down") return "skipped";
     const message = this.store.get<Message>("messages", feedback.messageId);
     if (!message || message.role !== "assistant") return "skipped";
     const bots = this.store.list<Bot>("bots", -1);
@@ -801,6 +811,42 @@ export class FeedbackTickets {
     return this.save({ ...ticket, dismissedAt: Date.now() });
   }
 
+  /**
+   * The reader took the down vote back. An open ticket is closed quietly (its capsule goes away
+   * on its own) and any turn still running for it is stopped; a closed one stays as history.
+   * The ticket is saved before the stop is requested so the Bot's next tool call is refused.
+   */
+  withdraw(messageId: string): FeedbackTicket | undefined {
+    const ticket = this.store
+      .list<FeedbackTicket>("feedbackTickets", -1)
+      .find((item) => item.messageId === messageId);
+    if (!ticket || ticket.stage === "closed") return ticket;
+    const active = this.store
+      .find<Task>("tasks", "conversationId", ticket.internalConversationId)
+      .filter((task) => activeStatuses.has(task.status));
+    const now = Date.now();
+    const saved = this.save(
+      {
+        ...ticket,
+        stage: "closed",
+        outcome: "withdrawn",
+        awaiting: undefined,
+        dismissedAt: now,
+        closedAt: now,
+      },
+      logEntry("用户撤回了这次点踩，处理已停止", "info"),
+    );
+    for (const task of active) {
+      void this.service.cancel(task.id).catch((error: unknown) => {
+        this.store.recordEvent("operation.failed", task.id, {
+          stage: "feedback-withdraw",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      });
+    }
+    return saved;
+  }
+
   /** Re-sends the pending turn to whichever side the ticket is waiting on; never adds a letter or round. */
   async resend(
     ticketId: string,
@@ -838,8 +884,8 @@ export class FeedbackTickets {
 const TO_USER_RULES = `对用户说话的要求（所有给用户的说明都适用，不合格不算结案）：
 - 大白话，像当面跟不懂技术的人解释。不用内部词（exec、沙箱、SKILL.md、prompt、哈希、绝对路径、轮次这些一律不出现）；说「根因」换成「根本原因 / 底层问题」。
 - 验证结果必须给可对照的数字或事实，不许只说「已经变快了」（比如「原来 68 分钟 → 现在 2 分 05 秒」）；「未验证」结案不要给验证数字。
-- 配可视化指南：说明涉及过程、对比或多条结果时，用 viz 附一张简单图示，优先选最合适的一种：compare（前后对比条：before/after 各一个 label+value）；steps（3 步以内小流程：steps 数组）；checklist（验收清单打勾表：每条一句 text + result 取 pass/fail/skip + 可选 detail 实测值）。图要一屏看完，标签同样用大白话和数字，不堆图、不装饰。
-- 坏消息同样说清楚：没修好 / 修不了 / 没谈成 / 没法验证就直说，用一句人话讲原因（如「这是平台权限层面的问题，我这边改不了」），再加上接下来会怎样、用户能做什么；不甩锅、不绕弯、不用术语遮掩。
+- 配可视化指南：结案说明（无论修好没修好）都尽量用 viz 附一张简单图示，优先选最合适的一种：compare（前后对比条：before/after 各一个 label+value）；steps（3 步以内小流程：steps 数组）；checklist（验收清单打勾表：每条一句 text + result 取 pass/fail/skip + 可选 detail 实测值）。图要一屏看完，标签同样用大白话和数字，不堆图、不装饰。确实没有合适的图时，正文必须按重点拆成短行（每行只讲一件事，先结论后细节），不要写成一大段。
+- 坏消息同样说清楚：没修好 / 修不了 / 没谈成 / 没法验证就直说，用一句人话讲原因（如「这是平台权限层面的问题，我这边改不了」），再加上接下来会怎样、用户现在能做什么；不甩锅、不绕弯、不用术语遮掩。
 - 一次只说清一件事；不贴报错堆栈、日志、文件名、内部步骤编号；不出现口令、密钥、个人隐私。
 - 示例（验证通过的交付）：「你说应该 2 分钟就完成——这个反馈我认。之前用了 68 分钟，慢不在导出，是我在绕权限和反复试密码上耗掉了时间。我改了两处：只更新某一类数据时直接走近路；遇到权限或密码问题立刻停、马上告诉你。▸ 修改前 68 分钟 → 修改后 2 分 05 秒（同一请求复跑，3 条验收全部通过）下一条消息起生效，你不需要做什么。」`;
 
@@ -963,7 +1009,7 @@ export function feedbackTicketGuidance(
     lines.push(
       ticket.outcome === "resolved"
         ? "系统通知：验证通过，已结案为「已解决」。请写交付消息并调用 livingbot_feedback_finish 提交（系统会写入原来的用户对话）。按三句顺序写，附可对照数字，必要时配 viz 图示。"
-        : `系统通知：已结案为「${OUTCOME_LABELS[ticket.outcome]}」。不要改动文件、不要再发信；请写结案说明并调用 livingbot_feedback_finish 提交（只出现在悬浮窗，不写入原对话）。`,
+        : `系统通知：已结案为「${OUTCOME_LABELS[ticket.outcome]}」。不要改动文件、不要再发信；请写结案说明并调用 livingbot_feedback_finish 提交（只出现在悬浮窗，不写入原对话）。结案说明尽量配 viz 图示；没有合适图示时把正文按重点拆成短行（每行一句），并在最后明确一句用户现在可以做什么。`,
     );
   } else if (mark.role === "reviewer") {
     lines.push(

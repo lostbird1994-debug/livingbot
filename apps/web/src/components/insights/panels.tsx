@@ -293,7 +293,7 @@ export function BreakdownTable({
                 ) : null}
               </td>
               <td className="py-2.5 pe-3 text-xs text-muted-foreground">
-                {row.type === "routine" ? "例行任务" : "普通对话"}
+                {row.type === "routine" ? "定时任务" : "普通对话"}
               </td>
               <td className="py-2.5 pe-3 text-end tabular-nums">
                 {formatInteger(row.metrics.runs)}
@@ -353,7 +353,7 @@ export function BreakdownTable({
             <summary className="flex cursor-pointer items-center justify-between gap-2 text-sm">
               <span className="min-w-0 truncate font-medium">{row.name}</span>
               <span className="shrink-0 text-xs text-muted-foreground">
-                {row.type === "routine" ? "例行任务" : "普通对话"} · {row.metrics.runs} 次
+                {row.type === "routine" ? "定时任务" : "普通对话"} · {row.metrics.runs} 次
               </span>
             </summary>
             {row.kind === "routine" ? (

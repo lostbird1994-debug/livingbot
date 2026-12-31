@@ -30,17 +30,18 @@ import { messageReplyPreview } from "@livingbot/core/message-quote";
 import { toast } from "@livingbot/ui-web";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { uploadAttachment } from "../../lib/attachment-upload";
 import {
   attachmentSignature,
   forgetStoredAttachments,
   readStoredAttachments,
   writeStoredAttachments,
 } from "../../lib/attachment-store";
+import { uploadAttachment } from "../../lib/attachment-upload";
 import { requestBrowserNotificationPermission } from "../../lib/browser-notifications";
-import { setComposerUnsavedWork, setComposerFileThreads } from "../../lib/composer-draft";
+import { setComposerFileThreads, setComposerUnsavedWork } from "../../lib/composer-draft";
 import { scheduleFocusPrompt } from "../../lib/focus-prompt";
 import { measureImageFile, rememberImageSize } from "../../lib/image-size";
+import type { FeedbackSubmitResult } from "../../lib/message-feedback";
 import {
   ATTACHMENT_THREAD_MEMORY,
   recentThreadKeys,
@@ -59,10 +60,10 @@ import {
   clearActiveThreadRuns,
   threadRunError,
 } from "../../lib/thread-events";
-import { errorText } from "../../lib/user-error";
 import { primeArtifactImage } from "../../lib/use-artifact-image";
-import type { PendingAttachment } from "./chat-shared";
+import { errorText } from "../../lib/user-error";
 import { resolveBotVoicePreferences } from "../../lib/voice-assistant-pref";
+import type { PendingAttachment } from "./chat-shared";
 import type { QueueStripItem } from "./pending-queue";
 import type { useShellNavigation } from "./use-shell-navigation";
 
@@ -405,7 +406,9 @@ export function useComposerActions({
         );
         return [
           ...current,
-          ...restored.filter((attachment) => !present.has(`${attachment.threadKey}\n${attachment.id}`)),
+          ...restored.filter(
+            (attachment) => !present.has(`${attachment.threadKey}\n${attachment.id}`),
+          ),
         ];
       });
     });
@@ -480,10 +483,10 @@ export function useComposerActions({
       sentiment: FeedbackSentiment | null,
       reasons: FeedbackReason[],
       note: string,
-    ): Promise<boolean> => {
+    ): Promise<FeedbackSubmitResult> => {
       const botId = activeBotId.current;
       const groupId = activeGroupId.current;
-      if (!botId && !groupId) return false;
+      if (!botId && !groupId) return { ok: false };
       try {
         await rpc.threads.feedback({
           ...(groupId ? { groupId } : { botId: botId! }),
@@ -492,10 +495,10 @@ export function useComposerActions({
           reasons,
           ...(note ? { note } : {}),
         });
-        return true;
+        return { ok: true };
       } catch (error) {
-        setSendError(errorText(error, t`Could not save feedback`));
-        return false;
+        // The dialog shows the failure and offers a retry; the composer has nothing to say about it.
+        return { ok: false, error: errorText(error, t`Could not save feedback`) };
       }
     },
     [t],
@@ -844,7 +847,7 @@ export function useComposerActions({
           queuedReceipt
             ? null
             : sent?.messageId
-              ? { status: "accepted", messageId: sent.messageId }
+              ? { status: "accepted", messageId: sent.messageId, queueing: false }
               : null,
         );
         if (sent && !queuedReceipt && botTarget && activeBotId.current === botTarget) {
@@ -996,7 +999,7 @@ export function useComposerActions({
           queuedReceipt
             ? null
             : sent?.messageId
-              ? { status: "accepted", messageId: sent.messageId }
+              ? { status: "accepted", messageId: sent.messageId, queueing: false }
               : null,
         );
         const target = record.request.target;
@@ -1060,7 +1063,9 @@ export function useComposerActions({
       try {
         const outcome = await rpc.threads.queueSend({ ...target, id: item.id });
         if (outcome?.sent === false)
-          toast.info(t`A scheduled task is using this bot right now. This message stays first in line and will send as soon as it finishes.`);
+          toast.info(
+            t`A scheduled task is using this bot right now. This message stays first in line and will send as soon as it finishes.`,
+          );
       } catch (error) {
         setSendError(errorText(error, t`Failed to send message`));
       }

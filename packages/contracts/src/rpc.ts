@@ -144,7 +144,6 @@ import {
   UpdateExternalConversationPolicyInput,
   UpdateGroupInput,
   UsageRecordSchema,
-  UsageSummarySchema,
   VoiceCatalogEntrySchema,
   VoiceCredentialSchema,
   VoiceInfoSchema,
@@ -1593,7 +1592,6 @@ export const appContract = {
   },
   usage: {
     list: oc.output(z.array(UsageRecordSchema)),
-    summary: oc.output(UsageSummarySchema),
     thread: oc.input(threadTarget).output(ConversationUsageSchema),
   },
   export: {

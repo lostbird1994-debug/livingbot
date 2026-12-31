@@ -18,6 +18,7 @@ export * from "./bot-templates.js";
 export * from "./builtin-tools.js";
 export * from "./client-build.js";
 export * from "./cloudflare-ai-gateway.js";
+export * from "./companion-personas.js";
 export * from "./connector-errors.js";
 export * from "./conversation-find.js";
 export * from "./conversation-usage.js";

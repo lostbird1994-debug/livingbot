@@ -1,9 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Bot, Conversation } from "../../../packages/workbench/src/contracts.ts";
+import type {
+  Bot,
+  Conversation,
+  Interaction,
+  Run,
+} from "../../../packages/workbench/src/contracts.ts";
 import { parseSharedSessionKey } from "../../../packages/workbench/src/shared-group-keys.ts";
 import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { SUPER_ADMIN_AGENT_ID } from "../../../packages/workbench/src/system-policy.ts";
 import type {
+  ExplorePendingQuestion,
   MapQuery,
   WarehouseService,
   WarehouseSource,
@@ -29,6 +35,11 @@ export type WarehouseCurator = {
     sourceId: string,
     options?: { reason?: "new" | "changed" | "manual" | "feedback"; feedback?: string },
   ): Promise<{ taskId: string }>;
+  requestExplore?(
+    sourceId: string,
+    options?: { compareSourceIds?: string[] },
+  ): Promise<{ taskId: string }>;
+  cancelExplore?(sourceId: string): Promise<{ taskId?: string }>;
 };
 
 export type WarehouseBundle = {
@@ -77,11 +88,58 @@ function stringList(value: unknown, name: string): string[] | undefined {
 export function createWarehouseHttp(deps: WarehouseHttpDeps) {
   const { warehouse, runtime, store, organizer } = deps;
 
+  const pendingQuestionFor = (taskId: string | undefined): ExplorePendingQuestion | undefined => {
+    if (!taskId) return undefined;
+    const prompt = store
+      .list<Interaction>("interactions")
+      .filter(
+        (item) =>
+          item.taskId === taskId &&
+          item.kind === "question" &&
+          (item.status === "pending" || item.status === "answering"),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (!prompt) return undefined;
+    return {
+      id: prompt.id,
+      taskId,
+      createdAt: prompt.createdAt,
+      expiresAt: prompt.expiresAt,
+      questions: prompt.questions.map((question) => ({
+        id: question.id,
+        header: question.header,
+        question: question.question,
+        multiSelect: question.multiSelect,
+        allowOther: question.allowOther,
+        options: question.options.map((option) => ({
+          label: option.label,
+          value: option.value,
+          ...(option.description ? { description: option.description } : {}),
+        })),
+      })),
+    };
+  };
+
   const decorate = (source: WarehouseSource) => {
     organizer?.reconcile(source.id);
     const organize = warehouse.organizeOf(source.id);
-    if (source.kind !== "project") return { ...source, organize };
-    return { ...source, runtime: runtime.view(source.id), organize };
+    let decoratedOrganize = organize;
+    if (
+      organize.explore &&
+      (organize.explore.status === "running" || organize.explore.status === "waiting")
+    ) {
+      const pending = pendingQuestionFor(organize.explore.taskId);
+      if (pending) {
+        decoratedOrganize = {
+          ...organize,
+          explore: { ...organize.explore, status: "waiting", pendingQuestion: pending },
+        };
+      } else if (organize.explore.status === "waiting") {
+        decoratedOrganize = { ...organize, explore: { ...organize.explore, status: "running" } };
+      }
+    }
+    if (source.kind !== "project") return { ...source, organize: decoratedOrganize };
+    return { ...source, runtime: runtime.view(source.id), organize: decoratedOrganize };
   };
 
   const mapQuery = (url: URL): MapQuery => {
@@ -100,7 +158,7 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
     const input = await deps.input(request);
     const agentId = optionalString(input.agentId, "agentId");
     const sessionKey = optionalString(input.sessionKey, "sessionKey") ?? "";
-    optionalString(input.runId, "runId");
+    const runId = optionalString(input.runId, "runId");
     if (!agentId) throw deps.fail(400, "Missing agentId");
     const bot = store.list<Bot>("bots", -1).find((candidate) => candidate.agentId === agentId);
     if (!bot) throw deps.fail(403, "未知的 Bot");
@@ -123,10 +181,39 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
       deps.send(response, 200, sample);
       return;
     }
+    if (operation === "guide") {
+      const source = optionalString(input.source, "source")?.trim();
+      if (!source) throw deps.fail(400, "缺少 source（先用 warehouse_list 看有哪些来源）");
+      const guide = curator
+        ? warehouse.guideForCurator(source)
+        : warehouse.guideForBot(bot.id, source);
+      deps.send(response, 200, guide);
+      return;
+    }
     if (operation === "propose") {
       if (!curator) throw deps.fail(403, "只有负责整理仓库的 Bot 可以提交整理结果");
       const source = optionalString(input.source, "source")?.trim();
       if (!source) throw deps.fail(400, "缺少 source");
+      const run = runId ? store.get<Run>("runs", runId) : undefined;
+      const taskId = run?.taskId;
+      const resolved = warehouse.resolveSourceRef(source);
+      const explore = warehouse.organizeOf(resolved.id).explore;
+      if (explore && taskId && explore.taskId === taskId) {
+        // A deep explore submits into its own slot; the organize proposal stays untouched.
+        const organized = warehouse.proposeExplore(source, {
+          title: input.title,
+          tags: input.tags,
+          pitch: input.pitch,
+          guide: input.guide,
+          highlights: input.highlights,
+        });
+        deps.send(response, 200, {
+          ok: true,
+          kind: "explore",
+          status: organized.explore?.status ?? "review",
+        });
+        return;
+      }
       const superAdmin = store
         .list<Bot>("bots", -1)
         .find((bot) => bot.agentId === SUPER_ADMIN_AGENT_ID);
@@ -154,6 +241,7 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
           botIds: stripSuper(input.botIds),
         },
         knownBots,
+        taskId ? { taskId } : {},
       );
       deps.send(response, 200, { ok: true, status: organize.status });
       return;
@@ -253,6 +341,7 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
         paths: stringList(input.paths, "paths"),
         name: optionalString(input.name, "name"),
         botIds: stringList(input.botIds, "botIds"),
+        note: optionalString(input.note, "note"),
       });
       deps.send(response, 201, { source: decorate(source) });
       return;
@@ -317,7 +406,56 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
         ...(stringList(input.botIds, "botIds") !== undefined
           ? { botIds: input.botIds as string[] }
           : {}),
+        ...(typeof input.guideOnly === "boolean" ? { guideOnly: input.guideOnly } : {}),
       });
+      deps.send(response, 200, { source: decorate(warehouse.getSource(id)) });
+      return;
+    }
+
+    const exploreRoute = /^\/api\/warehouse\/sources\/([^/]+)\/explore(?:\/(cancel|adopt|discard|retry))?$/.exec(
+      pathname,
+    );
+    if (exploreRoute && method === "POST") {
+      const id = decodeURIComponent(exploreRoute[1]!);
+      const sub = exploreRoute[2];
+      if (!sub) {
+        if (!organizer?.requestExplore) throw deps.fail(400, "还没有可以负责探索的 Bot");
+        const input = await deps.input(request);
+        const compareSourceIds = stringList(input.compareSourceIds, "compareSourceIds");
+        await organizer.requestExplore(id, compareSourceIds ? { compareSourceIds } : {});
+        deps.send(response, 200, { source: decorate(warehouse.getSource(id)) });
+        return;
+      }
+      if (sub === "cancel") {
+        if (!organizer?.cancelExplore) throw deps.fail(400, "还没有可以负责探索的 Bot");
+        await organizer.cancelExplore(id);
+        deps.send(response, 200, { source: decorate(warehouse.getSource(id)) });
+        return;
+      }
+      if (sub === "retry") {
+        if (!organizer?.requestExplore) throw deps.fail(400, "还没有可以负责探索的 Bot");
+        await organizer.requestExplore(id);
+        deps.send(response, 200, { source: decorate(warehouse.getSource(id)) });
+        return;
+      }
+      if (sub === "adopt") {
+        const input = await deps.input(request);
+        warehouse.adoptExplore(id, {
+          ...(optionalString(input.title, "title") !== undefined
+            ? { title: input.title as string }
+            : {}),
+          ...(stringList(input.tags, "tags") !== undefined ? { tags: input.tags as string[] } : {}),
+          ...(optionalString(input.pitch, "pitch") !== undefined
+            ? { pitch: input.pitch as string }
+            : {}),
+          ...(optionalString(input.guide, "guide") !== undefined
+            ? { guide: input.guide as string }
+            : {}),
+        });
+        deps.send(response, 200, { source: decorate(warehouse.getSource(id)) });
+        return;
+      }
+      warehouse.discardExplore(id);
       deps.send(response, 200, { source: decorate(warehouse.getSource(id)) });
       return;
     }
@@ -343,6 +481,10 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
             ...(optionalString(input.guide, "guide") !== undefined
               ? { guide: input.guide as string }
               : {}),
+            ...(optionalString(input.baseUpdatedAt, "baseUpdatedAt") !== undefined
+              ? { baseUpdatedAt: input.baseUpdatedAt as string }
+              : {}),
+            ...(typeof input.guideOnly === "boolean" ? { guideOnly: input.guideOnly } : {}),
           });
           deps.send(response, 200, { source: decorate(warehouse.getSource(id)) });
           return;
@@ -381,6 +523,14 @@ export function createWarehouseHttp(deps: WarehouseHttpDeps) {
           });
         }
         deps.send(response, 200, { ok: true });
+        return;
+      }
+      if (action === "note" && (method === "PUT" || method === "POST")) {
+        const input = await deps.input(request);
+        const text =
+          optionalString(input.note, "note") ?? optionalString(input.text, "text") ?? "";
+        warehouse.setNote(id, text, optionalString(input.baseUpdatedAt, "baseUpdatedAt"));
+        deps.send(response, 200, { source: decorate(warehouse.getSource(id)) });
         return;
       }
       if (action === "refresh" && method === "POST") {

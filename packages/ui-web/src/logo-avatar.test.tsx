@@ -13,7 +13,7 @@ describe("logo-derived avatar prototype", () => {
       );
       expect(
         renderToString(<BotAvatar color="" identity={identity} avatarSet="livingbot" />),
-      ).toContain(`data-color="${expected}"`);
+      ).toContain("livingbot-companion-avatar");
     }
   });
   it("renders the eye-free brand body with vector eyes and an accessible name", () => {
@@ -49,15 +49,17 @@ describe("logo-derived avatar prototype", () => {
   });
 
   it("leaves an uploaded avatar intact", () => {
-    const html = renderToString(<BotAvatar color="data:image/png;base64,abc" avatarSet="livingbot" />);
+    const html = renderToString(
+      <BotAvatar color="data:image/png;base64,abc" avatarSet="livingbot" />,
+    );
     expect(html).toContain('src="data:image/png;base64,abc"');
     expect(html).not.toContain("bot-avatar-body.png");
   });
 
-  it("leaves a manually selected shape intact", () => {
+  it("draws a companion animal for a retired studio shape", () => {
     const html = renderToString(<BotAvatar color="#8B5CF6::shape_3" avatarSet="livingbot" />);
-    expect(html).toContain("bot-character-eyes");
-    expect(html).not.toContain("bot-avatar-body.png");
+    expect(html).toContain("livingbot-companion-avatar");
+    expect(html).not.toContain("bot-character-eyes");
   });
 
   it("does not load arbitrary avatar URLs", () => {

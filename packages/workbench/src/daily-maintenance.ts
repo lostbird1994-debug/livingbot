@@ -24,7 +24,7 @@ export const MEMORY_ORGANIZATION_PROMPT = `记忆整理
 范围与工具：
 - 只整理 MEMORY.md 和 memory/ 下的专题笔记（例如 memory/ 里非日期命名的说明文档）。memory/ 中按日期命名的每日流水不改；skills/ 里的技能不在本次范围，发现明显重复或过时只需在报告里提一句。
 - 用 livingbot_health_check：context 看每轮实际加载的内容，list_files 列目录，read_file 读正文，write_file 写回（先 read_file 拿到 digest，新建文件 digest 传 absent）。write_file 会先备份、写入并读回校验。
-- 不改 SOUL.md、USER.md、IDENTITY.md、AGENTS.md、TOOLS.md 和例行任务。
+- 不改 SOUL.md、USER.md、IDENTITY.md、AGENTS.md、TOOLS.md 和定时任务。
 
 怎么整理：
 1. 先完整读 MEMORY.md，再读它引用或相关的专题笔记；只根据读到的实际内容判断，不凭文件名或日期猜。
@@ -48,7 +48,7 @@ export const WORKSPACE_ORGANIZATION_PROMPT = `工作区整理
 范围与工具：
 - 范围是本 Bot 的工作区。不碰用户的正式资料库和原始资料，不碰其他 Bot 的目录，不扫描整台电脑。
 - 用 livingbot_health_check：list_files 列目录，read_file / file_info 看内容和元信息，write_file 改文件（带 digest），trash_file 把文件移入 macOS 废纸篓（先 file_info 或 read_file 拿 digest；移入后返回恢复位置）。
-- 不改系统维护的内容：MEMORY.md、SOUL.md、USER.md、IDENTITY.md、AGENTS.md、TOOLS.md、skills/、memory/ 里的每日流水和专题记忆（记忆由「记忆整理」负责）、例行任务配置、资料库文件（*.sqlite / *.db）。发现它们有问题只写进报告。
+- 不改系统维护的内容：MEMORY.md、SOUL.md、USER.md、IDENTITY.md、AGENTS.md、TOOLS.md、skills/、memory/ 里的每日流水和专题记忆（记忆由「记忆整理」负责）、定时任务配置、资料库文件（*.sqlite / *.db）。发现它们有问题只写进报告。
 
 怎么整理：
 1. 先列工作区目录，看近期变化的目录（例如 tasks/、inbox/、tmp_*、工具目录）以及上次整理后新增或改动的文件；不要每次从头扫描整个工作区。

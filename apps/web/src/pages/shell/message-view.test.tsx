@@ -174,27 +174,33 @@ function renderUserMessage(
   );
 }
 
-it("shows the warehouse sources quoted by a user message as chips above its text", () => {
+it("shows the warehouse sources quoted by a user message above its bubble, outside it", () => {
   renderUserMessage({
     blocks: [{ kind: "text", text: "看看这份资料" }],
     contextSources: [{ id: "src_1", title: "项目笔记", kind: "local_dir" }],
   });
   const bubble = container.querySelector('[data-testid="message-user-bubble"]');
   expect(bubble?.textContent).toContain("看看这份资料");
-  const sources = bubble?.querySelector('[data-testid="message-context-sources"]');
+  const sources = container.querySelector('[data-testid="message-context-sources"]');
   expect(sources?.textContent).toContain("项目笔记");
+  expect(bubble?.querySelector('[data-testid="message-context-sources"]')).toBeNull();
+  expect(
+    sources!.compareDocumentPosition(bubble!) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   const chip = sources?.querySelector('[data-testid="message-context-source"]');
   expect(chip?.querySelector(".lucide-folder")).not.toBeNull();
+  expect(chip?.getAttribute("title")).toBe("项目笔记");
 });
 
-it("gives a quoted-source user message a bubble even without written text", () => {
+it("shows a quoted source without an empty bubble when no text was written", () => {
   renderUserMessage({
     blocks: [],
     contextSources: [{ id: "src_1", title: "项目笔记", kind: "local_dir" }],
   });
-  const bubble = container.querySelector('[data-testid="message-user-bubble"]');
-  expect(bubble?.querySelectorAll('[data-testid="message-context-source"]')).toHaveLength(1);
-  expect(bubble?.textContent).toContain("项目笔记");
+  expect(container.querySelector('[data-testid="message-user-bubble"]')).toBeNull();
+  const sources = container.querySelector('[data-testid="message-context-sources"]');
+  expect(sources?.querySelectorAll('[data-testid="message-context-source"]')).toHaveLength(1);
+  expect(sources?.textContent).toContain("项目笔记");
 });
 
 it("styles an @Bot mention in the user bubble and opens that Bot when clicked", () => {

@@ -3,7 +3,14 @@ import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { GatewayRequests } from "./contracts.ts";
 
-export type SkillSummary = { key: string; name: string; description: string; source: string };
+export type SkillSummary = {
+  key: string;
+  name: string;
+  description: string;
+  source: string;
+  /** The heading at the top of SKILL.md, shown instead of the kebab identifier. */
+  title?: string;
+};
 type NativeSkill = SkillSummary & {
   skillKey?: string;
   baseDir: string;
@@ -39,6 +46,36 @@ const readable = new Set([
   ".toml",
   ".csv",
 ]);
+/** The first markdown heading after YAML frontmatter: the human-readable name of a skill. */
+function markdownHeading(markdown: string): string | undefined {
+  const body = markdown
+    .replace(/^\uFEFF/, "")
+    .replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
+  for (const line of body.split(/\r?\n/)) {
+    const heading = /^#\s+(.+?)\s*#*\s*$/.exec(line);
+    if (heading?.[1]) return heading[1].trim().slice(0, 120);
+  }
+  return undefined;
+}
+
+const HEADING_BYTES = 16 * 1024;
+
+async function skillTitle(baseDir?: string): Promise<string | undefined> {
+  if (!baseDir || !isAbsolute(baseDir)) return undefined;
+  try {
+    const handle = await open(join(baseDir, "SKILL.md"), constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const buffer = Buffer.alloc(HEADING_BYTES);
+      const { bytesRead } = await handle.read(buffer, 0, HEADING_BYTES, 0);
+      return markdownHeading(buffer.subarray(0, bytesRead).toString("utf8"));
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return undefined;
+  }
+}
+
 /** Reads only files belonging to a skill discovered by the native catalog. No mutation surface. */
 export class SkillDocuments {
   private readonly gateway: GatewayRequests;
@@ -56,9 +93,15 @@ export class SkillDocuments {
     }));
   }
   async list(agentId: string): Promise<SkillSummary[]> {
-    return (await this.catalog(agentId))
-      .filter((skill) => privateSources.has(skill.source))
-      .map(({ key, name, description, source }) => ({ key, name, description, source }));
+    const catalog = (await this.catalog(agentId)).filter((skill) =>
+      privateSources.has(skill.source),
+    );
+    return Promise.all(
+      catalog.map(async ({ key, name, description, source, baseDir }) => {
+        const title = await skillTitle(baseDir);
+        return { key, name, description, source, ...(title ? { title } : {}) };
+      }),
+    );
   }
   async read(
     agentId: string,

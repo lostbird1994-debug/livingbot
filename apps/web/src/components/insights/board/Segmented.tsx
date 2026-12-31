@@ -3,17 +3,56 @@ export function Segmented<T extends string>({
   value,
   onChange,
   label,
+  variant = "track",
 }: {
   options: readonly { key: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
   label: string;
+  /**
+   * "track" is the recessed pill track used for primary filters in the toolbar;
+   * "text" is the quiet underlined switch for a card header, so cards don't
+   * repeat a pill box in every corner of the page.
+   */
+  variant?: "track" | "text";
 }) {
+  if (variant === "text") {
+    return (
+      <fieldset
+        aria-label={label}
+        className="m-0 inline-flex max-w-full flex-wrap items-center gap-x-3.5 gap-y-1 border-0 p-0"
+      >
+        {options.map((option) => {
+          const active = option.key === value;
+          return (
+            <button
+              key={option.key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(option.key)}
+              className={`board-focusable relative px-0.5 pb-1 text-[11px] leading-4 whitespace-nowrap transition-colors ${
+                active ? "font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {option.label}
+              {active ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-0 bottom-0 h-[2px] rounded-full"
+                  style={{ background: "var(--board-tab-indicator)" }}
+                />
+              ) : null}
+            </button>
+          );
+        })}
+      </fieldset>
+    );
+  }
   return (
     <fieldset
       aria-label={label}
-      className="m-0 inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-full border border-border p-0.5"
-      style={{ background: "var(--board-control-bg)" }}
+      className="m-0 inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-[9px] p-0.5"
+      style={{ background: "var(--board-segment-track)" }}
     >
       {options.map((option) => {
         const active = option.key === value;
@@ -23,10 +62,17 @@ export function Segmented<T extends string>({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(option.key)}
-            className={`board-focusable rounded-full px-2.5 py-1 text-[11px] leading-4 whitespace-nowrap transition-colors ${
+            className={`board-focusable rounded-[7px] px-2.5 py-[5px] text-[11px] leading-4 whitespace-nowrap transition-colors ${
               active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
             }`}
-            style={active ? { background: "var(--board-active-bg)" } : undefined}
+            style={
+              active
+                ? {
+                    background: "var(--board-segment-active-bg)",
+                    boxShadow: "var(--board-segment-active-shadow)",
+                  }
+                : undefined
+            }
           >
             {option.label}
           </button>
@@ -63,7 +109,7 @@ export function LegendChips({
             }`}
           >
             <span
-              className="size-2 shrink-0 rounded-sm"
+              className="size-2 shrink-0 rounded-[2px]"
               style={{ background: item.color }}
               aria-hidden="true"
             />

@@ -32,7 +32,7 @@ function render(overrides: { canRetry?: boolean; onRetry?: boolean } = {}) {
       message={reply}
       align="end"
       onReply={() => undefined}
-      onFeedback={async () => true}
+      onFeedback={async () => ({ ok: true })}
       turnId="question-1"
       canRetry={overrides.canRetry ?? false}
       onRetry={overrides.onRetry === false ? undefined : () => undefined}
@@ -41,15 +41,8 @@ function render(overrides: { canRetry?: boolean; onRetry?: boolean } = {}) {
 }
 
 describe("MessageHoverActions", () => {
-  it("puts copy first, then feedback, share, reply and the id menu", () => {
-    expect(labels(render())).toEqual([
-      "Copy",
-      "Helpful",
-      "Not helpful",
-      "Share",
-      "Reply",
-      "More",
-    ]);
+  it("puts copy first, then feedback, reply and the more menu", () => {
+    expect(labels(render())).toEqual(["Copy", "Helpful", "Not helpful", "Reply", "More"]);
   });
 
   it("offers retry only when the turn can run again", () => {
@@ -58,7 +51,6 @@ describe("MessageHoverActions", () => {
       "Helpful",
       "Not helpful",
       "Retry",
-      "Share",
       "Reply",
       "More",
     ]);
@@ -83,7 +75,7 @@ describe("MessageHoverActions on a question", () => {
         message={question}
         align="end"
         onReply={() => undefined}
-        onFeedback={async () => true}
+        onFeedback={async () => ({ ok: true })}
         onEdit={onEdit}
       />,
     );
@@ -110,7 +102,7 @@ describe("MessageHoverActions on a live reply", () => {
         active={overrides.active ?? true}
         align="start"
         onReply={() => undefined}
-        onFeedback={async () => true}
+        onFeedback={async () => ({ ok: true })}
       />,
     );
   }

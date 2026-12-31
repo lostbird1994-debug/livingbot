@@ -1775,7 +1775,7 @@ export function insightsDigest(
 
 const SOURCE_LABEL: Record<InsightsSourceBucket, string> = {
   chat: "普通对话",
-  routine: "例行任务",
+  routine: "定时任务",
   delegation: "委派",
   other: "其他内核调用",
   unassigned: "未归属 Bot",

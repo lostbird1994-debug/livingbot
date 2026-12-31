@@ -12,12 +12,12 @@ import {
   ContextMenuTrigger,
   GroupAvatar,
 } from "@livingbot/ui-web";
-import { ChevronDown, CircleAlert, Lock, Mail, MoreHorizontal, Pencil } from "lucide-react";
+import { ChevronDown, CircleAlert, Inbox, Lock, Mail, MoreHorizontal, Pencil } from "lucide-react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { Suspense, useState } from "react";
 import { IconTooltip } from "../../components/IconTooltip";
 import { SharedGroupBadge } from "../../components/SharedGroupBadge";
-import { peerRosterStatus, usePeerLetters } from "../../components/peer-letters";
+import { peerActivity, usePeerLetters } from "../../components/peer-letters";
 import type { BotsSidebarDensity } from "../../lib/bots-sidebar-density-pref";
 import { useComposerDraftMarks } from "../../lib/composer-draft";
 import {
@@ -349,8 +349,8 @@ export function SidebarRoster({
                 const draftMark =
                   draftMarks.text.has(`${item.kind}:${item.chat.id}`) ||
                   draftMarks.files.has(item.chat.id);
-                // A letter this chat asked another Bot waits for a reply until it is answered.
-                const peerStatus = peerRosterStatus(peerLetters, item.kind, item.chat.id);
+                // A letter this chat is sending or receiving waits for a reply until it settles.
+                const peerStatus = peerActivity(peerLetters, item.kind, item.chat.id);
                 const avatar =
                   item.kind === "bot" ? (
                     <BotAvatar
@@ -489,13 +489,17 @@ export function SidebarRoster({
                               aria-hidden="true"
                               className="absolute -start-1 top-0 grid size-4 place-items-center rounded-full bg-background text-primary shadow-sm ring-1 ring-sidebar"
                             >
-                              <Mail className="peer-mail-badge size-2.5" strokeWidth={2.4} />
+                              {peerStatus.direction === "in" ? (
+                                <Inbox className="peer-mail-badge size-2.5" strokeWidth={2.4} />
+                              ) : (
+                                <Mail className="peer-mail-badge size-2.5" strokeWidth={2.4} />
+                              )}
                             </span>
                             <span
                               id={`roster-mail-${item.kind}-${item.chat.id}`}
                               className="sr-only"
                             >
-                              {peerStatus}
+                              {peerStatus.text}
                             </span>
                           </>
                         ) : null}
@@ -542,18 +546,28 @@ export function SidebarRoster({
                             ) : null}
                             {peerStatus ? (
                               <>
-                                <Mail
-                                  size={12}
-                                  className="peer-mail-badge shrink-0 text-primary"
-                                  strokeWidth={2.2}
-                                  aria-hidden="true"
-                                  data-roster-mail-badge
-                                />
+                                {peerStatus.direction === "in" ? (
+                                  <Inbox
+                                    size={12}
+                                    className="peer-mail-badge shrink-0 text-primary"
+                                    strokeWidth={2.2}
+                                    aria-hidden="true"
+                                    data-roster-mail-badge
+                                  />
+                                ) : (
+                                  <Mail
+                                    size={12}
+                                    className="peer-mail-badge shrink-0 text-primary"
+                                    strokeWidth={2.2}
+                                    aria-hidden="true"
+                                    data-roster-mail-badge
+                                  />
+                                )}
                                 <span
                                   id={`roster-mail-${item.kind}-${item.chat.id}`}
                                   className="sr-only"
                                 >
-                                  {peerStatus}
+                                  {peerStatus.text}
                                 </span>
                               </>
                             ) : null}

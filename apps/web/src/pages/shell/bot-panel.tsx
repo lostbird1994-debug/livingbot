@@ -52,10 +52,6 @@ import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { ChatModelPicker } from "./chat-model-picker";
 import { ExclusiveSkills } from "./skill-document";
 
-const ScratchpadSection = lazyComponent(() =>
-  import("../ScratchpadSection").then((module) => module.ScratchpadSection),
-);
-
 const LoadedContextPanel = lazyComponent(() =>
   import("../LoadedContextPanel").then((module) => module.LoadedContextPanel),
 );
@@ -704,16 +700,7 @@ export function BotSettings({
           {computer}
         </TabsContent>
         <TabsContent value="routines" className="pt-5" keepMounted>
-          {tasksOpened ? (
-            <div className="space-y-7" data-testid="bot-task-list">
-              {routines}
-              <ErrorBoundary fallback={<SectionLoadFailed />}>
-                <Suspense fallback={null}>
-                  <ScratchpadSection key={bot.id} botId={bot.id} active={tab === "routines"} />
-                </Suspense>
-              </ErrorBoundary>
-            </div>
-          ) : null}
+          {tasksOpened ? <div className="space-y-7">{routines}</div> : null}
         </TabsContent>
         {/* The skills surface pads itself: its drill-down header has to sit flush. */}
         {localConnected() && tab === "skills" && (

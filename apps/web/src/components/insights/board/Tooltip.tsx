@@ -22,7 +22,7 @@ export function ChartTooltip({
   return (
     <div
       role="presentation"
-      className="pointer-events-none absolute top-1 z-20 rounded-xl border px-3 py-2 text-xs shadow-lg"
+      className="board-tip-in pointer-events-none absolute top-1 z-20 rounded-xl border px-3 py-2 text-xs shadow-lg"
       style={{
         left: `${clamped * 100}%`,
         transform: `translateX(${shift})`,

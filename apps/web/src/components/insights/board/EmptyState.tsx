@@ -28,16 +28,16 @@ export function BoardSkeleton() {
   return (
     <div role="status" aria-live="polite" className="space-y-4">
       <span className="sr-only">正在加载运行数据…</span>
-      <div className="h-[92px] animate-pulse rounded-2xl border border-border bg-card" />
+      <div className="h-[92px] animate-pulse board-card" />
       <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
-        <div className="h-64 animate-pulse rounded-2xl border border-border bg-card" />
-        <div className="h-64 animate-pulse rounded-2xl border border-border bg-card" />
+        <div className="h-64 animate-pulse board-card" />
+        <div className="h-64 animate-pulse board-card" />
       </div>
       <div className="grid gap-4 md:grid-cols-3">
         {Array.from({ length: 3 }, (_, index) => (
           <div
             key={index}
-            className="h-44 animate-pulse rounded-2xl border border-border bg-card"
+            className="h-44 animate-pulse board-card"
           />
         ))}
       </div>
@@ -47,7 +47,7 @@ export function BoardSkeleton() {
 
 export function TabError({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-3 board-card p-4 text-sm">
       <p role="alert" className="text-destructive">
         {message}
       </p>

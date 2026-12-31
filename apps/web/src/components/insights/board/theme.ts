@@ -61,7 +61,7 @@ export const OUTCOME_META: MetaEntry<
 
 export const SOURCE_META: MetaEntry<"chat" | "routine" | "delegation">[] = [
   { key: "chat", label: "普通对话", color: "var(--board-series-1)" },
-  { key: "routine", label: "例行任务", color: "var(--board-series-2)" },
+  { key: "routine", label: "定时任务", color: "var(--board-series-2)" },
   { key: "delegation", label: "委派", color: "var(--board-series-4)" },
 ];
 

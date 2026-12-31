@@ -33,8 +33,23 @@ export function registerWarehouse(api, target, token) {
       name: "warehouse_list",
       label: "资料仓库清单",
       description:
-        "列出这个 Bot 已获授权使用的资料仓库来源：名字、类型（文件夹/文件集/飞书表格/飞书文档/网页/本机项目）、位置、体量、上次刷新时间。找用户的资料、文档、表格或本机项目时先调这个，再看地图定位。",
+        "列出这个 Bot 已获授权使用的资料仓库来源：名字、类型（文件夹/文件集/飞书表格/飞书文档/网页/本机项目）、位置、体量、上次刷新时间，以及说明书的开头摘要（guideBrief）和字数（guideChars）。找用户的资料、文档、表格或本机项目时先调这个；需要完整说明书时用 warehouse_guide 读全文，再看地图定位。",
       parameters: { type: "object", additionalProperties: false, properties: {} },
+    },
+    {
+      operation: "guide",
+      name: "warehouse_guide",
+      label: "读说明书全文",
+      description:
+        "读某个来源的完整说明书（guide）：这份资料是什么、范围与口径、怎么组织、怎么用，也包含用户自己写的说明和备注。warehouse_list 每条只带开头摘要（guideBrief）和字数，需要完整内容时调用这个，不要凭空猜或让用户重发。",
+      parameters: {
+        type: "object",
+        additionalProperties: false,
+        required: ["source"],
+        properties: {
+          source: { type: "string", description: "来源的 id 或名字（warehouse_list 返回的 id）。" },
+        },
+      },
     },
     {
       operation: "map",
@@ -126,11 +141,11 @@ export function registerWarehouse(api, target, token) {
       name: "warehouse_propose",
       label: "提交整理结果",
       description:
-        "整理资料仓库的最后一步：把结论提交给用户确认。title 是卡片上显示的新标题，tags 是 3~5 个用于分类搜索的短标签，pitch 是一句话定位（40 字内），guide 是 Markdown 说明书（内容/结构/怎么用），highlights 是重点路径与说明，bots 是建议授权的 Bot 名字。仅负责整理仓库的 Bot 可用。",
+        "整理或深度探索资料仓库的最后一步：把结论提交给用户确认。整理时填 title（卡片新标题）、tags（3~5 个短标签）、pitch（一句话定位，40 字内）、guide（Markdown 说明书：内容/结构/怎么用）、highlights（重点路径与说明）、bots（建议授权的 Bot 名字）；深度探索时只需 source 和完整的新 guide，title/tags/pitch/highlights 确实要改才填，不要填 bots。仅负责整理仓库的 Bot 可用。",
       parameters: {
         type: "object",
         additionalProperties: false,
-        required: ["source", "title", "tags", "pitch", "guide"],
+        required: ["source", "guide"],
         properties: {
           source: { type: "string", description: "来源的 id 或名字。" },
           title: {

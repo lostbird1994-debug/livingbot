@@ -1,8 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@livingbot/contracts";
-import { resolveBotAvatarSet } from "@livingbot/contracts";
-import { SHIPPED_BOT_AVATAR_SHAPE_KEYS } from "@livingbot/core";
+import { COMPANION_AVATARS, companionAvatarIndex } from "@livingbot/core";
 import {
   BOT_AVATAR_COLORS,
   BotAvatar,
@@ -27,109 +26,46 @@ import type { ClipboardEvent, DragEvent } from "react";
 import { useRef, useState } from "react";
 
 /**
- * The shape grid and color row for a bot's look. With `organicIdentities`, the grid also offers
- * the organic body each identity draws (for a bot that has no id yet); without them, "Default"
- * restores the bot's own organic body.
+ * The sixteen companion animals and the color row for a bot's look. The grid shows every
+ * character; `identity` tells the picker which one is this bot's own when nothing is pinned.
  */
 export function BotLookPicker({
   value,
   identity,
-  organicIdentities,
-  avatarSet = "organic",
-  onAvatarSetChange,
   onChange,
 }: {
   value: string;
   identity?: string;
-  organicIdentities?: readonly string[];
-  avatarSet?: BotAvatarSet;
-  onAvatarSetChange?: (set: BotAvatarSet, value: string) => void;
-  onChange: (value: string, identity?: string) => void;
+  onChange: (value: string) => void;
 }) {
   const parsed = parseBotAvatar(value);
   const currentColor = parsed.color || DEFAULT_BOT_AVATAR_COLOR;
-  const isDefaultLook = !parsed.isImage && parsed.shapeIndex === undefined;
+  const currentIndex =
+    parsed.companionIndex ?? companionAvatarIndex(identity || parsed.color || "preview");
 
   function selectColor(color: string) {
-    onChange(parsed.shapeIndex === undefined ? color : `${color}::shape_${parsed.shapeIndex}`);
+    onChange(
+      parsed.companionIndex === undefined ? color : `${color}::mate_${parsed.companionIndex}`,
+    );
   }
 
   return (
     <div className="space-y-4">
-      <Tabs
-        value={avatarSet}
-        onValueChange={(next) =>
-          onAvatarSetChange?.(resolveBotAvatarSet(next), defaultBotAvatarValue(value))
-        }
-      >
-        <TabsList className="w-full" aria-label={t`Icon set`}>
-          <TabsTrigger value="organic" className="flex-1">
-            <Trans>Original</Trans>
-          </TabsTrigger>
-          <TabsTrigger value="livingbot" className="flex-1">
-            <Trans>LivingBot</Trans>
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
-      {avatarSet === "organic" ? (
-        <div>
-          {organicIdentities ? null : (
-            <div className="mb-2 flex items-center justify-between">
-              <div className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-                <Trans>Shape</Trans>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                type="button"
-                data-testid="avatar-studio-default"
-                aria-pressed={isDefaultLook}
-                onClick={() => {
-                  const next = defaultBotAvatarValue(value);
-                  if (next !== value) onChange(next);
-                }}
-                className={`px-3 py-1 text-xs font-medium transition-colors ${
-                  isDefaultLook
-                    ? "bg-secondary text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Trans>Default</Trans>
-              </Button>
-            </div>
-          )}
-          <div
-            className={`grid place-items-center gap-2 ${organicIdentities ? "grid-cols-4 sm:grid-cols-8 sm:gap-1" : "grid-cols-4"}`}
-          >
-            {organicIdentities?.map((organicIdentity, index) => (
-              <BotShapePreview
-                key={organicIdentity}
-                identity={organicIdentity}
-                label={t`Shape ${index + 1}`}
-                color={currentColor}
-                selected={isDefaultLook && identity === organicIdentity}
-                onClick={() => onChange(currentColor, organicIdentity)}
-              />
-            ))}
-            {SHIPPED_BOT_AVATAR_SHAPE_KEYS.map((key, shapeIndex) => (
-              <BotShapePreview
-                key={key}
-                shapeIndex={shapeIndex}
-                color={currentColor}
-                selected={!parsed.isImage && parsed.shapeIndex === shapeIndex}
-                onClick={() => onChange(`${currentColor}::shape_${shapeIndex}`)}
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
+      <div className="grid grid-cols-4 place-items-center gap-2">
+        {COMPANION_AVATARS.map((character, index) => (
+          <BotShapePreview
+            key={character.id}
+            identity={identity}
+            characterIndex={index}
+            label={character.species}
+            color={currentColor}
+            selected={currentIndex === index}
+            onClick={() => onChange(`${currentColor}::mate_${index}`)}
+          />
+        ))}
+      </div>
 
       <div className="border-t border-border pt-2">
-        {organicIdentities ? null : (
-          <div className="mb-2 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-            <Trans>Color</Trans>
-          </div>
-        )}
         <div className="grid grid-cols-6 place-items-center gap-2">
           {BOT_AVATAR_COLORS.map((color) => {
             const selected = currentColor.toLowerCase() === color.toLowerCase() && !parsed.isImage;
@@ -338,9 +274,7 @@ export function AvatarStudioPopover({
               <BotLookPicker
                 value={value}
                 identity={identity}
-                avatarSet={avatarSet}
                 onChange={(next) => onChange(next)}
-                onAvatarSetChange={(set, next) => onChange(next, set)}
               />
             </TabsContent>
             <TabsContent value="upload">

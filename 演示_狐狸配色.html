@@ -1,0 +1,1335 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>狐狸 · 白底配色方案</title>
+<style>/*
+ * Companion avatar artwork: sixteen hand-drawn animals.
+ * States: calm idle (breathe + blink + a slow tail), working (think dots, pupils up),
+ * and each character's own celebration on hover / press / `data-mood="happy"`.
+ * Motion is pure CSS transforms so the whole cast works offline and in SSR.
+ */
+
+.livingbot-companion-avatar {
+  display: inline-block;
+  overflow: visible;
+  vertical-align: middle;
+}
+
+/* The bot's own colour wears the small accessories: blush and celebration effects. */
+.livingbot-companion-avatar .lbc-accent {
+  fill: var(--lbc-accent, #f2a48f);
+}
+
+/* ---------- shared body parts ---------- */
+
+.livingbot-companion-avatar .lbc-body {
+  transform-box: view-box;
+  transform-origin: 110px 200px;
+  animation: lbc-breathe var(--lbc-breathe, 3.6s) ease-in-out infinite;
+  animation-delay: var(--lbc-phase, 0s);
+}
+
+.livingbot-companion-avatar .lbc-ears {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+.livingbot-companion-avatar .lbc-tail {
+  transform-box: fill-box;
+  transform-origin: 10% 90%;
+  animation: lbc-wag var(--lbc-wag, 2.8s) ease-in-out infinite;
+  animation-delay: var(--lbc-phase, 0s);
+}
+
+.livingbot-companion-avatar .lbc-wing {
+  transform-box: fill-box;
+}
+.livingbot-companion-avatar .lbc-wing-l {
+  transform-origin: 85% 10%;
+}
+.livingbot-companion-avatar .lbc-wing-r {
+  transform-origin: 15% 10%;
+}
+
+.livingbot-companion-avatar .lbc-flipper {
+  transform-box: fill-box;
+}
+.livingbot-companion-avatar .lbc-flipper-l {
+  transform-origin: 80% 8%;
+}
+.livingbot-companion-avatar .lbc-flipper-r {
+  transform-origin: 20% 8%;
+}
+
+.livingbot-companion-avatar .lbc-ear-l,
+.livingbot-companion-avatar .lbc-ear-r {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.livingbot-companion-avatar .lbc-eye-open {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lbc-blink var(--lbc-blink, 5.4s) ease-in-out var(--lbc-phase, 0s) infinite;
+}
+
+.livingbot-companion-avatar .lbc-pupil {
+  transition: transform 180ms ease;
+}
+
+.livingbot-companion-avatar .lbc-eyes-happy {
+  display: none;
+}
+
+.livingbot-companion-avatar .lbc-m {
+  display: none;
+}
+.livingbot-companion-avatar .lbc-m-smile {
+  display: inline;
+}
+
+.livingbot-companion-avatar .lbc-think {
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+.livingbot-companion-avatar .lbc-think circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.livingbot-companion-avatar .lbc-ripple {
+  opacity: 0;
+  transition: opacity 350ms ease;
+}
+.livingbot-companion-avatar .lbc-ripple ellipse {
+  transform-box: view-box;
+  transform-origin: 110px 198px;
+}
+
+.livingbot-companion-avatar .lbc-yuzu,
+.livingbot-companion-avatar .lbc-pouch,
+.livingbot-companion-avatar .lbc-bamboo,
+.livingbot-companion-avatar .lbc-throat,
+.livingbot-companion-avatar .lbc-cheek,
+.livingbot-companion-avatar .lbc-seed,
+.livingbot-companion-avatar .lbc-spikes,
+.livingbot-companion-avatar .lbc-berry,
+.livingbot-companion-avatar .lbc-plates,
+.livingbot-companion-avatar .lbc-spout,
+.livingbot-companion-avatar .lbc-starfish {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.livingbot-companion-avatar .lbc-yuzu {
+  animation: lbc-yuzu-bob 4.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar .lbc-pouch {
+  transform-origin: 30% 0%;
+}
+.livingbot-companion-avatar .lbc-bamboo {
+  transform-origin: 8% 100%;
+}
+.livingbot-companion-avatar .lbc-spikes {
+  transform-origin: 50% 80%;
+}
+
+/* Effects stay hidden until the character celebrates. */
+.livingbot-companion-avatar .lbc-fx {
+  opacity: 0;
+}
+.livingbot-companion-avatar .lbc-fx-meow,
+.livingbot-companion-avatar .lbc-fx-woof,
+.livingbot-companion-avatar .lbc-fx-roar,
+.livingbot-companion-avatar .lbc-fx-note,
+.livingbot-companion-avatar .lbc-fx-fish,
+.livingbot-companion-avatar .lbc-fx-heart,
+.livingbot-companion-avatar .lbc-fx-spark,
+.livingbot-companion-avatar .lbc-fx-snow,
+.livingbot-companion-avatar .lbc-fx-bubble,
+.livingbot-companion-avatar .lbc-fx-leaf,
+.livingbot-companion-avatar .lbc-fx-petal {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* 狐狸的两条尾从尾根甩动，提灯绕着前爪的提绳摆动。 */
+.livingbot-companion-avatar .lbc-fox-tail {
+  transform-box: view-box;
+  transform-origin: 172px 160px;
+}
+.livingbot-companion-avatar .lbc-lantern {
+  transform-box: view-box;
+  transform-origin: 88px 161px;
+}
+
+/* ---------- per-character idle tempo ---------- */
+
+.livingbot-companion-avatar[data-character="cat"] {
+  --lbc-breathe: 3.6s;
+  --lbc-blink: 5.2s;
+}
+.livingbot-companion-avatar[data-character="capybara"] {
+  --lbc-breathe: 4.6s;
+  --lbc-blink: 6.4s;
+}
+.livingbot-companion-avatar[data-character="owl"] {
+  --lbc-breathe: 3.4s;
+  --lbc-blink: 4.8s;
+}
+.livingbot-companion-avatar[data-character="pelican"] {
+  --lbc-breathe: 3.8s;
+  --lbc-blink: 5.6s;
+}
+.livingbot-companion-avatar[data-character="panda"] {
+  --lbc-breathe: 4s;
+  --lbc-blink: 5.8s;
+}
+.livingbot-companion-avatar[data-character="shiba"] {
+  --lbc-breathe: 2.9s;
+  --lbc-blink: 4.4s;
+  --lbc-wag: 2s;
+}
+.livingbot-companion-avatar[data-character="rabbit"] {
+  --lbc-breathe: 3.2s;
+  --lbc-blink: 4.6s;
+  --lbc-wag: 2.4s;
+}
+.livingbot-companion-avatar[data-character="frog"] {
+  --lbc-breathe: 3.6s;
+  --lbc-blink: 5s;
+}
+.livingbot-companion-avatar[data-character="penguin"] {
+  --lbc-breathe: 3.3s;
+  --lbc-blink: 5.2s;
+}
+.livingbot-companion-avatar[data-character="fox"] {
+  --lbc-breathe: 3.5s;
+  --lbc-blink: 5.2s;
+}
+.livingbot-companion-avatar[data-character="hamster"] {
+  --lbc-breathe: 3.1s;
+  --lbc-blink: 4.8s;
+}
+.livingbot-companion-avatar[data-character="koala"] {
+  --lbc-breathe: 5s;
+  --lbc-blink: 7s;
+}
+.livingbot-companion-avatar[data-character="seal"] {
+  --lbc-breathe: 3.4s;
+  --lbc-blink: 5.4s;
+}
+.livingbot-companion-avatar[data-character="hedgehog"] {
+  --lbc-breathe: 3.8s;
+  --lbc-blink: 5.6s;
+}
+.livingbot-companion-avatar[data-character="whale"] {
+  --lbc-breathe: 4s;
+  --lbc-blink: 6s;
+}
+.livingbot-companion-avatar[data-character="dino"] {
+  --lbc-breathe: 3.3s;
+  --lbc-blink: 4.9s;
+  --lbc-wag: 2.6s;
+}
+.livingbot-companion-avatar[data-character="dino"] .lbc-tail {
+  transform-origin: 92% 76%;
+}
+
+/* ---------- working: think dots and a glance up ---------- */
+
+.livingbot-companion-avatar[data-working="true"] .lbc-think {
+  opacity: 1;
+}
+.livingbot-companion-avatar[data-working="true"] .lbc-think circle {
+  animation: lbc-think-pulse 1.05s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-working="true"] .lbc-think circle:nth-child(2) {
+  animation-delay: 140ms;
+}
+.livingbot-companion-avatar[data-working="true"] .lbc-think circle:nth-child(3) {
+  animation-delay: 280ms;
+}
+.livingbot-companion-avatar[data-working="true"] .lbc-pupil {
+  transform: translate(1.5px, -3px);
+}
+
+/* ---------- happy: shared expression swap ---------- */
+
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-eyes-open {
+  display: none;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-eyes-happy {
+  display: inline;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-m-smile {
+  display: none;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-m-big {
+  display: inline;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx {
+  opacity: 1;
+}
+
+/* 卡布 and 阿懒 keep their soft smile while celebrating. */
+.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
+.lbc-m-smile,
+.livingbot-companion-avatar[data-character="koala"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-m-smile {
+  display: inline;
+}
+.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-m-big,
+.livingbot-companion-avatar[data-character="koala"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-m-big {
+  display: none;
+}
+
+/* ---------- 麻薯 · cat: nuzzle, ear wiggle, 喵~ ---------- */
+.livingbot-companion-avatar[data-character="cat"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-cat-nuzzle 720ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="cat"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-tail {
+  animation-duration: 400ms;
+}
+.livingbot-companion-avatar[data-character="cat"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-ears {
+  animation: lbc-ear-wiggle 450ms ease-in-out infinite;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-meow,
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-roar,
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-woof {
+  animation: lbc-meow-float 1.2s ease-out infinite;
+}
+
+/* ---------- 卡布 · capybara: slow nod, yuzu rock, hot-spring rings ---------- */
+.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-capy-nod 1.7s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-yuzu {
+  animation: lbc-yuzu-rock 900ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-ripple {
+  opacity: 1;
+}
+.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-ripple
+  ellipse {
+  animation: lbc-ripple-out 1.9s ease-out infinite;
+}
+.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-ripple
+  ellipse:nth-child(2) {
+  animation-delay: 950ms;
+}
+
+/* ---------- 咕咕 · owl: hop, wing flap, music note, sparkles ---------- */
+.livingbot-companion-avatar[data-character="owl"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-owl-hop 500ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="owl"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-wing {
+  animation-duration: 260ms;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+.livingbot-companion-avatar[data-character="owl"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-wing-l {
+  animation-name: lbc-flap-l;
+}
+.livingbot-companion-avatar[data-character="owl"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-wing-r {
+  animation-name: lbc-flap-r;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-note {
+  animation: lbc-note-float 1.1s ease-out infinite;
+}
+
+/* ---------- 阿鹈 · pelican: laugh, pouch jiggle, fish jumps out ---------- */
+.livingbot-companion-avatar[data-character="pelican"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-pel-laugh 480ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="pelican"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-pouch {
+  animation: lbc-pouch-jiggle 300ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-fish {
+  animation: lbc-fish-jump 950ms ease-out infinite;
+}
+
+/* ---------- 团团 · panda: rolls side to side hugging bamboo ---------- */
+.livingbot-companion-avatar[data-character="panda"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-panda-roll 1.05s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="panda"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-bamboo {
+  animation: lbc-bamboo-sway 550ms ease-in-out infinite alternate;
+}
+
+/* ---------- 阿柴 · shiba: zoomie jump, fast tail, perked ears, 汪! ---------- */
+.livingbot-companion-avatar[data-character="shiba"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-shiba-jump 620ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="shiba"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-tail {
+  animation: lbc-tail-fast 220ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="shiba"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-ears {
+  animation: lbc-ear-perk 320ms ease-in-out infinite alternate;
+}
+
+/* ---------- 雪球 · rabbit: peeks out of a box, double hop, ears flop, hearts ---------- */
+.livingbot-companion-avatar[data-character="rabbit"]:is(:hover, :active, [data-mood="happy"])
+.lbc-bunny {
+  animation: lbc-rabbit-hop 780ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="rabbit"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-ear-l {
+  animation: lbc-ear-flop-l 550ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="rabbit"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-ear-r {
+  animation: lbc-ear-flop-r 550ms ease-in-out infinite alternate;
+}
+
+/* ---------- 阿呱 · frog: croaks, throat sac puffs, bubbles rise ---------- */
+.livingbot-companion-avatar[data-character="frog"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-frog-croak 800ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="frog"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-throat {
+  animation: lbc-throat-puff 800ms ease-in-out infinite;
+}
+
+/* ---------- 墨墨 · penguin: waddle, flippers out, snowflakes ---------- */
+.livingbot-companion-avatar[data-character="penguin"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-penguin-waddle 620ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="penguin"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-flipper-l {
+  animation: lbc-flipper-out-l 320ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="penguin"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-flipper-r {
+  animation: lbc-flipper-out-r 320ms ease-in-out infinite alternate;
+}
+
+/* ---------- 狐狸 · fox: spirit sways, tails fan out, lantern rocks, petals drift ---------- */
+.livingbot-companion-avatar[data-character="fox"] .lbc-fox-tail {
+  animation: lbc-fox-tail-rest 4.6s ease-in-out infinite alternate;
+  animation-delay: var(--lbc-phase, 0s);
+}
+.livingbot-companion-avatar[data-character="fox"] .lbc-fox-tail-2 {
+  animation-delay: calc(var(--lbc-phase, 0s) + 0.5s);
+}
+.livingbot-companion-avatar[data-character="fox"] .lbc-lantern {
+  animation: lbc-lantern-rest 3.6s ease-in-out infinite alternate;
+  animation-delay: var(--lbc-phase, 0s);
+}
+.livingbot-companion-avatar[data-character="fox"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-fox-sway 1.5s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="fox"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-fox-tail-1 {
+  animation: lbc-fox-fan-a 900ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-fox-tail-2 {
+  animation: lbc-fox-fan-b 900ms ease-in-out 120ms infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-lantern {
+  animation: lbc-lantern-swing 1.1s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-glow {
+  animation: lbc-glow-pulse 900ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-petal {
+  animation: lbc-petal-fall 2.4s ease-in-out infinite;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-petal-2 {
+  animation-delay: 800ms;
+}
+
+/* ---------- 泡芙 · hamster: wiggles, cheeks puff, seed pops up ---------- */
+.livingbot-companion-avatar[data-character="hamster"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-hamster-wiggle 340ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="hamster"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-cheek {
+  animation: lbc-cheek-puff 500ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="hamster"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-seed {
+  animation: lbc-seed-pop 1s ease-out infinite;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-leaf {
+  animation: lbc-leaf-drift 1.8s ease-out infinite;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-leaf-2 {
+  animation-delay: 500ms;
+}
+
+/* ---------- 阿懒 · koala: cozy sway, ears wiggle, eucalyptus drifts ---------- */
+.livingbot-companion-avatar[data-character="koala"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-koala-sway 1.6s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="koala"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-ears {
+  animation: lbc-ear-wiggle 1.2s ease-in-out infinite;
+}
+
+/* ---------- 海盐 · seal: bounces, claps flippers, bubbles ---------- */
+.livingbot-companion-avatar[data-character="seal"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-seal-bounce 620ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="seal"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-flipper-l {
+  animation: lbc-flipper-clap-l 320ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="seal"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-flipper-r {
+  animation: lbc-flipper-clap-r 320ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="seal"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-starfish {
+  animation: lbc-starfish-wiggle 400ms ease-in-out infinite alternate;
+}
+
+/* ---------- 小莓 · hedgehog: shy curl, spikes quiver, berry bobs ---------- */
+.livingbot-companion-avatar[data-character="hedgehog"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-hedgehog-curl 900ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="hedgehog"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-spikes {
+  animation: lbc-quiver 350ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="hedgehog"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-berry {
+  animation: lbc-berry-wobble 500ms ease-in-out infinite;
+}
+
+/* ---------- 鲸鲸 · whale: bobs, tail flaps, spout sprays ---------- */
+.livingbot-companion-avatar[data-character="whale"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-whale-bob 1s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="whale"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-tail {
+  animation: lbc-whale-tail 420ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="whale"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-spout {
+  transform-origin: 50% 100%;
+  animation: lbc-spout-spray 1.05s ease-out infinite;
+}
+
+/* ---------- 小古 · dino: stomping hop, tail thump, crest perks, 嗷~ ---------- */
+.livingbot-companion-avatar[data-character="dino"]:is(:hover, :active, [data-mood="happy"])
+.lbc-body {
+  animation: lbc-dino-hop 560ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="dino"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-tail {
+  animation: lbc-tail-fast 260ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="dino"]:is(:hover, :active, [data-mood="happy"])
+  .lbc-plates {
+  animation: lbc-plates-perk 300ms ease-in-out infinite alternate;
+}
+
+/* ---------- shared celebration effects ---------- */
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-spark {
+  animation: lbc-twinkle 700ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-spark-2 {
+  animation-delay: 250ms;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-heart {
+  animation: lbc-heart-float 1.4s ease-out infinite;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-heart-2 {
+  animation-delay: 400ms;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-bubble {
+  animation: lbc-bubble-rise 1.7s ease-out infinite;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-bubble-2 {
+  animation-delay: 500ms;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-bubble-3 {
+  animation-delay: 900ms;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-snow {
+  animation: lbc-snow-fall 1.4s ease-in-out infinite;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-snow-2 {
+  animation-delay: 300ms;
+}
+.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-snow-3 {
+  animation-delay: 600ms;
+}
+
+/* ---------- keyframes: shared ---------- */
+
+@keyframes lbc-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(0.984, 1.022);
+  }
+}
+
+@keyframes lbc-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes lbc-wag {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-10deg);
+  }
+}
+
+@keyframes lbc-think-pulse {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  40% {
+    transform: translateY(-4.5px);
+    opacity: 1;
+  }
+}
+
+@keyframes lbc-twinkle {
+  from {
+    opacity: 0.25;
+    transform: scale(0.65) rotate(0deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.1) rotate(25deg);
+  }
+}
+
+@keyframes lbc-heart-float {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.6);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-18px) scale(1.05);
+  }
+}
+
+@keyframes lbc-bubble-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.6);
+  }
+  25% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-20px) scale(1.1);
+  }
+}
+
+@keyframes lbc-snow-fall {
+  0% {
+    opacity: 0;
+    transform: translateY(-5px) rotate(0deg) scale(0.7);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(12px) rotate(80deg) scale(1);
+  }
+}
+
+@keyframes lbc-leaf-drift {
+  0% {
+    opacity: 0;
+    transform: translate(0, 8px) rotate(-10deg);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-8px, -20px) rotate(32deg);
+  }
+}
+
+@keyframes lbc-ear-wiggle {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes lbc-tail-fast {
+  from {
+    transform: rotate(-14deg);
+  }
+  to {
+    transform: rotate(14deg);
+  }
+}
+
+/* ---------- keyframes: 麻薯 ---------- */
+@keyframes lbc-cat-nuzzle {
+  0%,
+  100% {
+    transform: translateX(-2px) rotate(-3.5deg) scale(1, 1);
+  }
+  50% {
+    transform: translateX(3px) rotate(4deg) scale(1.02, 0.98);
+  }
+}
+
+@keyframes lbc-meow-float {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.8);
+  }
+  25% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px) scale(1.04);
+  }
+}
+
+/* ---------- keyframes: 卡布 ---------- */
+@keyframes lbc-yuzu-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(3deg);
+  }
+}
+
+@keyframes lbc-capy-nod {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1.5deg) scale(1, 1);
+  }
+  50% {
+    transform: translateY(2px) rotate(1.5deg) scale(1.012, 0.986);
+  }
+}
+
+@keyframes lbc-yuzu-rock {
+  0%,
+  100% {
+    transform: rotate(-8deg) translateY(0);
+  }
+  50% {
+    transform: rotate(8deg) translateY(-1.5px);
+  }
+}
+
+@keyframes lbc-ripple-out {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+/* ---------- keyframes: 咕咕 ---------- */
+@keyframes lbc-flap-l {
+  from {
+    transform: rotate(8deg);
+  }
+  to {
+    transform: rotate(-26deg);
+  }
+}
+
+@keyframes lbc-flap-r {
+  from {
+    transform: rotate(-8deg);
+  }
+  to {
+    transform: rotate(26deg);
+  }
+}
+
+@keyframes lbc-owl-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  40% {
+    transform: translateY(-7px) scale(0.985, 1.03);
+  }
+  70% {
+    transform: translateY(-2px) scale(1.01, 0.99);
+  }
+}
+
+@keyframes lbc-note-float {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) rotate(-8deg) scale(0.7);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(6px, -16px) rotate(10deg) scale(1.05);
+  }
+}
+
+/* ---------- keyframes: 阿鹈 ---------- */
+@keyframes lbc-pel-laugh {
+  from {
+    transform: translateY(0) rotate(-2.5deg);
+  }
+  to {
+    transform: translateY(-4px) rotate(2deg);
+  }
+}
+
+@keyframes lbc-pouch-jiggle {
+  from {
+    transform: scale(1, 0.96) rotate(-1.5deg);
+  }
+  to {
+    transform: scale(1.05, 1.07) rotate(1.5deg);
+  }
+}
+
+@keyframes lbc-fish-jump {
+  0% {
+    opacity: 0;
+    transform: translate(-4px, 10px) rotate(-18deg) scale(0.85);
+  }
+  15% {
+    opacity: 1;
+  }
+  55% {
+    transform: translate(8px, -14px) rotate(8deg) scale(1);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(14px, 4px) rotate(26deg) scale(0.9);
+  }
+}
+
+/* ---------- keyframes: 团团 ---------- */
+@keyframes lbc-panda-roll {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-5deg) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-3px) rotate(5deg) scale(1.015, 0.985);
+  }
+}
+
+@keyframes lbc-bamboo-sway {
+  from {
+    transform: rotate(-5deg);
+  }
+  to {
+    transform: rotate(6deg);
+  }
+}
+
+/* ---------- keyframes: 阿柴 ---------- */
+@keyframes lbc-shiba-jump {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  30% {
+    transform: translateY(-9px) scale(0.97, 1.04);
+  }
+  55% {
+    transform: translateY(0) scale(1.03, 0.97);
+  }
+  72% {
+    transform: translateY(-3px) scale(1, 1);
+  }
+}
+
+@keyframes lbc-ear-perk {
+  from {
+    transform: scale(1, 1);
+  }
+  to {
+    transform: scale(1.08, 1.06);
+  }
+}
+
+/* ---------- keyframes: 雪球 ---------- */
+@keyframes lbc-rabbit-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  18% {
+    transform: translateY(-12px) scale(0.97, 1.03);
+  }
+  36% {
+    transform: translateY(0) scale(1.03, 0.96);
+  }
+  54% {
+    transform: translateY(-8px) scale(0.98, 1.02);
+  }
+  74% {
+    transform: translateY(0) scale(1.02, 0.98);
+  }
+}
+
+@keyframes lbc-ear-flop-l {
+  from {
+    transform: rotate(-8deg) translateY(0);
+  }
+  to {
+    transform: rotate(8deg) translateY(2px);
+  }
+}
+
+@keyframes lbc-ear-flop-r {
+  from {
+    transform: rotate(8deg) translateY(0);
+  }
+  to {
+    transform: rotate(-8deg) translateY(2px);
+  }
+}
+
+/* ---------- keyframes: 阿呱 ---------- */
+@keyframes lbc-frog-croak {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  35% {
+    transform: translateY(-3px) scale(1.02, 0.97);
+  }
+  65% {
+    transform: translateY(0) scale(0.975, 1.03);
+  }
+}
+
+@keyframes lbc-throat-puff {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  45% {
+    transform: scale(1.18, 1.22);
+  }
+}
+
+/* ---------- keyframes: 墨墨 ---------- */
+@keyframes lbc-penguin-waddle {
+  from {
+    transform: translateY(0) rotate(-7deg);
+  }
+  to {
+    transform: translateY(-2px) rotate(7deg);
+  }
+}
+
+@keyframes lbc-flipper-out-l {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-22deg);
+  }
+}
+
+@keyframes lbc-flipper-out-r {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(22deg);
+  }
+}
+
+/* ---------- keyframes: 狐狸 ---------- */
+@keyframes lbc-fox-tail-rest {
+  from {
+    transform: rotate(-2deg);
+  }
+  to {
+    transform: rotate(2.5deg);
+  }
+}
+
+@keyframes lbc-lantern-rest {
+  from {
+    transform: rotate(-2.5deg);
+  }
+  to {
+    transform: rotate(2.5deg);
+  }
+}
+
+@keyframes lbc-fox-sway {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1.4deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(1.4deg);
+  }
+}
+
+@keyframes lbc-fox-fan-a {
+  from {
+    transform: rotate(-4deg);
+  }
+  to {
+    transform: rotate(7deg);
+  }
+}
+
+@keyframes lbc-fox-fan-b {
+  from {
+    transform: rotate(-5deg);
+  }
+  to {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes lbc-lantern-swing {
+  from {
+    transform: rotate(-6deg);
+  }
+  to {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes lbc-glow-pulse {
+  from {
+    opacity: 0.3;
+  }
+  to {
+    opacity: 0.75;
+  }
+}
+
+/* ---------- keyframes: 泡芙 ---------- */
+@keyframes lbc-hamster-wiggle {
+  from {
+    transform: rotate(-3.5deg);
+  }
+  to {
+    transform: rotate(3.5deg);
+  }
+}
+
+@keyframes lbc-cheek-puff {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.1, 1.08);
+  }
+}
+
+@keyframes lbc-seed-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) rotate(0deg) scale(0.8);
+  }
+  20% {
+    opacity: 1;
+  }
+  60% {
+    transform: translateY(-16px) rotate(160deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22px) rotate(300deg) scale(0.9);
+  }
+}
+
+/* ---------- keyframes: 阿懒 ---------- */
+@keyframes lbc-koala-sway {
+  0%,
+  100% {
+    transform: rotate(-2.5deg);
+  }
+  50% {
+    transform: rotate(2.5deg);
+  }
+}
+
+/* ---------- keyframes: 海盐 ---------- */
+@keyframes lbc-seal-bounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  40% {
+    transform: translateY(-5px) scale(0.98, 1.03);
+  }
+  70% {
+    transform: translateY(0) scale(1.02, 0.98);
+  }
+}
+
+@keyframes lbc-flipper-clap-l {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(24deg);
+  }
+}
+
+@keyframes lbc-flipper-clap-r {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-24deg);
+  }
+}
+
+@keyframes lbc-starfish-wiggle {
+  from {
+    transform: rotate(-12deg) scale(1);
+  }
+  to {
+    transform: rotate(12deg) scale(1.12);
+  }
+}
+
+/* ---------- keyframes: 小莓 ---------- */
+@keyframes lbc-hedgehog-curl {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(3px) scale(1.02, 0.96);
+  }
+}
+
+@keyframes lbc-quiver {
+  from {
+    transform: rotate(-2deg);
+  }
+  to {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes lbc-berry-wobble {
+  0%,
+  100% {
+    transform: rotate(-8deg) translateY(0);
+  }
+  50% {
+    transform: rotate(8deg) translateY(-3px);
+  }
+}
+
+/* ---------- keyframes: 鲸鲸 ---------- */
+@keyframes lbc-whale-bob {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.01, 0.985);
+  }
+}
+
+@keyframes lbc-whale-tail {
+  from {
+    transform: rotate(-8deg);
+  }
+  to {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes lbc-spout-spray {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.4, 0.3);
+  }
+  25% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px) scale(1.05, 0.9);
+  }
+}
+
+/* ---------- keyframes: 小古 ---------- */
+@keyframes lbc-dino-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  40% {
+    transform: translateY(-6px) scale(1.02, 0.98);
+  }
+  65% {
+    transform: translateY(0) scale(0.98, 1.02);
+  }
+}
+
+@keyframes lbc-plates-perk {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(1.14);
+  }
+}
+
+@keyframes lbc-petal-fall {
+  0% {
+    opacity: 0;
+    transform: translate(0, -8px) rotate(0deg);
+  }
+  20% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-14px, 34px) rotate(170deg);
+  }
+}
+
+/* ---------- stillness ---------- */
+
+.livingbot-companion-avatar[data-paused="true"],
+.livingbot-companion-avatar[data-paused="true"] * {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .livingbot-companion-avatar,
+  .livingbot-companion-avatar * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; font-family: -apple-system, "PingFang SC", system-ui, sans-serif; background: #f7f5f2; color: #2b2420; }
+h1 { font-size: 17px; margin: 0 0 4px; }
+.sub { margin: 0 0 16px; font-size: 12.5px; color: #8a7f75; }
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; max-width: 1220px; }
+.card { background: #fff; border: 1px solid #eee7dd; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.stage { height: 270px; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
+.white { background: #ffffff; border: 1px solid #efeae2; }
+.row { display: flex; gap: 12px; align-items: center; }
+.row .white, .row .dark { width: 76px; height: 76px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
+.row .dark { background: #1b1a1f; border: 1px solid #1b1a1f; }
+</style></head><body>
+<h1>狐狸 · 白底上太淡，四个思路</h1>
+<p class="sub">每张卡上方是纯白底 250px 大图，下方左白底 40px、右深底 40px 缩略图。A 只是整体加深一档；B 在加深基础上把灯笼、尾尖、耳尖等深色再压暗；C 颜色一点不动，只在身后加一层极淡的暖色衬底。</p>
+<div class="grid"><article class="card">
+    <h2>原版</h2>
+    <div class="stage white"><svg viewBox="0 0 220 220" aria-hidden="true" class="livingbot-organic-avatar livingbot-companion-avatar overflow-visible select-none" data-character="fox" style="width:250px;height:250px;flex:none;--lbc-phase:-1.2s;--lbc-accent:#F8DCCD"><g class="lbc-body"><g class="lbc-body"><g class="lbc-fox-tail lbc-fox-tail-1"><ellipse cx="168" cy="126" rx="17" ry="36" transform="rotate(14 168 126)" fill="#F6C4A6"></ellipse><ellipse cx="174" cy="93" rx="6" ry="10.5" transform="rotate(14 174 93)" fill="#FFF6EC"></ellipse></g><g class="lbc-fox-tail lbc-fox-tail-2"><ellipse cx="180" cy="120" rx="22" ry="42" transform="rotate(30 180 120)" fill="#EE9A6B"></ellipse><ellipse cx="198" cy="87" rx="7" ry="14" transform="rotate(30 198 87)" fill="#FFF6EC"></ellipse></g><rect x="122" y="146" width="15" height="54" rx="7.5" fill="#E48855"></rect><ellipse cx="129.5" cy="199" rx="11" ry="5.8" fill="#E48855"></ellipse><rect x="170" y="146" width="15" height="54" rx="7.5" fill="#E48855"></rect><ellipse cx="177.5" cy="199" rx="10.5" ry="5.8" fill="#E48855"></ellipse><ellipse cx="131" cy="142" rx="46" ry="28" fill="#EE9A6B"></ellipse><ellipse cx="123" cy="150" rx="29" ry="12" fill="#FFF6EC"></ellipse><rect x="143" y="138" width="19" height="62" rx="9.5" fill="#EE9A6B"></rect><ellipse cx="152.5" cy="199" rx="12.5" ry="6.5" fill="#E48855"></ellipse><path d="M124 130 C110 130 98 135 89 143 C83 149 85 161 95 160 C107 160 120 155 128 150 Z" fill="#EE9A6B"></path><ellipse cx="88" cy="156" rx="7" ry="5.4" fill="#FFF6EC"></ellipse><g class="lbc-lantern"><path d="M88 161 v9" stroke="#E9C271" stroke-width="2" stroke-linecap="round" fill="none"></path><ellipse class="lbc-glow" cx="88" cy="188" rx="16" ry="17" fill="#F9DE9C" opacity=".35"></ellipse><rect x="79" y="170" width="18" height="5" rx="2.5" fill="#E9C271"></rect><ellipse cx="88" cy="187" rx="11" ry="13" fill="#D8655E"></ellipse><ellipse cx="88" cy="187" rx="5" ry="7" fill="#F9DE9C" opacity=".9"></ellipse><rect x="80" y="198" width="16" height="4.5" rx="2.2" fill="#E9C271"></rect><path d="M88 203 v8" stroke="#E9C271" stroke-width="2" stroke-linecap="round" fill="none"></path><circle cx="88" cy="214" r="3" fill="#D8655E"></circle></g><path d="M100 112 C106 122 120 128 136 127 L134 138 C116 139 102 132 96 121 Z" fill="#D8655E"></path><circle cx="126" cy="134" r="4.2" fill="#E9C271"></circle><g transform="translate(98 96)"><path d="M-16 -26 L-10 -76 L14 -24 Z" fill="#EE9A6B"></path><path d="M-11.5 -64 L-10 -76 L-5.5 -64 Z" fill="#4A3A32"></path><path d="M30 0 C30 -20 16 -32 -2 -32 C-16 -32 -28 -24 -40 -12 C-50 -4 -60 0 -68 2 C-72 3 -72 9 -67 11 C-56 16 -42 19 -30 21 C-16 26 -2 30 10 29 C24 27 30 14 30 0 Z" fill="#EE9A6B"></path><path d="M20 18 L44 26 L24 38 Z" fill="#EE9A6B"></path><path d="M-71 10 C-59 15 -45 19 -31 21 C-17 24 -3 27 9 29 L8 35 C-6 35 -22 32 -34 28 C-48 24 -62 18 -73 12 Z" fill="#FFF6EC"></path><path d="M2 -28 L22 -76 L30 -14 Z" fill="#EE9A6B"></path><path d="M17.6 -65 L22 -76 L23.8 -62 Z" fill="#4A3A32"></path><path d="M7 -28 L21 -64 L26 -20 Z" fill="#F6C4B4"></path><g transform="translate(33 -26)"><path d="M2 2 L15 -13" stroke="#E9C271" stroke-width="2.6" stroke-linecap="round" fill="none"></path><circle cx="16" cy="-14" r="2.6" fill="#E9C271"></circle><g fill="#D8655E"><circle cx="0" cy="-6" r="4.4"></circle><circle cx="5.6" cy="-1.8" r="4.4"></circle><circle cx="3.4" cy="4.6" r="4.4"></circle><circle cx="-3.4" cy="4.6" r="4.4"></circle><circle cx="-5.6" cy="-1.8" r="4.4"></circle></g><circle cx="0" cy="0" r="2.8" fill="#F3D27A"></circle></g><path d="M-14 -25 l2.8 4.4 l-2.8 4.4 l-2.8 -4.4 z" fill="#D8655E"></path><circle cx="-20.2" cy="-20.4" r="1.5" fill="#D8655E"></circle><circle cx="-7.8" cy="-20.4" r="1.5" fill="#D8655E"></circle><ellipse class="lbc-accent" cx="-34" cy="12" rx="7" ry="3.4" transform="rotate(-8 -34 12)" fill="#F4A392" opacity=".5"></ellipse><ellipse cx="-66" cy="7" rx="5.2" ry="4.6" fill="#3B2F29"></ellipse><g class="lbc-eyes-open"><g class="lbc-eye-open"><g class="lbc-pupil"><ellipse cx="-14" cy="-6" rx="5.2" ry="6.4" transform="rotate(-8 -14 -6)" fill="#3B2F29"></ellipse><circle cx="-15.6" cy="-8.6" r="1.8" fill="#fff"></circle></g></g><path d="M-7 -8 C-2 -12 4 -14 10 -14" fill="none" stroke="#3B2F29" stroke-width="2.3" stroke-linecap="round"></path></g><g class="lbc-eyes-happy" fill="none" stroke="#3B2F29" stroke-width="3.2" stroke-linecap="round"><path d="M-20 -4 C-15 -11 -7 -12 -2 -8"></path></g><g class="lbc-mouths" fill="none" stroke="#3B2F29" stroke-width="2.4" stroke-linecap="round"><path class="lbc-m lbc-m-smile" d="M-56 17 Q-44 25 -30 18"></path><path class="lbc-m lbc-m-big" d="M-56 17 Q-40 34 -24 17 Z" fill="#B84A47" stroke="none"></path></g></g><path d="M178 26 A18 18 0 1 0 178 62 A18 18 0 0 1 178 26 Z" fill="#F3D27A" opacity=".85"></path><g class="lbc-fx lbc-fx-petal" fill="#EEB0B0"><ellipse cx="150" cy="44" rx="4" ry="2.4" transform="rotate(-30 150 44)"></ellipse></g><g class="lbc-fx lbc-fx-petal lbc-fx-petal-2" fill="#EEB0B0"><ellipse cx="130" cy="30" rx="3.4" ry="2" transform="rotate(22 130 30)"></ellipse></g></g></g></svg></div>
+    <div class="row">
+      <span class="white"><svg viewBox="0 0 220 220" aria-hidden="true" class="livingbot-organic-avatar livingbot-companion-avatar overflow-visible select-none" data-character="fox" style="width:40px;height:40px;flex:none;--lbc-phase:-1.2s;--lbc-accent:#F8DCCD"><g class="lbc-body"><g class="lbc-body"><g class="lbc-fox-tail lbc-fox-tail-1"><ellipse cx="168" cy="126" rx="17" ry="36" transform="rotate(14 168 126)" fill="#F6C4A6"></ellipse><ellipse cx="174" cy="93" rx="6" ry="10.5" transform="rotate(14 174 93)" fill="#FFF6EC"></ellipse></g><g class="lbc-fox-tail lbc-fox-tail-2"><ellipse cx="180" cy="120" rx="22" ry="42" transform="rotate(30 180 120)" fill="#EE9A6B"></ellipse><ellipse cx="198" cy="87" rx="7" ry="14" transform="rotate(30 198 87)" fill="#FFF6EC"></ellipse></g><rect x="122" y="146" width="15" height="54" rx="7.5" fill="#E48855"></rect><ellipse cx="129.5" cy="199" rx="11" ry="5.8" fill="#E48855"></ellipse><rect x="170" y="146" width="15" height="54" rx="7.5" fill="#E48855"></rect><ellipse cx="177.5" cy="199" rx="10.5" ry="5.8" fill="#E48855"></ellipse><ellipse cx="131" cy="142" rx="46" ry="28" fill="#EE9A6B"></ellipse><ellipse cx="123" cy="150" rx="29" ry="12" fill="#FFF6EC"></ellipse><rect x="143" y="138" width="19" height="62" rx="9.5" fill="#EE9A6B"></rect><ellipse cx="152.5" cy="199" rx="12.5" ry="6.5" fill="#E48855"></ellipse><path d="M124 130 C110 130 98 135 89 143 C83 149 85 161 95 160 C107 160 120 155 128 150 Z" fill="#EE9A6B"></path><ellipse cx="88" cy="156" rx="7" ry="5.4" fill="#FFF6EC"></ellipse><g class="lbc-lantern"><path d="M88 161 v9" stroke="#E9C271" stroke-width="2" stroke-linecap="round" fill="none"></path><ellipse class="lbc-glow" cx="88" cy="188" rx="16" ry="17" fill="#F9DE9C" opacity=".35"></ellipse><rect x="79" y="170" width="18" height="5" rx="2.5" fill="#E9C271"></rect><ellipse cx="88" cy="187" rx="11" ry="13" fill="#D8655E"></ellipse><ellipse cx="88" cy="187" rx="5" ry="7" fill="#F9DE9C" opacity=".9"></ellipse><rect x="80" y="198" width="16" height="4.5" rx="2.2" fill="#E9C271"></rect><path d="M88 203 v8" stroke="#E9C271" stroke-width="2" stroke-linecap="round" fill="none"></path><circle cx="88" cy="214" r="3" fill="#D8655E"></circle></g><path d="M100 112 C106 122 120 128 136 127 L134 138 C116 139 102 132 96 121 Z" fill="#D8655E"></path><circle cx="126" cy="134" r="4.2" fill="#E9C271"></circle><g transform="translate(98 96)"><path d="M-16 -26 L-10 -76 L14 -24 Z" fill="#EE9A6B"></path><path d="M-11.5 -64 L-10 -76 L-5.5 -64 Z" fill="#4A3A32"></path><path d="M30 0 C30 -20 16 -32 -2 -32 C-16 -32 -28 -24 -40 -12 C-50 -4 -60 0 -68 2 C-72 3 -72 9 -67 11 C-56 16 -42 19 -30 21 C-16 26 -2 30 10 29 C24 27 30 14 30 0 Z" fill="#EE9A6B"></path><path d="M20 18 L44 26 L24 38 Z" fill="#EE9A6B"></path><path d="M-71 10 C-59 15 -45 19 -31 21 C-17 24 -3 27 9 29 L8 35 C-6 35 -22 32 -34 28 C-48 24 -62 18 -73 12 Z" fill="#FFF6EC"></path><path d="M2 -28 L22 -76 L30 -14 Z" fill="#EE9A6B"></path><path d="M17.6 -65 L22 -76 L23.8 -62 Z" fill="#4A3A32"></path><path d="M7 -28 L21 -64 L26 -20 Z" fill="#F6C4B4"></path><g transform="translate(33 -26)"><path d="M2 2 L15 -13" stroke="#E9C271" stroke-width="2.6" stroke-linecap="round" fill="none"></path><circle cx="16" cy="-14" r="2.6" fill="#E9C271"></circle><g fill="#D8655E"><circle cx="0" cy="-6" r="4.4"></circle><circle cx="5.6" cy="-1.8" r="4.4"></circle><circle cx="3.4" cy="4.6" r="4.4"></circle><circle cx="-3.4" cy="4.6" r="4.4"></circle><circle cx="-5.6" cy="-1.8" r="4.4"></circle></g><circle cx="0" cy="0" r="2.8" fill="#F3D27A"></circle></g><path d="M-14 -25 l2.8 4.4 l-2.8 4.4 l-2.8 -4.4 z" fill="#D8655E"></path><circle cx="-20.2" cy="-20.4" r="1.5" fill="#D8655E"></circle><circle cx="-7.8" cy="-20.4" r="1.5" fill="#D8655E"></circle><ellipse class="lbc-accent" cx="-34" cy="12" rx="7" ry="3.4" transform="rotate(-8 -34 12)" fill="#F4A392" opacity=".5"></ellipse><ellipse cx="-66" cy="7" rx="5.2" ry="4.6" fill="#3B2F29"></ellipse><g class="lbc-eyes-open"><g class="lbc-eye-open"><g class="lbc-pupil"><ellipse cx="-14" cy="-6" rx="5.2" ry="6.4" transform="rotate(-8 -14 -6)" fill="#3B2F29"></ellipse><circle cx="-15.6" cy="-8.6" r="1.8" fill="#fff"></circle></g></g><path d="M-7 -8 C-2 -12 4 -14 10 -14" fill="none" stroke="#3B2F29" stroke-width="2.3" stroke-linecap="round"></path></g><g class="lbc-eyes-happy" fill="none" stroke="#3B2F29" stroke-width="3.2" stroke-linecap="round"><path d="M-20 -4 C-15 -11 -7 -12 -2 -8"></path></g><g class="lbc-mouths" fill="none" stroke="#3B2F29" stroke-width="2.4" stroke-linecap="round"><path class="lbc-m lbc-m-smile" d="M-56 17 Q-44 25 -30 18"></path><path class="lbc-m lbc-m-big" d="M-56 17 Q-40 34 -24 17 Z" fill="#B84A47" stroke="none"></path></g></g><path d="M178 26 A18 18 0 1 0 178 62 A18 18 0 0 1 178 26 Z" fill="#F3D27A" opacity=".85"></path><g class="lbc-fx lbc-fx-petal" fill="#EEB0B0"><ellipse cx="150" cy="44" rx="4" ry="2.4" transform="rotate(-30 150 44)"></ellipse></g><g class="lbc-fx lbc-fx-petal lbc-fx-petal-2" fill="#EEB0B0"><ellipse cx="130" cy="30" rx="3.4" ry="2" transform="rotate(22 130 30)"></ellipse></g></g></g></svg></span>
+      <span class="dark"><svg viewBox="0 0 220 220" aria-hidden="true" class="livingbot-organic-avatar livingbot-companion-avatar overflow-visible select-none" data-character="fox" style="width:40px;height:40px;flex:none;--lbc-phase:-1.2s;--lbc-accent:#F8DCCD"><g class="lbc-body"><g class="lbc-body"><g class="lbc-fox-tail lbc-fox-tail-1"><ellipse cx="168" cy="126" rx="17" ry="36" transform="rotate(14 168 126)" fill="#F6C4A6"></ellipse><ellipse cx="174" cy="93" rx="6" ry="10.5" transform="rotate(14 174 93)" fill="#FFF6EC"></ellipse></g><g class="lbc-fox-tail lbc-fox-tail-2"><ellipse cx="180" cy="120" rx="22" ry="42" transform="rotate(30 180 120)" fill="#EE9A6B"></ellipse><ellipse cx="198" cy="87" rx="7" ry="14" transform="rotate(30 198 87)" fill="#FFF6EC"></ellipse></g><rect x="122" y="146" width="15" height="54" rx="7.5" fill="#E48855"></rect><ellipse cx="129.5" cy="199" rx="11" ry="5.8" fill="#E48855"></ellipse><rect x="170" y="146" width="15" height="54" rx="7.5" fill="#E48855"></rect><ellipse cx="177.5" cy="199" rx="10.5" ry="5.8" fill="#E48855"></ellipse><ellipse cx="131" cy="142" rx="46" ry="28" fill="#EE9A6B"></ellipse><ellipse cx="123" cy="150" rx="29" ry="12" fill="#FFF6EC"></ellipse><rect x="143" y="138" width="19" height="62" rx="9.5" fill="#EE9A6B"></rect><ellipse cx="152.5" cy="199" rx="12.5" ry="6.5" fill="#E48855"></ellipse><path d="M124 130 C110 130 98 135 89 143 C83 149 85 161 95 160 C107 160 120 155 128 150 Z" fill="#EE9A6B"></path><ellipse cx="88" cy="156" rx="7" ry="5.4" fill="#FFF6EC"></ellipse><g class="lbc-lantern"><path d="M88 161 v9" stroke="#E9C271" stroke-width="2" stroke-linecap="round" fill="none"></path><ellipse class="lbc-glow" cx="88" cy="188" rx="16" ry="17" fill="#F9DE9C" opacity=".35"></ellipse><rect x="79" y="170" width="18" height="5" rx="2.5" fill="#E9C271"></rect><ellipse cx="88" cy="187" rx="11" ry="13" fill="#D8655E"></ellipse><ellipse cx="88" cy="187" rx="5" ry="7" fill="#F9DE9C" opacity=".9"></ellipse><rect x="80" y="198" width="16" height="4.5" rx="2.2" fill="#E9C271"></rect><path d="M88 203 v8" stroke="#E9C271" stroke-width="2" stroke-linecap="round" fill="none"></path><circle cx="88" cy="214" r="3" fill="#D8655E"></circle></g><path d="M100 112 C106 122 120 128 136 127 L134 138 C116 139 102 132 96 121 Z" fill="#D8655E"></path><circle cx="126" cy="134" r="4.2" fill="#E9C271"></circle><g transform="translate(98 96)"><path d="M-16 -26 L-10 -76 L14 -24 Z" fill="#EE9A6B"></path><path d="M-11.5 -64 L-10 -76 L-5.5 -64 Z" fill="#4A3A32"></path><path d="M30 0 C30 -20 16 -32 -2 -32 C-16 -32 -28 -24 -40 -12 C-50 -4 -60 0 -68 2 C-72 3 -72 9 -67 11 C-56 16 -42 19 -30 21 C-16 26 -2 30 10 29 C24 27 30 14 30 0 Z" fill="#EE9A6B"></path><path d="M20 18 L44 26 L24 38 Z" fill="#EE9A6B"></path><path d="M-71 10 C-59 15 -45 19 -31 21 C-17 24 -3 27 9 29 L8 35 C-6 35 -22 32 -34 28 C-48 24 -62 18 -73 12 Z" fill="#FFF6EC"></path><path d="M2 -28 L22 -76 L30 -14 Z" fill="#EE9A6B"></path><path d="M17.6 -65 L22 -76 L23.8 -62 Z" fill="#4A3A32"></path><path d="M7 -28 L21 -64 L26 -20 Z" fill="#F6C4B4"></path><g transform="translate(33 -26)"><path d="M2 2 L15 -13" stroke="#E9C271" stroke-width="2.6" stroke-linecap="round" fill="none"></path><circle cx="16" cy="-14" r="2.6" fill="#E9C271"></circle><g fill="#D8655E"><circle cx="0" cy="-6" r="4.4"></circle><circle cx="5.6" cy="-1.8" r="4.4"></circle><circle cx="3.4" cy="4.6" r="4.4"></circle><circle cx="-3.4" cy="4.6" r="4.4"></circle><circle cx="-5.6" cy="-1.8" r="4.4"></circle></g><circle cx="0" cy="0" r="2.8" fill="#F3D27A"></circle></g><path d="M-14 -25 l2.8 4.4 l-2.8 4.4 l-2.8 -4.4 z" fill="#D8655E"></path><circle cx="-20.2" cy="-20.4" r="1.5" fill="#D8655E"></circle><circle cx="-7.8" cy="-20.4" r="1.5" fill="#D8655E"></circle><ellipse class="lbc-accent" cx="-34" cy="12" rx="7" ry="3.4" transform="rotate(-8 -34 12)" fill="#F4A392" opacity=".5"></ellipse><ellipse cx="-66" cy="7" rx="5.2" ry="4.6" fill="#3B2F29"></ellipse><g class="lbc-eyes-open"><g class="lbc-eye-open"><g class="lbc-pupil"><ellipse cx="-14" cy="-6" rx="5.2" ry="6.4" transform="rotate(-8 -14 -6)" fill="#3B2F29"></ellipse><circle cx="-15.6" cy="-8.6" r="1.8" fill="#fff"></circle></g></g><path d="M-7 -8 C-2 -12 4 -14 10 -14" fill="none" stroke="#3B2F29" stroke-width="2.3" stroke-linecap="round"></path></g><g class="lbc-eyes-happy" fill="none" stroke="#3B2F29" stroke-width="3.2" stroke-linecap="round"><path d="M-20 -4 C-15 -11 -7 -12 -2 -8"></path></g><g class="lbc-mouths" fill="none" stroke="#3B2F29" stroke-width="2.4" stroke-linecap="round"><path class="lbc-m lbc-m-smile" d="M-56 17 Q-44 25 -30 18"></path><path class="lbc-m lbc-m-big" d="M-56 17 Q-40 34 -24 17 Z" fill="#B84A47" stroke="none"></path></g></g><path d="M178 26 A18 18 0 1 0 178 62 A18 18 0 0 1 178 26 Z" fill="#F3D27A" opacity=".85"></path><g class="lbc-fx lbc-fx-petal" fill="#EEB0B0"><ellipse cx="150" cy="44" rx="4" ry="2.4" transform="rotate(-30 150 44)"></ellipse></g><g class="lbc-fx lbc-fx-petal lbc-fx-petal-2" fill="#EEB0B0"><ellipse cx="130" cy="30" rx="3.4" ry="2" transform="rotate(22 130 30)"></ellipse></g></g></g></svg></span>
+    </div>
+  </article>
+<article class="card">
+    <h2>A · 主色加深一档</h2>
+    <div class="stage white"><svg viewBox="0 0 220 220" aria-hidden="true" class="livingbot-organic-avatar livingbot-companion-avatar overflow-visible select-none" data-character="fox" style="width:250px;height:250px;flex:none;--lbc-phase:-1.2s;--lbc-accent:#F8DCCD"><g class="lbc-body"><g class="lbc-body"><g class="lbc-fox-tail lbc-fox-tail-1"><ellipse cx="168" cy="126" rx="17" ry="36" transform="rotate(14 168 126)" fill="#F0B088"></ellipse><ellipse cx="174" cy="93" rx="6" ry="10.5" transform="rotate(14 174 93)" fill="#FFF2E2"></ellipse></g><g class="lbc-fox-tail lbc-fox-tail-2"><ellipse cx="180" cy="120" rx="22" ry="42" transform="rotate(30 180 120)" fill="#E67F4B"></ellipse><ellipse cx="198" cy="87" rx="7" ry="14" transform="rotate(30 198 87)" fill="#FFF2E2"></ellipse></g><rect x="122" y="146" width="15" height="54" rx="7.5" fill="#CC6436"></rect><ellipse cx="129.5" cy="199" rx="11" ry="5.8" fill="#CC6436"></ellipse><rect x="170" y="146" width="15" height="54" rx="7.5" fill="#CC6436"></rect><ellipse cx="177.5" cy="199" rx="10.5" ry="5.8" fill="#CC6436"></ellipse><ellipse cx="131" cy="142" rx="46" ry="28" fill="#E67F4B"></ellipse><ellipse cx="123" cy="150" rx="29" ry="12" fill="#FFF2E2"></ellipse><rect x="143" y="138" width="19" height="62" rx="9.5" fill="#E67F4B"></rect><ellipse cx="152.5" cy="199" rx="12.5" ry="6.5" fill="#CC6436"></ellipse><path d="M124 130 C110 130 98 135 89 143 C83 149 85 161 95 160 C107 160 120 155 128 150 Z" fill="#E67F4B"></path><ellipse cx="88" cy="156" rx="7" ry="5.4" fill="#FFF2E2"></ellipse><g class="lbc-lantern"><path d="M88 161 v9" stroke="#E3B45A" stroke-width="2" stroke-linecap="round" fill="none"></path><ellipse class="lbc-glow" cx="88" cy="188" rx="16" ry="17" fill="#FAD98E" opacity=".35"></ellipse><rect x="79" y="170" width="18" height="5" rx="2.5" fill="#E3B45A"></rect><ellipse cx="88" cy="187" rx="11" ry="13" fill="#D0564F"></ellipse><ellipse cx="88" cy="187" rx="5" ry="7" fill="#FAD98E" opacity=".9"></ellipse><rect x="80" y="198" width="16" height="4.5" rx="2.2" fill="#E3B45A"></rect><path d="M88 203 v8" stroke="#E3B45A" stroke-width="2" stroke-linecap="round" fill="none"></path><circle cx="88" cy="214" r="3" fill="#D0564F"></circle></g><path d="M100 112 C106 122 120 128 136 127 L134 138 C116 139 102 132 96 121 Z" fill="#D0564F"></path><circle cx="126" cy="134" r="4.2" fill="#E3B45A"></circle><g transform="translate(98 96)"><path d="M-16 -26 L-10 -76 L14 -24 Z" fill="#E67F4B"></path><path d="M-11.5 -64 L-10 -76 L-5.5 -64 Z" fill="#43342C"></path><path d="M30 0 C30 -20 16 -32 -2 -32 C-16 -32 -28 -24 -40 -12 C-50 -4 -60 0 -68 2 C-72 3 -72 9 -67 11 C-56 16 -42 19 -30 21 C-16 26 -2 30 10 29 C24 27 30 14 30 0 Z" fill="#E67F4B"></path><path d="M20 18 L44 26 L24 38 Z" fill="#E67F4B"></path><path d="M-71 10 C-59 15 -45 19 -31 21 C-17 24 -3 27 9 29 L8 35 C-6 35 -22 32 -34 28 C-48 24 -62 18 -73 12 Z" fill="#FFF2E2"></path><path d="M2 -28 L22 -76 L30 -14 Z" fill="#E67F4B"></path><path d="M17.6 -65 L22 -76 L23.8 -62 Z" fill="#43342C"></path><path d="M7 -28 L21 -64 L26 -20 Z" fill="#F2B7A4"></path><g transform="translate(33 -26)"><path d="M2 2 L15 -13" stroke="#E3B45A" stroke-width="2.6" stroke-linecap="round" fill="none"></path><circle cx="16" cy="-14" r="2.6" fill="#E3B45A"></circle><g fill="#D0564F"><circle cx="0" cy="-6" r="4.4"></circle><circle cx="5.6" cy="-1.8" r="4.4"></circle><circle cx="3.4" cy="4.6" r="4.4"></circle><circle cx="-3.4" cy="4.6" r="4.4"></circle><circle cx="-5.6" cy="-1.8" r="4.4"></circle></g><circle cx="0" cy="0" r="2.8" fill="#F3D27A"></circle></g><path d="M-14 -25 l2.8 4.4 l-2.8 4.4 l-2.8 -4.4 z" fill="#D0564F"></path><circle cx="-20.2" cy="-20.4" r="1.5" fill="#D0564F"></circle><circle cx="-7.8" cy="-20.4" r="1.5" fill="#D0564F"></circle><ellipse class="lbc-accent" cx="-34" cy="12" rx="7" ry="3.4" transform="rotate(-8 -34 12)" fill="#EE947F" opacity=".5"></ellipse><ellipse cx="-66" cy="7" rx="5.2" ry="4.6" fill="#352A24"></ellipse><g class="lbc-eyes-open"><g class="lbc-eye-open"><g class="lbc-pupil"><ellipse cx="-14" cy="-6" rx="5.2" ry="6.4" transform="rotate(-8 -14 -6)" fill="#352A24"></ellipse><circle cx="-15.6" cy="-8.6" r="1.8" fill="#fff"></circle></g></g><path d="M-7 -8 C-2 -12 4 -14 10 -14" fill="none" stroke="#352A24" stroke-width="2.3" stroke-linecap="round"></path></g><g class="lbc-eyes-happy" fill="none" stroke="#352A24" stroke-width="3.2" stroke-linecap="round"><path d="M-20 -4 C-15 -11 -7 -12 -2 -8"></path></g><g class="lbc-mouths" fill="none" stroke="#352A24" stroke-width="2.4" stroke-linecap="round"><path class="lbc-m lbc-m-smile" d="M-56 17 Q-44 25 -30 18"></path><path class="lbc-m lbc-m-big" d="M-56 17 Q-40 34 -24 17 Z" fill="#A83F3C" stroke="none"></path></g></g><path d="M178 26 A18 18 0 1 0 178 62 A18 18 0 0 1 178 26 Z" fill="#F3D27A" opacity=".85"></path><g class="lbc-fx lbc-fx-petal" fill="#EEB0B0"><ellipse cx="150" cy="44" rx="4" ry="2.4" transform="rotate(-30 150 44)"></ellipse></g><g class="lbc-fx lbc-fx-petal lbc-fx-petal-2" fill="#EEB0B0"><ellipse cx="130" cy="30" rx="3.4" ry="2" transform="rotate(22 130 30)"></ellipse></g></g></g></svg></div>
+    <div class="row">
+      <span class="white"><svg viewBox="0 0 220 220" aria-hidden="true" class="livingbot-organic-avatar livingbot-companion-avatar overflow-visible select-none" data-character="fox" style="width:40px;height:40px;flex:none;--lbc-phase:-1.2s;--lbc-accent:#F8DCCD"><g class="lbc-body"><g class="lbc-body"><g class="lbc-fox-tail lbc-fox-tail-1"><ellipse cx="168" cy="126" rx="17" ry="36" transform="rotate(14 168 126)" fill="#F0B088"></ellipse><ellipse cx="174" cy="93" rx="6" ry="10.5" transform="rotate(14 174 93)" fill="#FFF2E2"></ellipse></g><g class="lbc-fox-tail lbc-fox-tail-2"><ellipse cx="180" cy="120" rx="22" ry="42" transform="rotate(30 180 120)" fill="#E67F4B"></ellipse><ellipse cx="198" cy="87" rx="7" ry="14" transform="rotate(30 198 87)" fill="#FFF2E2"></ellipse></g><rect x="122" y="146" width="15" height="54" rx="7.5" fill="#CC6436"></rect><ellipse cx="129.5" cy="199" rx="11" ry="5.8" fill="#CC6436"></ellipse><rect x="170" y="146" width="15" height="54" rx="7.5" fill="#CC6436"></rect><ellipse cx="177.5" cy="199" rx="10.5" ry="5.8" fill="#CC6436"></ellipse><ellipse cx="131" cy="142" rx="46" ry="28" fill="#E67F4B"></ellipse><ellipse cx="123" cy="150" rx="29" ry="12" fill="#FFF2E2"></ellipse><rect x="143" y="138" width="19" height="62" rx="9.5" fill="#E67F4B"></rect><ellipse cx="152.5" cy="199" rx="12.5" ry="6.5" fill="#CC6436"></ellipse><path d="M124 130 C110 130 98 135 89 143 C83 149 85 161 95 160 C107 160 120 155 128 150 Z" fill="#E67F4B"></path><ellipse cx="88" cy="156" rx="7" ry="5.4" fill="#FFF2E2"></ellipse><g class="lbc-lantern"><path d="M88 161 v9" stroke="#E3B45A" stroke-width="2" stroke-linecap="round" fill="none"></path><ellipse class="lbc-glow" cx="88" cy="188" rx="16" ry="17" fill="#FAD98E" opacity=".35"></ellipse><rect x="79" y="170" width="18" height="5" rx="2.5" fill="#E3B45A"></rect><ellipse cx="88" cy="187" rx="11" ry="13" fill="#D0564F"></ellipse><ellipse cx="88" cy="187" rx="5" ry="7" fill="#FAD98E" opacity=".9"></ellipse><rect x="80" y="198" width="16" height="4.5" rx="2.2" fill="#E3B45A"></rect><path d="M88 203 v8" stroke="#E3B45A" stroke-width="2" stroke-linecap="round" fill="none"></path><circle cx="88" cy="214" r="3" fill="#D0564F"></circle></g><path d="M100 112 C106 122 120 128 136 127 L134 138 C116 139 102 132 96 121 Z" fill="#D0564F"></path><circle cx="126" cy="134" r="4.2" fill="#E3B45A"></circle><g transform="translate(98 96)"><path d="M-16 -26 L-10 -76 L14 -24 Z" fill="#E67F4B"></path><path d="M-11.5 -64 L-10 -76 L-5.5 -64 Z" fill="#43342C"></path><path d="M30 0 C30 -20 16 -32 -2 -32 C-16 -32 -28 -24 -40 -12 C-50 -4 -60 0 -68 2 C-72 3 -72 9 -67 11 C-56 16 -42 19 -30 21 C-16 26 -2 30 10 29 C24 27 30 14 30 0 Z" fill="#E67F4B"></path><path d="M20 18 L44 26 L24 38 Z" fill="#E67F4B"></path><path d="M-71 10 C-59 15 -45 19 -31 21 C-17 24 -3 27 9 29 L8 35 C-6 35 -22 32 -34 28 C-48 24 -62 18 -73 12 Z" fill="#FFF2E2"></path><path d="M2 -28 L22 -76 L30 -14 Z" fill="#E67F4B"></path><path d="M17.6 -65 L22 -76 L23.8 -62 Z" fill="#43342C"></path><path d="M7 -28 L21 -64 L26 -20 Z" fill="#F2B7A4"></path><g transform="translate(33 -26)"><path d="M2 2 L15 -13" stroke="#E3B45A" stroke-width="2.6" stroke-linecap="round" fill="none"></path><circle cx="16" cy="-14" r="2.6" fill="#E3B45A"></circle><g fill="#D0564F"><circle cx="0" cy="-6" r="4.4"></circle><circle cx="5.6" cy="-1.8" r="4.4"></circle><circle cx="3.4" cy="4.6" r="4.4"></circle><circle cx="-3.4" cy="4.6" r="4.4"></circle><circle cx="-5.6" cy="-1.8" r="4.4"></circle></g><circle cx="0" cy="0" r="2.8" fill="#F3D27A"></circle></g><path d="M-14 -25 l2.8 4.4 l-2.8 4.4 l-2.8 -4.4 z" fill="#D0564F"></path><circle cx="-20.2" cy="-20.4" r="1.5" fill="#D0564F"></circle><circle cx="-7.8" cy="-20.4" r="1.5" fill="#D0564F"></circle><ellipse class="lbc-accent" cx="-34" cy="12" rx="7" ry="3.4" transform="rotate(-8 -34 12)" fill="#EE947F" opacity=".5"></ellipse><ellipse cx="-66" cy="7" rx="5.2" ry="4.6" fill="#352A24"></ellipse><g class="lbc-eyes-open"><g class="lbc-eye-open"><g class="lbc-pupil"><ellipse cx="-14" cy="-6" rx="5.2" ry="6.4" transform="rotate(-8 -14 -6)" fill="#352A24"></ellipse><circle cx="-15.6" cy="-8.6" r="1.8" fill="#fff"></circle></g></g><path d="M-7 -8 C-2 -12 4 -14 10 -14" fill="none" stroke="#352A24" stroke-width="2.3" stroke-linecap="round"></path></g><g class="lbc-eyes-happy" fill="none" stroke="#352A24" stroke-width="3.2" stroke-linecap="round"><path d="M-20 -4 C-15 -11 -7 -12 -2 -8"></path></g><g class="lbc-mouths" fill="none" stroke="#352A24" stroke-width="2.4" stroke-linecap="round"><path class="lbc-m lbc-m-smile" d="M-56 17 Q-44 25 -30 18"></path><path class="lbc-m lbc-m-big" d="M-56 17 Q-40 34 -24 17 Z" fill="#A83F3C" stroke="none"></path></g></g><path d="M178 26 A18 18 0 1 0 178 62 A18 18 0 0 1 178 26 Z" fill="#F3D27A" opacity=".85"></path><g class="lbc-fx lbc-fx-petal" fill="#EEB0B0"><ellipse cx="150" cy="44" rx="4" ry="2.4" transform="rotate(-30 150 44)"></ellipse></g><g class="lbc-fx lbc-fx-petal lbc-fx-petal-2" fill="#EEB0B0"><ellipse cx="130" cy="30" rx="3.4" ry="2" transform="rotate(22 130 30)"></ellipse></g></g></g></svg></span>
+      <span class="dark"><svg viewBox="0 0 220 220" aria-hidden="true" class="livingbot-organic-avatar livingbot-companion-avatar overflow-visible select-none" data-character="fox" style="width:40px;height:40px;flex:none;--lbc-phase:-1.2s;--lbc-accent:#F8DCCD"><g class="lbc-body"><g class="lbc-body"><g class="lbc-fox-tail lbc-fox-tail-1"><ellipse cx="168" cy="126" rx="17" ry="36" transform="rotate(14 168 126)" fill="#F0B088"></ellipse><ellipse cx="174" cy="93" rx="6" ry="10.5" transform="rotate(14 174 93)" fill="#FFF2E2"></ellipse></g><g class="lbc-fox-tail lbc-fox-tail-2"><ellipse cx="180" cy="120" rx="22" ry="42" transform="rotate(30 180 120)" fill="#E67F4B"></ellipse><ellipse cx="198" cy="87" rx="7" ry="14" transform="rotate(30 198 87)" fill="#FFF2E2"></ellipse></g><rect x="122" y="146" width="15" height="54" rx="7.5" fill="#CC6436"></rect><ellipse cx="129.5" cy="199" rx="11" ry="5.8" fill="#CC6436"></ellipse><rect x="170" y="146" width="15" height="54" rx="7.5" fill="#CC6436"></rect><ellipse cx="177.5" cy="199" rx="10.5" ry="5.8" fill="#CC6436"></ellipse><ellipse cx="131" cy="142" rx="46" ry="28" fill="#E67F4B"></ellipse><ellipse cx="123" cy="150" rx="29" ry="12" fill="#FFF2E2"></ellipse><rect x="143" y="138" width="19" height="62" rx="9.5" fill="#E67F4B"></rect><ellipse cx="152.5" cy="199" rx="12.5" ry="6.5" fill="#CC6436"></ellipse><path d="M124 130 C110 130 98 135 89 143 C83 149 85 161 95 160 C107 160 120 155 128 150 Z" fill="#E67F4B"></path><ellipse cx="88" cy="156" rx="7" ry="5.4" fill="#FFF2E2"></ellipse><g class="lbc-lantern"><path d="M88 161 v9" stroke="#E3B45A" stroke-width="2" stroke-linecap="round" fill="none"></path><ellipse class="lbc-glow" cx="88" cy="188" rx="16" ry="17" fill="#FAD98E" opacity=".35"></ellipse><rect x="79" y="170" width="18" height="5" rx="2.5" fill="#E3B45A"></rect><ellipse cx="88" cy="187" rx="11" ry="13" fill="#D0564F"></ellipse><ellipse cx="88" cy="187" rx="5" ry="7" fill="#FAD98E" opacity=".9"></ellipse><rect x="80" y="198" width="16" height="4.5" rx="2.2" fill="#E3B45A"></rect><path d="M88 203 v8" stroke="#E3B45A" stroke-width="2" stroke-linecap="round" fill="none"></path><circle cx="88" cy="214" r="3" fill="#D0564F"></circle></g><path d="M100 112 C106 122 120 128 136 127 L134 138 C116 139 102 132 96 121 Z" fill="#D0564F"></path><circle cx="126" cy="134" r="4.2" fill="#E3B45A"></circle><g transform="translate(98 96)"><path d="M-16 -26 L-10 -76 L14 -24 Z" fill="#E67F4B"></path><path d="M-11.5 -64 L-10 -76 L-5.5 -64 Z" fill="#43342C"></path><path d="M30 0 C30 -20 16 -32 -2 -32 C-16 -32 -28 -24 -40 -12 C-50 -4 -60 0 -68 2 C-72 3 -72 9 -67 11 C-56 16 -42 19 -30 21 C-16 26 -2 30 10 29 C24 27 30 14 30 0 Z" fill="#E67F4B"></path><path d="M20 18 L44 26 L24 38 Z" fill="#E67F4B"></path><path d="M-71 10 C-59 15 -45 19 -31 21 C-17 24 -3 27 9 29 L8 35 C-6 35 -22 32 -34 28 C-48 24 -62 18 -73 12 Z" fill="#FFF2E2"></path><path d="M2 -28 L22 -76 L30 -14 Z" fill="#E67F4B"></path><path d="M17.6 -65 L22 -76 L23.8 -62 Z" fill="#43342C"></path><path d="M7 -28 L21 -64 L26 -20 Z" fill="#F2B7A4"></path><g transform="translate(33 -26)"><path d="M2 2 L15 -13" stroke="#E3B45A" stroke-width="2.6" stroke-linecap="round" fill="none"></path><circle cx="16" cy="-14" r="2.6" fill="#E3B45A"></circle><g fill="#D0564F"><circle cx="0" cy="-6" r="4.4"></circle><circle cx="5.6" cy="-1.8" r="4.4"></circle><circle cx="3.4" cy="4.6" r="4.4"></circle><circle cx="-3.4" cy="4.6" r="4.4"></circle><circle cx="-5.6" cy="-1.8" r="4.4"></circle></g><circle cx="0" cy="0" r="2.8" fill="#F3D27A"></circle></g><path d="M-14 -25 l2.8 4.4 l-2.8 4.4 l-2.8 -4.4 z" fill="#D0564F"></path><circle cx="-20.2" cy="-20.4" r="1.5" fill="#D0564F"></circle><circle cx="-7.8" cy="-20.4" r="1.5" fill="#D0564F"></circle><ellipse class="lbc-accent" cx="-34" cy="12" rx="7" ry="3.4" transform="rotate(-8 -34 12)" fill="#EE947F" opacity=".5"></ellipse><ellipse cx="-66" cy="7" rx="5.2" ry="4.6" fill="#352A24"></ellipse><g class="lbc-eyes-open"><g class="lbc-eye-open"><g class="lbc-pupil"><ellipse cx="-14" cy="-6" rx="5.2" ry="6.4" transform="rotate(-8 -14 -6)" fill="#352A24"></ellipse><circle cx="-15.6" cy="-8.6" r="1.8" fill="#fff"></circle></g></g><path d="M-7 -8 C-2 -12 4 -14 10 -14" fill="none" stroke="#352A24" stroke-width="2.3" stroke-linecap="round"></path></g><g class="lbc-eyes-happy" fill="none" stroke="#352A24" stroke-width="3.2" stroke-linecap="round"><path d="M-20 -4 C-15 -11 -7 -12 -2 -8"></path></g><g class="lbc-mouths" fill="none" stroke="#352A24" stroke-width="2.4" stroke-linecap="round"><path class="lbc-m lbc-m-smile" d="M-56 17 Q-44 25 -30 18"></path><path class="lbc-m lbc-m-big" d="M-56 17 Q-40 34 -24 17 Z" fill="#A83F3C" stroke="none"></path></g></g><path d="M178 26 A18 18 0 1 0 178 62 A18 18 0 0 1 178 26 Z" fill="#F3D27A" opacity=".85"></path><g class="lbc-fx lbc-fx-petal" fill="#EEB0B0"><ellipse cx="150" cy="44" rx="4" ry="2.4" transform="rotate(-30 150 44)"></ellipse></g><g class="lbc-fx lbc-fx-petal lbc-fx-petal-2" fill="#EEB0B0"><ellipse cx="130" cy="30" rx="3.4" ry="2" transform="rotate(22 130 30)"></ellipse></g></g></g></svg></span>
+    </div>
+  </article>
+<article class="card">
+    <h2>B · 主色加深 + 深色点缀</h2>
+    <div class="stage white"><svg viewBox="0 0 220 220" aria-hidden="true" class="livingbot-organic-avatar livingbot-companion-avatar overflow-visible select-none" data-character="fox" style="width:250px;height:250px;flex:none;--lbc-phase:-1.2s;--lbc-accent:#F8DCCD"><g class="lbc-body"><g class="lbc-body"><g class="lbc-fox-tail lbc-fox-tail-1"><ellipse cx="168" cy="126" rx="17" ry="36" transform="rotate(14 168 126)" fill="#ECA57B"></ellipse><ellipse cx="174" cy="93" rx="6" ry="10.5" transform="rotate(14 174 93)" fill="#FFF1DF"></ellipse></g><g class="lbc-fox-tail lbc-fox-tail-2"><ellipse cx="180" cy="120" rx="22" ry="42" transform="rotate(30 180 120)" fill="#DF7A45"></ellipse><ellipse cx="198" cy="87" rx="7" ry="14" transform="rotate(30 198 87)" fill="#FFF1DF"></ellipse></g><rect x="122" y="146" width="15" height="54" rx="7.5" fill="#C05C31"></rect><ellipse cx="129.5" cy="199" rx="11" ry="5.8" fill="#C05C31"></ellipse><rect x="170" y="146" width="15" height="54" rx="7.5" fill="#C05C31"></rect><ellipse cx="177.5" cy="199" rx="10.5" ry="5.8" fill="#C05C31"></ellipse><ellipse cx="131" cy="142" rx="46" ry="28" fill="#DF7A45"></ellipse><ellipse cx="123" cy="150" rx="29" ry="12" fill="#FFF1DF"></ellipse><rect x="143" y="138" width="19" height="62" rx="9.5" fill="#DF7A45"></rect><ellipse cx="152.5" cy="199" rx="12.5" ry="6.5" fill="#C05C31"></ellipse><path d="M124 130 C110 130 98 135 89 143 C83 149 85 161 95 160 C107 160 120 155 128 150 Z" fill="#DF7A45"></path><ellipse cx="88" cy="156" rx="7" ry="5.4" fill="#FFF1DF"></ellipse><g class="lbc-lantern"><path d="M88 161 v9" stroke="#D8A64A" stroke-width="2" stroke-linecap="round" fill="none"></path><ellipse class="lbc-glow" cx="88" cy="188" rx="16" ry="17" fill="#FAD98E" opacity=".35"></ellipse><rect x="79" y="170" width="18" height="5" rx="2.5" fill="#D8A64A"></rect><ellipse cx="88" cy="187" rx="11" ry="13" fill="#C64A44"></ellipse><ellipse cx="88" cy="187" rx="5" ry="7" fill="#FAD98E" opacity=".9"></ellipse><rect x="80" y="198" width="16" height="4.5" rx="2.2" fill="#D8A64A"></rect><path d="M88 203 v8" stroke="#D8A64A" stroke-width="2" stroke-linecap="round" fill="none"></path><circle cx="88" cy="214" r="3" fill="#C64A44"></circle></g><path d="M100 112 C106 122 120 128 136 127 L134 138 C116 139 102 132 96 121 Z" fill="#C64A44"></path><circle cx="126" cy="134" r="4.2" fill="#D8A64A"></circle><g transform="translate(98 96)"><path d="M-16 -26 L-10 -76 L14 -24 Z" fill="#DF7A45"></path><path d="M-11.5 -64 L-10 -76 L-5.5 -64 Z" fill="#3D2E26"></path><path d="M30 0 C30 -20 16 -32 -2 -32 C-16 -32 -28 -24 -40 -12 C-50 -4 -60 0 -68 2 C-72 3 -72 9 -67 11 C-56 16 -42 19 -30 21 C-16 26 -2 30 10 29 C24 27 30 14 30 0 Z" fill="#DF7A45"></path><path d="M20 18 L44 26 L24 38 Z" fill="#DF7A45"></path><path d="M-71 10 C-59 15 -45 19 -31 21 C-17 24 -3 27 9 29 L8 35 C-6 35 -22 32 -34 28 C-48 24 -62 18 -73 12 Z" fill="#FFF1DF"></path><path d="M2 -28 L22 -76 L30 -14 Z" fill="#DF7A45"></path><path d="M17.6 -65 L22 -76 L23.8 -62 Z" fill="#3D2E26"></path><path d="M7 -28 L21 -64 L26 -20 Z" fill="#EFAE9D"></path><g transform="translate(33 -26)"><path d="M2 2 L15 -13" stroke="#D8A64A" stroke-width="2.6" stroke-linecap="round" fill="none"></path><circle cx="16" cy="-14" r="2.6" fill="#D8A64A"></circle><g fill="#C64A44"><circle cx="0" cy="-6" r="4.4"></circle><circle cx="5.6" cy="-1.8" r="4.4"></circle><circle cx="3.4" cy="4.6" r="4.4"></circle><circle cx="-3.4" cy="4.6" r="4.4"></circle><circle cx="-5.6" cy="-1.8" r="4.4"></circle></g><circle cx="0" cy="0" r="2.8" fill="#F3D27A"></circle></g><path d="M-14 -25 l2.8 4.4 l-2.8 4.4 l-2.8 -4.4 z" fill="#C64A44"></path><circle cx="-20.2" cy="-20.4" r="1.5" fill="#C64A44"></circle><circle cx="-7.8" cy="-20.4" r="1.5" fill="#C64A44"></circle><ellipse class="lbc-accent" cx="-34" cy="12" rx="7" ry="3.4" transform="rotate(-8 -34 12)" fill="#EC8B75" opacity=".5"></ellipse><ellipse cx="-66" cy="7" rx="5.2" ry="4.6" fill="#2F2520"></ellipse><g class="lbc-eyes-open"><g class="lbc-eye-open"><g class="lbc-pupil"><ellipse cx="-14" cy="-6" rx="5.2" ry="6.4" transform="rotate(-8 -14 -6)" fill="#2F2520"></ellipse><circle cx="-15.6" cy="-8.6" r="1.8" fill="#fff"></circle></g></g><path d="M-7 -8 C-2 -12 4 -14 10 -14" fill="none" stroke="#2F2520" stroke-width="2.3" stroke-linecap="round"></path></g><g class="lbc-eyes-happy" fill="none" stroke="#2F2520" stroke-width="3.2" stroke-linecap="round"><path d="M-20 -4 C-15 -11 -7 -12 -2 -8"></path></g><g class="lbc-mouths" fill="none" stroke="#2F2520" stroke-width="2.4" stroke-linecap="round"><path class="lbc-m lbc-m-smile" d="M-56 17 Q-44 25 -30 18"></path><path class="lbc-m lbc-m-big" d="M-56 17 Q-40 34 -24 17 Z" fill="#9E3835" stroke="none"></path></g></g><path d="M178 26 A18 18 0 1 0 178 62 A18 18 0 0 1 178 26 Z" fill="#F3D27A" opacity=".85"></path><g class="lbc-fx lbc-fx-petal" fill="#EEB0B0"><ellipse cx="150" cy="44" rx="4" ry="2.4" transform="rotate(-30 150 44)"></ellipse></g><g class="lbc-fx lbc-fx-petal lbc-fx-petal-2" fill="#EEB0B0"><ellipse cx="130" cy="30" rx="3.4" ry="2" transform="rotate(22 130 30)"></ellipse></g></g></g></svg></div>
+    <div class="row">
+      <span class="white"><svg viewBox="0 0 220 220" aria-hidden="true" class="livingbot-organic-avatar livingbot-companion-avatar overflow-visible select-none" data-character="fox" style="width:40px;height:40px;flex:none;--lbc-phase:-1.2s;--lbc-accent:#F8DCCD"><g class="lbc-body"><g class="lbc-body"><g class="lbc-fox-tail lbc-fox-tail-1"><ellipse cx="168" cy="126" rx="17" ry="36" transform="rotate(14 168 126)" fill="#ECA57B"></ellipse><ellipse cx="174" cy="93" rx="6" ry="10.5" transform="rotate(14 174 93)" fill="#FFF1DF"></ellipse></g><g class="lbc-fox-tail lbc-fox-tail-2"><ellipse cx="180" cy="120" rx="22" ry="42" transform="rotate(30 180 120)" fill="#DF7A45"></ellipse><ellipse cx="198" cy="87" rx="7" ry="14" transform="rotate(30 198 87)" fill="#FFF1DF"></ellipse></g><rect x="122" y="146" width="15" height="54" rx="7.5" fill="#C05C31"></rect><ellipse cx="129.5" cy="199" rx="11" ry="5.8" fill="#C05C31"></ellipse><rect x="170" y="146" width="15" height="54" rx="7.5" fill="#C05C31"></rect><ellipse cx="177.5" cy="199" rx="10.5" ry="5.8" fill="#C05C31"></ellipse><ellipse cx="131" cy="142" rx="46" ry="28" fill="#DF7A45"></ellipse><ellipse cx="123" cy="150" rx="29" ry="12" fill="#FFF1DF"></ellipse><rect x="143" y="138" width="19" height="62" rx="9.5" fill="#DF7A45"></rect><ellipse cx="152.5" cy="199" rx="12.5" ry="6.5" fill="#C05C31"></ellipse><path d="M124 130 C110 130 98 135 89 143 C83 149 85 161 95 160 C107 160 120 155 128 150 Z" fill="#DF7A45"></path><ellipse cx="88" cy="156" rx="7" ry="5.4" fill="#FFF1DF"></ellipse><g class="lbc-lantern"><path d="M88 161 v9" stroke="#D8A64A" stroke-width="2" stroke-linecap="round" fill="none"></path><ellipse class="lbc-glow" cx="88" cy="188" rx="16" ry="17" fill="#FAD98E" opacity=".35"></ellipse><rect x="79" y="170" width="18" height="5" rx="2.5" fill="#D8A64A"></rect><ellipse cx="88" cy="187" rx="11" ry="13" fill="#C64A44"></ellipse><ellipse cx="88" cy="187" rx="5" ry="7" fill="#FAD98E" opacity=".9"></ellipse><rect x="80" y="198" width="16" height="4.5" rx="2.2" fill="#D8A64A"></rect><path d="M88 203 v8" stroke="#D8A64A" stroke-width="2" stroke-linecap="round" fill="none"></path><circle cx="88" cy="214" r="3" fill="#C64A44"></circle></g><path d="M100 112 C106 122 120 128 136 127 L134 138 C116 139 102 132 96 121 Z" fill="#C64A44"></path><circle cx="126" cy="134" r="4.2" fill="#D8A64A"></circle><g transform="translate(98 96)"><path d="M-16 -26 L-10 -76 L14 -24 Z" fill="#DF7A45"></path><path d="M-11.5 -64 L-10 -76 L-5.5 -64 Z" fill="#3D2E26"></path><path d="M30 0 C30 -20 16 -32 -2 -32 C-16 -32 -28 -24 -40 -12 C-50 -4 -60 0 -68 2 C-72 3 -72 9 -67 11 C-56 16 -42 19 -30 21 C-16 26 -2 30 10 29 C24 27 30 14 30 0 Z" fill="#DF7A45"></path><path d="M20 18 L44 26 L24 38 Z" fill="#DF7A45"></path><path d="M-71 10 C-59 15 -45 19 -31 21 C-17 24 -3 27 9 29 L8 35 C-6 35 -22 32 -34 28 C-48 24 -62 18 -73 12 Z" fill="#FFF1DF"></path><path d="M2 -28 L22 -76 L30 -14 Z" fill="#DF7A45"></path><path d="M17.6 -65 L22 -76 L23.8 -62 Z" fill="#3D2E26"></path><path d="M7 -28 L21 -64 L26 -20 Z" fill="#EFAE9D"></path><g transform="translate(33 -26)"><path d="M2 2 L15 -13" stroke="#D8A64A" stroke-width="2.6" stroke-linecap="round" fill="none"></path><circle cx="16" cy="-14" r="2.6" fill="#D8A64A"></circle><g fill="#C64A44"><circle cx="0" cy="-6" r="4.4"></circle><circle cx="5.6" cy="-1.8" r="4.4"></circle><circle cx="3.4" cy="4.6" r="4.4"></circle><circle cx="-3.4" cy="4.6" r="4.4"></circle><circle cx="-5.6" cy="-1.8" r="4.4"></circle></g><circle cx="0" cy="0" r="2.8" fill="#F3D27A"></circle></g><path d="M-14 -25 l2.8 4.4 l-2.8 4.4 l-2.8 -4.4 z" fill="#C64A44"></path><circle cx="-20.2" cy="-20.4" r="1.5" fill="#C64A44"></circle><circle cx="-7.8" cy="-20.4" r="1.5" fill="#C64A44"></circle><ellipse class="lbc-accent" cx="-34" cy="12" rx="7" ry="3.4" transform="rotate(-8 -34 12)" fill="#EC8B75" opacity=".5"></ellipse><ellipse cx="-66" cy="7" rx="5.2" ry="4.6" fill="#2F2520"></ellipse><g class="lbc-eyes-open"><g class="lbc-eye-open"><g class="lbc-pupil"><ellipse cx="-14" cy="-6" rx="5.2" ry="6.4" transform="rotate(-8 -14 -6)" fill="#2F2520"></ellipse><circle cx="-15.6" cy="-8.6" r="1.8" fill="#fff"></circle></g></g><path d="M-7 -8 C-2 -12 4 -14 10 -14" fill="none" stroke="#2F2520" stroke-width="2.3" stroke-linecap="round"></path></g><g class="lbc-eyes-happy" fill="none" stroke="#2F2520" stroke-width="3.2" stroke-linecap="round"><path d="M-20 -4 C-15 -11 -7 -12 -2 -8"></path></g><g class="lbc-mouths" fill="none" stroke="#2F2520" stroke-width="2.4" stroke-linecap="round"><path class="lbc-m lbc-m-smile" d="M-56 17 Q-44 25 -30 18"></path><path class="lbc-m lbc-m-big" d="M-56 17 Q-40 34 -24 17 Z" fill="#9E3835" stroke="none"></path></g></g><path d="M178 26 A18 18 0 1 0 178 62 A18 18 0 0 1 178 26 Z" fill="#F3D27A" opacity=".85"></path><g class="lbc-fx lbc-fx-petal" fill="#EEB0B0"><ellipse cx="150" cy="44" rx="4" ry="2.4" transform="rotate(-30 150 44)"></ellipse></g><g class="lbc-fx lbc-fx-petal lbc-fx-petal-2" fill="#EEB0B0"><ellipse cx="130" cy="30" rx="3.4" ry="2" transform="rotate(22 130 30)"></ellipse></g></g></g></svg></span>
+      <span class="dark"><svg viewBox="0 0 220 220" aria-hidden="true" class="livingbot-organic-avatar livingbot-companion-avatar overflow-visible select-none" data-character="fox" style="width:40px;height:40px;flex:none;--lbc-phase:-1.2s;--lbc-accent:#F8DCCD"><g class="lbc-body"><g class="lbc-body"><g class="lbc-fox-tail lbc-fox-tail-1"><ellipse cx="168" cy="126" rx="17" ry="36" transform="rotate(14 168 126)" fill="#ECA57B"></ellipse><ellipse cx="174" cy="93" rx="6" ry="10.5" transform="rotate(14 174 93)" fill="#FFF1DF"></ellipse></g><g class="lbc-fox-tail lbc-fox-tail-2"><ellipse cx="180" cy="120" rx="22" ry="42" transform="rotate(30 180 120)" fill="#DF7A45"></ellipse><ellipse cx="198" cy="87" rx="7" ry="14" transform="rotate(30 198 87)" fill="#FFF1DF"></ellipse></g><rect x="122" y="146" width="15" height="54" rx="7.5" fill="#C05C31"></rect><ellipse cx="129.5" cy="199" rx="11" ry="5.8" fill="#C05C31"></ellipse><rect x="170" y="146" width="15" height="54" rx="7.5" fill="#C05C31"></rect><ellipse cx="177.5" cy="199" rx="10.5" ry="5.8" fill="#C05C31"></ellipse><ellipse cx="131" cy="142" rx="46" ry="28" fill="#DF7A45"></ellipse><ellipse cx="123" cy="150" rx="29" ry="12" fill="#FFF1DF"></ellipse><rect x="143" y="138" width="19" height="62" rx="9.5" fill="#DF7A45"></rect><ellipse cx="152.5" cy="199" rx="12.5" ry="6.5" fill="#C05C31"></ellipse><path d="M124 130 C110 130 98 135 89 143 C83 149 85 161 95 160 C107 160 120 155 128 150 Z" fill="#DF7A45"></path><ellipse cx="88" cy="156" rx="7" ry="5.4" fill="#FFF1DF"></ellipse><g class="lbc-lantern"><path d="M88 161 v9" stroke="#D8A64A" stroke-width="2" stroke-linecap="round" fill="none"></path><ellipse class="lbc-glow" cx="88" cy="188" rx="16" ry="17" fill="#FAD98E" opacity=".35"></ellipse><rect x="79" y="170" width="18" height="5" rx="2.5" fill="#D8A64A"></rect><ellipse cx="88" cy="187" rx="11" ry="13" fill="#C64A44"></ellipse><ellipse cx="88" cy="187" rx="5" ry="7" fill="#FAD98E" opacity=".9"></ellipse><rect x="80" y="198" width="16" height="4.5" rx="2.2" fill="#D8A64A"></rect><path d="M88 203 v8" stroke="#D8A64A" stroke-width="2" stroke-linecap="round" fill="none"></path><circle cx="88" cy="214" r="3" fill="#C64A44"></circle></g><path d="M100 112 C106 122 120 128 136 127 L134 138 C116 139 102 132 96 121 Z" fill="#C64A44"></path><circle cx="126" cy="134" r="4.2" fill="#D8A64A"></circle><g transform="translate(98 96)"><path d="M-16 -26 L-10 -76 L14 -24 Z" fill="#DF7A45"></path><path d="M-11.5 -64 L-10 -76 L-5.5 -64 Z" fill="#3D2E26"></path><path d="M30 0 C30 -20 16 -32 -2 -32 C-16 -32 -28 -24 -40 -12 C-50 -4 -60 0 -68 2 C-72 3 -72 9 -67 11 C-56 16 -42 19 -30 21 C-16 26 -2 30 10 29 C24 27 30 14 30 0 Z" fill="#DF7A45"></path><path d="M20 18 L44 26 L24 38 Z" fill="#DF7A45"></path><path d="M-71 10 C-59 15 -45 19 -31 21 C-17 24 -3 27 9 29 L8 35 C-6 35 -22 32 -34 28 C-48 24 -62 18 -73 12 Z" fill="#FFF1DF"></path><path d="M2 -28 L22 -76 L30 -14 Z" fill="#DF7A45"></path><path d="M17.6 -65 L22 -76 L23.8 -62 Z" fill="#3D2E26"></path><path d="M7 -28 L21 -64 L26 -20 Z" fill="#EFAE9D"></path><g transform="translate(33 -26)"><path d="M2 2 L15 -13" stroke="#D8A64A" stroke-width="2.6" stroke-linecap="round" fill="none"></path><circle cx="16" cy="-14" r="2.6" fill="#D8A64A"></circle><g fill="#C64A44"><circle cx="0" cy="-6" r="4.4"></circle><circle cx="5.6" cy="-1.8" r="4.4"></circle><circle cx="3.4" cy="4.6" r="4.4"></circle><circle cx="-3.4" cy="4.6" r="4.4"></circle><circle cx="-5.6" cy="-1.8" r="4.4"></circle></g><circle cx="0" cy="0" r="2.8" fill="#F3D27A"></circle></g><path d="M-14 -25 l2.8 4.4 l-2.8 4.4 l-2.8 -4.4 z" fill="#C64A44"></path><circle cx="-20.2" cy="-20.4" r="1.5" fill="#C64A44"></circle><circle cx="-7.8" cy="-20.4" r="1.5" fill="#C64A44"></circle><ellipse class="lbc-accent" cx="-34" cy="12" rx="7" ry="3.4" transform="rotate(-8 -34 12)" fill="#EC8B75" opacity=".5"></ellipse><ellipse cx="-66" cy="7" rx="5.2" ry="4.6" fill="#2F2520"></ellipse><g class="lbc-eyes-open"><g class="lbc-eye-open"><g class="lbc-pupil"><ellipse cx="-14" cy="-6" rx="5.2" ry="6.4" transform="rotate(-8 -14 -6)" fill="#2F2520"></ellipse><circle cx="-15.6" cy="-8.6" r="1.8" fill="#fff"></circle></g></g><path d="M-7 -8 C-2 -12 4 -14 10 -14" fill="none" stroke="#2F2520" stroke-width="2.3" stroke-linecap="round"></path></g><g class="lbc-eyes-happy" fill="none" stroke="#2F2520" stroke-width="3.2" stroke-linecap="round"><path d="M-20 -4 C-15 -11 -7 -12 -2 -8"></path></g><g class="lbc-mouths" fill="none" stroke="#2F2520" stroke-width="2.4" stroke-linecap="round"><path class="lbc-m lbc-m-smile" d="M-56 17 Q-44 25 -30 18"></path><path class="lbc-m lbc-m-big" d="M-56 17 Q-40 34 -24 17 Z" fill="#9E3835" stroke="none"></path></g></g><path d="M178 26 A18 18 0 1 0 178 62 A18 18 0 0 1 178 26 Z" fill="#F3D27A" opacity=".85"></path><g class="lbc-fx lbc-fx-petal" fill="#EEB0B0"><ellipse cx="150" cy="44" rx="4" ry="2.4" transform="rotate(-30 150 44)"></ellipse></g><g class="lbc-fx lbc-fx-petal lbc-fx-petal-2" fill="#EEB0B0"><ellipse cx="130" cy="30" rx="3.4" ry="2" transform="rotate(22 130 30)"></ellipse></g></g></g></svg></span>
+    </div>
+  </article>
+<article class="card">
+    <h2>C · 颜色不动，加暖色衬底</h2>
+    <div class="stage white"><svg viewBox="0 0 220 220" aria-hidden="true" class="livingbot-organic-avatar livingbot-companion-avatar overflow-visible select-none" data-character="fox" style="width:250px;height:250px;flex:none;--lbc-phase:-1.2s;--lbc-accent:#F8DCCD"><ellipse cx="118" cy="128" rx="97" ry="99" fill="#FBE9D8"></ellipse><g class="lbc-body"><g class="lbc-body"><g class="lbc-fox-tail lbc-fox-tail-1"><ellipse cx="168" cy="126" rx="17" ry="36" transform="rotate(14 168 126)" fill="#F6C4A6"></ellipse><ellipse cx="174" cy="93" rx="6" ry="10.5" transform="rotate(14 174 93)" fill="#FFF6EC"></ellipse></g><g class="lbc-fox-tail lbc-fox-tail-2"><ellipse cx="180" cy="120" rx="22" ry="42" transform="rotate(30 180 120)" fill="#EE9A6B"></ellipse><ellipse cx="198" cy="87" rx="7" ry="14" transform="rotate(30 198 87)" fill="#FFF6EC"></ellipse></g><rect x="122" y="146" width="15" height="54" rx="7.5" fill="#E48855"></rect><ellipse cx="129.5" cy="199" rx="11" ry="5.8" fill="#E48855"></ellipse><rect x="170" y="146" width="15" height="54" rx="7.5" fill="#E48855"></rect><ellipse cx="177.5" cy="199" rx="10.5" ry="5.8" fill="#E48855"></ellipse><ellipse cx="131" cy="142" rx="46" ry="28" fill="#EE9A6B"></ellipse><ellipse cx="123" cy="150" rx="29" ry="12" fill="#FFF6EC"></ellipse><rect x="143" y="138" width="19" height="62" rx="9.5" fill="#EE9A6B"></rect><ellipse cx="152.5" cy="199" rx="12.5" ry="6.5" fill="#E48855"></ellipse><path d="M124 130 C110 130 98 135 89 143 C83 149 85 161 95 160 C107 160 120 155 128 150 Z" fill="#EE9A6B"></path><ellipse cx="88" cy="156" rx="7" ry="5.4" fill="#FFF6EC"></ellipse><g class="lbc-lantern"><path d="M88 161 v9" stroke="#E9C271" stroke-width="2" stroke-linecap="round" fill="none"></path><ellipse class="lbc-glow" cx="88" cy="188" rx="16" ry="17" fill="#F9DE9C" opacity=".35"></ellipse><rect x="79" y="170" width="18" height="5" rx="2.5" fill="#E9C271"></rect><ellipse cx="88" cy="187" rx="11" ry="13" fill="#D8655E"></ellipse><ellipse cx="88" cy="187" rx="5" ry="7" fill="#F9DE9C" opacity=".9"></ellipse><rect x="80" y="198" width="16" height="4.5" rx="2.2" fill="#E9C271"></rect><path d="M88 203 v8" stroke="#E9C271" stroke-width="2" stroke-linecap="round" fill="none"></path><circle cx="88" cy="214" r="3" fill="#D8655E"></circle></g><path d="M100 112 C106 122 120 128 136 127 L134 138 C116 139 102 132 96 121 Z" fill="#D8655E"></path><circle cx="126" cy="134" r="4.2" fill="#E9C271"></circle><g transform="translate(98 96)"><path d="M-16 -26 L-10 -76 L14 -24 Z" fill="#EE9A6B"></path><path d="M-11.5 -64 L-10 -76 L-5.5 -64 Z" fill="#4A3A32"></path><path d="M30 0 C30 -20 16 -32 -2 -32 C-16 -32 -28 -24 -40 -12 C-50 -4 -60 0 -68 2 C-72 3 -72 9 -67 11 C-56 16 -42 19 -30 21 C-16 26 -2 30 10 29 C24 27 30 14 30 0 Z" fill="#EE9A6B"></path><path d="M20 18 L44 26 L24 38 Z" fill="#EE9A6B"></path><path d="M-71 10 C-59 15 -45 19 -31 21 C-17 24 -3 27 9 29 L8 35 C-6 35 -22 32 -34 28 C-48 24 -62 18 -73 12 Z" fill="#FFF6EC"></path><path d="M2 -28 L22 -76 L30 -14 Z" fill="#EE9A6B"></path><path d="M17.6 -65 L22 -76 L23.8 -62 Z" fill="#4A3A32"></path><path d="M7 -28 L21 -64 L26 -20 Z" fill="#F6C4B4"></path><g transform="translate(33 -26)"><path d="M2 2 L15 -13" stroke="#E9C271" stroke-width="2.6" stroke-linecap="round" fill="none"></path><circle cx="16" cy="-14" r="2.6" fill="#E9C271"></circle><g fill="#D8655E"><circle cx="0" cy="-6" r="4.4"></circle><circle cx="5.6" cy="-1.8" r="4.4"></circle><circle cx="3.4" cy="4.6" r="4.4"></circle><circle cx="-3.4" cy="4.6" r="4.4"></circle><circle cx="-5.6" cy="-1.8" r="4.4"></circle></g><circle cx="0" cy="0" r="2.8" fill="#F3D27A"></circle></g><path d="M-14 -25 l2.8 4.4 l-2.8 4.4 l-2.8 -4.4 z" fill="#D8655E"></path><circle cx="-20.2" cy="-20.4" r="1.5" fill="#D8655E"></circle><circle cx="-7.8" cy="-20.4" r="1.5" fill="#D8655E"></circle><ellipse class="lbc-accent" cx="-34" cy="12" rx="7" ry="3.4" transform="rotate(-8 -34 12)" fill="#F4A392" opacity=".5"></ellipse><ellipse cx="-66" cy="7" rx="5.2" ry="4.6" fill="#3B2F29"></ellipse><g class="lbc-eyes-open"><g class="lbc-eye-open"><g class="lbc-pupil"><ellipse cx="-14" cy="-6" rx="5.2" ry="6.4" transform="rotate(-8 -14 -6)" fill="#3B2F29"></ellipse><circle cx="-15.6" cy="-8.6" r="1.8" fill="#fff"></circle></g></g><path d="M-7 -8 C-2 -12 4 -14 10 -14" fill="none" stroke="#3B2F29" stroke-width="2.3" stroke-linecap="round"></path></g><g class="lbc-eyes-happy" fill="none" stroke="#3B2F29" stroke-width="3.2" stroke-linecap="round"><path d="M-20 -4 C-15 -11 -7 -12 -2 -8"></path></g><g class="lbc-mouths" fill="none" stroke="#3B2F29" stroke-width="2.4" stroke-linecap="round"><path class="lbc-m lbc-m-smile" d="M-56 17 Q-44 25 -30 18"></path><path class="lbc-m lbc-m-big" d="M-56 17 Q-40 34 -24 17 Z" fill="#B84A47" stroke="none"></path></g></g><path d="M178 26 A18 18 0 1 0 178 62 A18 18 0 0 1 178 26 Z" fill="#F3D27A" opacity=".85"></path><g class="lbc-fx lbc-fx-petal" fill="#EEB0B0"><ellipse cx="150" cy="44" rx="4" ry="2.4" transform="rotate(-30 150 44)"></ellipse></g><g class="lbc-fx lbc-fx-petal lbc-fx-petal-2" fill="#EEB0B0"><ellipse cx="130" cy="30" rx="3.4" ry="2" transform="rotate(22 130 30)"></ellipse></g></g></g></svg></div>
+    <div class="row">
+      <span class="white"><svg viewBox="0 0 220 220" aria-hidden="true" class="livingbot-organic-avatar livingbot-companion-avatar overflow-visible select-none" data-character="fox" style="width:40px;height:40px;flex:none;--lbc-phase:-1.2s;--lbc-accent:#F8DCCD"><ellipse cx="118" cy="128" rx="97" ry="99" fill="#FBE9D8"></ellipse><g class="lbc-body"><g class="lbc-body"><g class="lbc-fox-tail lbc-fox-tail-1"><ellipse cx="168" cy="126" rx="17" ry="36" transform="rotate(14 168 126)" fill="#F6C4A6"></ellipse><ellipse cx="174" cy="93" rx="6" ry="10.5" transform="rotate(14 174 93)" fill="#FFF6EC"></ellipse></g><g class="lbc-fox-tail lbc-fox-tail-2"><ellipse cx="180" cy="120" rx="22" ry="42" transform="rotate(30 180 120)" fill="#EE9A6B"></ellipse><ellipse cx="198" cy="87" rx="7" ry="14" transform="rotate(30 198 87)" fill="#FFF6EC"></ellipse></g><rect x="122" y="146" width="15" height="54" rx="7.5" fill="#E48855"></rect><ellipse cx="129.5" cy="199" rx="11" ry="5.8" fill="#E48855"></ellipse><rect x="170" y="146" width="15" height="54" rx="7.5" fill="#E48855"></rect><ellipse cx="177.5" cy="199" rx="10.5" ry="5.8" fill="#E48855"></ellipse><ellipse cx="131" cy="142" rx="46" ry="28" fill="#EE9A6B"></ellipse><ellipse cx="123" cy="150" rx="29" ry="12" fill="#FFF6EC"></ellipse><rect x="143" y="138" width="19" height="62" rx="9.5" fill="#EE9A6B"></rect><ellipse cx="152.5" cy="199" rx="12.5" ry="6.5" fill="#E48855"></ellipse><path d="M124 130 C110 130 98 135 89 143 C83 149 85 161 95 160 C107 160 120 155 128 150 Z" fill="#EE9A6B"></path><ellipse cx="88" cy="156" rx="7" ry="5.4" fill="#FFF6EC"></ellipse><g class="lbc-lantern"><path d="M88 161 v9" stroke="#E9C271" stroke-width="2" stroke-linecap="round" fill="none"></path><ellipse class="lbc-glow" cx="88" cy="188" rx="16" ry="17" fill="#F9DE9C" opacity=".35"></ellipse><rect x="79" y="170" width="18" height="5" rx="2.5" fill="#E9C271"></rect><ellipse cx="88" cy="187" rx="11" ry="13" fill="#D8655E"></ellipse><ellipse cx="88" cy="187" rx="5" ry="7" fill="#F9DE9C" opacity=".9"></ellipse><rect x="80" y="198" width="16" height="4.5" rx="2.2" fill="#E9C271"></rect><path d="M88 203 v8" stroke="#E9C271" stroke-width="2" stroke-linecap="round" fill="none"></path><circle cx="88" cy="214" r="3" fill="#D8655E"></circle></g><path d="M100 112 C106 122 120 128 136 127 L134 138 C116 139 102 132 96 121 Z" fill="#D8655E"></path><circle cx="126" cy="134" r="4.2" fill="#E9C271"></circle><g transform="translate(98 96)"><path d="M-16 -26 L-10 -76 L14 -24 Z" fill="#EE9A6B"></path><path d="M-11.5 -64 L-10 -76 L-5.5 -64 Z" fill="#4A3A32"></path><path d="M30 0 C30 -20 16 -32 -2 -32 C-16 -32 -28 -24 -40 -12 C-50 -4 -60 0 -68 2 C-72 3 -72 9 -67 11 C-56 16 -42 19 -30 21 C-16 26 -2 30 10 29 C24 27 30 14 30 0 Z" fill="#EE9A6B"></path><path d="M20 18 L44 26 L24 38 Z" fill="#EE9A6B"></path><path d="M-71 10 C-59 15 -45 19 -31 21 C-17 24 -3 27 9 29 L8 35 C-6 35 -22 32 -34 28 C-48 24 -62 18 -73 12 Z" fill="#FFF6EC"></path><path d="M2 -28 L22 -76 L30 -14 Z" fill="#EE9A6B"></path><path d="M17.6 -65 L22 -76 L23.8 -62 Z" fill="#4A3A32"></path><path d="M7 -28 L21 -64 L26 -20 Z" fill="#F6C4B4"></path><g transform="translate(33 -26)"><path d="M2 2 L15 -13" stroke="#E9C271" stroke-width="2.6" stroke-linecap="round" fill="none"></path><circle cx="16" cy="-14" r="2.6" fill="#E9C271"></circle><g fill="#D8655E"><circle cx="0" cy="-6" r="4.4"></circle><circle cx="5.6" cy="-1.8" r="4.4"></circle><circle cx="3.4" cy="4.6" r="4.4"></circle><circle cx="-3.4" cy="4.6" r="4.4"></circle><circle cx="-5.6" cy="-1.8" r="4.4"></circle></g><circle cx="0" cy="0" r="2.8" fill="#F3D27A"></circle></g><path d="M-14 -25 l2.8 4.4 l-2.8 4.4 l-2.8 -4.4 z" fill="#D8655E"></path><circle cx="-20.2" cy="-20.4" r="1.5" fill="#D8655E"></circle><circle cx="-7.8" cy="-20.4" r="1.5" fill="#D8655E"></circle><ellipse class="lbc-accent" cx="-34" cy="12" rx="7" ry="3.4" transform="rotate(-8 -34 12)" fill="#F4A392" opacity=".5"></ellipse><ellipse cx="-66" cy="7" rx="5.2" ry="4.6" fill="#3B2F29"></ellipse><g class="lbc-eyes-open"><g class="lbc-eye-open"><g class="lbc-pupil"><ellipse cx="-14" cy="-6" rx="5.2" ry="6.4" transform="rotate(-8 -14 -6)" fill="#3B2F29"></ellipse><circle cx="-15.6" cy="-8.6" r="1.8" fill="#fff"></circle></g></g><path d="M-7 -8 C-2 -12 4 -14 10 -14" fill="none" stroke="#3B2F29" stroke-width="2.3" stroke-linecap="round"></path></g><g class="lbc-eyes-happy" fill="none" stroke="#3B2F29" stroke-width="3.2" stroke-linecap="round"><path d="M-20 -4 C-15 -11 -7 -12 -2 -8"></path></g><g class="lbc-mouths" fill="none" stroke="#3B2F29" stroke-width="2.4" stroke-linecap="round"><path class="lbc-m lbc-m-smile" d="M-56 17 Q-44 25 -30 18"></path><path class="lbc-m lbc-m-big" d="M-56 17 Q-40 34 -24 17 Z" fill="#B84A47" stroke="none"></path></g></g><path d="M178 26 A18 18 0 1 0 178 62 A18 18 0 0 1 178 26 Z" fill="#F3D27A" opacity=".85"></path><g class="lbc-fx lbc-fx-petal" fill="#EEB0B0"><ellipse cx="150" cy="44" rx="4" ry="2.4" transform="rotate(-30 150 44)"></ellipse></g><g class="lbc-fx lbc-fx-petal lbc-fx-petal-2" fill="#EEB0B0"><ellipse cx="130" cy="30" rx="3.4" ry="2" transform="rotate(22 130 30)"></ellipse></g></g></g></svg></span>
+      <span class="dark"><svg viewBox="0 0 220 220" aria-hidden="true" class="livingbot-organic-avatar livingbot-companion-avatar overflow-visible select-none" data-character="fox" style="width:40px;height:40px;flex:none;--lbc-phase:-1.2s;--lbc-accent:#F8DCCD"><ellipse cx="118" cy="128" rx="97" ry="99" fill="#FBE9D8"></ellipse><g class="lbc-body"><g class="lbc-body"><g class="lbc-fox-tail lbc-fox-tail-1"><ellipse cx="168" cy="126" rx="17" ry="36" transform="rotate(14 168 126)" fill="#F6C4A6"></ellipse><ellipse cx="174" cy="93" rx="6" ry="10.5" transform="rotate(14 174 93)" fill="#FFF6EC"></ellipse></g><g class="lbc-fox-tail lbc-fox-tail-2"><ellipse cx="180" cy="120" rx="22" ry="42" transform="rotate(30 180 120)" fill="#EE9A6B"></ellipse><ellipse cx="198" cy="87" rx="7" ry="14" transform="rotate(30 198 87)" fill="#FFF6EC"></ellipse></g><rect x="122" y="146" width="15" height="54" rx="7.5" fill="#E48855"></rect><ellipse cx="129.5" cy="199" rx="11" ry="5.8" fill="#E48855"></ellipse><rect x="170" y="146" width="15" height="54" rx="7.5" fill="#E48855"></rect><ellipse cx="177.5" cy="199" rx="10.5" ry="5.8" fill="#E48855"></ellipse><ellipse cx="131" cy="142" rx="46" ry="28" fill="#EE9A6B"></ellipse><ellipse cx="123" cy="150" rx="29" ry="12" fill="#FFF6EC"></ellipse><rect x="143" y="138" width="19" height="62" rx="9.5" fill="#EE9A6B"></rect><ellipse cx="152.5" cy="199" rx="12.5" ry="6.5" fill="#E48855"></ellipse><path d="M124 130 C110 130 98 135 89 143 C83 149 85 161 95 160 C107 160 120 155 128 150 Z" fill="#EE9A6B"></path><ellipse cx="88" cy="156" rx="7" ry="5.4" fill="#FFF6EC"></ellipse><g class="lbc-lantern"><path d="M88 161 v9" stroke="#E9C271" stroke-width="2" stroke-linecap="round" fill="none"></path><ellipse class="lbc-glow" cx="88" cy="188" rx="16" ry="17" fill="#F9DE9C" opacity=".35"></ellipse><rect x="79" y="170" width="18" height="5" rx="2.5" fill="#E9C271"></rect><ellipse cx="88" cy="187" rx="11" ry="13" fill="#D8655E"></ellipse><ellipse cx="88" cy="187" rx="5" ry="7" fill="#F9DE9C" opacity=".9"></ellipse><rect x="80" y="198" width="16" height="4.5" rx="2.2" fill="#E9C271"></rect><path d="M88 203 v8" stroke="#E9C271" stroke-width="2" stroke-linecap="round" fill="none"></path><circle cx="88" cy="214" r="3" fill="#D8655E"></circle></g><path d="M100 112 C106 122 120 128 136 127 L134 138 C116 139 102 132 96 121 Z" fill="#D8655E"></path><circle cx="126" cy="134" r="4.2" fill="#E9C271"></circle><g transform="translate(98 96)"><path d="M-16 -26 L-10 -76 L14 -24 Z" fill="#EE9A6B"></path><path d="M-11.5 -64 L-10 -76 L-5.5 -64 Z" fill="#4A3A32"></path><path d="M30 0 C30 -20 16 -32 -2 -32 C-16 -32 -28 -24 -40 -12 C-50 -4 -60 0 -68 2 C-72 3 -72 9 -67 11 C-56 16 -42 19 -30 21 C-16 26 -2 30 10 29 C24 27 30 14 30 0 Z" fill="#EE9A6B"></path><path d="M20 18 L44 26 L24 38 Z" fill="#EE9A6B"></path><path d="M-71 10 C-59 15 -45 19 -31 21 C-17 24 -3 27 9 29 L8 35 C-6 35 -22 32 -34 28 C-48 24 -62 18 -73 12 Z" fill="#FFF6EC"></path><path d="M2 -28 L22 -76 L30 -14 Z" fill="#EE9A6B"></path><path d="M17.6 -65 L22 -76 L23.8 -62 Z" fill="#4A3A32"></path><path d="M7 -28 L21 -64 L26 -20 Z" fill="#F6C4B4"></path><g transform="translate(33 -26)"><path d="M2 2 L15 -13" stroke="#E9C271" stroke-width="2.6" stroke-linecap="round" fill="none"></path><circle cx="16" cy="-14" r="2.6" fill="#E9C271"></circle><g fill="#D8655E"><circle cx="0" cy="-6" r="4.4"></circle><circle cx="5.6" cy="-1.8" r="4.4"></circle><circle cx="3.4" cy="4.6" r="4.4"></circle><circle cx="-3.4" cy="4.6" r="4.4"></circle><circle cx="-5.6" cy="-1.8" r="4.4"></circle></g><circle cx="0" cy="0" r="2.8" fill="#F3D27A"></circle></g><path d="M-14 -25 l2.8 4.4 l-2.8 4.4 l-2.8 -4.4 z" fill="#D8655E"></path><circle cx="-20.2" cy="-20.4" r="1.5" fill="#D8655E"></circle><circle cx="-7.8" cy="-20.4" r="1.5" fill="#D8655E"></circle><ellipse class="lbc-accent" cx="-34" cy="12" rx="7" ry="3.4" transform="rotate(-8 -34 12)" fill="#F4A392" opacity=".5"></ellipse><ellipse cx="-66" cy="7" rx="5.2" ry="4.6" fill="#3B2F29"></ellipse><g class="lbc-eyes-open"><g class="lbc-eye-open"><g class="lbc-pupil"><ellipse cx="-14" cy="-6" rx="5.2" ry="6.4" transform="rotate(-8 -14 -6)" fill="#3B2F29"></ellipse><circle cx="-15.6" cy="-8.6" r="1.8" fill="#fff"></circle></g></g><path d="M-7 -8 C-2 -12 4 -14 10 -14" fill="none" stroke="#3B2F29" stroke-width="2.3" stroke-linecap="round"></path></g><g class="lbc-eyes-happy" fill="none" stroke="#3B2F29" stroke-width="3.2" stroke-linecap="round"><path d="M-20 -4 C-15 -11 -7 -12 -2 -8"></path></g><g class="lbc-mouths" fill="none" stroke="#3B2F29" stroke-width="2.4" stroke-linecap="round"><path class="lbc-m lbc-m-smile" d="M-56 17 Q-44 25 -30 18"></path><path class="lbc-m lbc-m-big" d="M-56 17 Q-40 34 -24 17 Z" fill="#B84A47" stroke="none"></path></g></g><path d="M178 26 A18 18 0 1 0 178 62 A18 18 0 0 1 178 26 Z" fill="#F3D27A" opacity=".85"></path><g class="lbc-fx lbc-fx-petal" fill="#EEB0B0"><ellipse cx="150" cy="44" rx="4" ry="2.4" transform="rotate(-30 150 44)"></ellipse></g><g class="lbc-fx lbc-fx-petal lbc-fx-petal-2" fill="#EEB0B0"><ellipse cx="130" cy="30" rx="3.4" ry="2" transform="rotate(22 130 30)"></ellipse></g></g></g></svg></span>
+    </div>
+  </article></div>
+</body></html>

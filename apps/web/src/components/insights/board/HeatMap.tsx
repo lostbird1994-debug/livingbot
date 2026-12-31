@@ -126,11 +126,12 @@ export function HeatMap({
                     <button
                       key={cell.day}
                       type="button"
-                      className="board-focusable block size-3 rounded-[3px] border-0 p-0"
+                      className="board-focusable board-heat-cell block size-3 rounded-[3px] border-0 p-0"
                       style={{
                         background: HEAT_COLORS[levelOf(cell.value, max)],
                         boxShadow:
                           selectedDay === cell.day ? "0 0 0 1.5px var(--foreground)" : undefined,
+                        animationDelay: `${Math.min(column * 6 + row * 8, 460)}ms`,
                       }}
                       aria-label={`${cell.day} ${metricLabel} ${format(cell.value)}`}
                       aria-pressed={selectedDay === cell.day}

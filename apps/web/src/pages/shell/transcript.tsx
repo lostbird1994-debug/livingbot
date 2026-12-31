@@ -30,6 +30,7 @@ import { VoiceChatCard } from "../../components/call/VoiceChatCard";
 import { UserAvatar } from "../../components/UserAvatar";
 import { useUserProfile } from "../../lib/user-profile";
 import {
+  PeerInboxCards,
   PeerRequestLine,
   PeerThreadDialog,
   peerLetterForMessage,
@@ -116,6 +117,7 @@ export const Transcript = memo(function Transcript({
   onOpenPeerMessages,
   memberName,
   peerBot,
+  peerInboxBotId,
   onRefresh,
   onBotChanged,
   onAddRoutine,
@@ -183,6 +185,8 @@ export const Transcript = memo(function Transcript({
   peerBot: (
     botId: string,
   ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
+  /** In a Bot's own chat, letters other Bots wrote to it show up here for this viewer. */
+  peerInboxBotId?: string;
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
   onAddRoutine: (name: string, prompt: string) => void;
@@ -1019,6 +1023,12 @@ export const Transcript = memo(function Transcript({
             <Skeleton className="h-9 w-1/3 self-end rounded-2xl" />
             <Skeleton className="h-16 w-2/3 rounded-2xl" />
           </div>
+        ) : null}
+        {peerInboxBotId ? (
+          <PeerInboxCards
+            letters={peerLetters.filter((letter) => letter.toBotId === peerInboxBotId)}
+            onOpenThread={(root) => setPeerThread(root)}
+          />
         ) : null}
         {olderCursor != null ? (
           <Button

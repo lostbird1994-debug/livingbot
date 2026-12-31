@@ -17,39 +17,42 @@ export type StatItem = {
 export function StatStrip({ items }: { items: StatItem[] }) {
   return (
     <div
-      className="grid overflow-hidden rounded-2xl border border-border"
+      className="board-kpi grid"
       style={{
         gridTemplateColumns: "repeat(auto-fit, minmax(142px, 1fr))",
-        background: "var(--card)",
       }}
     >
-      {items.map((item, index) => (
-        <div
-          key={item.key}
-          className="min-w-0 px-4 py-3.5"
-          style={index === 0 ? undefined : { borderLeft: "1px solid var(--border)" }}
-        >
-          <div className="truncate text-[11px] leading-4 text-muted-foreground">{item.label}</div>
-          <div
-            className="mt-1.5 truncate font-semibold leading-none tracking-tight tabular-nums"
-            style={{ fontSize: "clamp(18px, 1.6vw, 26px)" }}
-            title={item.valueTitle}
-          >
-            {item.value}
-          </div>
-          {item.sub ? (
-            <div className="mt-1.5 text-[11px] leading-4 text-muted-foreground">{item.sub}</div>
-          ) : null}
-          {item.delta ? (
+      {items.map((item) => {
+        const color = item.delta ? deltaColor(item.delta.tone) : undefined;
+        return (
+          <div key={item.key} className="min-w-0">
+            <div className="truncate text-[11px] leading-4 text-muted-foreground">{item.label}</div>
             <div
-              className="mt-0.5 text-[11px] leading-4 tabular-nums"
-              style={{ color: deltaColor(item.delta.tone) }}
+              className="mt-2 truncate font-semibold leading-none tracking-tight tabular-nums"
+              style={{ fontSize: "clamp(21px, 2vw, 28px)" }}
+              title={item.valueTitle}
             >
-              {item.delta.text}
+              {item.value}
             </div>
-          ) : null}
-        </div>
-      ))}
+            {item.sub ? (
+              <div className="mt-2 text-[11px] leading-4 text-muted-foreground">{item.sub}</div>
+            ) : null}
+            {item.delta && color ? (
+              <div className="mt-2 flex">
+                <span
+                  className="board-delta inline-flex items-center rounded-full px-1.5 py-0.5 text-[11px] leading-4 font-medium tabular-nums"
+                  style={{
+                    color,
+                    background: `color-mix(in srgb, ${color} 11%, transparent)`,
+                  }}
+                >
+                  {item.delta.text}
+                </span>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }

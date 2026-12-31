@@ -88,6 +88,8 @@ const allowedKinds = new Set([
   "peerLetters",
   "feedbackTickets",
   "feedbackLetters",
+  "designReviews",
+  "designReviewLetters",
   "webSearch",
 ]);
 
@@ -722,6 +724,7 @@ export class WorkbenchStore extends EventEmitter {
       | "memberId"
       | "inviteId"
       | "clientMsgId"
+      | "groupSubmissionId"
       | "codeHash"
       | "tokenHash",
     value: string,
@@ -1201,6 +1204,8 @@ export class WorkbenchStore extends EventEmitter {
       spaceId,
       agentId,
       name: input.name.trim(),
+      ...(input.kind !== undefined ? { kind: input.kind } : {}),
+      ...(input.personaId !== undefined ? { personaId: input.personaId } : {}),
       description: input.description ?? "",
       identity: input.identity ?? "",
       color: input.color ?? "teal",
@@ -1535,7 +1540,9 @@ export class WorkbenchStore extends EventEmitter {
         conversation.kind === "private" &&
         conversation.botIds[0] === botId &&
         conversation.helperFor === undefined &&
-        conversation.feedbackTicketFor === undefined,
+        conversation.feedbackTicketFor === undefined &&
+        conversation.designReviewFor === undefined &&
+        conversation.warehouseExploreFor === undefined,
     );
     // The home thread is marked; older records without the mark adopt their oldest
     // private conversation. Picking by id alone would hand back a task session,
@@ -1833,6 +1840,11 @@ export class WorkbenchStore extends EventEmitter {
       const previous = this.get<typeof normalized>("settings", normalized.id);
       if (previous && JSON.stringify(previous) !== JSON.stringify(normalized))
         throw new Error("Group input identity conflicts with existing content");
+      this.takeQueuedMessage(input.submissionId, {
+        conversationId: input.conversationId,
+        message: input.message,
+        botIds: input.botIds,
+      });
       if (!previous) this.put("settings", normalized, "group-input.recorded");
       // One group message is one turn: every recipient's answer belongs to it.
       const turnSeq = this.nextTurnSeq(input.conversationId);
@@ -1879,6 +1891,10 @@ export class WorkbenchStore extends EventEmitter {
       if (conversation?.kind !== "group" || conversation.archivedAt !== undefined)
         throw new Error("Invalid group recipients");
       const id = `group-input:${input.submissionId}`;
+      this.takeQueuedMessage(input.submissionId, {
+        conversationId: input.conversationId,
+        message: input.message,
+      });
       const existing = this.get<Message>("messages", id);
       if (existing) return existing;
       const history = this.find<Message>("messages", "conversationId", input.conversationId);
@@ -1918,6 +1934,53 @@ export class WorkbenchStore extends EventEmitter {
     return this.put("conversations", { ...created, peerInboxFor: botId }, "conversations.main");
   }
 
+  /**
+   * The hidden conversation where one warehouse source's deep explore runs. Each explore
+   * has its own room so two explores (or an organize run) never queue behind each other.
+   */
+  warehouseExploreConversation(botId: string, sourceId: string): Conversation {
+    const existing = this.list<Conversation>("conversations", -1).find(
+      (conversation) =>
+        conversation.kind === "private" &&
+        conversation.botIds[0] === botId &&
+        conversation.warehouseExploreFor === sourceId,
+    );
+    if (existing) return existing;
+    if (!this.get<Bot>("bots", botId)) throw new Error("Unknown Bot");
+    const main = this.privateConversation(botId);
+    const id = `${main.id}-explore-${sourceId}`;
+    const created =
+      this.get<Conversation>("conversations", id) ??
+      this.createConversation("private", [botId], "深度探索资料", id);
+    return this.put(
+      "conversations",
+      { ...created, warehouseExploreFor: sourceId },
+      "conversations.main",
+    );
+  }
+
+  /**
+   * Drops the waiting row a submission came from, in the same transaction that writes its
+   * message. The strip and the transcript therefore change together, however long the kernel
+   * takes to accept the turn afterwards.
+   */
+  private takeQueuedMessage(
+    id: string,
+    match: { conversationId: string; message: string; botId?: string; botIds?: string[] },
+  ): void {
+    const queued = this.get<QueuedMessage>("queuedMessages", id);
+    if (!queued || queued.conversationId !== match.conversationId || queued.text !== match.message)
+      return;
+    if (match.botId !== undefined && queued.botId !== match.botId) return;
+    if (match.botIds) {
+      const waiting = [...queued.botIds].sort();
+      const expected = [...match.botIds].sort();
+      if (waiting.length !== expected.length || waiting.some((botId, index) => botId !== expected[index]))
+        return;
+    }
+    this.remove("queuedMessages", id, { conversationId: match.conversationId });
+  }
+
   beginSubmission(input: {
     submissionId: string;
     conversationId: string;
@@ -1945,6 +2008,9 @@ export class WorkbenchStore extends EventEmitter {
     idleReviewId?: string;
     feedbackTicketId?: string;
     feedbackTicketRole?: "owner" | "reviewer";
+    /** A dashboard design review turn: which review and which side of it the Bot plays. */
+    designReviewId?: string;
+    designReviewRole?: "owner" | "reviewer" | "builder";
     /** Set by a group batch so every recipient answers inside the same turn. */
     turnSeq?: number;
   }): { task: Task; submission: SubmissionRecord; duplicate: boolean } {
@@ -1961,6 +2027,11 @@ export class WorkbenchStore extends EventEmitter {
       throw new Error("Invalid input mode");
     }
     return this.transaction(() => {
+      this.takeQueuedMessage(input.submissionId, {
+        conversationId: input.conversationId,
+        message: input.message,
+        botId: input.botId,
+      });
       const existing = this.get<SubmissionRecord>("submissions", input.submissionId);
       const sessionKey = this.engineSessionKey(input.conversationId, input.botId);
       const parent = input.replyToMessageId
@@ -2063,13 +2134,21 @@ export class WorkbenchStore extends EventEmitter {
             ? input.feedbackTicketRole === "reviewer"
               ? "反馈复核"
               : "反馈处理"
+            : input.designReviewId
+              ? input.designReviewRole === "reviewer"
+                ? "设计方案评审"
+                : input.designReviewRole === "builder"
+                  ? "看板组件制作"
+                  : "设计方案修改"
             : input.submissionId.startsWith("call-wrapup:")
             ? "通话收尾"
             : input.submissionId.startsWith("idle-review:")
                 ? "空闲复盘"
                 : input.submissionId.startsWith("warehouse-organize:")
                   ? "整理资料仓库"
-                  : input.submissionId.startsWith("peer-letter:")
+                  : input.submissionId.startsWith("warehouse-explore:")
+                    ? "深度探索资料"
+                    : input.submissionId.startsWith("peer-letter:")
                     ? "伙伴来信"
                     : input.submissionId.startsWith("peer-answer:")
                       ? "伙伴回信"
@@ -2087,6 +2166,14 @@ export class WorkbenchStore extends EventEmitter {
               feedbackTicket: {
                 ticketId: input.feedbackTicketId,
                 role: input.feedbackTicketRole ?? "owner",
+              },
+            }
+          : {}),
+        ...(input.designReviewId
+          ? {
+              designReview: {
+                ticketId: input.designReviewId,
+                role: input.designReviewRole ?? "owner",
               },
             }
           : {}),
@@ -2611,6 +2698,15 @@ export class WorkbenchStore extends EventEmitter {
       updatedAt: Date.now(),
       ...(error ? { error } : {}),
     });
+    if (status === "running") this.markPeerLetterProcessing(id);
+  }
+
+  /** A peer letter's wake turn began: the sender's card can say the receiver is working on it. */
+  private markPeerLetterProcessing(taskId: string): void {
+    for (const letter of this.list<PeerLetter>("peerLetters", -1)) {
+      if (letter.wakeTaskId !== taskId || letter.status !== "sent" || letter.processingAt !== undefined) continue;
+      this.put("peerLetters", { ...letter, processingAt: Date.now(), updatedAt: Date.now() });
+    }
   }
 
   notifyResult(taskId: string, runId: string, messageId: string): ResultNotification | undefined {
@@ -2739,9 +2835,13 @@ export class WorkbenchStore extends EventEmitter {
     }
     return {
       bots: this.list<Bot>("bots"),
-      // A feedback ticket's internal conversation is an execution detail, never a chat row.
+      // A feedback ticket's, design review's or deep explore's internal conversation is an
+      // execution detail, never a chat row.
       conversations: this.list<Conversation>("conversations").filter(
-        (conversation) => conversation.feedbackTicketFor === undefined,
+        (conversation) =>
+          conversation.feedbackTicketFor === undefined &&
+          conversation.designReviewFor === undefined &&
+          conversation.warehouseExploreFor === undefined,
       ),
       tasks: this.snapshotTasks(),
       cursor: this.cursor(),

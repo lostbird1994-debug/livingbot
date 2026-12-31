@@ -13,13 +13,13 @@ import {
 } from "../lib/motion-preference";
 import { playPeerChime } from "../lib/motion-sound";
 import { schedulePeerFlight } from "../lib/peer-flight-queue";
-import { peerStatusLabel } from "./peer-letters";
-
-function statusPill(letter: PeerLetter): string {
-  if (letter.status === "answered") return "bg-success/12 text-success";
-  if (letter.status === "sent") return "bg-warning/12 text-warning";
-  return "bg-muted text-muted-foreground";
-}
+import { localCancelPeerLetter, localRetryPeerLetter } from "../lib/local-workbench";
+import {
+  PeerStatusBadge,
+  peerStatusDetail,
+  peerWaitingText,
+  useWaitingClock,
+} from "./peer-letters";
 
 type FlightKind = "send" | "reply";
 
@@ -62,6 +62,8 @@ export function PeerRequestCard({
   onOpenThread?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [acting, setActing] = useState<"cancel" | "retry" | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const sentFlown = useRef(false);
   const lastStatus = useRef(letter.status);
@@ -156,10 +158,24 @@ export function PeerRequestCard({
 
   const bodyId = useId();
   const waiting = letter.status === "sent";
+  const now = useWaitingClock(waiting);
+  const waited = peerWaitingText(letter, now);
   const answered = letter.status === "answered";
   const answer = letter.answer?.text?.trim();
   const heading =
     letter.type === "question" ? `已向 ${letter.toBotName} 提问` : `已移交给 ${letter.toBotName}`;
+  const act = async (kind: "cancel" | "retry") => {
+    setActing(kind);
+    setActionError(null);
+    try {
+      if (kind === "cancel") await localCancelPeerLetter(letter.id);
+      else await localRetryPeerLetter(letter.id);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "操作没有完成，请重试");
+    } finally {
+      setActing(null);
+    }
+  };
   const path = flight
     ? `M ${flight.x1} ${flight.y1} Q ${flight.cx} ${flight.cy} ${flight.x2} ${flight.y2}`
     : "";
@@ -197,14 +213,7 @@ export function PeerRequestCard({
           ) : null}
         </span>
         <span className="inline-flex shrink-0 items-center gap-1.5">
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-[3px] text-[11px] leading-none whitespace-nowrap ${statusPill(letter)}`}
-          >
-            {waiting ? (
-              <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-warning/70" />
-            ) : null}
-            {peerStatusLabel(letter)}
-          </span>
+          <PeerStatusBadge letter={letter} />
           <ChevronDown
             aria-hidden="true"
             className={`size-3.5 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
@@ -234,17 +243,36 @@ export function PeerRequestCard({
               <div className="mt-1.5 text-[14px] leading-[1.65] text-foreground">
                 <ChatMarkdown>{answer}</ChatMarkdown>
               </div>
-            ) : waiting ? (
-              <p className="mt-1 text-[14px] leading-[1.65] text-muted-foreground">
-                {letter.toBotName} 还在处理，回信会自动出现在这里。
-              </p>
             ) : (
               <p className="mt-1 text-[14px] leading-[1.65] text-muted-foreground">
-                {letter.status === "cancelled"
-                  ? `${letter.toBotName} 的那一轮被取消了，没有留下答复。`
-                  : `${letter.toBotName} 没有给出答复。`}
+                {peerStatusDetail(letter, "sender")}
+                {waiting && waited ? ` · ${waited}` : ""}
               </p>
             )}
+            {actionError ? (
+              <p role="alert" className="mt-2 text-[12px] text-destructive">
+                {actionError}
+              </p>
+            ) : null}
+            {waiting ? (
+              <button
+                type="button"
+                disabled={acting !== null}
+                onClick={() => void act("cancel")}
+                className="mt-2.5 rounded-lg border border-border px-2.5 py-1 text-[12px] font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+              >
+                {acting === "cancel" ? "正在停止…" : "不等了"}
+              </button>
+            ) : letter.status === "failed" || (letter.status === "cancelled" && !letter.withdrawnAt) ? (
+              <button
+                type="button"
+                disabled={acting !== null}
+                onClick={() => void act("retry")}
+                className="mt-2.5 rounded-lg border border-border px-2.5 py-1 text-[12px] font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+              >
+                {acting === "retry" ? "正在重发…" : "再问一次"}
+              </button>
+            ) : null}
           </section>
           {onOpenThread ? (
             <button

@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { Interaction, Run } from "../../../packages/workbench/src/contracts.ts";
 import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import {
   type FeishuOAuthCallback,
@@ -1027,5 +1028,359 @@ test("http: Feishu OAuth routes, warehouse_read and its private-chat fence", asy
   } finally {
     store.close();
     await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("http: notes stay guide-only, edits respect the optimistic lock, and Bots need warehouse_guide for the full text", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "lb-wh-note-"));
+  const sourceDir = await mkdtemp(join(tmpdir(), "lb-wh-note-src-"));
+  const store = new WorkbenchStore(join(dataDir, "test.sqlite"));
+  try {
+    await writeFile(join(sourceDir, "a.md"), "# A");
+    const admin = store.createBot({ name: "超级管理员", agentId: "system-super-admin" });
+    const other = store.createBot({ name: "小王", agentId: "xiaowang" });
+    const stranger = store.createBot({ name: "路人", agentId: "luren" });
+    const curator: WarehouseCurator = {
+      isCurator: (botId) => botId === admin.id,
+      settings: () => ({
+        curatorBotId: admin.id,
+        bots: [{ id: other.id, name: other.name }],
+      }),
+      setCurator: () => ({ curatorBotId: admin.id, bots: [] }),
+      reconcile: () => {},
+      backfill: () => {},
+      request: async () => ({ taskId: "task-1" }),
+    };
+    const { warehouse, call } = setup(store, curator);
+    const longNote = `背景口径：${"重点说明".repeat(90)}`;
+    const added = await call("POST", "/api/warehouse/sources", {
+      token: APP_TOKEN,
+      body: { kind: "local_dir", locator: sourceDir, name: "合同", note: longNote },
+    });
+    const id: string = added.value.source.id;
+    assert.equal(added.value.source.organize.active.guide, longNote);
+    assert.equal(added.value.source.organize.active.guideOnly, true);
+    assert.equal(added.value.source.organize.active.pitch, "");
+    await warehouse.refresh(id);
+
+    // Curator and Bot lists only carry a brief; the full guide takes warehouse_guide.
+    const curatorList = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: { operation: "list", agentId: "system-super-admin", sessionKey: "s", runId: "r" },
+    });
+    const brief = curatorList.value.sources[0];
+    assert.equal(brief.guide, undefined);
+    assert.equal(brief.guideChars, longNote.length);
+    assert.equal(brief.guideBrief.length, 301);
+    assert.ok(brief.guideBrief.endsWith("…"));
+
+    await assert.rejects(
+      () =>
+        call("POST", "/api/kernel/warehouse", {
+          token: TOOL_TOKEN,
+          body: { operation: "guide", source: id, agentId: "luren", sessionKey: "s", runId: "r" },
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 404,
+    );
+    await call("PATCH", `/api/warehouse/sources/${id}`, {
+      token: APP_TOKEN,
+      body: { botIds: [other.id] },
+    });
+    const botGuide = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: { operation: "guide", source: id, agentId: "xiaowang", sessionKey: "s", runId: "r" },
+    });
+    assert.equal(botGuide.value.guide, longNote);
+    const botList = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: { operation: "list", agentId: "xiaowang", sessionKey: "s", runId: "r" },
+    });
+    assert.equal(botList.value.sources[0].guide, undefined);
+    assert.equal(botList.value.sources[0].guideChars, longNote.length);
+    assert.equal(botList.value.sources[0].guideBrief.endsWith("…"), true);
+    const curatorGuide = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: { operation: "guide", source: id, agentId: "system-super-admin", sessionKey: "s", runId: "r" },
+    });
+    assert.equal(curatorGuide.value.guide, longNote);
+
+    // Optimistic lock: a stale baseUpdatedAt is refused with 409.
+    const current = (await call("GET", "/api/warehouse/sources", { token: APP_TOKEN })).value
+      .sources[0];
+    await assert.rejects(
+      () =>
+        call("PUT", `/api/warehouse/sources/${id}/note`, {
+          token: APP_TOKEN,
+          body: { note: "改一下", baseUpdatedAt: "1999-01-01T00:00:00.000Z" },
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 409,
+    );
+    const saved = await call("PUT", `/api/warehouse/sources/${id}/note`, {
+      token: APP_TOKEN,
+      body: { note: "新备注", baseUpdatedAt: current.organize.updatedAt },
+    });
+    assert.equal(saved.value.source.organize.active.guide, "新备注");
+    assert.equal(saved.value.source.organize.active.guideOnly, true);
+
+    // Over-long notes are rejected; clearing a guide-only note drops the active slot.
+    await assert.rejects(
+      () =>
+        call("PUT", `/api/warehouse/sources/${id}/note`, {
+          token: APP_TOKEN,
+          body: { note: "长".repeat(20_001) },
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 400,
+    );
+    const cleared = await call("PUT", `/api/warehouse/sources/${id}/note`, {
+      token: APP_TOKEN,
+      body: { note: "   " },
+    });
+    assert.equal(cleared.value.source.organize.active, undefined);
+
+    // A human can still edit a note-only active result without filling a pitch.
+    await call("PUT", `/api/warehouse/sources/${id}/note`, {
+      token: APP_TOKEN,
+      body: { note: "只写备注" },
+    });
+    const edited = await call("PUT", `/api/warehouse/sources/${id}/organize`, {
+      token: APP_TOKEN,
+      body: { guide: "只写备注，改过", pitch: "", guideOnly: true },
+    });
+    assert.equal(edited.value.source.organize.active.guide, "只写备注，改过");
+    assert.equal(edited.value.source.organize.active.guideOnly, true);
+    // Normal sources (with a pitch) still require one.
+    await assert.rejects(
+      () =>
+        call("PUT", `/api/warehouse/sources/${id}/organize`, {
+          token: APP_TOKEN,
+          body: { guide: "x", pitch: "定位" },
+        }).then(() =>
+          call("PUT", `/api/warehouse/sources/${id}/organize`, {
+            token: APP_TOKEN,
+            body: { guide: "x", pitch: "" },
+          }),
+        ),
+      (error: unknown) => error instanceof HttpError && error.status === 400,
+    );
+    assert.equal(stranger.name, "路人");
+  } finally {
+    store.close();
+    await rm(dataDir, { recursive: true, force: true });
+    await rm(sourceDir, { recursive: true, force: true });
+  }
+});
+
+test("http: explore runs in its own slot, asks questions, cancels, adopts the guide without touching grants", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "lb-wh-explore-"));
+  const sourceDir = await mkdtemp(join(tmpdir(), "lb-wh-explore-src-"));
+  const otherDir = await mkdtemp(join(tmpdir(), "lb-wh-explore-other-"));
+  const store = new WorkbenchStore(join(dataDir, "test.sqlite"));
+  try {
+    await writeFile(join(sourceDir, "a.md"), "# A");
+    await writeFile(join(otherDir, "b.md"), "# B");
+    const admin = store.createBot({ name: "超级管理员", agentId: "system-super-admin" });
+    const other = store.createBot({ name: "小王", agentId: "xiaowang" });
+    let exploreSeq = 0;
+    let warehouse!: WarehouseService;
+    const exploreCalls: Array<{ sourceId: string; compare?: string[] }> = [];
+    const curator: WarehouseCurator = {
+      isCurator: (botId) => botId === admin.id,
+      settings: () => ({
+        curatorBotId: admin.id,
+        bots: [{ id: other.id, name: other.name }],
+      }),
+      setCurator: () => ({ curatorBotId: admin.id, bots: [] }),
+      reconcile: () => {},
+      backfill: () => {},
+      request: async () => ({ taskId: "task-1" }),
+      requestExplore: async (sourceId, options) => {
+        exploreSeq += 1;
+        exploreCalls.push({ sourceId, ...(options?.compareSourceIds ? { compare: options.compareSourceIds } : {}) });
+        warehouse.beginExplore(sourceId, options?.compareSourceIds);
+        const taskId = `explore-task-${exploreSeq}`;
+        warehouse.attachExploreTask(sourceId, taskId);
+        return { taskId };
+      },
+      cancelExplore: async (sourceId) => {
+        const { taskId } = warehouse.cancelExplore(sourceId);
+        return { ...(taskId ? { taskId } : {}) };
+      },
+    };
+    const setupResult = setup(store, curator);
+    warehouse = setupResult.warehouse;
+    const { call } = setupResult;
+
+    const added = await call("POST", "/api/warehouse/sources", {
+      token: APP_TOKEN,
+      body: { kind: "local_dir", locator: sourceDir, name: "合同", botIds: [other.id] },
+    });
+    const id: string = added.value.source.id;
+    const otherAdded = await call("POST", "/api/warehouse/sources", {
+      token: APP_TOKEN,
+      body: { kind: "local_dir", locator: otherDir, name: "报价单" },
+    });
+    const otherId: string = otherAdded.value.source.id;
+    await warehouse.refresh(id);
+    await warehouse.refresh(otherId);
+    warehouse.resetOrganize(id);
+    warehouse.resetOrganize(otherId);
+
+    const started = await call("POST", `/api/warehouse/sources/${id}/explore`, {
+      token: APP_TOKEN,
+      body: { compareSourceIds: [id, otherId, "missing-id"] },
+    });
+    assert.equal(started.status, 200);
+    assert.equal(started.value.source.organize.explore.status, "running");
+    assert.equal(started.value.source.organize.explore.taskId, "explore-task-1");
+    assert.deepEqual(started.value.source.organize.explore.compare, [
+      { id: otherId, title: "报价单" },
+    ]);
+    assert.deepEqual(exploreCalls[0], { sourceId: id, compare: [id, otherId, "missing-id"] });
+
+    // A second explore while one is running is refused.
+    await assert.rejects(
+      () => call("POST", `/api/warehouse/sources/${id}/explore`, { token: APP_TOKEN, body: {} }),
+      (error: unknown) => error instanceof HttpError && error.status === 409,
+    );
+
+    // A pending question shows up as waiting with the question attached; organize stays untouched.
+    store.put<Interaction>("interactions", {
+      id: "question:one",
+      engineId: "native",
+      kind: "question",
+      taskId: "explore-task-1",
+      conversationId: "c1",
+      sessionKey: "s",
+      runId: "run-explore",
+      generation: 1,
+      title: "问一下",
+      questions: [
+        {
+          id: "q1",
+          header: "口径",
+          question: "合同里哪一版金额算数？",
+          multiSelect: false,
+          allowOther: true,
+          options: [
+            { label: "最新版", value: "latest" },
+            { label: "旧版", value: "old" },
+          ],
+        },
+      ],
+      decisions: [],
+      status: "pending",
+      createdAt: 1000,
+      expiresAt: 2000,
+    });
+    const waiting = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+    const waitingSource = waiting.value.sources.find((entry: { id: string }) => entry.id === id);
+    assert.equal(waitingSource.organize.explore.status, "waiting");
+    assert.equal(waitingSource.organize.explore.pendingQuestion.id, "question:one");
+    assert.equal(
+      waitingSource.organize.explore.pendingQuestion.questions[0].question,
+      "合同里哪一版金额算数？",
+    );
+    assert.equal(waitingSource.organize.proposal, undefined);
+
+    // The bot propose tool routes into the explore slot by the run's task id.
+    store.put<Run>("runs", {
+      id: "run-explore",
+      taskId: "explore-task-1",
+      sessionKey: "s",
+      generation: 1,
+      state: "running",
+      lastSequence: -1,
+      createdAt: Date.now(),
+    });
+    const proposed = await call("POST", "/api/kernel/warehouse", {
+      token: TOOL_TOKEN,
+      body: {
+        operation: "propose",
+        source: id,
+        title: "合同口径",
+        pitch: "给合同用的最新版说明",
+        guide: "## 新说明书\n- 以最新版为准",
+        agentId: "system-super-admin",
+        sessionKey: "s",
+        runId: "run-explore",
+      },
+    });
+    assert.equal(proposed.value.kind, "explore");
+    assert.equal(proposed.value.status, "review");
+    const reviewed = await call("GET", "/api/warehouse/sources", { token: APP_TOKEN });
+    const reviewedSource = reviewed.value.sources.find((entry: { id: string }) => entry.id === id);
+    assert.equal(reviewedSource.organize.explore.status, "review");
+    assert.ok(reviewedSource.organize.explore.proposal.guide.includes("以最新版为准"));
+    assert.equal(reviewedSource.organize.proposal, undefined);
+
+    // An unknown run cannot propose into a source that is neither organizing nor exploring.
+    await assert.rejects(
+      () =>
+        call("POST", "/api/kernel/warehouse", {
+          token: TOOL_TOKEN,
+          body: {
+            operation: "propose",
+            source: otherId,
+            pitch: "p",
+            guide: "g",
+            agentId: "system-super-admin",
+            sessionKey: "s",
+            runId: "unknown-run",
+          },
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 409,
+    );
+
+    const adopted = await call("POST", `/api/warehouse/sources/${id}/explore/adopt`, {
+      token: APP_TOKEN,
+      body: {},
+    });
+    assert.equal(adopted.value.source.organize.active.guide, "## 新说明书\n- 以最新版为准");
+    assert.equal(adopted.value.source.organize.active.pitch, "给合同用的最新版说明");
+    assert.deepEqual(adopted.value.source.organize.active.botIds, [other.id]);
+    assert.equal(adopted.value.source.organize.explore, undefined);
+
+    // Cancel closes the open question so it can no longer be answered.
+    await call("POST", `/api/warehouse/sources/${id}/explore`, { token: APP_TOKEN, body: {} });
+    const cancelled = await call("POST", `/api/warehouse/sources/${id}/explore/cancel`, {
+      token: APP_TOKEN,
+      body: {},
+    });
+    assert.equal(cancelled.value.source.organize.explore.status, "cancelled");
+    assert.equal(cancelled.value.source.organize.explore.taskId, undefined);
+    assert.equal(store.get<Interaction>("interactions", "question:one")?.status, "pending");
+    // Retry a cancelled explore, answer with a fresh pending question, then cancel it again.
+    const retried = await call("POST", `/api/warehouse/sources/${id}/explore/retry`, {
+      token: APP_TOKEN,
+      body: {},
+    });
+    const retriedTask: string = retried.value.source.organize.explore.taskId;
+    assert.equal(retried.value.source.organize.explore.status, "running");
+    store.put<Interaction>("interactions", {
+      ...store.get<Interaction>("interactions", "question:one")!,
+      id: "question:two",
+      taskId: retriedTask,
+      status: "pending",
+    });
+    const cancelledAgain = await call("POST", `/api/warehouse/sources/${id}/explore/cancel`, {
+      token: APP_TOKEN,
+      body: {},
+    });
+    assert.equal(cancelledAgain.value.source.organize.explore.status, "cancelled");
+    assert.equal(store.get<Interaction>("interactions", "question:two")?.status, "cancelled");
+
+    // Starting again and discarding drops the explore slot without touching the active guide.
+    await call("POST", `/api/warehouse/sources/${id}/explore`, { token: APP_TOKEN, body: {} });
+    const discarded = await call("POST", `/api/warehouse/sources/${id}/explore/discard`, {
+      token: APP_TOKEN,
+      body: {},
+    });
+    assert.equal(discarded.value.source.organize.explore, undefined);
+    assert.equal(discarded.value.source.organize.active.guide, "## 新说明书\n- 以最新版为准");
+  } finally {
+    store.close();
+    await rm(dataDir, { recursive: true, force: true });
+    await rm(sourceDir, { recursive: true, force: true });
+    await rm(otherDir, { recursive: true, force: true });
   }
 });

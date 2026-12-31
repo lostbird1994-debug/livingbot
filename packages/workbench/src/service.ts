@@ -42,6 +42,12 @@ import type { FingerprintSource } from "./run-fingerprint.ts";
 
 const backgroundStatuses = new Set<Task["status"]>(["queued", "running", "waiting", "stopping"]);
 
+/** Local clock label on a routine receipt line, e.g. 19:07. */
+function routineClock(at: number): string {
+  const date = new Date(at);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
 export interface KernelControl extends GatewayRequests {
   readonly maintenance?: boolean;
   generation: number;
@@ -82,6 +88,9 @@ type SubmissionInput = {
   /** A feedback ticket turn: which ticket and which side of the review the Bot plays. */
   feedbackTicketId?: string;
   feedbackTicketRole?: "owner" | "reviewer";
+  /** A dashboard design review turn: designer, reviewer, or the resumed builder. */
+  designReviewId?: string;
+  designReviewRole?: "owner" | "reviewer" | "builder";
 };
 
 /** Additions a queued message keeps so withdrawing it can rebuild the composer. */
@@ -195,6 +204,22 @@ export class WorkbenchService {
         const payload = observation.frame.payload;
         if (typeof payload?.sessionKey === "string") {
           this.store.transaction(() => this.restoreMessage(payload.sessionKey as string, payload, false));
+        }
+      }
+      if (observation.type === "frame" &&
+        (observation.frame.event === "board.changed" || observation.frame.event === "progressCard.changed")) {
+        const payload = asObject(observation.frame.payload);
+        const sessionKey = typeof payload.sessionKey === "string" ? payload.sessionKey : undefined;
+        if (sessionKey) {
+          const marker = ":explicit:livingbot-";
+          const index = sessionKey.indexOf(marker);
+          const conversationId = index >= 0 ? sessionKey.slice(index + marker.length) : undefined;
+          this.store.recordEvent("board.changed", sessionKey, {
+            sessionKey,
+            ...(conversationId && this.store.get("conversations", conversationId) ? { conversationId } : {}),
+            ...(typeof payload.revision === "number" ? { revision: payload.revision } : {}),
+            ...(observation.frame.event === "progressCard.changed" ? { progress: true } : {}),
+          });
         }
       }
       if (observation.type === "ready" || observation.type === "gap") {
@@ -472,6 +497,7 @@ export class WorkbenchService {
       ["running", "waiting"].includes(task.status) && !task.routine && !task.delegation && !task.parentTaskId);
     if (active.length && !steerable) return { sent: false, reason: "busy" };
     this.store.remove("queuedMessages", id, { conversationId });
+    this.queueRetryAttempts.delete(id);
     this.setQueuePaused(conversationId, false);
     try {
       await this.dispatchQueuedItem(item, steerable ? "steer" : "followup");
@@ -480,6 +506,7 @@ export class WorkbenchService {
         !this.store.get("settings", `group-input:${item.id}`)) {
         this.store.put("queuedMessages", item);
       }
+      this.retryFailedQueueItem(conversationId, item, error);
       throw error;
     }
     return { sent: true };
@@ -490,7 +517,9 @@ export class WorkbenchService {
     if (!item) return;
     if (item.conversationId !== conversationId) throw new Error("Unknown queued message");
     this.store.remove("queuedMessages", id, { conversationId });
+    this.queueRetryAttempts.delete(id);
     if (!this.store.queueFor(conversationId).length) this.setQueuePaused(conversationId, false);
+    else this.resumeQueue(conversationId);
   }
 
   /** Pencil: take the message back out of the queue so the composer can edit it again. */
@@ -498,7 +527,9 @@ export class WorkbenchService {
     const item = this.store.get<QueuedMessage>("queuedMessages", id);
     if (!item || item.conversationId !== conversationId) throw new Error("Unknown queued message");
     this.store.remove("queuedMessages", id, { conversationId });
+    this.queueRetryAttempts.delete(id);
     if (!this.store.queueFor(conversationId).length) this.setQueuePaused(conversationId, false);
+    else this.resumeQueue(conversationId);
     return item;
   }
 
@@ -525,6 +556,13 @@ export class WorkbenchService {
     return work;
   }
 
+  /** Hands the floor back to a queue that is neither stopped nor empty after its head left. */
+  private resumeQueue(conversationId: string): void {
+    if (this.detached) return;
+    void this.drainQueue(conversationId)
+      .catch((error: unknown) => this.diagnostic("queue-drain", error, conversationId));
+  }
+
   /** Hands the floor to the head of the queue while the chat is idle and not paused by Stop. */
   private async drainQueueLoop(conversationId: string): Promise<void> {
     while (!this.detached) {
@@ -537,26 +575,75 @@ export class WorkbenchService {
         await this.dispatchQueuedItem(head, "followup");
       } catch (error) {
         this.diagnostic("queue-dispatch", error, head.id);
-        this.scheduleQueueRetry(conversationId);
+        this.retryFailedQueueItem(conversationId, head, error);
         return;
       }
-      this.queueRetryAttempts.delete(conversationId);
-      // Drop the row only after the submission is durable: a crash before this keeps it.
+      this.queueRetryAttempts.delete(head.id);
+      // The row normally left with the message inside beginSubmission's transaction; this only
+      // clears a legacy row written before that coupling existed.
       if (this.store.get<QueuedMessage>("queuedMessages", head.id)) this.store.remove("queuedMessages", head.id, { conversationId });
     }
   }
 
-  /** Keeps a message whose dispatch failed in the queue and tries again a few times. */
-  private scheduleQueueRetry(conversationId: string): void {
-    const attempts = (this.queueRetryAttempts.get(conversationId) ?? 0) + 1;
-    if (attempts > 3) return;
-    this.queueRetryAttempts.set(conversationId, attempts);
+  /**
+   * A dispatch can fail before the message reaches the transcript (the row is still waiting) or
+   * after it has (the row left with the message and a pending submission remains). The first
+   * keeps its row with the error shown; the second retries the submission, as reconcile does.
+   */
+  private retryFailedQueueItem(conversationId: string, item: QueuedMessage, error: unknown): void {
+    const waiting = this.store.get<QueuedMessage>("queuedMessages", item.id);
+    if (waiting) {
+      this.markQueueFailure(waiting, error);
+      this.scheduleQueueRetry(item.id, () => this.drainQueue(conversationId));
+      return;
+    }
+    const own = this.store.get<SubmissionRecord>("submissions", item.id);
+    const pending = [
+      ...(own ? [own] : []),
+      ...this.store.find<SubmissionRecord>("submissions", "groupSubmissionId", item.id),
+    ].filter((submission) => submission.state === "pending");
+    for (const submission of pending) {
+      const key = `submission:${submission.id}`;
+      this.scheduleQueueRetry(key, () => this.retryPendingSubmission(submission, key));
+    }
+  }
+
+  /** Shows why a still-waiting message failed, so the reader can edit, delete or resend it. */
+  private markQueueFailure(item: QueuedMessage, error: unknown): void {
+    const current = this.store.get<QueuedMessage>("queuedMessages", item.id);
+    if (!current) return;
+    const message = error instanceof Error ? error.message : String(error);
+    this.store.put<QueuedMessage>(
+      "queuedMessages",
+      { ...current, error: message, failedAt: Date.now(), updatedAt: Date.now() },
+      "queuedMessages.changed",
+    );
+  }
+
+  /** Re-dispatches one pending submission with its original identity, a few times. */
+  private async retryPendingSubmission(submission: SubmissionRecord, key: string): Promise<void> {
+    const current = this.store.get<SubmissionRecord>("submissions", submission.id);
+    if (current?.state !== "pending") return;
+    try {
+      await this.dispatchPendingSubmission(current);
+      this.queueRetryAttempts.delete(key);
+    } catch (error) {
+      this.diagnostic("submission-retry", error, current.taskId);
+      this.scheduleQueueRetry(key, () => this.retryPendingSubmission(current, key));
+    }
+  }
+
+  /** Retries a failed delivery a few times, then leaves it to the reader to act on. */
+  private scheduleQueueRetry(key: string, retry: () => Promise<void>): boolean {
+    const attempts = (this.queueRetryAttempts.get(key) ?? 0) + 1;
+    if (attempts > 3) return false;
+    this.queueRetryAttempts.set(key, attempts);
     const timer = setTimeout(() => {
       if (this.detached) return;
-      void this.drainQueue(conversationId)
-        .catch((error: unknown) => this.diagnostic("queue-drain", error, conversationId));
+      void retry().catch((error: unknown) => this.diagnostic("queue-drain", error, key));
     }, 1_500 * attempts);
     timer.unref?.();
+    return true;
   }
 
   private drainAllQueues(): void {
@@ -688,9 +775,10 @@ export class WorkbenchService {
 
   /**
    * A routine run triggered from the transcript may end before any reply reaches the chat
-   * (for example when the native agent never starts). Watch its native receipt and, if it
-   * failed without leaving a message behind, write the failure into the conversation so the
-   * reader sees what happened and can run it again.
+   * (for example when the native agent never starts, or when it finishes silently). Watch its
+   * native receipt and leave a visible record in the conversation: a failure notice when it
+   * failed without a message, and a completion line when it finished without saying anything,
+   * so a rerun never leaves the earlier reply looking like its result.
    */
   private watchRoutineRun(routine: Routine, runId: string, source: Message): void {
     if (this.watchingRoutineRuns.has(runId)) return;
@@ -725,6 +813,8 @@ export class WorkbenchService {
           if (!finished) continue;
           if (receipt.status === "error" || receipt.completion === "failed") {
             this.reportRoutineFailure(routine, source, receipt, runId);
+          } else {
+            this.reportRoutineCompletion(routine, source, receipt, runId);
           }
           return;
         }
@@ -784,6 +874,48 @@ export class WorkbenchService {
         updatedAt: now,
         routine: true,
       });
+    });
+  }
+
+  /**
+   * A rerun that finishes without saying anything would leave the earlier replies as the only
+   * visible outcome, so the reader could not tell it ran again. Record the finished run with
+   * its time as a neutral transcript line instead of pretending the Bot spoke.
+   */
+  private reportRoutineCompletion(
+    routine: Routine,
+    source: Message,
+    receipt: RoutineReceipt,
+    runId: string,
+  ): void {
+    const id = `routine-rerun:${receipt.id}`;
+    if (this.store.get<Message>("messages", id)) return;
+    const finishedAt = receipt.timestamp ?? Date.now();
+    const triggerAt = receipt.startedAt ?? finishedAt;
+    const delivered = this.store
+      .visibleMessages(routine.conversationId)
+      .some((message) =>
+        message.role === "assistant" && message.createdAt >= triggerAt && message.id !== source.id);
+    if (delivered) return;
+    const history = this.store.find<Message>("messages", "conversationId", routine.conversationId);
+    const createdAt = Math.max(Date.now(), ...history.map((message) => message.createdAt + 1));
+    this.store.put<Message>("messages", {
+      id,
+      conversationId: routine.conversationId,
+      botId: routine.botId,
+      role: "system",
+      runId: receipt.runId ?? runId,
+      blocks: [
+        {
+          id: "status",
+          kind: "text",
+          text: `定时任务「${routine.name}」已于 ${routineClock(finishedAt)} 重跑完成，这次没有需要说明的内容。`,
+        },
+      ],
+      final: true,
+      createdAt,
+      updatedAt: createdAt,
+      routine: true,
     });
   }
 
@@ -1124,6 +1256,72 @@ export class WorkbenchService {
     return { letterId: id, toBotId: toBot.id, toBotName: toBot.name, type: input.type, status: "sent" };
   }
 
+  /** The owner stops waiting on a letter: mark it withdrawn and stop the receiver's wake turn. */
+  async withdrawPeerLetter(letterId: string): Promise<PeerLetter> {
+    const letter = this.store.get<PeerLetter>("peerLetters", letterId);
+    if (!letter) throw new Error("找不到这封信");
+    if (letter.status !== "sent") return letter;
+    const withdrawn: PeerLetter = {
+      ...letter, status: "cancelled", withdrawnAt: Date.now(), updatedAt: Date.now(),
+    };
+    this.store.put("peerLetters", withdrawn);
+    if (letter.wakeTaskId) {
+      const task = this.store.get<Task>("tasks", letter.wakeTaskId);
+      if (task && !["completed", "failed", "cancelled"].includes(task.status)) {
+        try {
+          await this.cancel(letter.wakeTaskId);
+        } catch (error) {
+          this.diagnostic("peer-withdraw", error, letter.id);
+        }
+      }
+    }
+    return this.store.get<PeerLetter>("peerLetters", letter.id) ?? withdrawn;
+  }
+
+  /** Ask again after a letter went unanswered: a fresh letter with the same question. */
+  async retryPeerLetter(letterId: string): Promise<PeerLetter> {
+    const original = this.store.get<PeerLetter>("peerLetters", letterId);
+    if (!original) throw new Error("找不到这封信");
+    if (original.status === "sent" || original.status === "answered") return original;
+    if (original.source !== "tool") throw new Error("只能重发直接写给伙伴的提问");
+    const to = this.store.get<Bot>("bots", original.toBotId);
+    if (!to) throw new Error("找不到这个 Bot");
+    if (original.fromBotId === to.id) throw new Error("不能给自己发消息");
+    const from = this.store.get<Bot>("bots", original.fromBotId);
+    const fromName = from?.name ?? original.fromBotName;
+    const now = Date.now();
+    const id = `letter:${createHash("sha256")
+      .update(`${original.id}:retry:${now}:${randomUUID()}`)
+      .digest("hex")
+      .slice(0, 24)}`;
+    const rootRequestId = `peer-retry:${original.id}:${now}`;
+    const letter: PeerLetter = {
+      id, fromBotId: original.fromBotId, fromBotName: fromName,
+      toBotId: to.id, toBotName: to.name,
+      type: original.type, subject: original.subject, body: original.body,
+      roomId: original.roomId, rootRequestId, source: "tool",
+      hop: 0, operationId: `retry:${id}`, status: "sent", createdAt: now, updatedAt: now,
+    };
+    this.store.put("peerLetters", letter);
+    this.insertPeerLine(letter.roomId, `peer-line:${id}:sent`, peerSentLineText({
+      fromName, toName: to.name, type: letter.type, subject: letter.subject,
+    }));
+    const message = peerLetterRequestMessage({
+      fromBotName: fromName, type: letter.type, subject: letter.subject, body: letter.body, source: "tool",
+    });
+    const inbox = this.store.peerInboxConversation(to.id);
+    const started = this.store.beginSubmission({
+      submissionId: `peer-letter:${id}`, conversationId: inbox.id, botId: to.id,
+      message, hiddenInput: true, peerLetterId: id, peerReply: "request", rootRequestId,
+    });
+    this.store.put("peerLetters", { ...letter, wakeTaskId: started.task.id, updatedAt: Date.now() });
+    await this.submit({
+      submissionId: started.submission.id, conversationId: inbox.id, botId: to.id,
+      message, hiddenInput: true, peerLetterId: id, peerReply: "request", rootRequestId,
+    });
+    return this.store.get<PeerLetter>("peerLetters", id) ?? letter;
+  }
+
   /** Runs after a turn reaches a terminal state: answers letters, or hands a group reply on. */
   private async afterTurn(task: Task, run: Run): Promise<void> {
     const fresh = this.store.get<Task>("tasks", task.id);
@@ -1200,6 +1398,9 @@ export class WorkbenchService {
     const updated: PeerLetter = {
       ...letter, status, updatedAt: Date.now(),
       ...(answered ? { answer: { text: text.trim(), byBotId: task.botId, answeredAt: Date.now() } } : {}),
+      ...(!answered && status === "failed" && task.error?.trim()
+        ? { failure: task.error.trim().slice(0, 200) }
+        : {}),
     };
     this.store.put("peerLetters", updated);
     if (letter.source === "group-mention") {
@@ -1620,29 +1821,32 @@ export class WorkbenchService {
     // durable receipt contract, including after a lost acknowledgment.
     await Promise.all(this.store.pendingSubmissions()
       .filter((submission) => !this.task(submission.taskId).fileBatchId)
-      .map(async (submission) => {
-        if (this.dispatching.has(submission.id)) return;
-        const task = this.task(submission.taskId);
-        await this.submit({
-          submissionId: submission.id, conversationId: task.conversationId,
-          botId: task.botId, message: submission.message,
-          ...(submission.replyToMessageId ? { replyToMessageId: submission.replyToMessageId } : {}),
-          ...(submission.replyQuote ? { replyQuote: submission.replyQuote } : {}),
-          ...(submission.hiddenInput ? { hiddenInput: true } : {}),
-          ...(submission.voicePlayback ? { voicePlayback: submission.voicePlayback } : {}),
-          reportConversationId: submission.initialReportConversationId ?? task.reportConversationId, parentTaskId: task.parentTaskId,
-          attachmentIds: submission.attachmentIds,
-          groupSubmissionId: submission.groupSubmissionId,
-          originBotId: submission.originBotId,
-          queueMode: submission.queueMode,
-        });
-      }));
+      .map((submission) => this.dispatchPendingSubmission(submission)));
     await Promise.all(this.store.list<FileBatch>("fileBatches").map((batch) => this.advanceFileBatch(batch.id)));
     await Promise.all(this.store.list<Task>("tasks", -1)
       .filter((task) => task.stopRequestedAt !== undefined && !["completed", "failed", "cancelled"].includes(task.status))
       .map((task) => this.cancelOne(task.id)));
     // Messages waiting before a restart continue once recovery has settled the sessions.
     this.drainAllQueues();
+  }
+
+  /** Sends a recorded submission again under its stable identity, as recovery and retries do. */
+  private async dispatchPendingSubmission(submission: SubmissionRecord): Promise<void> {
+    if (this.dispatching.has(submission.id)) return;
+    const task = this.task(submission.taskId);
+    await this.submit({
+      submissionId: submission.id, conversationId: task.conversationId,
+      botId: task.botId, message: submission.message,
+      ...(submission.replyToMessageId ? { replyToMessageId: submission.replyToMessageId } : {}),
+      ...(submission.replyQuote ? { replyQuote: submission.replyQuote } : {}),
+      ...(submission.hiddenInput ? { hiddenInput: true } : {}),
+      ...(submission.voicePlayback ? { voicePlayback: submission.voicePlayback } : {}),
+      reportConversationId: submission.initialReportConversationId ?? task.reportConversationId, parentTaskId: task.parentTaskId,
+      attachmentIds: submission.attachmentIds,
+      groupSubmissionId: submission.groupSubmissionId,
+      originBotId: submission.originBotId,
+      queueMode: submission.queueMode,
+    });
   }
 
   /** A schedule whose conversation no longer holds its Bot has no session left to reach. */

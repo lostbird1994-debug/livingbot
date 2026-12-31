@@ -63,8 +63,8 @@ describe("withShellOverlay", () => {
     expect(write("", { kind: "settings", section: "models", spaceId: "sp_1" })).toBe(
       "?settings=models&space=sp_1",
     );
-    expect(write("?space=sp_1", { kind: "settings", section: "usage", spaceId: null })).toBe(
-      "?settings=usage",
+    expect(write("?space=sp_1", { kind: "settings", section: "billing", spaceId: null })).toBe(
+      "?settings=billing",
     );
   });
 

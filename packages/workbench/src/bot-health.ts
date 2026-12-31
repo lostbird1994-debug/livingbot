@@ -1,4 +1,4 @@
-// 体检是内置例行任务：读上下文、工作区和专属技能，改动文件时由宿主备份并留下前后全文。
+// 体检是内置定时任务：读上下文、工作区和专属技能，改动文件时由宿主备份并留下前后全文。
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { copyFile, mkdir, mkdtemp, open, readdir, rename } from "node:fs/promises";

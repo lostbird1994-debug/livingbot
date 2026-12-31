@@ -1,4 +1,4 @@
-import { ACTIVE_RUN_STATUSES } from "@livingbot/core";
+import { ACTIVE_RUN_STATUSES, companionAvatarAt, companionAvatarFor } from "@livingbot/core";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
@@ -12,30 +12,6 @@ import {
 } from "./bot-avatar.js";
 
 describe("BotAvatar", () => {
-  it("renders distinct SVG gradient IDs for concurrent working avatars", () => {
-    const html = renderToString(
-      <div>
-        <BotAvatar color="#8B5CF6::shape_0" status="running" />
-        <BotAvatar color="#10B981::shape_1" status="running" />
-      </div>,
-    );
-
-    const gradMatches = [...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
-    expect(gradMatches).toHaveLength(4);
-    expect(new Set(gradMatches).size).toBe(4);
-    for (const id of gradMatches) {
-      expect(id).toBeTruthy();
-      expect(html).toContain(`url(#${id})`);
-    }
-  });
-
-  // Button sizes any SVG without a size class, which beats width/height attributes but not inline styles.
-  it("sizes the shape with an inline style so icon sizing in a button cannot shrink it", () => {
-    const html = renderToString(<BotAvatar color="#8B5CF6::shape_0" size={26} />);
-    const shape = html.match(/<svg[^>]*transition-transform[^>]*>/)?.[0];
-    expect(shape).toMatch(/style="[^"]*width:26px;height:26px/);
-  });
-
   it.each([...ACTIVE_RUN_STATUSES])("marks active run status %s as working", (status) => {
     const html = renderToString(<BotAvatar color="#3B82F6" status={status} />);
     expect(html).toContain("<svg");
@@ -47,26 +23,34 @@ describe("BotAvatar", () => {
     expect(html).toContain('data-working="false"');
   });
 
-  it("renders distinct shapes for distinct bot identities", () => {
+  it("renders distinct characters for distinct bot identities", () => {
     const maya = renderToString(<BotAvatar color={DEFAULT_BOT_AVATAR_COLOR} identity="maya" />);
     const github = renderToString(<BotAvatar color={DEFAULT_BOT_AVATAR_COLOR} identity="github" />);
     expect(maya).not.toEqual(github);
   });
 
-  it("parses shape indexes from encoded color values", () => {
-    const parsed = parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::shape_3`);
+  it("parses a pinned companion character from the encoded color value", () => {
+    const parsed = parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::mate_11`);
     expect(parsed.color).toBe(DEFAULT_BOT_AVATAR_COLOR);
-    expect(parsed.shapeIndex).toBe(3);
+    expect(parsed.companionIndex).toBe(11);
     expect(parsed.isImage).toBe(false);
   });
 
-  it("normalizes malformed shape suffixes to shape 0", () => {
-    expect(parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::shape_-1`).shapeIndex).toBe(0);
-    expect(parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::shape_3junk`).shapeIndex).toBe(0);
-    expect(parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::shape_`).shapeIndex).toBe(0);
+  it("normalizes malformed mate suffixes to character 0 and wraps large indexes", () => {
+    expect(parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::mate_19`).companionIndex).toBe(3);
+    expect(parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::mate_-1`).companionIndex).toBe(0);
+    expect(parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::mate_3junk`).companionIndex).toBe(0);
+    expect(parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::mate_`).companionIndex).toBe(0);
   });
 
-  it("resolves explicit colors and shapes", () => {
+  it("treats retired studio-shape values as a plain color with the bot's own character", () => {
+    const parsed = parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::shape_3`);
+    expect(parsed.color).toBe(DEFAULT_BOT_AVATAR_COLOR);
+    expect(parsed.companionIndex).toBeUndefined();
+    expect(parsed.isImage).toBe(false);
+  });
+
+  it("resolves explicit colors", () => {
     expect(resolvePersonaColorDef("bot", "#10B981").hex.toLowerCase()).toBe("#10b981");
     expect(resolvePersonaColorDef("bot", "#fff").hex).toBe("#fff");
     expect(BOT_AVATAR_COLORS.length).toBeGreaterThan(0);
@@ -77,13 +61,13 @@ describe("BotAvatar", () => {
     expect(resolvePersonaColorDef("bot", "#ggg")).toEqual(resolvePersonaColorDef("bot"));
   });
 
-  it("renders uploaded images without the geometric svg", () => {
+  it("renders uploaded images without the character svg", () => {
     const html = renderToString(
       <BotAvatar color="data:image/png;base64,abc" identity="maya" size={32} />,
     );
     expect(html).toContain("<img");
     expect(html).not.toContain("<path");
-    expect(html).not.toContain("bot-character-eyes");
+    expect(html).not.toContain("livingbot-companion-avatar");
   });
 
   it("keeps a working photo ring outside the clipped image and uses the status token", () => {
@@ -120,74 +104,64 @@ describe("BotAvatar", () => {
     expect(html).not.toContain("evil.example");
   });
 
-  it("honors reduced-motion for the working mascot pulse class", () => {
-    const html = renderToString(
-      <BotAvatar color="#8B5CF6::shape_0" identity="maya" size={32} status="running" />,
+  it("restores a plain color that shows the bot's own companion character", () => {
+    expect(defaultBotAvatarValue(`${DEFAULT_BOT_AVATAR_COLOR}::mate_3`)).toBe(
+      DEFAULT_BOT_AVATAR_COLOR,
     );
-    expect(html).toContain("animate-pulse");
-    expect(html).toContain("motion-reduce:animate-none");
-  });
-
-  it("restores a plain color that renders the organic body instead of a pinned shape", () => {
     expect(defaultBotAvatarValue(`${DEFAULT_BOT_AVATAR_COLOR}::shape_3`)).toBe(
       DEFAULT_BOT_AVATAR_COLOR,
     );
-    expect(defaultBotAvatarValue("#EAB308::shape_1")).toBe("#EAB308");
-    expect(defaultBotAvatarValue("#abc::shape_2")).toBe("#abc");
+    expect(defaultBotAvatarValue("#abc::mate_2")).toBe("#abc");
     expect(defaultBotAvatarValue("#fff")).toBe("#fff");
     expect(defaultBotAvatarValue("data:image/png;base64,abc")).toBe(DEFAULT_BOT_AVATAR_COLOR);
-    expect(defaultBotAvatarValue("#zzzzzz::shape_1")).toBe(DEFAULT_BOT_AVATAR_COLOR);
+    expect(defaultBotAvatarValue("#zzzzzz::mate_1")).toBe(DEFAULT_BOT_AVATAR_COLOR);
     expect(defaultBotAvatarValue("")).toBe(DEFAULT_BOT_AVATAR_COLOR);
 
     const restored = renderToString(
       <BotAvatar
-        color={defaultBotAvatarValue(`${DEFAULT_BOT_AVATAR_COLOR}::shape_4`)}
+        color={defaultBotAvatarValue(`${DEFAULT_BOT_AVATAR_COLOR}::mate_4`)}
         identity="maya"
       />,
     );
-    const shaped = renderToString(
-      <BotAvatar color={`${DEFAULT_BOT_AVATAR_COLOR}::shape_4`} identity="maya" />,
+    const pinned = renderToString(
+      <BotAvatar color={`${DEFAULT_BOT_AVATAR_COLOR}::mate_4`} identity="maya" />,
     );
-    expect(restored).toContain("livingbot-organic-avatar");
-    expect(restored).not.toContain("bot-character-eyes");
-    expect(shaped).toContain("bot-character-eyes");
-    expect(shaped).not.toContain("livingbot-organic-avatar");
+    expect(restored).toContain(`data-character="${companionAvatarFor("maya").id}"`);
+    expect(pinned).toContain(`data-character="${companionAvatarAt(4).id}"`);
   });
 
-  it("exposes shape picker name and pressed state", () => {
+  it("exposes the character picker name and pressed state", () => {
     const html = renderToString(
-      <BotShapePreview shapeIndex={0} color="#8B5CF6" selected onClick={() => undefined} />,
+      <BotShapePreview characterIndex={2} color="#8B5CF6" selected onClick={() => undefined} />,
     );
-    expect(html).toContain('aria-label="hex"');
+    expect(html).toContain('aria-label="猫头鹰"');
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain("focus-visible:ring-2");
+    expect(html).toContain(`data-character="${companionAvatarAt(2).id}"`);
   });
 
-  it("previews an organic body when no studio shape is given", () => {
+  it("previews the identity's own character when no character index is given", () => {
     const html = renderToString(
       <BotShapePreview identity="maya" label="Shape 1" color="#8B5CF6" selected={false} />,
     );
     expect(html).toContain('aria-label="Shape 1"');
-    expect(html).toContain("livingbot-organic-avatar");
+    expect(html).toContain(`data-character="${companionAvatarFor("maya").id}"`);
   });
 
-  it("morphs the organic body only while working", () => {
-    const morphing = (status: string) =>
-      [
-        ...renderToString(<BotAvatar color="#8B5CF6" status={status} />).matchAll(
-          /livingbot-organic-avatar-body-(idle|working)"[^>]*>(<animate)?/g,
-        ),
-      ]
-        .filter((match) => match[2])
-        .map((match) => match[1]);
-    expect(morphing("idle")).toEqual([]);
-    expect(morphing("running")).toEqual(["working"]);
+  it("shows the working think dots only while a turn runs", () => {
+    const idle = renderToString(<BotAvatar color="#8B5CF6" status="idle" />);
+    const working = renderToString(<BotAvatar color="#8B5CF6" status="running" />);
+    expect(idle).toContain('data-working="false"');
+    expect(working).toContain('data-working="true"');
+    expect(working).toContain("lbc-think");
+    expect(working).toContain("livingbot-companion-avatar");
   });
 
-  it("draws every plain-colour bot with the organic body", () => {
+  it("draws every plain-colour bot with the companion body", () => {
     const html = renderToString(<BotAvatar color={DEFAULT_BOT_AVATAR_COLOR} identity="maya" />);
     expect(html).toContain("livingbot-organic-avatar");
-    expect(html).not.toContain("livingbot-bot-avatar-visor");
+    expect(html).toContain("livingbot-companion-avatar");
+    expect(html).not.toContain("bot-character-eyes");
   });
 
   it("keeps uploaded images", () => {
@@ -196,29 +170,36 @@ describe("BotAvatar", () => {
     expect(html).not.toContain("livingbot-organic-avatar");
   });
 
-  it("keeps an encoded studio shape", () => {
+  it("ignores avatarSet: every stored bot gets a companion animal", () => {
     const html = renderToString(
-      <BotAvatar color={`${DEFAULT_BOT_AVATAR_COLOR}::shape_3`} identity="maya" />,
+      <BotAvatar color="#8B5CF6" identity="maya" avatarSet="livingbot" />,
     );
-    expect(html).toContain("bot-character-eyes");
-    expect(html).not.toContain("livingbot-organic-avatar");
+    expect(html).toContain("livingbot-companion-avatar");
+    expect(html).not.toContain("livingbot-logo-avatar");
   });
 
-  it("fills the organic body with the resolved palette hex when the custom color is invalid", () => {
+  it("wears the resolved palette hex when the custom color is invalid", () => {
     const fallback = resolvePersonaColorDef("maya", "#zzzzzz");
     const html = renderToString(<BotAvatar color="#zzzzzz" identity="maya" />);
     expect(html).toContain("livingbot-organic-avatar");
-    expect(html).toContain(`fill="${fallback.hex}"`);
+    expect(html).toContain(`--lbc-accent:${fallback.hex}`);
     expect(html).not.toContain("#zzzzzz");
   });
 
-  // A page's subject gets its own ring tempo; list-sized avatars keep the fast tick.
-  it("marks only page-sized avatars as the hero tier", () => {
+  it("gives a bot a stable companion character derived from its identity", () => {
+    const html = renderToString(<BotAvatar color={DEFAULT_BOT_AVATAR_COLOR} identity="maya" />);
+    const match = html.match(/data-character="([a-z]+)"/);
+    expect(match).not.toBeNull();
+    expect(renderToString(<BotAvatar color={DEFAULT_BOT_AVATAR_COLOR} identity="maya" />)).toBe(
+      html,
+    );
+  });
+
+  it("marks only page-sized photo avatars as the hero tier", () => {
     const hero = renderToString(
       <BotAvatar color="data:image/png;base64,abc" identity="maya" size={72} status="running" />,
     );
     expect(hero).toContain('data-tier="hero"');
-    // The ripple layer stays mounted so a finished run can let its last ring leave.
     expect(hero).toContain("livingbot-bot-avatar-ripple");
 
     const roster = renderToString(
@@ -226,8 +207,5 @@ describe("BotAvatar", () => {
     );
     expect(roster).not.toContain("data-tier");
     expect(roster).not.toContain("livingbot-bot-avatar-ripple");
-
-    const shape = renderToString(<BotAvatar color="#8B5CF6::shape_0" size={72} />);
-    expect(shape).toContain('data-tier="hero"');
   });
 });

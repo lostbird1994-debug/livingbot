@@ -14,11 +14,13 @@ export function BoardCard({
   className?: string;
 }) {
   return (
-    <section className={`board-card min-w-0 p-4 md:p-5 ${className}`}>
+    <section className={`board-section min-w-0 ${className}`}>
       {title || action ? (
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div className="mb-3.5 flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            {title ? <h2 className="text-sm font-medium">{title}</h2> : null}
+            {title ? (
+              <h2 className="text-[13px] leading-5 font-semibold tracking-tight">{title}</h2>
+            ) : null}
             {subtitle ? (
               <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{subtitle}</p>
             ) : null}
@@ -84,7 +86,7 @@ export function SubBar({
       aria-hidden="true"
     >
       <span
-        className="block h-full rounded-full"
+        className="board-bar-fill block h-full rounded-full"
         style={{ width: `${pct.toFixed(1)}%`, background: color }}
       />
     </span>

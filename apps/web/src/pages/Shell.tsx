@@ -61,6 +61,7 @@ import { PageLoading } from "../components/PageLoading";
 import { VoiceAssistant } from "../components/voice/VoiceAssistant";
 import { webPageAvailable } from "../components/WebPagePanel";
 import type { ArtifactTarget } from "../lib/artifact-open";
+import { OPEN_BOARD_EVENT } from "../lib/board-presence";
 import { peekBootstrapSeed } from "../lib/bootstrap";
 import type { BotsSidebarDensity } from "../lib/bots-sidebar-density-pref";
 import {
@@ -159,6 +160,7 @@ import { Transcript } from "./shell/transcript";
 import { useBrowserNotifications } from "./shell/use-browser-notifications";
 import { useChatRead } from "./shell/use-chat-read";
 import { useComposerActions } from "./shell/use-composer-actions";
+import { useConversationBoard } from "./shell/use-conversation-board";
 import { useComposerMentions } from "./shell/use-composer-mentions";
 import { useComputerControls, useComputerState } from "./shell/use-computer";
 import { useMessageJump } from "./shell/use-message-jump";
@@ -383,6 +385,7 @@ function SpaceShell() {
         : undefined;
   const call = useCallSession();
   const [avatarStudioOpen, setAvatarStudioOpen] = useState(false);
+  const [todoOpen, setTodoOpen] = useState(false);
   const userProfile = useUserProfile();
   const [userProfileOpen, setUserProfileOpen] = useState(false);
   const localUser = localConnected();
@@ -433,13 +436,18 @@ function SpaceShell() {
       panel === "routines" ||
       panel === "routine" ||
       panel === "home" ||
-      panel === "document";
+      panel === "document" ||
+      panel === "board";
   // Until the route names the chat reopened from cache, that chat stands in for it.
   const routeChat = botId || groupId ? undefined : startChat;
   const active =
     view !== null || inGroup || remoteGroupId || routeChat?.groupId
       ? undefined
       : (bots.find((b) => b.id === (botId ?? routeChat?.botId)) ?? bots[0]);
+  // The to-do popover belongs to one Bot's chat; switching chats leaves it closed.
+  useEffect(() => {
+    setTodoOpen(false);
+  }, [active?.id]);
   const selectBot = useCallback(
     (id: string) => {
       setMobileSidebarOpen(false);
@@ -532,6 +540,11 @@ function SpaceShell() {
         if (isMobileSidebar) setMobileSidebarOpen(true);
         else if (botsSidebarCollapsed) setBotsSidebarCollapsedPref(false);
         focusSidebarSearch();
+        return true;
+      }
+      if (shortcut.type === "todos") {
+        if (hasOpenDialog(document, true)) return true;
+        if (active && !inGroup) setTodoOpen((open) => !open);
         return true;
       }
       // The command menu picks its own Cmd/Ctrl+1–9 from what it lists.
@@ -784,6 +797,49 @@ function SpaceShell() {
     : snapshot?.botId === active?.id
       ? snapshot
       : null;
+  // The dashboard lives on a private chat's kernel session; groups and overview pages have none.
+  const boardConversationId =
+    !inGroup && active && view === null
+      ? (activeSnapshot?.threadId ?? active.threadId ?? null)
+      : null;
+  const board = useConversationBoard(boardConversationId);
+  const boardWidgetCounts = useRef(new Map<string, number>());
+  const boardAutoOpened = useRef(new Set<string>());
+  const boardPresentationApplied = useRef<string | null>(null);
+  // First time a widget lands on a chat's board, bring the board tab forward. Only once.
+  useEffect(() => {
+    const snap = board.snapshot;
+    if (!boardConversationId || !snap) return;
+    const count = snap.widgets.length;
+    const previous = boardWidgetCounts.current.get(boardConversationId);
+    boardWidgetCounts.current.set(boardConversationId, count);
+    if (previous === undefined || previous >= count) return;
+    if (previous === 0 && count > 0 && !boardAutoOpened.current.has(boardConversationId)) {
+      boardAutoOpened.current.add(boardConversationId);
+      setPanel("board");
+    }
+  }, [boardConversationId, board.snapshot, setPanel]);
+  // A saved `expanded` default opens the panel full screen; local toggles stay local until saved.
+  useEffect(() => {
+    if (panel !== "board") {
+      if (!panel) boardPresentationApplied.current = null;
+      return;
+    }
+    const snap = board.snapshot;
+    if (!boardConversationId || !snap) return;
+    if (boardPresentationApplied.current === boardConversationId) return;
+    boardPresentationApplied.current = boardConversationId;
+    setPanelFullscreen(snap.presentation === "expanded");
+  }, [panel, boardConversationId, board.snapshot]);
+  useEffect(() => {
+    const handleOpenBoard = (event: Event) => {
+      const detail = (event as CustomEvent<{ conversationId?: string }>).detail;
+      if (!boardConversationId || detail?.conversationId !== boardConversationId) return;
+      setPanel("board");
+    };
+    window.addEventListener(OPEN_BOARD_EVENT, handleOpenBoard);
+    return () => window.removeEventListener(OPEN_BOARD_EVENT, handleOpenBoard);
+  }, [boardConversationId, setPanel]);
   // The composer's web-search pill and context-source button belong to the open conversation.
   // The bot or group already carries its thread id, so they stay in place while the next chat's
   // snapshot is still loading instead of showing up a beat after the switch.
@@ -1108,7 +1164,7 @@ function SpaceShell() {
         await rpc.threads.retry({ ...transcriptArtifactTarget, messageId: message.id });
         await refreshActiveThread();
         // A routine reply stays in place while its schedule runs again, so say that the run started.
-        if (message.routine) toast.success("已重新运行定时任务，完成后的回复会显示在这里");
+        if (message.routine) toast.success("已重新运行定时任务，结果会显示在这里");
       } catch (error) {
         toast.error(errorText(error));
       }
@@ -1663,6 +1719,8 @@ function SpaceShell() {
             activeGroup={activeGroup}
             activeSnapshot={activeSnapshot}
             panelOpen={chatPanelOpen}
+            todoOpen={todoOpen}
+            onTodoOpenChange={setTodoOpen}
             onNewSession={headerShowsSessionActions ? taskTabs.create : undefined}
             onAllSessions={headerShowsSessionActions ? () => taskTabs.setHistory(true) : undefined}
             sessionCount={headerSessionCount}
@@ -1765,6 +1823,7 @@ function SpaceShell() {
                   onOpenPeerMessages={openPeerMessages}
                   memberName={resolveTranscriptMemberName}
                   peerBot={resolveTranscriptBot}
+                  peerInboxBotId={inGroup ? undefined : active?.id}
                   onRefresh={refreshActiveThread}
                   onBotChanged={refreshBots}
                   onAddRoutine={addSkillRoutine}
@@ -1852,21 +1911,6 @@ function SpaceShell() {
                 listArtifacts={artifactLister}
                 agentSkills={agentSkills}
                 onSlashOpen={refreshAgentSkills}
-                onSlashAction={(action) => {
-                  if (action === "chat-settings") {
-                    if (inGroup) setPanel("group-settings");
-                    else if (active)
-                      openSettings("bot-role", bootstrapMe?.spaceId ?? null, active.id);
-                    return;
-                  }
-                  if (action === "settings-general") {
-                    openSettings("general");
-                    return;
-                  }
-                  if (action === "settings-usage") {
-                    openSettings("usage");
-                  }
-                }}
               />
               <ComposerUsage
                 usage={conversationUsageQuery.data}
@@ -2012,6 +2056,9 @@ function SpaceShell() {
         openCreatedBot={openCreatedBot}
         memoryProviderConfigured={memoryProviderConfig != null}
         setAgentSkills={setAgentSkills}
+        board={board}
+        boardConversationId={boardConversationId}
+        boardBotId={active?.id}
       />
 
       <Suspense fallback={null}>

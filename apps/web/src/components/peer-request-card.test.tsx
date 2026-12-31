@@ -81,7 +81,27 @@ describe("PeerRequestCard", () => {
     await act(async () => {
       (container!.querySelector("button[aria-expanded]") as HTMLButtonElement).click();
     });
+    expect(container!.textContent).toContain("接力测试乙 还没开始处理，信已经送到，正在排队。");
+    expect(container!.textContent).toContain("不等了");
+
+    await act(async () => root!.unmount());
+    root = createRoot(container!);
+    await mount(letter({ id: "letter:two", status: "sent", answer: undefined, processingAt: Date.now() }));
+    expect(container!.textContent).toContain("对方处理中");
+    await act(async () => {
+      (container!.querySelector("button[aria-expanded]") as HTMLButtonElement).click();
+    });
     expect(container!.textContent).toContain("接力测试乙 还在处理");
+  });
+
+  it("offers another try when the peer gave no answer", async () => {
+    await mount(letter({ status: "failed", answer: undefined, failure: "模型超时" }));
+    expect(container!.textContent).toContain("未答复");
+    await act(async () => {
+      (container!.querySelector("button[aria-expanded]") as HTMLButtonElement).click();
+    });
+    expect(container!.textContent).toContain("模型超时");
+    expect(container!.textContent).toContain("再问一次");
   });
 
   it("explains a missing answer instead of pretending there is one", async () => {

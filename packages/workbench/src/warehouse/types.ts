@@ -174,6 +174,53 @@ export type OrganizeDraft = {
   highlights: OrganizeHighlight[];
   /** 建议授权使用的 Bot id 列表。 */
   botIds: string[];
+  /** 用户只写了备注、还没经过整理：pitch 可以为空，自动整理仍会派发。 */
+  guideOnly?: boolean;
+};
+
+export type ExploreStatus = "running" | "waiting" | "review" | "failed" | "cancelled";
+
+export type ExploreCompareRef = { id: string; title: string };
+
+/** What the curator submits after a deep explore; only the guide (and description fields) may change. */
+export type ExploreDraft = {
+  title?: string;
+  tags?: string[];
+  pitch?: string;
+  guide?: string;
+  highlights?: OrganizeHighlight[];
+};
+
+/** The pending ask_user question that belongs to an explore task, as the card needs it. */
+export type ExplorePendingQuestion = {
+  id: string;
+  taskId: string;
+  createdAt?: number;
+  expiresAt?: number;
+  questions: Array<{
+    id: string;
+    header: string;
+    question: string;
+    multiSelect: boolean;
+    allowOther: boolean;
+    options: Array<{ label: string; value: string; description?: string }>;
+  }>;
+};
+
+/** 深度探索 state, independent from the organize slot so the two never overwrite each other. */
+export type WarehouseExplore = {
+  status: ExploreStatus;
+  taskId?: string;
+  requestedAt?: string;
+  /** The guide in effect when the explore started, kept to show the old → new comparison. */
+  baseGuide?: string;
+  baseUpdatedAt?: string;
+  compare?: ExploreCompareRef[];
+  proposal?: ExploreDraft;
+  error?: string;
+  /** Computed when decorating a source; never stored. */
+  pendingQuestion?: ExplorePendingQuestion;
+  updatedAt?: string;
 };
 
 export type WarehouseOrganize = {
@@ -195,6 +242,8 @@ export type WarehouseOrganize = {
   feedback?: string;
   error?: string;
   updatedAt?: string;
+  /** Deep explore of this source; separate slot from the organize proposal. */
+  explore?: WarehouseExplore;
 };
 
 /** Compact answer of warehouse_sample: folder children + short excerpts of a few files. */

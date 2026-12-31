@@ -1,24 +1,37 @@
 import type { Bot } from "@livingbot/contracts";
 import { Button, toast } from "@livingbot/ui-web";
-import { Plus, Search } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { ChevronRight, Plus, Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { readableError } from "../lib/readable-error";
 import { AddSourceDialog } from "./warehouse/AddSourceDialog";
 import {
+  adoptExplore,
+  cancelExplore,
   confirmOrganize,
+  discardExplore,
+  exploreSource,
   organizeSource,
   refreshSource,
+  resolveExploreQuestion,
+  retryExplore,
   runSource,
-  saveWarehouseSettings,
   sourceAction,
   stopSource,
   updateSource,
 } from "./warehouse/api";
 import { ConfirmRemove } from "./warehouse/ConfirmRemove";
+import { ExploreDialog } from "./warehouse/ExploreDialog";
 import { FeishuAccount } from "./warehouse/FeishuAccess";
 import { FeishuConnectGuide } from "./warehouse/FeishuConnectGuide";
-import { displayTitle, errorText, matchesQuery, organizeErrorText } from "./warehouse/format";
+import {
+  displayTitle,
+  errorText,
+  feishuIssue,
+  matchesQuery,
+  organizeErrorText,
+} from "./warehouse/format";
 import { InsideDrawer } from "./warehouse/InsideDrawer";
+import { SourceIcon } from "./warehouse/icons";
 import { KindFilter } from "./warehouse/KindFilter";
 import type { OrganizePatch } from "./warehouse/OrganizeReview";
 import { RelocateDialog } from "./warehouse/RelocateDialog";
@@ -29,25 +42,20 @@ import {
   SourceMenu,
 } from "./warehouse/SourceCard";
 import { SourceTile } from "./warehouse/SourceTile";
-import type { ActionName, SourceKind, WarehouseSource } from "./warehouse/types";
+import type {
+  ActionName,
+  ExplorePendingQuestion,
+  SourceKind,
+  WarehouseSource,
+} from "./warehouse/types";
 import {
   useRefreshWarehouse,
   useWarehouseIntegrations,
   useWarehouseSettings,
   useWarehouseSources,
 } from "./warehouse/useWarehouse";
+import { useWarehouseViewMode } from "./warehouse/view-mode";
 import { WhoCanUse } from "./warehouse/WhoCanUse";
-
-const VIEW_KEY = "lb-warehouse-view";
-type ViewMode = "detail" | "compact";
-
-function readMode(): ViewMode {
-  try {
-    return window.localStorage.getItem(VIEW_KEY) === "compact" ? "compact" : "detail";
-  } catch {
-    return "detail";
-  }
-}
 
 function startCommandOf(source: WarehouseSource): string {
   return typeof source.meta?.startCommand === "string" ? source.meta.startCommand.trim() : "";
@@ -60,17 +68,17 @@ function openUrl(url: string) {
 export function WarehousePage({ bots }: { bots: Bot[] }) {
   const sourcesQuery = useWarehouseSources();
   const refresh = useRefreshWarehouse();
-  const [mode, setMode] = useState<ViewMode>(readMode);
+  const [mode] = useWarehouseViewMode();
   const [kindFilter, setKindFilter] = useState<SourceKind | "all">("all");
   const [query, setQuery] = useState("");
   const [menu, setMenu] = useState<{ sourceId: string; anchor: DOMRect } | null>(null);
   const [who, setWho] = useState<{ sourceId: string; anchor: DOMRect } | null>(null);
   const [insideId, setInsideId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [exploreTargetId, setExploreTargetId] = useState<string | null>(null);
   const [removeId, setRemoveId] = useState<string | null>(null);
   const [relocateId, setRelocateId] = useState<string | null>(null);
   const [whoSaving, setWhoSaving] = useState<string | null>(null);
-  const [scanSaving, setScanSaving] = useState(false);
   const settingsQuery = useWarehouseSettings();
   const curatorBotId = settingsQuery.data?.curatorBotId ?? null;
   const curatorName =
@@ -107,21 +115,46 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
   const relocateTarget = relocateId
     ? sources.find((source) => source.id === relocateId)
     : undefined;
+  const exploreTarget = exploreTargetId
+    ? sources.find((source) => source.id === exploreTargetId)
+    : undefined;
+
+  // 深度探索有进展时只提醒一次：记住每张卡上次看到的探索状态（等待答题按题目 id 区分）。
+  const exploreStatusSeen = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    if (sourcesQuery.isPending || sourcesQuery.isError) return;
+    const previous = exploreStatusSeen.current;
+    const next = new Map<string, string>();
+    for (const source of sources) {
+      const explore = source.organize?.explore;
+      const status = explore?.status;
+      const key =
+        status === "waiting" ? `waiting:${explore?.pendingQuestion?.id ?? ""}` : (status ?? "");
+      next.set(source.id, key);
+      if (!previous || previous.get(source.id) === key) continue;
+      if (status === "waiting" && explore?.pendingQuestion) {
+        const count = explore.pendingQuestion.questions.length;
+        toast.info(
+          `「${displayTitle(source)}」${curatorName}想问你${count > 1 ? ` ${count} ` : "一"}个问题，打开资料详情回答`,
+        );
+      } else if (status === "review") {
+        toast.success(`「${displayTitle(source)}」深度探索完成，打开资料详情看结果`);
+      } else if (status === "failed") {
+        toast.error(
+          `「${displayTitle(source)}」深度探索没完成：${explore?.error ?? "可以再试一次"}`,
+        );
+      }
+    }
+    exploreStatusSeen.current = next;
+  }, [sources, sourcesQuery.isPending, sourcesQuery.isError, curatorName]);
+
+  useEffect(() => {
+    if (exploreTargetId && !exploreTarget) setExploreTargetId(null);
+  }, [exploreTargetId, exploreTarget]);
 
   useEffect(() => {
     if (insideId && !insideSource) setInsideId(null);
   }, [insideId, insideSource]);
-
-  const changeMode = useCallback((next: ViewMode) => {
-    setMode(next);
-    setMenu(null);
-    setWho(null);
-    try {
-      window.localStorage.setItem(VIEW_KEY, next);
-    } catch {
-      // Storage may be disabled; switching still works for this session.
-    }
-  }, []);
 
   async function openSource(source: WarehouseSource) {
     if (source.kind === "project") {
@@ -248,20 +281,94 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
     }
   }
 
-  async function toggleAutoScan() {
-    if (scanSaving) return;
-    setScanSaving(true);
+  function questionResolutionId(): string {
+    return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `r-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
+
+  async function startExplore(source: WarehouseSource, compareSourceIds: string[]) {
     try {
-      const next = !autoScanOnAdd;
-      await saveWarehouseSettings({ autoScanOnAdd: next });
+      await exploreSource(source.id, compareSourceIds);
+      toast.success(`已让${curatorName}开始深度探索「${displayTitle(source)}」`);
+      setExploreTargetId(null);
       await refresh();
-      toast.success(
-        next ? "新加入的来源会自动扫描并交给整理" : "新加入的来源不会自动扫描，需要时点刷新",
-      );
+    } catch (cause) {
+      toast.error(organizeErrorText(errorText(cause)));
+      await refresh();
+    }
+  }
+
+  async function cancelExploreOne(source: WarehouseSource) {
+    try {
+      await cancelExplore(source.id);
+      toast.success("已取消深度探索");
+      await refresh();
     } catch (cause) {
       toast.error(readableError(errorText(cause)));
-    } finally {
-      setScanSaving(false);
+      await refresh();
+    }
+  }
+
+  async function retryExploreOne(source: WarehouseSource) {
+    try {
+      await retryExplore(source.id);
+      toast.success(`已让${curatorName}重新深度探索「${displayTitle(source)}」`);
+      await refresh();
+    } catch (cause) {
+      toast.error(organizeErrorText(errorText(cause)));
+      await refresh();
+    }
+  }
+
+  async function adoptExploreOne(source: WarehouseSource) {
+    try {
+      await adoptExplore(source.id);
+      toast.success("已采用新说明书，Bots 下次读到的是新版本");
+      await refresh();
+    } catch (cause) {
+      toast.error(readableError(errorText(cause)));
+      await refresh();
+    }
+  }
+
+  async function discardExploreOne(source: WarehouseSource) {
+    try {
+      await discardExplore(source.id);
+      await refresh();
+    } catch (cause) {
+      toast.error(readableError(errorText(cause)));
+      await refresh();
+    }
+  }
+
+  async function answerExplore(
+    source: WarehouseSource,
+    question: ExplorePendingQuestion,
+    answers: Record<string, string[]>,
+  ) {
+    try {
+      await resolveExploreQuestion(question.taskId, question.id, {
+        resolutionId: questionResolutionId(),
+        answers,
+      });
+      await refresh();
+    } catch (cause) {
+      toast.error(readableError(errorText(cause)));
+      await refresh();
+    }
+  }
+
+  async function skipExploreQuestion(source: WarehouseSource, question: ExplorePendingQuestion) {
+    try {
+      await resolveExploreQuestion(question.taskId, question.id, {
+        resolutionId: questionResolutionId(),
+        cancel: true,
+      });
+      await refresh();
+    } catch (cause) {
+      toast.error(readableError(errorText(cause)));
+      await refresh();
     }
   }
 
@@ -336,10 +443,107 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
     onTag: (_source, tag) => {
       setQuery(tag);
     },
+    onExplore: (source) => {
+      setMenu(null);
+      setWho(null);
+      setExploreTargetId(source.id);
+    },
+    onCancelExplore: (source) => {
+      void cancelExploreOne(source);
+    },
+    onRetryExplore: (source) => {
+      void retryExploreOne(source);
+    },
+    onAdoptExplore: (source) => {
+      void adoptExploreOne(source);
+    },
+    onDiscardExplore: (source) => {
+      void discardExploreOne(source);
+    },
+    onAnswerExplore: (source, question, answers) => answerExplore(source, question, answers),
+    onSkipExplore: (source, question) => skipExploreQuestion(source, question),
     onConnectFeishu: () => {
       setFeishuGuideOpen(true);
     },
   };
+
+  const inbox: Array<{
+    key: string;
+    source: WarehouseSource;
+    reason: string;
+    go: () => void;
+  }> = [];
+  for (const source of sources) {
+    const organize = source.organize;
+    const explore = organize?.explore;
+    if (organize?.status === "organizing") continue;
+    if (organize?.proposal && (organize.status === "review" || organize.status === "failed")) {
+      inbox.push({
+        key: "organize",
+        source,
+        reason: "整理好了，等你确认",
+        go: () => setInsideId(source.id),
+      });
+    } else if (organize?.status === "failed") {
+      inbox.push({
+        key: "organize-failed",
+        source,
+        reason: "整理没完成，可以再试一次",
+        go: () => void organizeOne(source, organize.feedback),
+      });
+    } else if (explore?.status === "waiting" && explore.pendingQuestion) {
+      const count = explore.pendingQuestion.questions.length;
+      inbox.push({
+        key: "explore-question",
+        source,
+        reason: `${curatorName}想问你${count > 1 ? ` ${count} ` : "一"}个问题`,
+        go: () => setInsideId(source.id),
+      });
+    } else if (explore?.status === "review") {
+      inbox.push({
+        key: "explore-review",
+        source,
+        reason: "深度探索完了，等你看看结果",
+        go: () => setInsideId(source.id),
+      });
+    } else if (explore?.status === "failed") {
+      inbox.push({
+        key: "explore-failed",
+        source,
+        reason: "深度探索没完成，可以再试一次",
+        go: () => void retryExploreOne(source),
+      });
+    } else if (source.status === "partial" && feishuIssue(source)) {
+      const issue = feishuIssue(source);
+      if (issue === "unavailable") {
+        inbox.push({
+          key: "feishu-unavailable",
+          source,
+          reason: "飞书暂时没响应，可以重试",
+          go: () => void refreshOne(source),
+        });
+      } else {
+        inbox.push({
+          key: `feishu-${issue}`,
+          source,
+          reason:
+            issue === "token_expired"
+              ? "飞书登录已过期，需要重新连接"
+              : issue === "not_connected"
+                ? "还没连接飞书，点这里去连接"
+                : "飞书看不到这份资料，需要调整权限",
+          go: () => setFeishuGuideOpen(true),
+        });
+      }
+    } else if (source.status === "missing") {
+      inbox.push({
+        key: "missing",
+        source,
+        reason: "找不到原件，需要重新定位",
+        go: () => setRelocateId(source.id),
+      });
+    }
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -368,40 +572,6 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
                   />
                 </label>
                 <KindFilter value={kindFilter} sources={sources} onChange={setKindFilter} />
-                <label
-                  className="inline-flex h-[34px] cursor-pointer select-none items-center gap-1.5 rounded-[10px] px-1 text-[12.5px] text-foreground"
-                  title="加入资料仓库后自动扫描并建立目录；关闭后新来源先不扫描，需要时点刷新"
-                >
-                  <input
-                    type="checkbox"
-                    aria-label="自动扫描"
-                    checked={autoScanOnAdd}
-                    disabled={scanSaving}
-                    onChange={() => void toggleAutoScan()}
-                    className="size-[15px] cursor-pointer accent-foreground disabled:cursor-default"
-                  />
-                  自动扫描
-                </label>
-                <fieldset
-                  aria-label="显示模式"
-                  className="m-0 inline-flex h-[34px] min-w-0 items-center gap-0.5 rounded-[10px] border-0 bg-muted p-[3px]"
-                >
-                  {(["detail", "compact"] as const).map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={mode === value}
-                      onClick={() => changeMode(value)}
-                      className={`h-7 rounded-[7px] px-[11px] text-[12.5px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                        mode === value
-                          ? "bg-background font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),inset_0_0_0_1px_var(--border)]"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      {value === "detail" ? "详细" : "精简"}
-                    </button>
-                  ))}
-                </fieldset>
                 {hasFeishuSources ? (
                   <FeishuAccount integration={feishuIntegration} onChanged={refreshFeishu} />
                 ) : null}
@@ -435,46 +605,84 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
                 添加资料
               </Button>
             </div>
-          ) : visible.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 py-12 text-center">
-              <p className="m-0 text-[13px] text-muted-foreground">没有匹配的资料</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery("");
-                  setKindFilter("all");
-                }}
-                className="text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
-              >
-                清除筛选
-              </button>
-            </div>
-          ) : mode === "detail" ? (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] items-stretch gap-3.5">
-              {visible.map((source) => (
-                <SourceCard
-                  key={source.id}
-                  source={source}
-                  bots={grantableBots}
-                  curatorName={curatorName}
-                  menuOpen={menu?.sourceId === source.id}
-                  whoOpen={who?.sourceId === source.id}
-                  feishu={feishuIntegration}
-                  actions={actions}
-                />
-              ))}
-            </div>
           ) : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2.5">
-              {visible.map((source) => (
-                <SourceTile
-                  key={source.id}
-                  source={source}
-                  menuOpen={menu?.sourceId === source.id}
-                  actions={actions}
-                />
-              ))}
-            </div>
+            <>
+              {inbox.length ? (
+                <section
+                  aria-label="等你处理"
+                  className="mb-5 rounded-2xl border border-border bg-accent/35 px-4 pb-2 pt-2.5"
+                >
+                  <div className="flex items-center gap-2 text-[13px] font-medium text-foreground">
+                    等你处理
+                    <span className="rounded-full bg-background px-1.5 py-0.5 text-[11px] leading-4 text-muted-foreground">
+                      {inbox.length}
+                    </span>
+                  </div>
+                  <ul className="m-0 mt-1.5 flex list-none flex-col gap-0.5 p-0">
+                    {inbox.map((item) => (
+                      <li key={`${item.source.id}:${item.key}`}>
+                        <button
+                          type="button"
+                          onClick={item.go}
+                          className="flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-1.5 text-left transition-colors hover:bg-background/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <SourceIcon kind={item.source.kind} size="tile" />
+                          <span className="max-w-[45%] shrink-0 truncate text-[13px] font-medium text-foreground">
+                            {displayTitle(item.source)}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                            {item.reason}
+                          </span>
+                          <ChevronRight
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 text-muted-foreground"
+                          />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+              {visible.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 py-12 text-center">
+                  <p className="m-0 text-[13px] text-muted-foreground">没有匹配的资料</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery("");
+                      setKindFilter("all");
+                    }}
+                    className="text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
+                  >
+                    清除筛选
+                  </button>
+                </div>
+              ) : mode === "detail" ? (
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] items-stretch gap-3.5">
+                  {visible.map((source) => (
+                    <SourceCard
+                      key={source.id}
+                      source={source}
+                      bots={grantableBots}
+                      menuOpen={menu?.sourceId === source.id}
+                      whoOpen={who?.sourceId === source.id}
+                      actions={actions}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2.5">
+                  {visible.map((source) => (
+                    <SourceTile
+                      key={source.id}
+                      source={source}
+                      menuOpen={menu?.sourceId === source.id}
+                      actions={actions}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -513,9 +721,9 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
           source={insideSource}
           bots={bots}
           curatorName={curatorName}
+          actions={actions}
           onClose={() => setInsideId(null)}
           onChanged={() => void refresh()}
-          onConfirm={(patch) => void confirmOne(insideSource, patch)}
         />
       ) : null}
 
@@ -563,6 +771,16 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
           onRelocated={async () => {
             await refresh();
           }}
+        />
+      ) : null}
+
+      {exploreTarget ? (
+        <ExploreDialog
+          source={exploreTarget}
+          sources={sources}
+          curatorName={curatorName}
+          onClose={() => setExploreTargetId(null)}
+          onConfirm={(compareSourceIds) => startExplore(exploreTarget, compareSourceIds)}
         />
       ) : null}
     </div>

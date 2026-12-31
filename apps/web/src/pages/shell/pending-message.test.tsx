@@ -234,16 +234,21 @@ it("shows quoted warehouse sources and an @Bot mention while the message is stil
     ),
   );
   const bubble = container.querySelector("[data-testid='pending-message-bubble']");
-  expect(bubble?.querySelector("[data-testid='message-context-source']")?.textContent).toContain(
+  const sources = container.querySelector("[data-testid='message-context-sources']");
+  expect(sources?.querySelector("[data-testid='message-context-source']")?.textContent).toContain(
     "项目笔记",
   );
+  expect(bubble?.querySelector("[data-testid='message-context-sources']")).toBeNull();
+  expect(
+    sources!.compareDocumentPosition(bubble!) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   const mention = bubble?.querySelector<HTMLElement>("[data-testid='bot-mention']");
   expect(mention?.textContent).toBe("@Planner");
   act(() => mention?.click());
   expect(onOpenBot).toHaveBeenCalledWith("bot-2");
 });
 
-it("keeps the bubble for a quoted source even when no text was typed", () => {
+it("shows a quoted source without an empty bubble when no text was typed", () => {
   render(
     pending({
       text: "",
@@ -255,9 +260,8 @@ it("keeps the bubble for a quoted source even when no text was typed", () => {
       },
     }),
   );
-  const bubble = container.querySelector("[data-testid='pending-message-bubble']");
-  expect(bubble?.className).toContain("rk-bubble-user");
-  expect(bubble?.querySelector("[data-testid='message-context-source']")).not.toBeNull();
+  expect(container.querySelector("[data-testid='pending-message-bubble']")).toBeNull();
+  expect(container.querySelector("[data-testid='message-context-source']")).not.toBeNull();
 });
 
 it("carries the user's portrait before the message lands", () => {

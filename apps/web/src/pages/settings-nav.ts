@@ -3,14 +3,14 @@ import { useLingui } from "@lingui/react/macro";
 import {
   Bell,
   Brain,
-  CalendarClock,
   Cable,
+  CalendarClock,
   CloudDownload,
   Cpu,
   CreditCard,
   Database,
   FolderLock,
-  Gauge,
+  FolderOpen,
   Globe,
   Keyboard,
   KeyRound,
@@ -53,6 +53,7 @@ const PANEL_SECTIONS: Record<SettingsPanel, readonly SettingsSection[]> = {
     "models",
     "voice",
     "web-search",
+    "warehouse",
     "confirmations",
     "vault",
     "messaging",
@@ -72,7 +73,6 @@ const PANEL_SECTIONS: Record<SettingsPanel, readonly SettingsSection[]> = {
     "space-file-fence",
     "space-tools",
     "memory",
-    "usage",
   ],
   bot: [
     "bot-role",
@@ -113,16 +113,48 @@ function navGroups(): Record<SettingsPanel, readonly NavGroupSpec[]> {
     global: [
       {
         label: t`Preferences`,
-        sections: ["general", "motion", "chat", "notifications", "regional", "system", "rules", "shortcuts"],
+        sections: [
+          "general",
+          "motion",
+          "chat",
+          "notifications",
+          "regional",
+          "system",
+          "rules",
+          "shortcuts",
+        ],
       },
       {
         label: t`Capabilities`,
-        sections: ["models", "voice", "web-search", "skydive", "maintenance", "memory", "administrator"],
+        sections: [
+          "models",
+          "voice",
+          "web-search",
+          "skydive",
+          "warehouse",
+          "maintenance",
+          "memory",
+          "administrator",
+        ],
       },
       { label: t`Security`, sections: ["confirmations", "file-fence", "advanced"] },
     ],
     workspace: [
-      { label: "分组", sections: ["space", "space-rules", "space-chat", "space-models", "space-voice", "space-maintenance", "space-confirmations", "space-file-fence", "space-tools", "memory", "usage"] },
+      {
+        label: "分组",
+        sections: [
+          "space",
+          "space-rules",
+          "space-chat",
+          "space-models",
+          "space-voice",
+          "space-maintenance",
+          "space-confirmations",
+          "space-file-fence",
+          "space-tools",
+          "memory",
+        ],
+      },
     ],
     bot: [
       { label: t`Identity`, sections: ["bot-role"] },
@@ -191,6 +223,7 @@ const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   voice: Volume2,
   "web-search": Globe,
   skydive: Rocket,
+  warehouse: FolderOpen,
   maintenance: CalendarClock,
   administrator: Sparkles,
   "space-voice": Volume2,
@@ -205,7 +238,6 @@ const ICONS: Record<SettingsSection, SettingsNavItem["icon"]> = {
   "space-vault": KeyRound,
   messaging: MessageCircle,
   wallet: Wallet,
-  usage: Gauge,
   computer: Monitor,
   billing: CreditCard,
   updates: CloudDownload,
@@ -261,6 +293,7 @@ export function useSettingsNavItems(
     voice: t`Voice`,
     "web-search": t`Web search`,
     skydive: t`Mini Skydive`,
+    warehouse: "资料仓库",
     maintenance: t`Daily maintenance`,
     administrator: t`Super admin`,
     "space-voice": "语音",
@@ -271,7 +304,6 @@ export function useSettingsNavItems(
     "space-vault": t`Vault`,
     messaging: t`Messaging`,
     wallet: t`Wallet`,
-    usage: t`Usage`,
     computer: t`Computer`,
     billing: t`Billing`,
     updates: t`Updates`,
@@ -301,6 +333,7 @@ export function useSettingsNavItems(
           "voice",
           "web-search",
           "skydive",
+          "warehouse",
           "maintenance",
           "administrator",
           "confirmations",
@@ -320,7 +353,6 @@ export function useSettingsNavItems(
             "space-file-fence",
             "space-tools",
             "memory",
-            "usage",
           ]
         : PANEL_SECTIONS.bot;
   // Search terms, never shown: both languages so the settings search answers either way.
@@ -328,7 +360,8 @@ export function useSettingsNavItems(
     general: "外观 主题 深色 浅色 侧栏 密度 appearance theme density",
     motion: "动效 动画 速度 飞行 轨迹 弧线 信封 motion animation speed flight",
     chat: "聊天 回车 流式 思考 执行过程 图片 streaming thinking",
-    notifications: "通知 完成后通知 系统通知 桌面通知 提醒 完成 notify notification notifications alert",
+    notifications:
+      "通知 完成后通知 系统通知 桌面通知 提醒 完成 notify notification notifications alert",
     regional: "语言 时区 地区 language timezone locale",
     system: "系统 链接 打开方式 文件 开机 启动 登录 system link open file login start",
     rules: "共享规则 全局规则 提示词 每个 Bot 都遵守 rules shared global prompt",
@@ -337,6 +370,7 @@ export function useSettingsNavItems(
     voice: "语音 听写 麦克风 识别 朗读 声音 speech voice dictation tts stt",
     "web-search": "联网搜索 搜索 web search xai grok deepseek kimi minimax",
     skydive: "Mini Skydive 模型 语音控制 电脑 桌面胶囊 skydive model key",
+    warehouse: "资料仓库 自动扫描 显示方式 详细 精简 来源 warehouse auto scan view",
     maintenance:
       "每日维护 每日整理 每日复盘 复盘 整理记忆 整理工作区 清理 工作区 maintenance tidy organize review",
     administrator: "超级管理员 自我进化 自动优化 空闲复盘 RSI super admin idle review",
@@ -359,7 +393,8 @@ export function useSettingsNavItems(
       "文件访问围栏 围栏 文件权限 资料仓库 访问范围 审批 单个 Bot file fence sandbox permission",
     "bot-appearance": "外观 聊天背景 壁纸 主题 appearance background wallpaper",
     "bot-notifications": "通知 完成后通知 系统通知 桌面通知 提醒 notify notification alert",
-    "bot-channels": "渠道 连接 飞书 企业微信 微信 QQ 机器人 channel connect feishu wecom weixin qqbot",
+    "bot-channels":
+      "渠道 连接 飞书 企业微信 微信 QQ 机器人 channel connect feishu wecom weixin qqbot",
     advanced: "高级 能力 审计 超级管理员 定期 频率 audit administrator",
   };
   return sections

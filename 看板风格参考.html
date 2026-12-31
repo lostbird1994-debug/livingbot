@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>运行看板 · 风格参考（选一个方向）</title>
+<style>
+  :root {
+    --ink: #1c1c1c;
+    --sub: #6f6f6a;
+    --faint: #98988f;
+    --line: #e8e8e3;
+    --accent: #2f8a8a;
+    --bg: #ffffff;
+    --wash: #f7f7f4;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased; font-weight: 420; line-height: 1.6; }
+  .page { max-width: 1080px; margin: 0 auto; padding: 44px 28px 80px; }
+  h1 { font-size: 26px; letter-spacing: -0.02em; margin: 0 0 10px; font-weight: 650; }
+  .lead { font-size: 14px; color: #44443f; max-width: 760px; margin: 0 0 8px; }
+  .rule { font-size: 13px; color: var(--sub); margin: 0 0 28px; }
+  .rule b { color: var(--ink); font-weight: 600; }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 36px; }
+  .toc a { font-size: 12.5px; color: var(--ink); text-decoration: none; border: 1px solid var(--line);
+    border-radius: 999px; padding: 5px 12px; background: #fff; }
+  .toc a:hover { border-color: var(--accent); color: var(--accent); }
+
+  .opt { border: 1px solid var(--line); border-radius: 16px; padding: 24px 24px 22px; margin-bottom: 26px; }
+  .opt-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+  .opt-key { font-size: 12px; font-weight: 700; color: #fff; background: var(--accent);
+    border-radius: 6px; padding: 2px 8px; letter-spacing: 0.02em; }
+  .opt-name { font-size: 18px; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
+  .opt-src { font-size: 12.5px; color: var(--sub); }
+  .opt-src a { color: var(--accent); text-decoration: none; }
+  .opt-src a:hover { text-decoration: underline; }
+  .opt-sum { font-size: 13.5px; color: #3d3d38; margin: 6px 0 16px; max-width: 830px; }
+
+  figure { margin: 0; }
+  .shot { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; display: block; }
+  .shot img { display: block; width: 100%; height: auto; }
+  .caption { font-size: 11.5px; color: var(--faint); margin-top: 7px; }
+
+  .row { display: grid; grid-template-columns: 1fr 300px; gap: 22px; align-items: start; margin-top: 18px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .mini h3 { font-size: 11.5px; letter-spacing: 0.06em; color: var(--faint); font-weight: 600;
+    margin: 0 0 6px; text-transform: uppercase; }
+  .mini ul { margin: 0; padding-left: 16px; font-size: 13px; color: #3a3a35; }
+  .mini li { margin-bottom: 5px; }
+  .mini li b { font-weight: 600; color: var(--ink); }
+  .ref { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .ref img { width: 100%; display: block; }
+  .ref-cap { padding: 8px 10px; font-size: 11.5px; color: var(--sub); border-top: 1px solid var(--line); }
+  .ref-cap a { color: var(--accent); text-decoration: none; }
+  .ref-cap a:hover { text-decoration: underline; }
+  .verdict { display: inline-block; font-size: 12.5px; background: var(--wash); border-radius: 8px;
+    padding: 8px 12px; margin-top: 14px; color: #3a3a35; }
+  .verdict b { font-weight: 600; }
+
+  .aside { border: 1px solid var(--line); border-radius: 16px; padding: 22px 24px; margin-top: 8px; }
+  .aside h2 { font-size: 16px; margin: 0 0 6px; font-weight: 650; }
+  .aside p { font-size: 13px; color: var(--sub); margin: 0 0 16px; }
+  .aside-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .ask { margin-top: 34px; border-top: 1px solid var(--line); padding-top: 20px; }
+  .ask h2 { font-size: 17px; margin: 0 0 6px; font-weight: 650; }
+  .ask p { font-size: 13.5px; color: #3d3d38; margin: 0 0 6px; }
+  .ask code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; background: var(--wash);
+    border-radius: 5px; padding: 1px 6px; }
+  @media (max-width: 860px) {
+    .row, .aside-grid { grid-template-columns: 1fr; }
+    .cols { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>运行看板 · 风格参考</h1>
+  <p class="lead">下面 4 个方向，每个都包含：<b>把我们的看板换成这种风格的示意图</b>（用假数据画的，一眼能看出区别）+ <b>真实产品的参考截图</b>。挑一个你喜欢的，或者混搭（比如"B 的头部 + C 的卡片"），我再照着做。</p>
+  <p class="rule"><b>先说死一条：</b>所有方案的页面底色都是<b>纯白</b>，跟上游其它页面完全一致；不再出现灰底、也不再动全局背景色。</p>
+
+  <div class="toc">
+    <a href="#a">A · 极简线框（Plausible 风）</a>
+    <a href="#b">B · 大数优先（Vercel 风）</a>
+    <a href="#c">C · 卡片网格（PostHog 风）</a>
+    <a href="#d">D · 工具面板（Grafana 风）</a>
+    <a href="#ref">其他参考 / 深色</a>
+  </div>
+
+  <!-- A -->
+  <section class="opt" id="a">
+    <div class="opt-head">
+      <span class="opt-key">A</span>
+      <h2 class="opt-name">极简线框</h2>
+      <span class="opt-src">参考 <a href="https://plausible.io/" target="_blank" rel="noreferrer">Plausible Analytics</a></span>
+    </div>
+    <p class="opt-sum">白纸一张，所有内容用 1px 浅灰细线框起来；一个青绿色走天下。控件都是"文字 + 下划线"，几乎没有底色块和阴影。</p>
+    <figure>
+      <a class="shot" href="local/refs/preview-A.png" target="_blank"><img src="local/refs/preview-A.png" alt="方案 A 示意"></a>
+      <figcaption class="caption">↑ 示意：把我们的总览换成 A 的样子（数据是假的，只看风格）</figcaption>
+    </figure>
+    <div class="row">
+      <div class="cols">
+        <div class="mini">
+          <h3>特点</h3>
+          <ul>
+            <li><b>卡片</b>：纯白 + 1px 细边框，圆角 10px，<b>无阴影无灰底</b></li>
+            <li><b>颜色</b>：全页只有一个主色（青绿），失败用淡红</li>
+            <li><b>控件</b>：时间/指标切换都是文字 + 下划线，没有胶囊框</li>
+            <li><b>图表</b>：细柱子、网格线很淡</li>
+          </ul>
+        </div>
+        <div class="mini">
+          <h3>适合与代价</h3>
+          <ul>
+            <li>最安静、最耐看，数据本身最突出</li>
+            <li>和 Plausible 几乎同款，属于"经典清爽报表"</li>
+            <li>代价：偏素，如果以后想要一点品牌感得再加</li>
+          </ul>
+        </div>
+      </div>
+      <div>
+        <figure class="ref">
+          <a href="local/refs/plausible.png" target="_blank"><img src="local/refs/plausible.png" alt="Plausible 真实界面"></a>
+          <figcaption class="ref-cap">真实产品参考：Plausible Analytics（来源 <a href="https://plausible.cn/docs/devices" target="_blank" rel="noreferrer">plausible.io 文档</a>）</figcaption>
+        </figure>
+      </div>
+    </div>
+    <div class="verdict">一句话：<b>最像你图上吐槽的反面</b>——去掉所有灰底和胶囊，只留细线和留白。</div>
+  </section>
+
+  <!-- B -->
+  <section class="opt" id="b">
+    <div class="opt-head">
+      <span class="opt-key">B</span>
+      <h2 class="opt-name">大数优先</h2>
+      <span class="opt-src">参考 <a href="https://vercel.com/analytics" target="_blank" rel="noreferrer">Vercel Web Analytics</a></span>
+    </div>
+    <p class="opt-sum">数字最大、其他都让路。区块之间只用一条横线分隔，几乎没有卡片框；涨跌用小小的绿色/红色药丸标记。</p>
+    <figure>
+      <a class="shot" href="local/refs/preview-B.png" target="_blank"><img src="local/refs/preview-B.png" alt="方案 B 示意"></a>
+      <figcaption class="caption">↑ 示意：把我们的总览换成 B 的样子</figcaption>
+    </figure>
+    <div class="row">
+      <div class="cols">
+        <div class="mini">
+          <h3>特点</h3>
+          <ul>
+            <li><b>分隔</b>：靠横线 + 留白，不靠卡片框</li>
+            <li><b>数字</b>：字号最大（28px）、最醒目</li>
+            <li><b>涨跌</b>：小药丸徽章，一眼分清好坏</li>
+            <li><b>颜色</b>：单一蓝色系，图表只有蓝</li>
+          </ul>
+        </div>
+        <div class="mini">
+          <h3>适合与代价</h3>
+          <ul>
+            <li>最有"高级产品"感，像 Vercel / Linear 官网</li>
+            <li>信息多的时候容易显得平（没有卡片分隔）</li>
+            <li>代价：下三栏内容要靠留白撑住，窄屏要调</li>
+          </ul>
+        </div>
+      </div>
+      <div>
+        <figure class="ref">
+          <a href="local/refs/vercel.jpg" target="_blank"><img src="local/refs/vercel.jpg" alt="Vercel 真实界面"></a>
+          <figcaption class="ref-cap">真实产品参考：Vercel Web Analytics（<a href="https://vercel.com/analytics" target="_blank" rel="noreferrer">vercel.com/analytics</a> 文档截图）</figcaption>
+        </figure>
+      </div>
+    </div>
+    <div class="verdict">一句话：<b>最干净、最"现代 SaaS"</b>，如果你的第一眼是看数字，选它。</div>
+  </section>
+
+  <!-- C -->
+  <section class="opt" id="c">
+    <div class="opt-head">
+      <span class="opt-key">C</span>
+      <h2 class="opt-name">卡片网格</h2>
+      <span class="opt-src">参考 <a href="https://posthog.com/" target="_blank" rel="noreferrer">PostHog</a> / 现代 SaaS 后台</span>
+    </div>
+    <p class="opt-sum">每块数据一张白卡片（细边框 + 极淡阴影），标题前有一小条主色竖条；底部榜单用多色区分，信息多也不乱。</p>
+    <figure>
+      <a class="shot" href="local/refs/preview-C.png" target="_blank"><img src="local/refs/preview-C.png" alt="方案 C 示意"></a>
+      <figcaption class="caption">↑ 示意：把我们的总览换成 C 的样子</figcaption>
+    </figure>
+    <div class="row">
+      <div class="cols">
+        <div class="mini">
+          <h3>特点</h3>
+          <ul>
+            <li><b>卡片</b>：白底 + 细边 + 很淡的阴影，圆角 12px</li>
+            <li><b>点睛</b>：卡片标题前的 3px 主色小竖条</li>
+            <li><b>颜色</b>：主色青绿，但榜单允许橙/紫/黄多色</li>
+            <li><b>标签页</b>：当前页签是浅色小圆角块</li>
+          </ul>
+        </div>
+        <div class="mini">
+          <h3>适合与代价</h3>
+          <ul>
+            <li>最接近"标准数据看板"，层次清楚，信息多也稳</li>
+            <li>和现在最接近，改动最小</li>
+            <li>代价：卡片多了仍有一点"框框"感，但不再是灰色</li>
+          </ul>
+        </div>
+      </div>
+      <div>
+        <figure class="ref">
+          <a href="local/refs/posthog.png" target="_blank"><img src="local/refs/posthog.png" alt="PostHog 真实界面"></a>
+          <figcaption class="ref-cap">真实产品参考：PostHog Dashboard（来源 <a href="https://www.debugbear.com/software/best-web-analytics-tools" target="_blank" rel="noreferrer">DebugBear 评测截图</a>）</figcaption>
+        </figure>
+      </div>
+    </div>
+    <div class="verdict">一句话：<b>最保险的选择</b>，像正规数据分析产品，不会出格。</div>
+  </section>
+
+  <!-- D -->
+  <section class="opt" id="d">
+    <div class="opt-head">
+      <span class="opt-key">D</span>
+      <h2 class="opt-name">工具面板</h2>
+      <span class="opt-src">参考 <a href="https://grafana.com/" target="_blank" rel="noreferrer">Grafana</a> / 监控面板</span>
+    </div>
+    <p class="opt-sum">每个指标一个小方格、每个图表一个面板，方角小圆角、边框明显、间距很紧；像运维监控大屏，颜色鲜、信息密度最高。</p>
+    <figure>
+      <a class="shot" href="local/refs/preview-D.png" target="_blank"><img src="local/refs/preview-D.png" alt="方案 D 示意"></a>
+      <figcaption class="caption">↑ 示意：把我们的总览换成 D 的样子</figcaption>
+    </figure>
+    <div class="row">
+      <div class="cols">
+        <div class="mini">
+          <h3>特点</h3>
+          <ul>
+            <li><b>格子</b>：5 个小指标各一格、图表各一块面板</li>
+            <li><b>边角</b>：圆角只有 4px，偏"工程工具"</li>
+            <li><b>颜色</b>：绿/蓝/橙更艳，辨识快</li>
+            <li><b>密度</b>：字更小、间距更紧，一屏塞更多</li>
+          </ul>
+        </div>
+        <div class="mini">
+          <h3>适合与代价</h3>
+          <ul>
+            <li>最"监控台"、最专业向；信息效率最高</li>
+            <li>代价：没 A/B/C 精致，和 LivingBot 其他页面气质不太一样</li>
+            <li>代价：颜色多了，页面会更吵一点</li>
+          </ul>
+        </div>
+      </div>
+      <div>
+        <figure class="ref">
+          <a href="local/refs/grafana.jpg" target="_blank"><img src="local/refs/grafana.jpg" alt="Grafana 真实界面"></a>
+          <figcaption class="ref-cap">真实产品参考：Grafana Dashboard（来源 <a href="https://www.groundcover.com/blog/fixing-kubernetes-pod-pending-causes-troubleshooting-steps" target="_blank" rel="noreferrer">groundcover 博客截图</a>）</figcaption>
+        </figure>
+      </div>
+    </div>
+    <div class="verdict">一句话：<b>最有"监控室"味道</b>，如果你觉得上面都太素，再看这个。</div>
+  </section>
+
+  <!-- other refs -->
+  <section class="aside" id="ref">
+    <h2>其他参考（不单独成方案）</h2>
+    <p>深色模式和经典 BI 的参考，供你对比；浅色主题下看板仍会保持纯白底。</p>
+    <div class="aside-grid">
+      <figure class="ref">
+        <a href="local/refs/linear.jpg" target="_blank"><img src="local/refs/linear.jpg" alt="Linear Insights"></a>
+        <figcaption class="ref-cap">Linear Insights（深色）：小多图 + 细线，高级但偏暗色；我们的深色主题可借鉴</figcaption>
+      </figure>
+      <figure class="ref">
+        <a href="local/refs/metabase.png" target="_blank"><img src="local/refs/metabase.png" alt="Metabase"></a>
+        <figcaption class="ref-cap">Metabase：老派 BI 风，彩色卡片，信息直白但不够精致（仅作反面参考）</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <div class="ask">
+    <h2>怎么选</h2>
+    <p>直接回我字母就行，比如 <code>A</code>、<code>C</code>，或者混搭：<code>B 的顶部 + C 的卡片</code>、<code>A 但主色换成蓝色</code>。也可以说"都不喜欢，再来点别的方向"。</p>
+  </div>
+</div>
+</body>
+</html>

@@ -50,6 +50,7 @@ export function AddSourceDialog({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [name, setName] = useState("");
   const [selectedBots, setSelectedBots] = useState<string[]>([]);
+  const [note, setNote] = useState("");
   const [linkInput, setLinkInput] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -89,6 +90,7 @@ export function AddSourceDialog({
     setDraft({ kind, name: label, locator: clean, markers });
     setName(label);
     setSelectedBots([]);
+    setNote("");
     setStep("configure");
   }
 
@@ -104,6 +106,7 @@ export function AddSourceDialog({
     setDraft({ kind: "files", name: label, paths: clean });
     setName(label);
     setSelectedBots([]);
+    setNote("");
     setStep("configure");
   }
 
@@ -155,6 +158,7 @@ export function AddSourceDialog({
     });
     setName(guess.name);
     setSelectedBots([]);
+    setNote("");
     setStep("configure");
   }
 
@@ -217,6 +221,8 @@ export function AddSourceDialog({
     if (!draft || busy) return;
     const chosen = name.trim() || draft.name;
     const input: AddSourceInput = { name: chosen, botIds: selectedBots };
+    const trimmedNote = note.trim();
+    if (trimmedNote) input.note = trimmedNote;
     if (draft.link) input.link = draft.link;
     else if (draft.paths) {
       input.kind = "files";
@@ -534,6 +540,16 @@ export function AddSourceDialog({
               </div>
             </>
           ) : null}
+
+          <p className="mb-0 mt-4 text-xs text-muted-foreground">备注（可选）</p>
+          <textarea
+            aria-label="备注（可选）"
+            placeholder="写点背景：这份资料的来历、权威性、什么时候该用它……"
+            rows={2}
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            className="mt-2 w-full resize-y rounded-xl border border-border bg-background px-3 py-2 text-[13px] leading-relaxed outline-none placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_3px_rgba(30,134,252,0.13)]"
+          />
 
           <p className="mb-0 mt-4 text-xs text-muted-foreground">谁能用</p>
           <div className="mt-2 flex flex-wrap gap-[7px]">

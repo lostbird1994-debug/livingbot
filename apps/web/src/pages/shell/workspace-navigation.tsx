@@ -9,6 +9,7 @@ import {
   Settings,
   Wrench,
 } from "lucide-react";
+import { FeedbackHistoryEntry } from "../../components/feedback-tickets";
 import { IconTooltip } from "../../components/IconTooltip";
 import { UserAvatar } from "../../components/UserAvatar";
 import { desktopBridge, windowChromeKind } from "../../lib/desktop";
@@ -121,8 +122,13 @@ export function WorkspaceRail({
           </IconTooltip>
         );
       })}
-      {onOpenSettings ? (
-        <div className="mt-auto pb-3">
+      <div className="mt-auto flex flex-col items-center gap-1.5 pb-3">
+        <IconTooltip label="反馈记录" side="right">
+          <span className="inline-flex">
+            <FeedbackHistoryEntry variant="rail" />
+          </span>
+        </IconTooltip>
+        {onOpenSettings ? (
           <IconTooltip label="设置" side="right">
             <Button
               variant="ghost"
@@ -134,8 +140,8 @@ export function WorkspaceRail({
               <Settings className="size-5" strokeWidth={1.7} />
             </Button>
           </IconTooltip>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </nav>
   );
 }
@@ -168,6 +174,8 @@ export function WorkspaceNavigation({
           </Button>
         );
       })}
+      <div className="my-1 border-t border-border" />
+      <FeedbackHistoryEntry variant="list" />
     </nav>
   );
 }

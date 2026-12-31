@@ -60,5 +60,30 @@ test("visualization decision guidance is added to every prompt build", async () 
   assert.match(result.appendSystemContext, /show_figure/);
   assert.match(result.appendSystemContext, /show_widget/);
   assert.match(result.appendSystemContext, /每次现读/);
+  assert.match(result.appendSystemContext, /dispatch_action/);
+  assert.match(result.appendSystemContext, /pin: true/);
+  assert.match(result.appendSystemContext, /session:report/);
+  assert.match(result.appendSystemContext, /拿不准时/);
+  assert.match(result.appendSystemContext, /NO_REPLY/);
   assert.doesNotMatch(result.appendSystemContext, /不要硬画/);
+});
+
+test("creating a new board component must go through interview, design and super-admin review", async () => {
+  let buildPrompt;
+  registerVisualGuidelines({
+    on(event, handler) {
+      if (event === "before_prompt_build") buildPrompt = handler;
+    },
+    registerTool() {},
+  });
+
+  const { appendSystemContext } = await buildPrompt();
+  assert.match(appendSystemContext, /# 新建看板组件：先评审，再动手（强制）/);
+  assert.match(appendSystemContext, /ask_user/);
+  assert.match(appendSystemContext, /widget_guidelines/);
+  assert.match(appendSystemContext, /livingbot_design_review/);
+  assert.match(appendSystemContext, /静态预览 HTML/);
+  // Small edits to an existing component skip the review.
+  assert.match(appendSystemContext, /只有\*\*新建\*\*走这个流程/);
+  assert.doesNotMatch(appendSystemContext, /livingbot_design_letter/);
 });

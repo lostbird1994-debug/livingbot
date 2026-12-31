@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { botTemplate } from "@livingbot/contracts";
+import { companionAvatarAt } from "@livingbot/core";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -39,7 +40,11 @@ afterEach(() => {
 
 async function render(
   onCreate: (input: CreateBotDialogInput) => Promise<void>,
-  options: { preset?: CreateBotPreset; existingNames?: string[]; onOpenTemplates?: () => void } = {},
+  options: {
+    preset?: CreateBotPreset;
+    existingNames?: string[];
+    onOpenTemplates?: () => void;
+  } = {},
 ) {
   await act(async () => {
     root.render(
@@ -86,10 +91,17 @@ async function click(element: HTMLElement) {
   });
 }
 
+/** 默认入口先给「工作搭子 / 虚拟伙伴」两张卡；有模板或用途预设时跳过这一步。 */
+async function enterWork() {
+  const card = document.querySelector<HTMLButtonElement>('[data-testid="create-bot-kind-work"]');
+  if (card) await click(card);
+}
+
 describe("CreateBotDialog", () => {
   it("creates only once the name is not blank", async () => {
     const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
     await render(onCreate);
+    await enterWork();
     const submit = document.querySelector<HTMLButtonElement>('[data-testid="create-bot-submit"]')!;
     expect(submit.disabled).toBe(false);
     await click(submit);
@@ -99,16 +111,25 @@ describe("CreateBotDialog", () => {
     await click(submit);
     expect(onCreate).not.toHaveBeenCalled();
     await typeInto(nameInput(), "  Scout  ");
+    const previewCharacter = document
+      .querySelector('[data-testid="create-bot-avatar-button"] .livingbot-companion-avatar')
+      ?.getAttribute("data-character");
     await click(submit);
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Scout", avatarSet: "organic" }),
     );
-    expect(onCreate.mock.lastCall?.[0]).not.toHaveProperty("id");
+    const created = onCreate.mock.lastCall?.[0];
+    // The created bot stores the animal the dialog previewed, so it keeps it after creation.
+    expect(created?.id).toBeUndefined();
+    expect(created?.color).toMatch(/::mate_\d+$/);
+    const pinned = Number(created!.color.split("::mate_")[1]);
+    expect(companionAvatarAt(pinned).id).toBe(previewCharacter);
   });
 
   it("sends the typed identity as instructions", async () => {
     const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
     await render(onCreate);
+    await enterWork();
     await typeInto(nameInput(), "Scout");
     await typeInto(purposeInput(), "帮我跟踪每天的发布");
     await click(document.querySelector<HTMLButtonElement>('[data-testid="create-bot-submit"]')!);
@@ -132,7 +153,7 @@ describe("CreateBotDialog", () => {
       name: template.name,
       templateId: template.id,
       keptSkills: [...template.skills],
-      color: template.color,
+      color: expect.stringMatching(new RegExp(`^${template.color}::mate_\\d+$`)),
     });
   });
 
@@ -154,6 +175,7 @@ describe("CreateBotDialog", () => {
     await render(async () => {
       throw new Error("Bot limit reached");
     });
+    await enterWork();
     await typeInto(nameInput(), "Scout");
     await click(document.querySelector<HTMLButtonElement>('[data-testid="create-bot-submit"]')!);
     expect(document.querySelector('[data-testid="create-bot-error"]')?.textContent).toBe(
@@ -165,8 +187,41 @@ describe("CreateBotDialog", () => {
   it("offers the template library only before anything is typed", async () => {
     const onOpenTemplates = vi.fn();
     await render(async () => undefined, { onOpenTemplates });
+    await enterWork();
     expect(button("模板").textContent).toContain("模板");
     await typeInto(nameInput(), "Scout");
     expect(() => button("模板")).toThrow();
+  });
+
+  it("starts with two kind cards and creates a companion from a persona card", async () => {
+    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
+    await render(onCreate);
+    expect(document.querySelector('[data-testid="create-bot-kind-work"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="create-bot-kind-companion"]')).not.toBeNull();
+    expect(nameInput()).toBeNull();
+    await click(
+      document.querySelector<HTMLButtonElement>('[data-testid="create-bot-kind-companion"]')!,
+    );
+    expect(document.querySelector('[data-testid="companion-persona-ache"]')).not.toBeNull();
+    await click(
+      document.querySelector<HTMLButtonElement>('[data-testid="companion-persona-ache"]')!,
+    );
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "companion", personaId: "ache", name: "阿澈" }),
+    );
+  });
+
+  it("creates a companion from a random persona", async () => {
+    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
+    await render(onCreate);
+    await click(
+      document.querySelector<HTMLButtonElement>('[data-testid="create-bot-kind-companion"]')!,
+    );
+    await click(
+      document.querySelector<HTMLButtonElement>('[data-testid="companion-persona-random"]')!,
+    );
+    const created = onCreate.mock.lastCall?.[0];
+    expect(created).toMatchObject({ kind: "companion" });
+    expect(["ache", "xiaoman", "linzhi", "laozhou"]).toContain(created?.personaId);
   });
 });

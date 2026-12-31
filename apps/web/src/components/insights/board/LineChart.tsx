@@ -136,6 +136,7 @@ export function LineChart({
                     segment.length > 1 ? (
                       <path
                         key={index}
+                        className="board-fade-in"
                         d={`M${segment[0]!.x.toFixed(1)},${pad.top + innerH} ${segment
                           .map((point) => `L${point.x.toFixed(1)},${point.y.toFixed(1)}`)
                           .join(
@@ -151,6 +152,8 @@ export function LineChart({
                 segment.length > 1 ? (
                   <polyline
                     key={index}
+                    className={entry.dashed ? undefined : "board-line-draw"}
+                    pathLength={entry.dashed ? undefined : 1}
                     points={segment
                       .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
                       .join(" ")}
@@ -160,6 +163,7 @@ export function LineChart({
                     strokeDasharray={entry.dashed ? "4 4" : undefined}
                     strokeLinejoin="round"
                     strokeLinecap="round"
+                    style={{ animationDelay: `${seriesIndex * 120}ms` }}
                   />
                 ) : null,
               )}

@@ -494,7 +494,13 @@ function TrendCard({
       title="每日工具调用趋势"
       subtitle={`${mode === "tools" ? "Top 5 工具 + 其他" : "按四类工具"}堆叠；悬浮查看当日明细`}
       action={
-        <Segmented label="趋势拆分" options={TREND_MODES} value={mode} onChange={onModeChange} />
+        <Segmented
+          label="趋势拆分"
+          options={TREND_MODES}
+          value={mode}
+          onChange={onModeChange}
+          variant="text"
+        />
       }
     >
       <StackedBars

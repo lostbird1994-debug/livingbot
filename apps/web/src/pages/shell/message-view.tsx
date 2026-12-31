@@ -245,6 +245,7 @@ export const MessageView = memo(function MessageView({
         block.kind === "image" ||
         (block.kind === "file" && block.mimeType.startsWith("image/"))),
   );
+  const contextSources = message.contextSources ?? [];
   const messageContext = (
     <>
       {message.role === "bot" && !peerReceipt ? (
@@ -275,6 +276,9 @@ export const MessageView = memo(function MessageView({
         }
         onJump={onJumpToMessage}
       />
+      {message.role === "user" && !peerReceipt && contextSources.length ? (
+        <UserMessageContextSources sources={contextSources} className="mb-1" />
+      ) : null}
     </>
   );
   const hoverActions = peerReceipt ? null : (
@@ -294,7 +298,6 @@ export const MessageView = memo(function MessageView({
       onRetry={onRetryTurn}
     />
   );
-  const contextSources = message.contextSources ?? [];
   const renderUserBubble = (key: string | number) => {
     const pictures = userBubbleBlocks.flatMap((part) =>
       part.kind === "image" || part.kind === "file"
@@ -315,18 +318,12 @@ export const MessageView = memo(function MessageView({
           className={
             // A message that is only pictures is the picture: a bubble behind it would
             // only draw a ring of colour around the screenshot.
-            written || contextSources.length
+            written
               ? "max-w-full whitespace-pre-wrap wrap-anywhere rounded-[20px] rk-bubble-user px-[18px] py-3 text-body1 text-chat-user-foreground"
               : "max-w-full text-chat-user-foreground"
           }
           dir="auto"
         >
-          {contextSources.length ? (
-            <UserMessageContextSources
-              sources={contextSources}
-              className={written || pictures.length ? "mb-2 justify-end" : "justify-end"}
-            />
-          ) : null}
           {pictures.length ? (
             <div className={written ? "mb-2" : ""}>
               <UserMessageImages target={artifactTarget} images={pictures} />
@@ -538,12 +535,6 @@ export const MessageView = memo(function MessageView({
           message.role === "user" && !peerReceipt && "items-end",
         )}
       >
-        {visibleNarrationBlocks.length === 0 &&
-        message.role === "user" &&
-        !peerReceipt &&
-        contextSources.length > 0
-          ? renderUserBubble("context-only")
-          : null}
         {groupActivityBlocks(visibleNarrationBlocks).map((segment, i) => {
           if (showToolActivity && segment.kind === "activity" && needsTimeline(segment))
             return (

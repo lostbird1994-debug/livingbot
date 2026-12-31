@@ -1,0 +1,878 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>怪趣物语 · 6 只样张</title>
+<style>
+/*
+ * Curio avatars: odd object companions in a dark-fairytale mood.
+ * Three samples: jack-o'-lantern, jester mask, storm lantern.
+ * States: calm idle (sway/float + flame flicker + glow pulse),
+ * working (think dots), and each character's own reaction on hover / press / data-mood="happy".
+ */
+
+.curio-avatar {
+  display: inline-block;
+  overflow: visible;
+  vertical-align: middle;
+}
+
+.curio-avatar .lbc-think {
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+.curio-avatar .lbc-think circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.curio-avatar[data-working="true"] .lbc-think {
+  opacity: 1;
+}
+.curio-avatar[data-working="true"] .lbc-think circle {
+  animation: lbd-think-pulse 1.05s ease-in-out infinite;
+}
+.curio-avatar[data-working="true"] .lbc-think circle:nth-child(2) {
+  animation-delay: 140ms;
+}
+.curio-avatar[data-working="true"] .lbc-think circle:nth-child(3) {
+  animation-delay: 280ms;
+}
+@keyframes lbd-think-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.05); }
+}
+
+/* ============ 1. 杰克 · 南瓜灯 (jack) ============ */
+
+.curio-avatar[data-character="jack"] .lbc-body {
+  transform-box: view-box;
+  transform-origin: 110px 196px;
+  animation: jack-sway 5.2s ease-in-out infinite;
+}
+@keyframes jack-sway {
+  0%, 100% { transform: rotate(-2.4deg); }
+  50% { transform: rotate(2.4deg); }
+}
+
+.curio-avatar[data-character="jack"] .jack-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: jack-halo 3.4s ease-in-out infinite;
+}
+@keyframes jack-halo {
+  0%, 100% { opacity: 0.12; transform: scale(1); }
+  50% { opacity: 0.22; transform: scale(1.06); }
+}
+
+.curio-avatar[data-character="jack"] .jack-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: jack-glow 2.6s ease-in-out infinite;
+}
+@keyframes jack-glow {
+  0%, 100% { opacity: 0.26; transform: scale(0.95); }
+  50% { opacity: 0.44; transform: scale(1.07); }
+}
+
+.curio-avatar[data-character="jack"] .jack-face-happy { display: none; }
+.curio-avatar[data-character="jack"] .jack-spark {
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+.curio-avatar[data-character="jack"]:is(:hover, :active, [data-mood="happy"]) .jack-face-calm { display: none; }
+.curio-avatar[data-character="jack"]:is(:hover, :active, [data-mood="happy"]) .jack-face-happy { display: inline; }
+.curio-avatar[data-character="jack"]:is(:hover, :active, [data-mood="happy"]) .jack-spark {
+  opacity: 1;
+  animation: jack-sparkle 1.5s ease-in-out infinite;
+}
+.curio-avatar[data-character="jack"]:is(:hover, :active, [data-mood="happy"]) .jack-halo { animation-duration: 1.1s; }
+.curio-avatar[data-character="jack"]:is(:hover, :active, [data-mood="happy"]) .lbc-body { animation-duration: 2.2s; }
+@keyframes jack-sparkle {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+/* ============ 2. 皮埃罗 · 小丑面具 (mask) ============ */
+
+.curio-avatar[data-character="mask"] .lbc-body {
+  transform-box: view-box;
+  transform-origin: 110px 112px;
+  animation: mask-float 6.2s ease-in-out infinite;
+}
+@keyframes mask-float {
+  0%, 100% { transform: translateY(-3px) rotate(-4.5deg); }
+  50% { transform: translateY(3.5px) rotate(3.5deg); }
+}
+
+.curio-avatar[data-character="mask"] .mask-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mask-halo 4.2s ease-in-out infinite;
+}
+@keyframes mask-halo {
+  0%, 100% { opacity: 0.14; transform: scale(1); }
+  50% { opacity: 0.24; transform: scale(1.06); }
+}
+
+.curio-avatar[data-character="mask"] .mask-eye-open {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lbd-blink 5.6s ease-in-out infinite;
+}
+@keyframes lbd-blink {
+  0%, 91%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.08); }
+}
+
+.curio-avatar[data-character="mask"] .mask-pupil { transition: transform 180ms ease; }
+.curio-avatar[data-character="mask"][data-working="true"] .mask-pupil { transform: translateY(-2.5px); }
+
+.curio-avatar[data-character="mask"] .mask-tear {
+  animation: mask-tear-drift 4s ease-in-out infinite;
+}
+@keyframes mask-tear-drift {
+  0%, 100% { transform: translateY(0); opacity: 1; }
+  50% { transform: translateY(2.6px); opacity: 0.8; }
+}
+
+.curio-avatar[data-character="mask"] .mask-mouth-happy,
+.curio-avatar[data-character="mask"] .mask-eyes-happy,
+.curio-avatar[data-character="mask"] .mask-spark { display: none; }
+
+.curio-avatar[data-character="mask"]:is(:hover, :active, [data-mood="happy"]) .mask-mouth-calm,
+.curio-avatar[data-character="mask"]:is(:hover, :active, [data-mood="happy"]) .mask-eyes-open { display: none; }
+.curio-avatar[data-character="mask"]:is(:hover, :active, [data-mood="happy"]) .mask-mouth-happy,
+.curio-avatar[data-character="mask"]:is(:hover, :active, [data-mood="happy"]) .mask-eyes-happy,
+.curio-avatar[data-character="mask"]:is(:hover, :active, [data-mood="happy"]) .mask-spark { display: inline; }
+.curio-avatar[data-character="mask"]:is(:hover, :active, [data-mood="happy"]) .mask-tear {
+  animation: mask-tear-fall 1.2s ease-in infinite;
+}
+@keyframes mask-tear-fall {
+  0% { transform: translateY(0); opacity: 1; }
+  70%, 100% { transform: translateY(20px); opacity: 0; }
+}
+.curio-avatar[data-character="mask"]:is(:hover, :active, [data-mood="happy"]) .lbc-body {
+  animation-duration: 2.4s;
+}
+
+/* ============ 3. 露娜 · 水晶球 (ball) ============ */
+
+.curio-avatar[data-character="ball"] .lbc-body {
+  transform-box: view-box;
+  transform-origin: 110px 150px;
+  animation: ball-bob 5.4s ease-in-out infinite;
+}
+@keyframes ball-bob {
+  0%, 100% { transform: translateY(-2.5px) rotate(-1.4deg); }
+  50% { transform: translateY(2.8px) rotate(1.4deg); }
+}
+
+.curio-avatar[data-character="ball"] .ball-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ball-halo 3.6s ease-in-out infinite;
+}
+@keyframes ball-halo {
+  0%, 100% { opacity: 0.12; transform: scale(1); }
+  50% { opacity: 0.22; transform: scale(1.06); }
+}
+
+.curio-avatar[data-character="ball"] .ball-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ball-glow 2.8s ease-in-out infinite;
+}
+@keyframes ball-glow {
+  0%, 100% { opacity: 0.35; transform: scale(0.95); }
+  50% { opacity: 0.6; transform: scale(1.06); }
+}
+
+.curio-avatar[data-character="ball"] .ball-ghost {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ball-ghost 4.2s ease-in-out infinite;
+}
+@keyframes ball-ghost {
+  0%, 100% { transform: translateY(-3px) rotate(-2.5deg); }
+  50% { transform: translateY(3.5px) rotate(2.5deg); }
+}
+
+.curio-avatar[data-character="ball"] .ball-eyes-calm {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lbd-blink 5.4s ease-in-out infinite;
+}
+.curio-avatar[data-character="ball"] .ball-star {
+  animation: ball-twinkle 2.8s ease-in-out infinite;
+}
+.curio-avatar[data-character="ball"] .ball-star:nth-child(2) { animation-delay: 0.7s; }
+.curio-avatar[data-character="ball"] .ball-star:nth-child(3) { animation-delay: 1.4s; }
+.curio-avatar[data-character="ball"] .ball-star:nth-child(4) { animation-delay: 2.1s; }
+@keyframes ball-twinkle {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+
+.curio-avatar[data-character="ball"] .ball-ghost-eyes { transition: transform 180ms ease; }
+.curio-avatar[data-character="ball"][data-working="true"] .ball-ghost-eyes { transform: translateY(-2px); }
+
+.curio-avatar[data-character="ball"] .ball-eyes-happy,
+.curio-avatar[data-character="ball"] .ball-mouth-happy,
+.curio-avatar[data-character="ball"] .ball-spark { display: none; }
+
+.curio-avatar[data-character="ball"]:is(:hover, :active, [data-mood="happy"]) .ball-eyes-calm,
+.curio-avatar[data-character="ball"]:is(:hover, :active, [data-mood="happy"]) .ball-mouth-calm { display: none; }
+.curio-avatar[data-character="ball"]:is(:hover, :active, [data-mood="happy"]) .ball-eyes-happy,
+.curio-avatar[data-character="ball"]:is(:hover, :active, [data-mood="happy"]) .ball-mouth-happy,
+.curio-avatar[data-character="ball"]:is(:hover, :active, [data-mood="happy"]) .ball-spark { display: inline; }
+.curio-avatar[data-character="ball"]:is(:hover, :active, [data-mood="happy"]) .ball-spark {
+  animation: ball-sparkle 1.2s ease-in-out infinite;
+}
+@keyframes ball-sparkle {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+.curio-avatar[data-character="ball"]:is(:hover, :active, [data-mood="happy"]) .ball-ghost {
+  animation: ball-ghost-happy 1.1s ease-in-out infinite;
+}
+@keyframes ball-ghost-happy {
+  0%, 100% { transform: translateY(-6px) rotate(-4deg) scale(1.02); }
+  50% { transform: translateY(-10px) rotate(4deg) scale(1.05); }
+}
+.curio-avatar[data-character="ball"]:is(:hover, :active, [data-mood="happy"]) .ball-halo { animation-duration: 1.2s; }
+
+.curio-avatar[data-paused="true"],
+.curio-avatar[data-paused="true"] * {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .curio-avatar,
+  .curio-avatar * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ============ 4. 小萤 · 提灯女孩 (girl) ============ */
+
+.curio-avatar[data-character="girl"] .lbc-body {
+  transform-box: view-box;
+  transform-origin: 110px 204px;
+  animation: girl-bob 5s ease-in-out infinite;
+}
+@keyframes girl-bob {
+  0%, 100% { transform: translateY(-2px) rotate(-1.3deg); }
+  50% { transform: translateY(2.2px) rotate(1.3deg); }
+}
+.curio-avatar[data-character="girl"] .girl-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: girl-halo 3.4s ease-in-out infinite;
+}
+@keyframes girl-halo {
+  0%, 100% { opacity: 0.12; transform: scale(1); }
+  50% { opacity: 0.2; transform: scale(1.05); }
+}
+.curio-avatar[data-character="girl"] .girl-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: girl-glow 2.4s ease-in-out infinite;
+}
+@keyframes girl-glow {
+  0%, 100% { opacity: 0.26; transform: scale(0.94); }
+  50% { opacity: 0.44; transform: scale(1.08); }
+}
+.curio-avatar[data-character="girl"] .girl-flame {
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+  animation: girl-flame 1.6s ease-in-out infinite;
+}
+@keyframes girl-flame {
+  0%, 100% { transform: scale(1, 1) rotate(0deg); }
+  30% { transform: scale(0.92, 1.08) rotate(-2deg); }
+  65% { transform: scale(1.05, 0.95) rotate(1.5deg); }
+}
+.curio-avatar[data-character="girl"] .girl-eyes-calm {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lbd-blink 5.2s ease-in-out infinite;
+}
+.curio-avatar[data-character="girl"] .girl-look { transition: transform 180ms ease; }
+.curio-avatar[data-character="girl"][data-working="true"] .girl-look { transform: translateY(-1.8px); }
+
+.curio-avatar[data-character="girl"] .girl-eyes-happy,
+.curio-avatar[data-character="girl"] .girl-mouth-happy,
+.curio-avatar[data-character="girl"] .girl-spark { display: none; }
+.curio-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .girl-eyes-calm,
+.curio-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .girl-mouth-calm { display: none; }
+.curio-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .girl-eyes-happy,
+.curio-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .girl-mouth-happy,
+.curio-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .girl-spark { display: inline; }
+.curio-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .girl-spark {
+  animation: girl-sparkle 1.3s ease-in-out infinite;
+}
+@keyframes girl-sparkle {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+.curio-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .girl-glow { animation-duration: 1s; }
+.curio-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .girl-flame { animation-duration: 0.8s; }
+
+/* ============ 5. 阿丑 · 马戏团小丑 (clown) ============ */
+
+.curio-avatar[data-character="clown"] .lbc-body {
+  transform-box: view-box;
+  transform-origin: 110px 204px;
+  animation: clown-bounce 4.4s ease-in-out infinite;
+}
+@keyframes clown-bounce {
+  0%, 100% { transform: translateY(-2.5px) rotate(-2deg); }
+  50% { transform: translateY(2.5px) rotate(2deg); }
+}
+.curio-avatar[data-character="clown"] .clown-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: clown-halo 3.8s ease-in-out infinite;
+}
+@keyframes clown-halo {
+  0%, 100% { opacity: 0.1; transform: scale(1); }
+  50% { opacity: 0.18; transform: scale(1.05); }
+}
+.curio-avatar[data-character="clown"] .clown-eyes-calm {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lbd-blink 5.6s ease-in-out infinite;
+}
+.curio-avatar[data-character="clown"] .clown-look { transition: transform 180ms ease; }
+.curio-avatar[data-character="clown"][data-working="true"] .clown-look { transform: translateY(-2px); }
+.curio-avatar[data-character="clown"] .clown-nose {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.curio-avatar[data-character="clown"] .clown-eyes-happy,
+.curio-avatar[data-character="clown"] .clown-mouth-happy,
+.curio-avatar[data-character="clown"] .clown-spark { display: none; }
+.curio-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .clown-eyes-calm,
+.curio-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .clown-mouth-calm { display: none; }
+.curio-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .clown-eyes-happy,
+.curio-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .clown-mouth-happy,
+.curio-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .clown-spark { display: inline; }
+.curio-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .clown-nose {
+  animation: clown-nose-boing 0.9s ease-in-out infinite;
+}
+@keyframes clown-nose-boing {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.16); }
+}
+.curio-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .clown-spark {
+  animation: clown-sparkle 1.2s ease-in-out infinite;
+}
+@keyframes clown-sparkle {
+  0%, 100% { opacity: 0.5; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-2px); }
+}
+
+/* ============ 6. 老爵 · 礼帽幽灵绅士 (ghost) ============ */
+
+.curio-avatar[data-character="ghost"] .lbc-body {
+  transform-box: view-box;
+  transform-origin: 110px 150px;
+  animation: ghost-float 4.8s ease-in-out infinite;
+}
+@keyframes ghost-float {
+  0%, 100% { transform: translateY(-4px) rotate(-1.6deg); }
+  50% { transform: translateY(4px) rotate(1.6deg); }
+}
+.curio-avatar[data-character="ghost"] .ghost-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ghost-halo 3.8s ease-in-out infinite;
+}
+@keyframes ghost-halo {
+  0%, 100% { opacity: 0.12; transform: scale(1); }
+  50% { opacity: 0.2; transform: scale(1.05); }
+}
+.curio-avatar[data-character="ghost"] .ghost-hat {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: ghost-hat 3.6s ease-in-out infinite;
+}
+@keyframes ghost-hat {
+  0%, 100% { transform: rotate(-2.5deg) translateY(0); }
+  50% { transform: rotate(2.5deg) translateY(-1.5px); }
+}
+.curio-avatar[data-character="ghost"] .ghost-eyes-calm {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lbd-blink 5.8s ease-in-out infinite;
+}
+.curio-avatar[data-character="ghost"] .ghost-look { transition: transform 180ms ease; }
+.curio-avatar[data-character="ghost"][data-working="true"] .ghost-look { transform: translateY(-2px); }
+.curio-avatar[data-character="ghost"] .ghost-glint {
+  animation: ghost-glint 3.2s ease-in-out infinite;
+}
+@keyframes ghost-glint {
+  0%, 70%, 100% { opacity: 0; }
+  80% { opacity: 1; }
+}
+.curio-avatar[data-character="ghost"] .ghost-eyes-happy,
+.curio-avatar[data-character="ghost"] .ghost-mouth-happy,
+.curio-avatar[data-character="ghost"] .ghost-spark { display: none; }
+.curio-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .ghost-eyes-calm,
+.curio-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .ghost-mouth-calm { display: none; }
+.curio-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .ghost-eyes-happy,
+.curio-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .ghost-mouth-happy,
+.curio-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .ghost-spark { display: inline; }
+.curio-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .ghost-hat {
+  animation-duration: 1.2s;
+}
+.curio-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .ghost-bow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ghost-bow-wiggle 0.8s ease-in-out infinite;
+}
+@keyframes ghost-bow-wiggle {
+  0%, 100% { transform: rotate(-5deg); }
+  50% { transform: rotate(5deg); }
+}
+.curio-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .ghost-spark {
+  animation: ghost-sparkle 1.3s ease-in-out infinite;
+}
+@keyframes ghost-sparkle {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+
+/* ---------- page ---------- */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 26px 28px 40px;
+  font-family: -apple-system, "PingFang SC", system-ui, sans-serif;
+  background: #100F17;
+  color: #EFE8DA;
+}
+h1 { font-size: 17px; margin: 0 0 6px; letter-spacing: 0.01em; }
+p.lede { margin: 0 0 22px; font-size: 12.5px; color: #9B94AE; line-height: 1.7; }
+.grid { display: grid; grid-template-columns: repeat(3, 210px); gap: 18px; }
+.card {
+  background: #1B1926;
+  border: 1px solid #2E2A3F;
+  border-radius: 18px;
+  padding: 12px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.stage {
+  appearance: none;
+  border: none;
+  width: 182px;
+  height: 182px;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 52%, #242034 0%, #171522 70%);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.stage:focus-visible { outline: 2px solid var(--accent, #FFB938); outline-offset: 2px; }
+.meta { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.name { font-size: 14px; font-weight: 600; color: var(--accent, #FFB938); }
+.species { font-size: 11.5px; color: #8E87A3; }
+.minis { display: flex; gap: 10px; }
+.mini {
+  width: 62px;
+  height: 62px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #2E2A3F;
+}
+.mini.darkbg { background: #14121C; }
+.mini.lightbg { background: #F3EEE4; border-color: #E5DCCB; }
+.foot { margin-top: 22px; font-size: 12px; color: #756E88; line-height: 1.8; }
+</style>
+</head>
+<body>
+<h1>怪趣物语 · 6 只样张</h1>
+<p class="lede">物品三只（南瓜灯、小丑面具、水晶球）+ 人物三只（提灯女孩、马戏团小丑、礼帽幽灵绅士）——暗底、暖光、有点怪。<br>悬停看「开心」的样子，点一下切「思考中」。每张卡片下方是 44px 小图（深底 / 浅底）。</p>
+<div class="grid">
+
+  <!-- ============ 杰克 · 南瓜灯 ============ -->
+  <article class="card" style="--accent:#F28C28">
+    <button type="button" class="stage" aria-label="南瓜灯，点击切换思考状态">
+      <svg viewBox="0 0 220 220" class="curio-avatar" data-character="jack" data-working="false" style="width:150px;height:150px" aria-hidden="true">
+        <g class="lbc-body">
+          <ellipse class="jack-halo" cx="110" cy="128" rx="88" ry="78" fill="#FF9E2C" opacity=".12"/>
+          <path d="M126 30 C 138 24 148 28 150 38" fill="none" stroke="#5C6B3C" stroke-width="4.5" stroke-linecap="round"/>
+          <path d="M100 64 C 96 46 106 28 124 20 C 128 32 122 44 128 58 C 120 62 110 64 100 64 Z" fill="#5C6B3C" stroke="#241C2B" stroke-width="4.5" stroke-linejoin="round"/>
+          <path d="M110 56 C 152 56 178 84 178 122 C 178 164 148 192 110 192 C 72 192 42 164 42 122 C 42 84 68 56 110 56 Z" fill="#EE7A24" stroke="#241C2B" stroke-width="5" stroke-linejoin="round"/>
+          <g fill="none" stroke="#B95512" stroke-width="4" stroke-linecap="round" opacity=".5">
+            <path d="M110 62 C 103 92 103 158 110 188"/>
+            <path d="M78 68 C 62 96 62 152 80 184"/>
+            <path d="M142 68 C 158 96 158 152 140 184"/>
+          </g>
+          <ellipse cx="70" cy="94" rx="11" ry="20" fill="#FFB25C" opacity=".55" transform="rotate(-28 70 94)"/>
+          <ellipse class="jack-glow" cx="110" cy="132" rx="56" ry="46" fill="#FFB938" opacity=".3"/>
+          <g class="jack-face-calm">
+            <path d="M78 110 L108 97 L96 128 Z" fill="#FFE07A" stroke="#FFE07A" stroke-width="7" stroke-linejoin="round"/>
+            <path d="M144 111 L116 101 L123 124 Z" fill="#FFE07A" stroke="#FFE07A" stroke-width="7" stroke-linejoin="round"/>
+            <path d="M110 136 L102 148 L118 148 Z" fill="#FFE07A" stroke="#FFE07A" stroke-width="5" stroke-linejoin="round"/>
+            <path d="M64 158 Q72 150 82 156 L90 146 L100 158 L110 148 L120 158 L130 146 L138 156 Q148 150 156 158 Q152 184 110 186 Q68 184 64 158 Z" fill="#FFE07A" stroke="#FFE07A" stroke-width="5" stroke-linejoin="round"/>
+          </g>
+          <g class="jack-face-happy">
+            <path d="M80 114 Q92 100 104 114" fill="none" stroke="#FFE07A" stroke-width="8" stroke-linecap="round"/>
+            <path d="M116 114 Q128 100 140 114" fill="none" stroke="#FFE07A" stroke-width="8" stroke-linecap="round"/>
+            <path d="M110 138 L103 148 L117 148 Z" fill="#FFE07A" stroke="#FFE07A" stroke-width="5" stroke-linejoin="round"/>
+            <path d="M62 156 Q86 150 92 142 L100 158 L110 148 L120 158 L128 142 Q134 150 158 156 Q152 186 110 188 Q68 186 62 156 Z" fill="#FFE07A" stroke="#FFE07A" stroke-width="5" stroke-linejoin="round"/>
+          </g>
+          <g class="jack-spark" fill="#FFD35C">
+            <path d="M50 64 Q51 70 57 71 Q51 72 50 78 Q49 72 43 71 Q49 70 50 64 Z"/>
+            <path d="M70 44 Q71 48 75 49 Q71 50 70 54 Q69 50 65 49 Q69 48 70 44 Z"/>
+            <path d="M164 130 Q165 134 169 135 Q165 136 164 140 Q163 136 159 135 Q163 134 164 130 Z" opacity=".85"/>
+          </g>
+        </g>
+        <g class="lbc-think" fill="#FFF8E7" stroke="#C9B48F" stroke-width="2">
+          <circle cx="168" cy="64" r="4.4"/>
+          <circle cx="179" cy="49" r="6"/>
+          <circle cx="174" cy="31" r="8"/>
+        </g>
+      </svg>
+    </button>
+    <div class="meta"><span class="name">杰克</span><span class="species">南瓜灯 · jack-o'-lantern</span></div>
+    <div class="minis">
+      <div class="mini darkbg" data-clone="jack"></div>
+      <div class="mini lightbg" data-clone="jack"></div>
+    </div>
+  </article>
+
+  <!-- ============ 皮埃罗 · 小丑面具 ============ -->
+  <article class="card" style="--accent:#E05A52">
+    <button type="button" class="stage" aria-label="小丑面具，点击切换思考状态">
+      <svg viewBox="0 0 220 220" class="curio-avatar" data-character="mask" data-working="false" style="width:150px;height:150px" aria-hidden="true">
+        <g class="lbc-body">
+          <ellipse class="mask-halo" cx="110" cy="112" rx="80" ry="82" fill="#8A5BB8" opacity=".16"/>
+          <path d="M110 30 C 156 30 180 60 176 106 C 172 150 142 188 110 192 C 78 188 48 150 44 106 C 40 60 64 30 110 30 Z" fill="#F4E8D6" stroke="#241C2B" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M160 62 C 168 84 166 118 152 150" fill="none" stroke="#D9C3A5" stroke-width="7" stroke-linecap="round" opacity=".8"/>
+          <path d="M110 42 L120 56 L110 70 L100 56 Z" fill="#D9A441" stroke="#241C2B" stroke-width="3.5" stroke-linejoin="round"/>
+          <path d="M80 76 L104 102 L80 128 L56 102 Z" fill="#5D4A8A"/>
+          <path d="M140 76 L164 102 L140 128 L116 102 Z" fill="#C9373F"/>
+          <g class="mask-eyes-open">
+            <ellipse cx="80" cy="102" rx="15" ry="11" fill="#FFFDF6" stroke="#241C2B" stroke-width="4"/>
+            <g class="mask-pupil"><circle cx="82" cy="103" r="5.5" fill="#241C2B"/><circle cx="80.4" cy="101" r="1.8" fill="#fff"/></g>
+          </g>
+          <g class="mask-eyes-open">
+            <ellipse cx="140" cy="102" rx="15" ry="11" fill="#FFFDF6" stroke="#241C2B" stroke-width="4"/>
+            <g class="mask-pupil"><circle cx="138" cy="103" r="5.5" fill="#241C2B"/><circle cx="136.4" cy="101" r="1.8" fill="#fff"/></g>
+          </g>
+          <g class="mask-eyes-happy" fill="none" stroke="#241C2B" stroke-width="4.5" stroke-linecap="round">
+            <path d="M68 104 Q80 92 92 104"/>
+            <path d="M128 104 Q140 92 152 104"/>
+          </g>
+          <path d="M66 84 Q80 78 94 84" fill="none" stroke="#241C2B" stroke-width="4" stroke-linecap="round"/>
+          <path d="M126 84 Q140 78 154 84" fill="none" stroke="#241C2B" stroke-width="4" stroke-linecap="round"/>
+          <path class="mask-tear" d="M146 124 C 151 133 151 141 146 145 C 141 141 141 133 146 124 Z" fill="#3C7FB1" stroke="#241C2B" stroke-width="2.5" stroke-linejoin="round"/>
+          <circle cx="58" cy="134" r="8" fill="#D9584F" opacity=".75"/>
+          <circle cx="162" cy="134" r="8" fill="#D9584F" opacity=".75"/>
+          <path class="mask-mouth-calm" d="M78 148 Q110 166 142 148 Q136 178 110 180 Q84 178 78 148 Z" fill="#C9373F" stroke="#241C2B" stroke-width="4" stroke-linejoin="round"/>
+          <path class="mask-mouth-happy" d="M72 146 Q110 158 148 146 Q144 184 110 186 Q76 184 72 146 Z" fill="#B72E36" stroke="#241C2B" stroke-width="4" stroke-linejoin="round"/>
+          <circle cx="110" cy="118" r="16" fill="#C9373F" stroke="#241C2B" stroke-width="4"/>
+          <circle cx="104" cy="112" r="4.6" fill="#FFD9D2" opacity=".8"/>
+          <path d="M150 54 L138 68 L143 82" fill="none" stroke="#241C2B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <g class="mask-spark">
+            <path d="M48 56 Q49 62 55 63 Q49 64 48 70 Q47 64 41 63 Q47 62 48 56 Z" fill="#F0B64C"/>
+            <path d="M110 20 Q111 24 115 25 Q111 26 110 30 Q109 26 105 25 Q109 24 110 20 Z" fill="#F0B64C"/>
+            <circle cx="38" cy="100" r="3.2" fill="#5D4A8A"/>
+            <circle cx="186" cy="142" r="3" fill="#C9373F"/>
+          </g>
+        </g>
+        <g class="lbc-think" fill="#FFF8E7" stroke="#C9B48F" stroke-width="2">
+          <circle cx="168" cy="64" r="4.4"/>
+          <circle cx="179" cy="49" r="6"/>
+          <circle cx="174" cy="31" r="8"/>
+        </g>
+      </svg>
+    </button>
+    <div class="meta"><span class="name">皮埃罗</span><span class="species">小丑面具 · jester mask</span></div>
+    <div class="minis">
+      <div class="mini darkbg" data-clone="mask"></div>
+      <div class="mini lightbg" data-clone="mask"></div>
+    </div>
+  </article>
+
+  <!-- ============ 露娜 · 水晶球 ============ -->
+  <article class="card" style="--accent:#B79CFF">
+    <button type="button" class="stage" aria-label="水晶球，点击切换思考状态">
+      <svg viewBox="0 0 220 220" class="curio-avatar" data-character="ball" data-working="false" style="width:150px;height:150px" aria-hidden="true">
+        <g class="lbc-body">
+          <ellipse class="ball-halo" cx="110" cy="102" rx="88" ry="82" fill="#8E6CE0" opacity=".14"/>
+          <circle cx="110" cy="104" r="56" fill="#5B3FB4" fill-opacity=".55"/>
+          <circle class="ball-glow" cx="110" cy="104" r="50" fill="#9C7BEA" opacity=".35"/>
+          <g class="ball-star" fill="#FFF4C9">
+            <circle cx="86" cy="84" r="2.4"/>
+            <circle cx="134" cy="80" r="2"/>
+            <circle cx="128" cy="132" r="2.2"/>
+            <circle cx="88" cy="126" r="1.8"/>
+          </g>
+          <g class="ball-ghost">
+            <path d="M110 78 C 127 78 138 92 138 110 C 138 122 136 130 138 138 C 132 134 128 134 125 138 C 122 134 118 134 115 138 C 112 134 108 134 105 138 C 102 134 98 134 95 138 C 92 134 88 134 85 138 C 86 130 82 122 82 110 C 82 92 93 78 110 78 Z" fill="#F4EFFF" stroke="#241C2B" stroke-width="4" stroke-linejoin="round"/>
+            <ellipse cx="86" cy="112" rx="5" ry="3.6" fill="#D9C9FF" opacity=".8"/>
+            <ellipse cx="134" cy="112" rx="5" ry="3.6" fill="#D9C9FF" opacity=".8"/>
+            <g class="ball-ghost-eyes">
+              <g class="ball-eyes-calm">
+                <ellipse cx="100" cy="104" rx="4.6" ry="6.6" fill="#2A1F44"/>
+                <ellipse cx="120" cy="104" rx="4.6" ry="6.6" fill="#2A1F44"/>
+                <circle cx="98.6" cy="101.6" r="1.5" fill="#fff"/>
+                <circle cx="118.6" cy="101.6" r="1.5" fill="#fff"/>
+              </g>
+              <g class="ball-eyes-happy" fill="none" stroke="#2A1F44" stroke-width="4" stroke-linecap="round">
+                <path d="M94 106 Q100 98 106 106"/>
+                <path d="M114 106 Q120 98 126 106"/>
+              </g>
+            </g>
+            <ellipse class="ball-mouth-calm" cx="110" cy="120" rx="3.6" ry="5.4" fill="#2A1F44"/>
+            <path class="ball-mouth-happy" d="M102 116 Q110 122 118 116 Q117 129 110 129 Q103 129 102 116 Z" fill="#2A1F44"/>
+          </g>
+          <path d="M74 82 C 80 68 94 58 108 54 C 96 62 86 74 82 88 Z" fill="#fff" opacity=".35"/>
+          <circle cx="140" cy="138" r="3.2" fill="#fff" opacity=".28"/>
+          <rect x="72" y="156" width="76" height="12" rx="6" fill="#D9A441" stroke="#1B1426" stroke-width="4.5"/>
+          <path d="M82 168 L138 168 L146 190 C 146 199 74 199 74 190 Z" fill="#4A3358" stroke="#1B1426" stroke-width="4.5" stroke-linejoin="round"/>
+          <path d="M110 174 L116 181 L110 188 L104 181 Z" fill="#F0C05A"/>
+          <g class="ball-spark">
+            <path d="M54 58 Q55 64 61 65 Q55 66 54 72 Q53 66 47 65 Q53 64 54 58 Z" fill="#F0C05A"/>
+            <path d="M166 54 Q167 60 173 61 Q167 62 166 68 Q165 62 159 61 Q165 60 166 54 Z" fill="#F0C05A" opacity=".9"/>
+            <circle cx="178" cy="118" r="3.2" fill="#C9B6FF"/>
+            <circle cx="42" cy="128" r="3" fill="#C9B6FF"/>
+          </g>
+        </g>
+        <g class="lbc-think" fill="#FFF8E7" stroke="#C9B48F" stroke-width="2">
+          <circle cx="168" cy="64" r="4.4"/>
+          <circle cx="179" cy="49" r="6"/>
+          <circle cx="174" cy="31" r="8"/>
+        </g>
+      </svg>
+    </button>
+    <div class="meta"><span class="name">露娜</span><span class="species">水晶球 · crystal ball</span></div>
+    <div class="minis">
+      <div class="mini darkbg" data-clone="ball"></div>
+      <div class="mini lightbg" data-clone="ball"></div>
+    </div>
+  </article>
+
+  <!-- ============ 小萤 · 提灯女孩 ============ -->
+  <article class="card" style="--accent:#F5C15A">
+    <button type="button" class="stage" aria-label="提灯女孩，点击切换思考状态">
+      <svg viewBox="0 0 220 220" class="curio-avatar" data-character="girl" data-working="false" style="width:150px;height:150px" aria-hidden="true">
+        <g class="lbc-body">
+          <ellipse class="girl-halo" cx="110" cy="150" rx="86" ry="78" fill="#FFB938" opacity=".12"/>
+          <path d="M64 202 C 62 172 82 150 110 150 C 138 150 158 172 156 202 C 138 208 82 208 64 202 Z" fill="#2E4A5C" stroke="#1B1426" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M78 190 C 76 180 80 170 88 164" fill="none" stroke="#24425A" stroke-width="4" stroke-linecap="round"/>
+          <path d="M142 190 C 144 180 140 170 132 164" fill="none" stroke="#24425A" stroke-width="4" stroke-linecap="round"/>
+          <path d="M110 26 C 150 26 174 60 170 104 C 168 128 152 142 138 150 L82 150 C 68 142 52 128 50 104 C 46 60 70 26 110 26 Z" fill="#2E4A5C" stroke="#1B1426" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M64 86 C 68 54 90 38 114 34" fill="none" stroke="#4A6D84" stroke-width="5" stroke-linecap="round" opacity=".8"/>
+          <g fill="#7A4A32" stroke="#1B1426" stroke-width="3.5">
+            <circle cx="62" cy="150" r="8"/>
+            <circle cx="58" cy="166" r="7.5"/>
+            <circle cx="60" cy="181" r="6.5"/>
+          </g>
+          <ellipse cx="110" cy="100" rx="40" ry="38" fill="#223A4C"/>
+          <ellipse cx="110" cy="100" rx="31" ry="29" fill="#F7E0C6" stroke="#1B1426" stroke-width="4.5"/>
+          <path d="M81 92 C 84 74 96 66 110 66 C 124 66 136 74 139 92 C 130 82 120 80 110 80 C 100 80 90 82 81 92 Z" fill="#7A4A32" stroke="#1B1426" stroke-width="4" stroke-linejoin="round"/>
+          <circle cx="90" cy="112" r="5.5" fill="#EFA79B" opacity=".7"/>
+          <circle cx="130" cy="112" r="5.5" fill="#EFA79B" opacity=".7"/>
+          <g class="girl-look">
+            <g class="girl-eyes-calm">
+              <ellipse cx="98" cy="102" rx="5.4" ry="7" fill="#241C2B"/>
+              <ellipse cx="122" cy="102" rx="5.4" ry="7" fill="#241C2B"/>
+              <circle cx="96.6" cy="99.6" r="1.9" fill="#fff"/>
+              <circle cx="120.6" cy="99.6" r="1.9" fill="#fff"/>
+            </g>
+            <g class="girl-eyes-happy" fill="none" stroke="#241C2B" stroke-width="4" stroke-linecap="round">
+              <path d="M91 103 Q98 95 105 103"/>
+              <path d="M115 103 Q122 95 129 103"/>
+            </g>
+          </g>
+          <path class="girl-mouth-calm" d="M103 117 Q110 122 117 117" fill="none" stroke="#7A3B33" stroke-width="3.5" stroke-linecap="round"/>
+          <path class="girl-mouth-happy" d="M101 115 Q110 125 119 115 Q116 128 110 128 Q104 128 101 115 Z" fill="#7A3B33"/>
+          <g class="girl-lamp">
+            <circle class="girl-glow" cx="110" cy="182" r="32" fill="#FFB938" opacity=".32"/>
+            <path d="M94 165 Q110 150 126 165" fill="none" stroke="#C9963B" stroke-width="5" stroke-linecap="round"/>
+            <circle cx="92" cy="167" r="8" fill="#F7E0C6" stroke="#1B1426" stroke-width="4"/>
+            <circle cx="128" cy="167" r="8" fill="#F7E0C6" stroke="#1B1426" stroke-width="4"/>
+            <path d="M96 172 L102 162 L118 162 L124 172 Z" fill="#3F5264" stroke="#1B1426" stroke-width="4" stroke-linejoin="round"/>
+            <path d="M97 172 L123 172 L127 182 L123 194 L97 194 L93 182 Z" fill="#FFDD85" stroke="#1B1426" stroke-width="4.5" stroke-linejoin="round"/>
+            <path class="girl-flame" d="M110 176 C 115 181 116 186 110 191 C 104 186 105 181 110 176 Z" fill="#FF9E2C"/>
+            <ellipse cx="110" cy="186" rx="2.2" ry="3.4" fill="#FFF3C4"/>
+            <rect x="93" y="193" width="34" height="8" rx="4" fill="#3F5264" stroke="#1B1426" stroke-width="4"/>
+          </g>
+          <g class="girl-spark" fill="#FFD35C">
+            <path d="M56 128 Q57 134 63 135 Q57 136 56 142 Q55 136 49 135 Q55 134 56 128 Z"/>
+            <path d="M164 118 Q165 124 171 125 Q165 126 164 132 Q163 126 157 125 Q163 124 164 118 Z" opacity=".9"/>
+            <circle cx="166" cy="158" r="3.2"/>
+          </g>
+        </g>
+        <g class="lbc-think" fill="#FFF8E7" stroke="#C9B48F" stroke-width="2">
+          <circle cx="168" cy="64" r="4.4"/>
+          <circle cx="179" cy="49" r="6"/>
+          <circle cx="174" cy="31" r="8"/>
+        </g>
+      </svg>
+    </button>
+    <div class="meta"><span class="name">小萤</span><span class="species">提灯女孩 · lantern girl</span></div>
+    <div class="minis">
+      <div class="mini darkbg" data-clone="girl"></div>
+      <div class="mini lightbg" data-clone="girl"></div>
+    </div>
+  </article>
+
+  <!-- ============ 阿丑 · 马戏团小丑 ============ -->
+  <article class="card" style="--accent:#F08A4B">
+    <button type="button" class="stage" aria-label="马戏团小丑，点击切换思考状态">
+      <svg viewBox="0 0 220 220" class="curio-avatar" data-character="clown" data-working="false" style="width:150px;height:150px" aria-hidden="true">
+        <g class="lbc-body">
+          <ellipse class="clown-halo" cx="110" cy="112" rx="84" ry="82" fill="#E8B23C" opacity=".12"/>
+          <g fill="#E8842C" stroke="#241C2B" stroke-width="4.5" stroke-linejoin="round">
+            <path d="M72 84 C 52 78 40 92 44 108 C 32 114 32 132 46 138 C 44 150 56 158 68 150 C 74 152 80 148 82 140 Z"/>
+            <path d="M148 84 C 168 78 180 92 176 108 C 188 114 188 132 174 138 C 176 150 164 158 152 150 C 146 152 140 148 138 140 Z"/>
+          </g>
+          <path d="M92 68 L110 24 L128 68 Z" fill="#3C9E9B" stroke="#241C2B" stroke-width="4.5" stroke-linejoin="round"/>
+          <path d="M99 52 L121 52" stroke="#F5EFE0" stroke-width="5" stroke-linecap="round"/>
+          <circle cx="110" cy="22" r="8" fill="#D8323C" stroke="#241C2B" stroke-width="4"/>
+          <ellipse cx="110" cy="102" rx="46" ry="46" fill="#F8F0E3" stroke="#241C2B" stroke-width="5"/>
+          <circle cx="76" cy="118" r="9" fill="#E0584F" opacity=".8"/>
+          <circle cx="144" cy="118" r="9" fill="#E0584F" opacity=".8"/>
+          <g class="clown-look">
+            <g class="clown-eyes-calm">
+              <ellipse cx="94" cy="96" rx="6" ry="7.5" fill="#241C2B"/>
+              <ellipse cx="126" cy="96" rx="6" ry="7.5" fill="#241C2B"/>
+              <circle cx="92.4" cy="93.4" r="2" fill="#fff"/>
+              <circle cx="124.4" cy="93.4" r="2" fill="#fff"/>
+            </g>
+            <g class="clown-eyes-happy" fill="none" stroke="#241C2B" stroke-width="4.2" stroke-linecap="round">
+              <path d="M86 98 Q94 89 102 98"/>
+              <path d="M118 98 Q126 89 134 98"/>
+            </g>
+          </g>
+          <path d="M84 82 Q93 76 102 80" fill="none" stroke="#241C2B" stroke-width="4" stroke-linecap="round"/>
+          <path d="M136 82 Q127 76 118 80" fill="none" stroke="#241C2B" stroke-width="4" stroke-linecap="round"/>
+          <g class="clown-nose">
+            <circle cx="110" cy="110" r="11" fill="#D8323C" stroke="#241C2B" stroke-width="4"/>
+            <circle cx="105.8" cy="106" r="3.4" fill="#FFD9D2" opacity=".85"/>
+          </g>
+          <path class="clown-mouth-calm" d="M84 126 Q110 142 136 126 Q132 144 110 146 Q88 144 84 126 Z" fill="#C9373F" stroke="#241C2B" stroke-width="4" stroke-linejoin="round"/>
+          <path class="clown-mouth-happy" d="M80 124 Q110 138 140 124 Q137 146 110 148 Q83 146 80 124 Z" fill="#C9373F" stroke="#241C2B" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M76 162 C 78 156 142 156 144 162 L148 202 C 130 208 90 208 72 202 Z" fill="#E8B23C" stroke="#241C2B" stroke-width="4.5" stroke-linejoin="round"/>
+          <circle cx="110" cy="184" r="5.5" fill="#D8323C" stroke="#241C2B" stroke-width="3"/>
+          <circle cx="110" cy="197" r="5.5" fill="#3C9E9B" stroke="#241C2B" stroke-width="3"/>
+          <g fill="#FBF4E6" stroke="#241C2B" stroke-width="4">
+            <circle cx="74" cy="160" r="13"/>
+            <circle cx="92" cy="168" r="14"/>
+            <circle cx="110" cy="171" r="14"/>
+            <circle cx="128" cy="168" r="14"/>
+            <circle cx="146" cy="160" r="13"/>
+          </g>
+          <g class="clown-spark">
+            <circle cx="44" cy="58" r="4" fill="#3C9E9B"/>
+            <rect x="164" y="54" width="8" height="8" rx="2" fill="#D8323C" transform="rotate(20 168 58)"/>
+            <circle cx="176" cy="152" r="3.6" fill="#F0C05A"/>
+            <rect x="38" y="150" width="7" height="7" rx="2" fill="#F0C05A" transform="rotate(-15 43 151)"/>
+          </g>
+        </g>
+        <g class="lbc-think" fill="#FFF8E7" stroke="#C9B48F" stroke-width="2">
+          <circle cx="168" cy="64" r="4.4"/>
+          <circle cx="179" cy="49" r="6"/>
+          <circle cx="174" cy="31" r="8"/>
+        </g>
+      </svg>
+    </button>
+    <div class="meta"><span class="name">阿丑</span><span class="species">马戏团小丑 · circus clown</span></div>
+    <div class="minis">
+      <div class="mini darkbg" data-clone="clown"></div>
+      <div class="mini lightbg" data-clone="clown"></div>
+    </div>
+  </article>
+
+  <!-- ============ 老爵 · 礼帽幽灵绅士 ============ -->
+  <article class="card" style="--accent:#9FD9C8">
+    <button type="button" class="stage" aria-label="礼帽幽灵绅士，点击切换思考状态">
+      <svg viewBox="0 0 220 220" class="curio-avatar" data-character="ghost" data-working="false" style="width:150px;height:150px" aria-hidden="true">
+        <g class="lbc-body">
+          <ellipse class="ghost-halo" cx="110" cy="128" rx="84" ry="80" fill="#9FD9C8" opacity=".12"/>
+          <path d="M110 88 C 144 88 162 112 162 144 C 162 168 158 182 164 196 C 154 188 146 188 138 196 C 130 188 122 188 114 196 C 106 188 98 188 90 196 C 82 188 74 188 66 196 C 66 182 58 168 58 144 C 58 112 76 88 110 88 Z" fill="#E9F3EE" stroke="#241C2B" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M106 133 C 116 140 122 148 123 158" fill="none" stroke="#D9A441" stroke-width="2.5" stroke-linecap="round"/>
+          <g class="ghost-look">
+            <g class="ghost-eyes-calm">
+              <ellipse cx="92" cy="122" rx="5.5" ry="7.2" fill="#241C2B"/>
+              <ellipse cx="128" cy="122" rx="5.5" ry="7.2" fill="#241C2B"/>
+              <circle cx="90.6" cy="119.6" r="1.8" fill="#fff"/>
+              <circle cx="126.6" cy="119.6" r="1.8" fill="#fff"/>
+            </g>
+            <g class="ghost-eyes-happy" fill="none" stroke="#241C2B" stroke-width="4" stroke-linecap="round">
+              <path d="M85 123 Q92 115 99 123"/>
+              <path d="M121 123 Q128 115 135 123"/>
+            </g>
+          </g>
+          <g class="ghost-monocle">
+            <circle cx="92" cy="122" r="16" fill="#FFFFFF" fill-opacity=".18" stroke="#D9A441" stroke-width="4.5"/>
+            <path class="ghost-glint" d="M82 114 L87 110" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          <path class="ghost-stache" d="M98 140 Q104 134 110 140 Q116 134 122 140" fill="none" stroke="#241C2B" stroke-width="4.5" stroke-linecap="round"/>
+          <path class="ghost-mouth-calm" d="M104 150 Q110 155 116 150" fill="none" stroke="#241C2B" stroke-width="3.5" stroke-linecap="round"/>
+          <path class="ghost-mouth-happy" d="M100 148 Q110 160 120 148 Q116 162 110 162 Q104 162 100 148 Z" fill="#4E3B63"/>
+          <g class="ghost-bow">
+            <path d="M110 170 L92 161 L92 179 Z" fill="#C9373F" stroke="#241C2B" stroke-width="4" stroke-linejoin="round"/>
+            <path d="M110 170 L128 161 L128 179 Z" fill="#C9373F" stroke="#241C2B" stroke-width="4" stroke-linejoin="round"/>
+            <circle cx="110" cy="170" r="5" fill="#A82A33" stroke="#241C2B" stroke-width="3.5"/>
+          </g>
+          <g class="ghost-hat">
+            <path d="M84 84 L88 40 L132 40 L136 84 Z" fill="#3B2A54" stroke="#241C2B" stroke-width="4.5" stroke-linejoin="round"/>
+            <path d="M86 64 L134 64 L135 80 L85 80 Z" fill="#C9373F"/>
+            <rect x="102" y="64" width="16" height="13" rx="3" fill="#F0C05A" stroke="#241C2B" stroke-width="3"/>
+            <rect x="70" y="80" width="80" height="13" rx="6.5" fill="#3B2A54" stroke="#241C2B" stroke-width="4.5"/>
+          </g>
+          <g class="ghost-spark" fill="#BFE6D9">
+            <path d="M52 62 Q53 68 59 69 Q53 70 52 76 Q51 70 45 69 Q51 68 52 62 Z"/>
+            <path d="M168 74 Q169 80 175 81 Q169 82 168 88 Q167 82 161 81 Q167 80 168 74 Z" opacity=".9"/>
+            <circle cx="172" cy="128" r="3.4" fill="#F0C05A"/>
+          </g>
+        </g>
+        <g class="lbc-think" fill="#FFF8E7" stroke="#C9B48F" stroke-width="2">
+          <circle cx="168" cy="64" r="4.4"/>
+          <circle cx="179" cy="49" r="6"/>
+          <circle cx="174" cy="31" r="8"/>
+        </g>
+      </svg>
+    </button>
+    <div class="meta"><span class="name">老爵</span><span class="species">礼帽幽灵绅士 · ghost gentleman</span></div>
+    <div class="minis">
+      <div class="mini darkbg" data-clone="ghost"></div>
+      <div class="mini lightbg" data-clone="ghost"></div>
+    </div>
+  </article>
+
+</div>
+<p class="foot">同系列可延展：药水瓶、怀表、魔导书、乌鸦面具、幽灵蜡烛、木偶、留声机、稻草人、旧钥匙、黑猫……<br>技术口径沿用现有头像：data-character / data-working / data-mood="happy" / data-paused，接入时替换 SVG 即可。</p>
+<script>
+document.querySelectorAll('.stage').forEach((s) => {
+  s.addEventListener('click', () => {
+    const svg = s.querySelector('.curio-avatar');
+    if (svg) svg.setAttribute('data-working', svg.getAttribute('data-working') === 'true' ? 'false' : 'true');
+  });
+});
+document.querySelectorAll('.mini').forEach((m) => {
+  const src = document.querySelector(`.stage svg[data-character="${m.dataset.clone}"]`);
+  if (!src) return;
+  const c = src.cloneNode(true);
+  c.setAttribute('data-working', 'false');
+  c.style.width = '44px';
+  c.style.height = '44px';
+  m.appendChild(c);
+});
+</script>
+</body>
+</html>

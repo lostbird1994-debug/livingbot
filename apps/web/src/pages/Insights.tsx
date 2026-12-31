@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -79,7 +79,7 @@ const RANGE_OPTIONS: { key: InsightsRangeKey; label: string }[] = [
 const SOURCE_OPTIONS: { key: InsightsSource; label: string }[] = [
   { key: "all", label: "全部来源" },
   { key: "chat", label: "普通对话" },
-  { key: "routine", label: "例行任务" },
+  { key: "routine", label: "定时任务" },
   { key: "delegation", label: "委派" },
 ];
 
@@ -180,6 +180,8 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
     void queryClient.invalidateQueries({ queryKey: ["insights"] });
   }
 
+  const isFetching = useIsFetching({ queryKey: ["insights"] }) > 0;
+
   function resetToOverview() {
     updateParams({ botDetail: null, routineId: null, day: null });
   }
@@ -269,9 +271,9 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
       <div className="rk-scroll board-scroll flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[1200px] px-4 pb-10 md:px-7">
           <header
-            className="sticky top-0 z-30 -mx-4 mb-4 px-4 pt-3 pb-2 md:-mx-7 md:px-7"
+            className="sticky top-0 z-30 -mx-4 mb-5 px-4 pt-3.5 pb-0 md:-mx-7 md:px-7"
             style={{
-              background: "color-mix(in srgb, var(--background) 88%, transparent)",
+              background: "color-mix(in srgb, var(--background) 90%, transparent)",
               backdropFilter: "blur(10px)",
               borderBottom: "1px solid var(--border)",
             }}
@@ -280,7 +282,8 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
               {detailKind === null ? (
                 <>
                   <h1 className="text-[15px] font-semibold tracking-tight">运行看板</h1>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <span className="board-live-dot" aria-hidden="true" />
                     更新于 {formatDateTime(now).slice(6)}
                   </span>
                 </>
@@ -329,8 +332,12 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
                   type="button"
                   onClick={refresh}
                   className="board-focusable inline-flex h-8 items-center gap-1 rounded-lg border border-border px-2.5 text-xs hover:bg-[var(--board-hover)]"
+                  style={{ background: "var(--board-control-bg)" }}
                 >
-                  <RefreshCw className="size-3.5" aria-hidden />
+                  <RefreshCw
+                    className={`size-3.5 ${isFetching ? "board-spin" : ""}`}
+                    aria-hidden
+                  />
                   刷新
                 </button>
               </div>
@@ -402,6 +409,8 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
                   type="checkbox"
                   checked={compare}
                   onChange={(event) => updateParams({ compare: event.target.checked ? null : "0" })}
+                  className="size-3.5"
+                  style={{ accentColor: "var(--board-series-1)" }}
                 />
                 对比上一周期
               </label>
@@ -429,7 +438,7 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
                 role="tablist"
                 aria-label="看板标签页"
                 onKeyDown={onTabKeyDown}
-                className="board-scroll mt-2.5 flex gap-1 overflow-x-auto"
+                className="board-scroll mt-3 flex gap-5 overflow-x-auto"
               >
                 {BOARD_TABS.map((tab) => {
                   const active = activeTab === tab.key;
@@ -443,12 +452,11 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
                       aria-controls={`board-panel-${tab.key}`}
                       tabIndex={active ? 0 : -1}
                       onClick={() => openTab(tab.key)}
-                      className={`board-focusable shrink-0 rounded-lg px-3 py-1.5 text-xs whitespace-nowrap transition-colors ${
+                      className={`board-focusable shrink-0 border-b-2 px-0.5 pb-2 text-xs whitespace-nowrap transition-colors ${
                         active
-                          ? "font-medium text-foreground"
-                          : "text-muted-foreground hover:text-foreground"
+                          ? "border-[var(--board-series-1)] font-medium text-foreground"
+                          : "border-transparent text-muted-foreground hover:text-foreground"
                       }`}
-                      style={active ? { background: "var(--board-active-bg)" } : undefined}
                     >
                       {tab.label}
                     </button>
@@ -492,9 +500,11 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
             ) : null
           ) : (
             <div
+              key={activeTab}
               role="tabpanel"
               id={`board-panel-${activeTab}`}
               aria-labelledby={`board-tab-${activeTab}`}
+              className="board-tab-fade"
             >
               {activeTab === "overview" ? (
                 <OverviewTab ctx={ctx} />
@@ -519,12 +529,12 @@ function DetailSkeleton() {
   return (
     <div role="status" aria-live="polite" className="space-y-4">
       <span className="sr-only">正在加载详情…</span>
-      <div className="h-[92px] animate-pulse rounded-2xl border border-border bg-card" />
+      <div className="h-[92px] animate-pulse board-card" />
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="h-64 animate-pulse rounded-2xl border border-border bg-card" />
-        <div className="h-64 animate-pulse rounded-2xl border border-border bg-card" />
+        <div className="h-64 animate-pulse board-card" />
+        <div className="h-64 animate-pulse board-card" />
       </div>
-      <div className="h-48 animate-pulse rounded-2xl border border-border bg-card" />
+      <div className="h-48 animate-pulse board-card" />
     </div>
   );
 }
@@ -745,11 +755,11 @@ function DetailView({
       {detailKind === "bot" ? (
         <>
           <BoardCard
-            title="例行任务"
+            title="定时任务"
             subtitle={detail.routines.length > 0 ? "点击任一行进入例程详情" : undefined}
           >
             {detail.routines.length === 0 ? (
-              <EmptyState title="该 Bot 在所选区间没有例行任务运行" compact />
+              <EmptyState title="该 Bot 在所选区间没有定时任务运行" compact />
             ) : (
               <ul className="divide-y divide-border/60">
                 {detail.routines.map((row) => (
@@ -781,7 +791,7 @@ function DetailView({
               </ul>
             )}
           </BoardCard>
-          <BoardCard title="普通对话汇总" subtitle="该 Bot 在本期的非例行运行">
+          <BoardCard title="普通对话汇总" subtitle="该 Bot 在本期的非定时运行">
             {detail.chat ? (
               <MiniStats
                 items={[

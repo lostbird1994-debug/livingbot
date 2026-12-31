@@ -1,11 +1,21 @@
 /** The bot sections the panel can show as tabs. */
-export type PanelSection = "computer" | "loaded" | "skills" | "routines";
+export type PanelSection =
+  | "board"
+  | "computer"
+  | "loaded"
+  | "skills"
+  | "routines"
+  | "todos"
+  | "artifacts";
 
 export const PANEL_SECTIONS: readonly PanelSection[] = [
+  "board",
   "computer",
   "loaded",
   "skills",
   "routines",
+  "todos",
+  "artifacts",
 ];
 
 export function isPanelSection(panel: Panel | null | undefined): panel is PanelSection {
@@ -33,8 +43,11 @@ export type RightPanelState = {
 /** Panels that are safe to remember across reloads. */
 const durablePanels: readonly Panel[] = [
   "home",
+  "board",
   "computer",
   "routines",
+  "todos",
+  "artifacts",
   "loaded",
   "skills",
   "routine",
@@ -68,9 +81,15 @@ export function readRightPanelState(key: string): RightPanelState {
       !durablePanels.includes(value.panel as Panel)
     )
       return { panel: null };
+    const panel = value.panel as Panel;
+    const openSections = readOpenSections(value as Record<string, unknown>);
     return {
-      panel: value.panel as Panel,
-      openSections: readOpenSections(value as Record<string, unknown>),
+      panel,
+      // A saved section is always an open tab, even if an older record omitted it.
+      openSections:
+        isPanelSection(panel) && !openSections.includes(panel)
+          ? [...openSections, panel]
+          : openSections,
       ...(value.panel === "routine" &&
       "routineId" in value &&
       typeof value.routineId === "string" &&

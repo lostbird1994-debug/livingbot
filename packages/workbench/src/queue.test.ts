@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { EventEmitter } from "node:events";
 import type { Acceptance, HistoryPage, Submission } from "../../kernel-runtime/src/contracts.ts";
-import type { Run } from "./contracts.ts";
+import type { QueuedMessage, Run, SubmissionRecord } from "./contracts.ts";
 import { WorkbenchStore } from "./store.ts";
 import { WorkbenchService } from "./service.ts";
 
@@ -11,11 +11,18 @@ class QueueKernel extends EventEmitter {
   phase = "ready";
   maintenance = false;
   sent: Submission[] = [];
+  /** Holds every send until resolved, like a kernel that has not answered yet. */
+  gate: Promise<void> | undefined;
+  /** Each entry rejects one send before a later retry can succeed. */
+  failures: Error[] = [];
   async request<T = unknown>(method: string): Promise<T> {
     return (method === "question.list" ? { questions: [] } : []) as T;
   }
   async send(input: Submission): Promise<Acceptance> {
     this.sent.push(input);
+    if (this.gate) await this.gate;
+    const failure = this.failures.shift();
+    if (failure) throw failure;
     return { runId: input.idempotencyKey, status: "started" };
   }
   async recoverHistory(): Promise<HistoryPage> { return { messages: [] }; }
@@ -314,3 +321,179 @@ test("queued messages survive a restart and drain once the service reconciles", 
     }
   } finally { try { f.service.detach(); } catch {} }
 });
+
+test("a queued message leaves the strip in the same step that puts its bubble in the chat", async () => {
+  const f = fixture();
+  try {
+    await f.service.submitFromUser({
+      submissionId: "u1", conversationId: f.privateId, botId: f.atlas.id, message: "first",
+    });
+    startRun(f, "u1");
+    await f.service.submitFromUser({
+      submissionId: "u2", conversationId: f.privateId, botId: f.atlas.id, message: "second",
+    });
+    assert.deepEqual(f.service.queueState(f.privateId).items.map((item) => item.id), ["u2"]);
+
+    let release!: () => void;
+    f.kernel.gate = new Promise<void>((resolve) => { release = resolve; });
+    endRun(f, "u1");
+    await until(() => f.kernel.sent.length === 2);
+    // The kernel has not answered yet, but the chat already shows the message and the strip is empty.
+    assert.deepEqual(f.service.queueState(f.privateId).items, []);
+    assert.ok(f.store.get("messages", "input:u2"), "the bubble appears with the queue row leaving");
+    release();
+    await until(() => f.store.get<SubmissionRecord>("submissions", "u2")?.state === "accepted");
+  } finally {
+    f.kernel.gate = undefined;
+    f.service.detach();
+    f.store.close();
+  }
+});
+
+test("a delivery failure after the bubble is shown leaves no stale strip row and recovery sends it once", async () => {
+  const f = fixture();
+  try {
+    await f.service.submitFromUser({
+      submissionId: "u1", conversationId: f.privateId, botId: f.atlas.id, message: "first",
+    });
+    startRun(f, "u1");
+    await f.service.submitFromUser({
+      submissionId: "u2", conversationId: f.privateId, botId: f.atlas.id, message: "second",
+    });
+    f.kernel.failures.push(new Error("kernel offline"));
+    endRun(f, "u1");
+    await until(() => f.kernel.sent.length === 2);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(f.kernel.sent.length, 2, "the failed send is not immediately hammered");
+    assert.deepEqual(f.service.queueState(f.privateId).items, []);
+    assert.ok(f.store.get("messages", "input:u2"), "the bubble stays in the chat");
+    assert.equal(f.store.get<SubmissionRecord>("submissions", "u2")?.state, "pending");
+
+    await f.service.reconcile();
+    await until(() => f.store.get<SubmissionRecord>("submissions", "u2")?.state === "accepted");
+    const bubbles = f.store.messages(f.privateId).filter((message) => message.id === "input:u2");
+    assert.equal(bubbles.length, 1, "recovery reuses the same message instead of duplicating it");
+    assert.deepEqual(f.service.queueState(f.privateId).items, []);
+  } finally {
+    f.service.detach();
+    f.store.close();
+  }
+});
+
+test("a dispatch failure before the bubble is shown keeps the waiting item with its error", async () => {
+  const f = fixture();
+  try {
+    await f.service.submitFromUser({
+      submissionId: "u1", conversationId: f.privateId, botId: f.atlas.id, message: "first",
+    });
+    startRun(f, "u1");
+    // No file store is wired, so delivering a queued row that names an attachment fails validation
+    // before beginSubmission: nothing reached the transcript, so the message must stay in line.
+    f.store.put<QueuedMessage>("queuedMessages", {
+      id: "u2", conversationId: f.privateId, botId: f.atlas.id, botIds: [f.atlas.id],
+      text: "needs a file", attachmentIds: ["missing-artifact"], position: 0, createdAt: 1, updatedAt: 1,
+    });
+    endRun(f, "u1");
+    await until(() => {
+      const item = f.store.get<QueuedMessage>("queuedMessages", "u2");
+      return item?.error !== undefined;
+    });
+    const item = f.store.get<QueuedMessage>("queuedMessages", "u2");
+    assert.equal(item?.error, "File storage is unavailable");
+    assert.equal(typeof item?.failedAt, "number");
+    assert.equal(f.store.get("messages", "input:u2"), undefined);
+    assert.deepEqual(f.service.queueState(f.privateId).items.map((entry) => entry.id), ["u2"]);
+  } finally {
+    f.service.detach();
+    f.store.close();
+  }
+});
+
+test("a queued group message leaves the strip with its bubble before recipients are dispatched", async () => {
+  const f = fixture();
+  try {
+    const hold = await f.service.submitGroupFromUser({
+      submissionId: "hold", conversationId: f.group.id, botIds: [f.atlas.id], message: "hold Atlas",
+    });
+    assert.equal(hold.queued, false);
+    const holdRun = f.kernel.sent[0]!.idempotencyKey;
+    startRun(f, holdRun);
+    const queued = await f.service.submitGroupFromUser({
+      submissionId: "g1", conversationId: f.group.id, botIds: [f.atlas.id], message: "group question",
+    });
+    assert.equal(queued.queued, true);
+    assert.equal(f.service.queueState(f.group.id).items.length, 1);
+
+    let release!: () => void;
+    f.kernel.gate = new Promise<void>((resolve) => { release = resolve; });
+    endRun(f, holdRun);
+    await until(() => f.kernel.sent.filter((entry) => entry.message.includes("group question")).length === 1);
+    assert.deepEqual(f.service.queueState(f.group.id).items, []);
+    assert.ok(f.store.get("messages", "group-input:g1"), "the group bubble is in the transcript");
+    release();
+    await until(() => f.service.queueState(f.group.id).items.length === 0);
+  } finally {
+    f.kernel.gate = undefined;
+    f.service.detach();
+    f.store.close();
+  }
+});
+
+test("a restart after beginSubmission drains the pending submission without a duplicate bubble", async () => {
+  const f = fixture();
+  try {
+    await f.service.submitFromUser({
+      submissionId: "u1", conversationId: f.privateId, botId: f.atlas.id, message: "first",
+    });
+    startRun(f, "u1");
+    await f.service.submitFromUser({
+      submissionId: "u2", conversationId: f.privateId, botId: f.atlas.id, message: "after crash",
+    });
+    f.kernel.gate = new Promise<void>(() => undefined);
+    endRun(f, "u1");
+    await until(() => f.kernel.sent.length === 2);
+    assert.equal(f.store.get<SubmissionRecord>("submissions", "u2")?.state, "pending");
+    f.service.detach();
+
+    const kernel = new QueueKernel();
+    kernel.generation = 2;
+    const restarted = new WorkbenchService(f.store, kernel);
+    kernel.emit("observation", { type: "phase", phase: "starting", generation: 2 });
+    try {
+      await restarted.reconcile();
+      await until(() => kernel.sent.length === 1);
+      assert.match(kernel.sent[0]!.message, /after crash/u);
+      await until(() => f.store.get<SubmissionRecord>("submissions", "u2")?.state === "accepted");
+      assert.deepEqual(restarted.queueState(f.privateId).items, []);
+      assert.equal(
+        f.store.messages(f.privateId).filter((message) => message.id === "input:u2").length,
+        1,
+      );
+    } finally {
+      restarted.detach();
+    }
+  } finally {
+    f.service.detach();
+    f.store.close();
+  }
+});
+
+test("a rejected beginSubmission rolls the queue row back into place", () => {
+  const store = new WorkbenchStore(":memory:");
+  try {
+    const bot = store.createBot({ name: "Atlas" });
+    const conversationId = store.privateConversation(bot.id).id;
+    store.put<QueuedMessage>("queuedMessages", {
+      id: "q1", conversationId, botId: bot.id, botIds: [bot.id],
+      text: "hello", position: 0, createdAt: 1, updatedAt: 1,
+    });
+    assert.throws(() => store.beginSubmission({
+      submissionId: "q1", conversationId, botId: bot.id, message: "hello",
+      voicePlayback: { messageId: "missing", heardText: "x" },
+    }), /Invalid voice playback receipt/u);
+    assert.ok(store.get("queuedMessages", "q1"), "the row survives the rolled-back transaction");
+  } finally {
+    store.close();
+  }
+});
+

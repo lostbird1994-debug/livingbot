@@ -17,19 +17,46 @@ describe("right panel preferences", () => {
     expect(readRightPanelState("user-a:space-a:bot-a")).toEqual({
       panel: "routine",
       routineId: "routine-a",
+      openSections: [],
     });
     expect(readRightPanelState("user-b:space-a:bot-a")).toEqual({ panel: null });
     writeRightPanelState("user-a:space-a:bot-a", null, "routine-a");
-    expect(readRightPanelState("user-a:space-a:bot-a")).toEqual({ panel: null });
+    expect(readRightPanelState("user-a:space-a:bot-a")).toEqual({
+      panel: null,
+      openSections: [],
+    });
   });
-  it.each(["routines", "loaded"] as const)("remembers the %s tab", (panel) => {
+  it.each(["board", "routines", "todos", "artifacts", "loaded"] as const)(
+    "remembers the %s tab",
+    (panel) => {
     const entries = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => entries.get(key) ?? null,
       setItem: (key: string, value: string) => entries.set(key, value),
     });
     writeRightPanelState("state", panel);
-    expect(readRightPanelState("state")).toEqual({ panel });
+    expect(readRightPanelState("state")).toEqual({ panel, openSections: [panel] });
+  });
+  it("reopens the saved section tab when an older record omitted openSections", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => JSON.stringify({ panel: "board" }),
+    });
+    expect(readRightPanelState("state")).toEqual({
+      panel: "board",
+      openSections: ["board"],
+    });
+  });
+  it("keeps an explicit open tab set alongside the selected tab", () => {
+    const entries = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => entries.set(key, value),
+    });
+    writeRightPanelState("state", "board", undefined, ["computer", "board"]);
+    expect(readRightPanelState("state")).toEqual({
+      panel: "board",
+      openSections: ["computer", "board"],
+    });
   });
   it.each([
     "not json",
@@ -67,6 +94,6 @@ describe("right panel preferences", () => {
     writeRightPanelState(key, "create-group");
     // An import is not reopened after a reload either.
     writeRightPanelState(key, "import-agent");
-    expect(readRightPanelState(key)).toEqual({ panel: "computer" });
+    expect(readRightPanelState(key)).toEqual({ panel: "computer", openSections: ["computer"] });
   });
 });

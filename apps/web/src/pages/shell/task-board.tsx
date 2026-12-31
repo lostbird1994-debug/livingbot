@@ -11,7 +11,12 @@ import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { peerStatusLabel, peerTypeLabel, usePeerLetters } from "../../components/peer-letters";
+import {
+  PeerStatusBadge,
+  PeerThreadDialog,
+  peerTypeLabel,
+  usePeerLetters,
+} from "../../components/peer-letters";
 import { cronLabels } from "../../lib/cron";
 import { localTaskBoard } from "../../lib/local-tasks";
 import { localConnected, useLocalJournalRefresh } from "../../lib/local-workbench";
@@ -134,15 +139,15 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
                 tab === "routines" ? "border-foreground font-medium text-foreground" : ""
               }`}
             >
-              例行任务
+              定时任务
               <span className="text-xs font-normal tabular-nums text-muted-foreground">
                 {localConnected() && routines.data ? routineRows.length : ""}
               </span>
               {routinesFailed ? (
                 <span
                   className="inline-block size-1.5 rounded-full bg-destructive"
-                  title="有例行任务上次运行失败"
-                  aria-label="有例行任务上次运行失败"
+                  title="有定时任务上次运行失败"
+                  aria-label="有定时任务上次运行失败"
                 />
               ) : null}
             </button>
@@ -206,6 +211,7 @@ function RunsPanel({
     () => [...peerLetters].sort((a, b) => b.createdAt - a.createdAt).slice(0, 20),
     [peerLetters],
   );
+  const [peerThread, setPeerThread] = useState<string | null>(null);
 
   const hasActive = runs.some((run) => isActiveRun(run.status));
   useEffect(() => {
@@ -381,10 +387,12 @@ function RunsPanel({
           </summary>
           <div className="mt-2 overflow-hidden rounded-xl border border-border">
             {recentLetters.map((letter, index) => (
-              <div
+              <button
                 key={letter.id}
+                type="button"
                 data-testid="task-board-peer-row"
-                className={`flex items-baseline gap-2 px-4 py-2 ${index > 0 ? "border-t border-border" : ""}`}
+                onClick={() => setPeerThread(letter.rootRequestId)}
+                className={`flex w-full items-baseline gap-2 px-4 py-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${index > 0 ? "border-t border-border" : ""}`}
               >
                 <span className="min-w-0 flex-1 truncate">
                   <span className="font-medium text-foreground">{letter.fromBotName}</span>
@@ -395,17 +403,22 @@ function RunsPanel({
                     {peerTypeLabel(letter.type)}
                     {" · "}
                     {letter.subject || "（无主题）"}
-                    {" · "}
-                    {peerStatusLabel(letter)}
                   </span>
                 </span>
+                <PeerStatusBadge letter={letter} />
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {formatRelativeTime(new Date(letter.createdAt).toISOString())}
                 </span>
-              </div>
+              </button>
             ))}
           </div>
         </details>
+      ) : null}
+      {peerThread ? (
+        <PeerThreadDialog
+          letters={peerLetters.filter((letter) => letter.rootRequestId === peerThread)}
+          onClose={() => setPeerThread(null)}
+        />
       ) : null}
     </>
   );
@@ -551,7 +564,7 @@ function RoutinesPanel({
     return (
       <div className="rounded-xl border border-border">
         <p className="px-6 py-10 text-center text-[13px] text-muted-foreground">
-          例行任务清单在桌面端提供
+          定时任务清单在桌面端提供
         </p>
       </div>
     );
@@ -559,7 +572,7 @@ function RoutinesPanel({
   if (error) {
     return (
       <div className="rounded-xl border border-border px-4 py-6" role="alert">
-        <p className="text-[13px] text-destructive">{errorText(error, "读取例行任务失败")}</p>
+        <p className="text-[13px] text-destructive">{errorText(error, "读取定时任务失败")}</p>
         <button
           type="button"
           onClick={onRetry}
@@ -574,7 +587,7 @@ function RoutinesPanel({
     return (
       <div className="rounded-xl border border-border">
         <p className="py-11 text-center text-[13px] text-muted-foreground" role="status">
-          正在加载例行任务…
+          正在加载定时任务…
         </p>
       </div>
     );
@@ -582,7 +595,7 @@ function RoutinesPanel({
   if (entries.length === 0) {
     return (
       <div className="rounded-xl border border-border">
-        <p className="py-11 text-center text-[13px] text-muted-foreground">还没有例行任务</p>
+        <p className="py-11 text-center text-[13px] text-muted-foreground">还没有定时任务</p>
       </div>
     );
   }

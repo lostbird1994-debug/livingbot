@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import test from "node:test";
+import test, { mock } from "node:test";
 import type { HistoryPage, RuntimeObservation } from "../../kernel-runtime/src/contracts.ts";
 import type {
   NativeRoutine,
@@ -659,5 +659,113 @@ test("a scheduled daily review reads the messages after its cursor and advances 
   } finally {
     service.detach();
     store.close();
+  }
+});
+
+test("a rerun that finishes silently leaves a timed completion line in the transcript", async () => {
+  const f = await fixture();
+  try {
+    const reply: Message = {
+      id: "engine:routine-reply",
+      conversationId: f.task.conversationId,
+      botId: f.task.botId,
+      role: "assistant",
+      taskId: f.task.id,
+      runId: "model-run",
+      final: true,
+      blocks: [{ id: "text", kind: "text", text: "⚠️ Tool Call failed" }],
+      routine: true,
+      createdAt: 100,
+      updatedAt: 100,
+    };
+    f.store.put("messages", reply);
+    f.setReceipts([
+      {
+        ...f.receipt,
+        runId: "fresh-run",
+        occurrenceKey: "run:fresh-run",
+        status: "ok",
+        completion: "succeeded",
+        summary: "",
+        error: undefined,
+      },
+    ]);
+    mock.timers.enable({ apis: ["setTimeout"] });
+    await f.service.retryTurn({
+      conversationId: f.task.conversationId,
+      botId: f.task.botId,
+      messageId: reply.id,
+    });
+    mock.timers.tick(5000);
+    for (let i = 0; i < 8; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    const notice = f.store.get<Message>("messages", "routine-rerun:job:run:fresh-run");
+    assert.ok(notice);
+    assert.equal(notice.role, "system");
+    assert.equal(notice.routine, true);
+    assert.match(
+      notice.blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join(""),
+      /定时任务「Synthetic work」已于 \d{2}:\d{2} 重跑完成，这次没有需要说明的内容。/,
+    );
+    // The earlier failed reply stays in place and the completion line is readable in the transcript.
+    assert.equal(f.store.get<Message>("messages", reply.id)?.removedAt, undefined);
+    assert.ok(f.store.visibleMessages(f.task.conversationId).some((message) => message.id === notice.id));
+  } finally {
+    mock.timers.reset();
+    f.close();
+  }
+});
+
+test("a rerun that already delivered a reply does not add a completion line", async () => {
+  const f = await fixture();
+  try {
+    const reply: Message = {
+      id: "engine:routine-reply",
+      conversationId: f.task.conversationId,
+      botId: f.task.botId,
+      role: "assistant",
+      taskId: f.task.id,
+      runId: "model-run",
+      final: true,
+      blocks: [{ id: "text", kind: "text", text: "⚠️ Tool Call failed" }],
+      routine: true,
+      createdAt: 100,
+      updatedAt: 100,
+    };
+    f.store.put("messages", reply);
+    f.store.put<Message>("messages", {
+      id: "engine:fresh-run",
+      conversationId: f.task.conversationId,
+      botId: f.task.botId,
+      role: "assistant",
+      final: true,
+      blocks: [{ id: "text", kind: "text", text: "这次整理完了" }],
+      routine: true,
+      createdAt: 200,
+      updatedAt: 200,
+    });
+    f.setReceipts([
+      {
+        ...f.receipt,
+        runId: "fresh-run",
+        occurrenceKey: "run:fresh-run",
+        status: "ok",
+        completion: "succeeded",
+        summary: "",
+        error: undefined,
+      },
+    ]);
+    mock.timers.enable({ apis: ["setTimeout"] });
+    await f.service.retryTurn({
+      conversationId: f.task.conversationId,
+      botId: f.task.botId,
+      messageId: reply.id,
+    });
+    mock.timers.tick(5000);
+    for (let i = 0; i < 8; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(f.store.get<Message>("messages", "routine-rerun:job:run:fresh-run"), undefined);
+    assert.ok(f.store.visibleMessages(f.task.conversationId).some((message) => message.id === "engine:fresh-run"));
+  } finally {
+    mock.timers.reset();
+    f.close();
   }
 });

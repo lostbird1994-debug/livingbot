@@ -23,12 +23,20 @@ import { ShortcutSettings } from "../components/ShortcutSettings";
 import { SystemSettings } from "../components/SystemSettings";
 import { useSpaceQueries } from "../lib/query";
 import { SpaceRpcProvider, useSpaceRpc } from "../lib/space-rpc";
-import { GeneralSettingsPanels, UsageSettingsPanel } from "./AccountSettingsOverlay";
+import { GeneralSettingsPanels } from "./AccountSettingsOverlay";
 import { BotChannelsSection } from "./BotChannelsSection";
 import { DailyMaintenanceSettings } from "./DailyMaintenanceSettings";
+import {
+  BotFileFenceSettings,
+  FileFenceSettings,
+  GroupFileFenceSettings,
+} from "./FileFenceSettings";
 import { GlobalDailyMaintenanceSettings } from "./GlobalDailyMaintenanceSettings";
 import { GlobalNotificationSettings } from "./GlobalNotificationSettings";
+import { GroupApprovalSettings } from "./GroupApprovalSettings";
+import { GroupChatSettings } from "./GroupChatSettings";
 import { LocalKnowledgeSettings } from "./LocalKnowledgeSettings";
+import { BotModelSettings, GroupModelSettings } from "./ModelInheritanceSettings";
 import { ModelSettingsOverlay } from "./ModelSettingsOverlay";
 import { MotionSettings } from "./MotionSettings";
 import {
@@ -36,12 +44,8 @@ import {
   NativeAdvancedSettings,
   NativeMemorySettings,
 } from "./NativeSystemSettings";
-import { SpaceRulesSection } from "./SpaceRulesSection";
 import { SkydiveModelSettings } from "./SkydiveModelSettings";
-import { BotFileFenceSettings, FileFenceSettings, GroupFileFenceSettings } from "./FileFenceSettings";
-import { GroupApprovalSettings } from "./GroupApprovalSettings";
-import { GroupChatSettings } from "./GroupChatSettings";
-import { BotModelSettings, GroupModelSettings } from "./ModelInheritanceSettings";
+import { SpaceRulesSection } from "./SpaceRulesSection";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 import type { SettingsPanel } from "./settings-nav";
 import {
@@ -55,6 +59,7 @@ import { BotSettings } from "./shell/bot-panel";
 import type { SettingsSpace } from "./shell/dialogs";
 import type { SettingsSection } from "./shell-overlay";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
+import { WarehouseSettings } from "./WarehouseSettings";
 import { WebSearchSettings } from "./WebSearchSettings";
 import "./settings-layout.css";
 
@@ -216,6 +221,7 @@ function GlobalPages({
     );
   }
   if (section === "skydive") return <SkydiveModelSettings />;
+  if (section === "warehouse") return <WarehouseSettings />;
   if (section === "web-search") return <WebSearchSettings />;
   if (section === "file-fence") return <FileFenceSettings />;
   return null;
@@ -234,14 +240,6 @@ function MemoryPage({
   void onClose;
   void onBusyChange;
   return <LocalKnowledgeSettings spaceId={spaceId} />;
-}
-
-/** Usage for the bound workspace, read on its own so switching workspaces follows along. */
-function UsagePage() {
-  const queries = useSpaceQueries();
-  const usage = useQuery(queries.usage.summary.queryOptions());
-  const ref = useRef<HTMLDivElement>(null);
-  return <UsageSettingsPanel usage={usage.data ?? null} panelRef={ref} />;
 }
 
 /** One workspace's own settings. */
@@ -282,12 +280,7 @@ function WorkspacePages({
   }
   if (section === "space-voice") {
     return (
-      <VoiceSettingsOverlay
-        embedded
-        scope="space"
-        onClose={onClose}
-        onBusyChange={onBusyChange}
-      />
+      <VoiceSettingsOverlay embedded scope="space" onClose={onClose} onBusyChange={onBusyChange} />
     );
   }
   if (section === "space-confirmations") {
@@ -311,7 +304,6 @@ function WorkspacePages({
   if (section === "memory") {
     return <MemoryPage spaceId={space?.id} onClose={onClose} onBusyChange={onBusyChange} />;
   }
-  if (section === "usage") return <UsagePage />;
   return null;
 }
 
@@ -343,9 +335,7 @@ function BotPages({
   const queryClient = useQueryClient();
   const botsQuery = useQuery(queries.bots.list.queryOptions());
   const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
-  const bot: Bot | undefined = botId
-    ? bots.find((item) => item.id === botId)
-    : bots[0];
+  const bot: Bot | undefined = botId ? bots.find((item) => item.id === botId) : bots[0];
   const memoryQuery = useQuery({
     ...queries.memory.providerConfig.queryOptions(),
     enabled: Boolean(bot),
@@ -362,18 +352,16 @@ function BotPages({
             {section === "bot-review" ? (
               <DailyMaintenanceSettings key={bot.id} botId={bot.id} />
             ) : section === "bot-file-fence" ? (
-              <BotFileFenceSettings
-                key={bot.id}
-                botId={bot.id}
-                spaceId={bot.spaceId ?? "local"}
-              />
+              <BotFileFenceSettings key={bot.id} botId={bot.id} spaceId={bot.spaceId ?? "local"} />
             ) : page === "model" ? (
               <BotModelSettings key={bot.id} botId={bot.id} botName={bot.name} />
             ) : page === "memory" ? (
               <LocalKnowledgeSettings key={bot.id} botId={bot.id} onBusyChange={onBusyChange} />
             ) : page === "tools" ? (
               <div className="space-y-4">
-                <p className="text-sm text-muted-foreground">工具与连接由所有 Bot 共用，不按 Bot 分开设置。</p>
+                <p className="text-sm text-muted-foreground">
+                  工具与连接由所有 Bot 共用，不按 Bot 分开设置。
+                </p>
                 <div className="flex flex-wrap gap-3">
                   <a
                     href="/app?view=abilities"

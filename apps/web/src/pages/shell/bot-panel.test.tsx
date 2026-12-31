@@ -133,7 +133,6 @@ vi.mock("./avatar-studio-popover", () => ({
     </>
   ),
 }));
-vi.mock("../ScratchpadSection", () => ({ ScratchpadSection: () => <h3>Open work</h3> }));
 vi.mock("../LoadedContextPanel", () => ({
   LoadedContextPanel: ({ publicProfile, bot }: { publicProfile?: ReactNode; bot: Bot }) => (
     <div data-testid="loaded-editors">
@@ -392,7 +391,7 @@ it("shows one settings section on its own page", async () => {
   expect(container.querySelector('[id$="-model"]')).toBeNull();
 });
 
-it("places open work alongside routines rather than in settings", async () => {
+it("keeps the routines tab to scheduled work only", async () => {
   await act(async () =>
     root.render(
       <QueryClientProvider client={queryClient}>
@@ -407,9 +406,9 @@ it("places open work alongside routines rather than in settings", async () => {
     ),
   );
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-  const tasks = container.querySelector('[data-testid="bot-task-list"]');
+  const tasks = container.querySelector('[data-testid="bot-settings"]');
   expect(tasks?.textContent).toContain("Scheduled work");
-  expect(tasks?.textContent).toContain("Open work");
+  expect(tasks?.textContent).not.toContain("Open work");
   await render();
   expect(container.textContent).not.toContain("Open work");
 });

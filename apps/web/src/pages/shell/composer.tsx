@@ -6,7 +6,7 @@ import type {
   ThreadMessage,
 } from "@livingbot/contracts";
 import { INLINE_VISUAL_REFERENCE_EVENT } from "@livingbot/contracts";
-import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@livingbot/core";
+import type { ComposerMention, ComposerMentionRange } from "@livingbot/core";
 import {
   bindComposerMention,
   clampMentionHighlightIndex,
@@ -18,15 +18,13 @@ import {
   replyAttachment,
   resolveComposerMentionEdit,
   resolveMentionPickerKey,
-  SLASH_ACTIONS,
   serializeComposerPrompt,
-  truncateSlashDescription,
   updateComposerMentionBindings,
   validateComposerMentionBindings,
   wrapMentionHighlightIndex,
 } from "@livingbot/core";
 import { Button } from "@livingbot/ui-web";
-import { ArrowUp, Box, Loader2, Paperclip, Plus, Settings, Square, X } from "lucide-react";
+import { ArrowUp, Box, Loader2, Paperclip, Plus, Square, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent, RefObject } from "react";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DictationControls, useClickDictation } from "../../components/composer/DictationInput";
@@ -61,12 +59,12 @@ import {
   ComposerChip,
   ComposerMentionHighlights,
   MentionPicker,
-  slashActionLabel,
   type MentionPickerCategory,
   type MentionPickerSubmenu,
   type MentionPickerSubmenuOption,
   type MentionPickerTopOption,
 } from "./composer-mentions";
+import { SlashPicker } from "./composer-slash-picker";
 import { displayTitle, matchesQuery, SOURCE_KINDS } from "../warehouse/format";
 import {
   ContextSourceChips,
@@ -82,6 +80,31 @@ import { useComposerLayout } from "./use-composer-layout";
 const ATTACHMENT_ACCEPT = attachmentPickerAccept(navigator.userAgent);
 const COMPOSER_TEXT = "rk-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body1";
 const NO_QUEUED_MESSAGES: readonly QueueStripItem[] = [];
+/** Skills the reader picked before float to the top of the `/` menu. */
+const RECENT_SKILLS_KEY = "livingbot.slash.recentSkills";
+const MAX_VISIBLE_SKILLS = 12;
+
+function readRecentSkills(): string[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_SKILLS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((name): name is string => typeof name === "string").slice(0, 8)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberSkill(name: string): string[] {
+  const next = [name, ...readRecentSkills().filter((entry) => entry !== name)].slice(0, 8);
+  try {
+    window.localStorage.setItem(RECENT_SKILLS_KEY, JSON.stringify(next));
+  } catch {
+    // Private mode or full storage: ordering simply falls back to the catalog order.
+  }
+  return next;
+}
 
 export type ArtifactOption = {
   id: string;
@@ -136,7 +159,6 @@ export const Composer = memo(function Composer({
   listArtifacts,
   agentSkills,
   onSlashOpen,
-  onSlashAction,
   contextSourceTarget,
   draftKey,
   enterToSend,
@@ -194,7 +216,6 @@ export const Composer = memo(function Composer({
   listArtifacts?: (query: string) => Promise<ArtifactOption[]>;
   agentSkills?: AgentSkillCatalogEntry[];
   onSlashOpen?: () => void;
-  onSlashAction?: (action: SlashActionId) => void;
   /** Private chat only: lets the composer pin 资料仓库 sources as the conversation's context. */
   contextSourceTarget?: ContextSourceTarget;
   draftKey: string;
@@ -304,6 +325,9 @@ export const Composer = memo(function Composer({
     const slashMatch = /^\/([^\n]*)$/.exec(draft);
     return slashMatch ? (slashMatch[1] ?? "") : null;
   });
+  const [slashHighlight, setSlashHighlight] = useState(0);
+  const [recentSkills, setRecentSkills] = useState<string[]>(() => readRecentSkills());
+  const slashPanelRef = useRef<HTMLDivElement>(null);
   const onCall = useCallSession() !== null;
   const talk = useClickDictation({
     transcribe: dictationTranscribe,
@@ -431,6 +455,7 @@ export const Composer = memo(function Composer({
   const replyAnnouncementKind = useRef<"reply" | "cancelled" | null>(null);
   const prevReplyTarget = useRef<ThreadMessage | null>(null);
   const mentionListboxId = useId();
+  const slashListboxId = useId();
   const dragDepth = useRef(0);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [fileDragActive, setFileDragActive] = useState(false);
@@ -659,15 +684,17 @@ export const Composer = memo(function Composer({
   function insertSkill(skill: AgentSkillCatalogEntry) {
     markEdited();
     setSelectedSkill(skill);
+    setRecentSkills(rememberSkill(skill.name));
     commitComposition({ text: "", bindings: [] });
     setSlashQuery(null);
   }
 
-  function runSlashAction(action: SlashActionId) {
+  /** Esc abandons the whole `/query`, not just the panel, so nothing left over needs deleting. */
+  function clearSlashDraft() {
     markEdited();
-    commitComposition({ text: "", bindings: [] });
+    commitComposition({ text: "", bindings: [] }, false);
     setSlashQuery(null);
-    onSlashAction?.(action);
+    setSlashHighlight(0);
   }
 
   function removeSkill() {
@@ -938,11 +965,11 @@ export const Composer = memo(function Composer({
     else if (option.type === "mention" && mentionSubmenu !== null) setMentionSubmenu(null);
   }
 
-  const slashSkillOptions = useMemo(() => {
-    if (slashQuery === null) return [];
+  const slashMenu = useMemo<{ skills: AgentSkillCatalogEntry[]; hiddenCount: number }>(() => {
+    if (slashQuery === null) return { skills: [], hiddenCount: 0 };
     const query = slashQuery.trim().toLowerCase();
-    const skills = agentSkills ?? [];
-    return skills
+    const rank = new Map(recentSkills.map((name, index) => [name, index]));
+    const matchedSkills = (agentSkills ?? [])
       .filter((skill) => {
         if (!query) return true;
         return (
@@ -950,19 +977,41 @@ export const Composer = memo(function Composer({
           skill.description.toLowerCase().includes(query)
         );
       })
-      .slice(0, 8);
-  }, [agentSkills, slashQuery]);
-
-  const slashActionOptions = useMemo(() => {
-    if (slashQuery === null) return [];
-    const query = slashQuery.trim().toLowerCase();
-    return SLASH_ACTIONS.filter((action) => !query || action.label.toLowerCase().includes(query));
-  }, [slashQuery]);
+      // Stable sort: skills picked before float up, everything else keeps the catalog order.
+      .sort(
+        (left, right) =>
+          (rank.get(left.name) ?? Number.MAX_SAFE_INTEGER) -
+          (rank.get(right.name) ?? Number.MAX_SAFE_INTEGER),
+      );
+    const visibleSkills = matchedSkills.slice(0, MAX_VISIBLE_SKILLS);
+    return {
+      skills: visibleSkills,
+      hiddenCount: matchedSkills.length - visibleSkills.length,
+    };
+  }, [agentSkills, recentSkills, slashQuery]);
 
   const showSlashPicker =
-    slashQuery !== null &&
-    mentionQuery === null &&
-    (slashSkillOptions.length > 0 || slashActionOptions.length > 0);
+    slashQuery !== null && mentionQuery === null && selectedSkill === null;
+  const activeSlashIndex = Math.min(
+    slashHighlight,
+    Math.max(slashMenu.skills.length - 1, 0),
+  );
+
+  useEffect(() => {
+    setSlashHighlight(0);
+  }, [slashQuery]);
+
+  // Clicking anywhere outside the composer abandons the menu instead of leaving it stranded.
+  useEffect(() => {
+    if (!showSlashPicker) return;
+    const closeOutside = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && composerBarRef.current?.contains(target)) return;
+      setSlashQuery(null);
+    };
+    window.addEventListener("pointerdown", closeOutside, true);
+    return () => window.removeEventListener("pointerdown", closeOutside, true);
+  }, [showSlashPicker]);
 
   async function send(imageHandling?: "file") {
     if (!canSend || sending || disabled) return;
@@ -1234,47 +1283,6 @@ export const Composer = memo(function Composer({
           onSelect={selectMentionPickerOption}
         />
       ) : null}
-      {showSlashPicker ? (
-        <div
-          data-testid="slash-picker"
-          className="mb-2 overflow-hidden rounded-[14px] border border-border bg-muted"
-        >
-          {slashSkillOptions.map((skill) => (
-            <button
-              key={skill.id}
-              type="button"
-              aria-label={t`Skill ${skill.name}`}
-              onClick={() => insertSkill(skill)}
-              className="flex w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-accent"
-            >
-              <Box size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
-              <span className="min-w-0">
-                <span dir="auto" className="block text-[14px] text-foreground">
-                  {skill.name}
-                </span>
-                <span dir="auto" className="block truncate text-[12.5px] text-muted-foreground">
-                  {truncateSlashDescription(skill.description)}
-                </span>
-              </span>
-            </button>
-          ))}
-          {slashActionOptions.map((action) => {
-            const label = slashActionLabel(action.id);
-            return (
-              <button
-                key={action.id}
-                type="button"
-                aria-label={label}
-                onClick={() => runSlashAction(action.id)}
-                className="flex w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-accent"
-              >
-                <Settings size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
-                <span className="text-[14px] text-foreground">{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
       <ContextSourcePicker controller={contextSources} />
       {groupNoMentionHint ? (
         <div
@@ -1289,6 +1297,17 @@ export const Composer = memo(function Composer({
         data-testid="composer-bar"
         className="relative flex flex-col rounded-[22px] border border-border bg-background px-3 pb-2.5 pt-3 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_28px_-18px_rgba(15,23,42,0.18)] transition-colors focus-within:border-input"
       >
+        {showSlashPicker ? (
+          <SlashPicker
+            id={slashListboxId}
+            skills={slashMenu.skills}
+            activeIndex={activeSlashIndex}
+            hiddenCount={slashMenu.hiddenCount}
+            panelRef={slashPanelRef}
+            onHover={setSlashHighlight}
+            onSelect={insertSkill}
+          />
+        ) : null}
         <input
           ref={fileInputRef}
           type="file"
@@ -1455,6 +1474,33 @@ export const Composer = memo(function Composer({
                   return;
                 }
                 const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+                if (showSlashPicker && !composing) {
+                  const count = slashMenu.skills.length;
+                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    if (count > 0) {
+                      setSlashHighlight(
+                        wrapMentionHighlightIndex(
+                          activeSlashIndex + (event.key === "ArrowDown" ? 1 : -1),
+                          count,
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                  if (
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.altKey &&
+                    (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey))
+                  ) {
+                    // Enter confirms the highlighted row instead of sending "/query" as a message.
+                    event.preventDefault();
+                    const skill = slashMenu.skills[activeSlashIndex];
+                    if (skill) insertSkill(skill);
+                    return;
+                  }
+                }
                 if (mentionPickerOpen && mentionSubmenu && submenuView) {
                   const options = submenuView.options;
                   const count = options.length;
@@ -1556,7 +1602,7 @@ export const Composer = memo(function Composer({
                 // An open picker closes first; a held Escape never goes on to stop the reply.
                 if (showSlashPicker) {
                   event.preventDefault();
-                  setSlashQuery(null);
+                  clearSlashDraft();
                   return;
                 }
                 if (running && !sending) {
@@ -1574,9 +1620,21 @@ export const Composer = memo(function Composer({
               role="combobox"
               aria-autocomplete="list"
               aria-haspopup="listbox"
-              aria-expanded={mentionPickerOpen}
-              aria-controls={mentionPickerOpen ? mentionListboxId : undefined}
-              aria-activedescendant={activeMentionOptionId}
+              aria-expanded={mentionPickerOpen || showSlashPicker}
+              aria-controls={
+                mentionPickerOpen
+                  ? mentionListboxId
+                  : showSlashPicker
+                    ? slashListboxId
+                    : undefined
+              }
+              aria-activedescendant={
+                mentionPickerOpen
+                  ? activeMentionOptionId
+                  : showSlashPicker
+                    ? `${slashListboxId}-option-${activeSlashIndex}`
+                    : undefined
+              }
               name="chat-message"
               autoComplete="off"
               dir="auto"
@@ -1627,6 +1685,7 @@ export const Composer = memo(function Composer({
                     variant="outline"
                     size="icon"
                     aria-label={t`Stop`}
+                    title={t`Stop this turn, including any Bot handoff in progress`}
                     disabled={sending}
                     onClick={() => void onStop()}
                     className="size-8 rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"

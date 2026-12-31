@@ -646,6 +646,7 @@ export async function launchWorkbench(options: {
     remoteStatus: () => remoteStatus,
     remoteHost: () => osHostname(),
     warehouse: { service: warehouse, runtime: warehouseRuntime, organizer },
+    board: { kernelOrigin: `http://127.0.0.1:${port}` },
     nativeContextPreview: async (
       agentId,
       sessionKey = `agent:${agentId}:explicit:livingbot-context-preview`,

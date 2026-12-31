@@ -152,6 +152,7 @@ export async function confirmOrganize(
     pitch?: string;
     guide?: string;
     botIds?: string[];
+    guideOnly?: boolean;
   } = {},
 ): Promise<WarehouseSource> {
   const result = await warehouseRequest<{ source: WarehouseSource }>(
@@ -163,13 +164,98 @@ export async function confirmOrganize(
 
 export async function editOrganize(
   id: string,
-  patch: { title?: string; tags?: string[]; pitch?: string; guide?: string },
+  patch: {
+    title?: string;
+    tags?: string[];
+    pitch?: string;
+    guide?: string;
+    guideOnly?: boolean;
+    baseUpdatedAt?: string;
+  },
 ): Promise<WarehouseSource> {
   const result = await warehouseRequest<{ source: WarehouseSource }>(
     `/api/warehouse/sources/${encodeURIComponent(id)}/organize`,
     { method: "PUT", body: patch },
   );
   return result.source;
+}
+
+/** 写备注（就是这份资料的说明书）；baseUpdatedAt 不符时后端会报冲突。 */
+export async function saveNote(
+  id: string,
+  note: string,
+  baseUpdatedAt?: string,
+): Promise<WarehouseSource> {
+  const result = await warehouseRequest<{ source: WarehouseSource }>(
+    `/api/warehouse/sources/${encodeURIComponent(id)}/note`,
+    { method: "PUT", body: { note, ...(baseUpdatedAt ? { baseUpdatedAt } : {}) } },
+  );
+  return result.source;
+}
+
+/** 让超级管理员在后台把这一份资料读透；可选要对比的资料 ids。 */
+export async function exploreSource(
+  id: string,
+  compareSourceIds?: string[],
+): Promise<WarehouseSource> {
+  const result = await warehouseRequest<{ source: WarehouseSource }>(
+    `/api/warehouse/sources/${encodeURIComponent(id)}/explore`,
+    {
+      method: "POST",
+      body: compareSourceIds && compareSourceIds.length ? { compareSourceIds } : {},
+    },
+  );
+  return result.source;
+}
+
+export async function cancelExplore(id: string): Promise<WarehouseSource> {
+  const result = await warehouseRequest<{ source: WarehouseSource }>(
+    `/api/warehouse/sources/${encodeURIComponent(id)}/explore/cancel`,
+    { method: "POST" },
+  );
+  return result.source;
+}
+
+export async function retryExplore(id: string): Promise<WarehouseSource> {
+  const result = await warehouseRequest<{ source: WarehouseSource }>(
+    `/api/warehouse/sources/${encodeURIComponent(id)}/explore/retry`,
+    { method: "POST" },
+  );
+  return result.source;
+}
+
+export async function adoptExplore(
+  id: string,
+  patch: { title?: string; tags?: string[]; pitch?: string; guide?: string } = {},
+): Promise<WarehouseSource> {
+  const result = await warehouseRequest<{ source: WarehouseSource }>(
+    `/api/warehouse/sources/${encodeURIComponent(id)}/explore/adopt`,
+    { method: "POST", body: patch },
+  );
+  return result.source;
+}
+
+export async function discardExplore(id: string): Promise<WarehouseSource> {
+  const result = await warehouseRequest<{ source: WarehouseSource }>(
+    `/api/warehouse/sources/${encodeURIComponent(id)}/explore/discard`,
+    { method: "POST" },
+  );
+  return result.source;
+}
+
+/** Answer (or skip) the pending explore question on its task interaction. */
+export function resolveExploreQuestion(
+  taskId: string,
+  interactionId: string,
+  body: { resolutionId: string } & (
+    | { cancel: true }
+    | { answers: Record<string, string[]> }
+  ),
+): Promise<unknown> {
+  return warehouseRequest<unknown>(
+    `/api/tasks/${encodeURIComponent(taskId)}/interactions/${encodeURIComponent(interactionId)}/resolve`,
+    { method: "POST", body },
+  );
 }
 
 /** 资料仓库来源 ids pinned as a private conversation's context in the composer. */

@@ -35,7 +35,6 @@ import {
   truncatedPlainText,
 } from "@livingbot/core";
 import { toast } from "@livingbot/ui-web";
-import { compareTranscriptOrder } from "./message-order";
 /**
  * Local-service boundary for the desktop build.
  *
@@ -48,32 +47,31 @@ import { useEffect, useRef, useState } from "react";
 import type {
   Artifact,
   Conversation,
+  FeedbackLetter,
+  FeedbackTicket,
+  DesignReview,
+  DesignReviewLetter,
   Interaction,
   InteractionAnswer,
   Message,
-  PeerLetter,
-  FeedbackLetter,
-  FeedbackTicket,
   Run as NativeRun,
+  PeerLetter,
   Task,
 } from "../../../../packages/workbench/src/contracts";
-import type { Routine as NativeRoutine } from "../../../../packages/workbench/src/routines";
 import { isQuietAssistantMessage } from "../../../../packages/workbench/src/reply-content";
+import type { Routine as NativeRoutine } from "../../../../packages/workbench/src/routines";
 import { setBotsSidebarDensity } from "./bots-sidebar-density-pref";
 import { setChatAvatarVisible } from "./chat-avatar-preference";
 import { setComposerEnterToSend } from "./composer-enter-to-send-pref";
 import { hydrateConclusionFirstPreference } from "./conclusion-first-preference";
 import { desktopBridge } from "./desktop";
 import { setUiLocale } from "./i18n";
+import { hydrateBotSpaces, hydrateLayeredSettings } from "./layered-settings";
 import { localAbilitiesRpc } from "./local-abilities";
 import { handleLocalModelSettings, readLocalModelDefaults } from "./local-model-settings";
 import { createLocalRoutinesHandler, productLocalRoutine } from "./local-routines";
-import { hydrateBotSpaces, hydrateLayeredSettings } from "./layered-settings";
 import { hydrateLocalUiPreferences, uiPreferenceRevision } from "./local-ui-preferences";
-import { applySidebarGroupOrder } from "./sidebar-group-order";
-import type { FileOpenMode, LinkOpenMode } from "./opening-prefs";
-import { setFileOpenMode, setLinkOpenMode } from "./opening-prefs";
-import { readableStatusText } from "./readable-error";
+import { compareTranscriptOrder } from "./message-order";
 import type { MotionArc, MotionSpeed } from "./motion-preference";
 import {
   setMotionArc,
@@ -82,11 +80,15 @@ import {
   setMotionSpeed,
   setMotionTrailVisible,
 } from "./motion-preference";
+import type { FileOpenMode, LinkOpenMode } from "./opening-prefs";
+import { setFileOpenMode, setLinkOpenMode } from "./opening-prefs";
+import { readableStatusText } from "./readable-error";
 import type { AppTextSize, ChatWidth } from "./reading-prefs";
 import { setAppTextSize, setChatWidth } from "./reading-prefs";
 import { setRemoteImagesPreference } from "./remote-images-preference";
 import { setResponseStreamingPreference } from "./response-streaming";
 import { hydrateSharedRules } from "./shared-rules";
+import { applySidebarGroupOrder } from "./sidebar-group-order";
 import { hydrateSpaceRules } from "./space-rules";
 import { setToolActivityPreference } from "./tool-activity-preference";
 import { setTurnTitleCount, setTurnTitlesEnabled } from "./turn-rail-preference";
@@ -466,6 +468,30 @@ export async function localPeerLetters(roomId?: string): Promise<PeerLetter[]> {
   return result.letters ?? [];
 }
 
+/** The owner stops waiting for a letter; the receiver's turn is cancelled. */
+export async function localCancelPeerLetter(id: string): Promise<PeerLetter> {
+  const connection = await localConnection();
+  if (!connection) throw new Error("本机服务未连接");
+  const result = await request<{ letter: PeerLetter }>(
+    connection,
+    `/api/peer-letters/${encodeURIComponent(id)}/cancel`,
+    { method: "POST", body: "{}" },
+  );
+  return result.letter;
+}
+
+/** Ask the same partner the same question again after a letter went unanswered. */
+export async function localRetryPeerLetter(id: string): Promise<PeerLetter> {
+  const connection = await localConnection();
+  if (!connection) throw new Error("本机服务未连接");
+  const result = await request<{ letter: PeerLetter }>(
+    connection,
+    `/api/peer-letters/${encodeURIComponent(id)}/retry`,
+    { method: "POST", body: "{}" },
+  );
+  return result.letter;
+}
+
 /** Feedback tickets (down-vote follow-ups) and their Bot-to-admin letters. */
 export type LocalFeedbackTickets = { tickets: FeedbackTicket[]; letters: FeedbackLetter[] };
 
@@ -485,6 +511,29 @@ export async function localFeedbackTicketAction(
   return request<unknown>(
     connection,
     `/api/feedback-tickets/${encodeURIComponent(ticketId)}/${action}`,
+    { method: "POST" },
+  );
+}
+
+/** Design-review tickets (dashboard component designs reviewed by the super admin) and their letters. */
+export type LocalDesignReviews = { reviews: DesignReview[]; letters: DesignReviewLetter[] };
+
+export async function localDesignReviews(): Promise<LocalDesignReviews> {
+  const connection = await localConnection();
+  if (!connection) return { reviews: [], letters: [] };
+  const result = await request<Partial<LocalDesignReviews>>(connection, "/api/design-reviews");
+  return { reviews: result.reviews ?? [], letters: result.letters ?? [] };
+}
+
+export async function localDesignReviewAction(
+  reviewId: string,
+  action: "resend" | "dismiss",
+): Promise<unknown> {
+  const connection = await localConnection();
+  if (!connection) throw new Error("本机服务未连接");
+  return request<unknown>(
+    connection,
+    `/api/design-reviews/${encodeURIComponent(reviewId)}/${action}`,
     { method: "POST" },
   );
 }
@@ -512,6 +561,9 @@ type LocalBot = {
   spaceId?: string;
   agentId: string;
   name: string;
+  /** "work" (default) or "companion" (虚拟伙伴). */
+  kind?: string;
+  personaId?: string;
   description?: string;
   identity?: string;
   color?: string;
@@ -593,7 +645,11 @@ export function toProductBlocks(
       });
       continue;
     }
-    if (block.kind === "voice_call" || block.kind === "call_request" || block.kind === "voice_task") {
+    if (
+      block.kind === "voice_call" ||
+      block.kind === "call_request" ||
+      block.kind === "voice_task"
+    ) {
       flushSteps();
       const { id: _id, ...call } = block;
       output.push(call);
@@ -694,24 +750,28 @@ async function privateSessions(connection: Connection, botId: string): Promise<T
     ),
     mainConversationId(connection, botId).catch(() => ""),
   ]);
-  return (snapshot.conversations ?? [])
-    .filter((entry) => entry.kind === "private" && (entry.botIds ?? []).includes(botId))
-    .filter((entry) => entry.id !== main)
-    // The Bot's built-in sub-agent helpers live in a hidden conversation; they belong in
-    // the background-task list (livingbot_background), never in the user's session list.
-    .filter(
-      (entry) =>
-        entry.helperFor === undefined &&
-        entry.peerInboxFor === undefined &&
-        entry.feedbackTicketFor === undefined,
-    )
-    .sort(
-      (a, b) =>
-        Number(Boolean(a.archivedAt)) - Number(Boolean(b.archivedAt)) ||
-        a.createdAt - b.createdAt ||
-        a.id.localeCompare(b.id),
-    )
-    .map((entry) => taskSessionRow(entry, botId, main || entry.id, snapshot));
+  return (
+    (snapshot.conversations ?? [])
+      .filter((entry) => entry.kind === "private" && (entry.botIds ?? []).includes(botId))
+      .filter((entry) => entry.id !== main)
+      // The Bot's built-in sub-agent helpers live in a hidden conversation; they belong in
+      // the background-task list (livingbot_background), never in the user's session list.
+      .filter(
+        (entry) =>
+          entry.helperFor === undefined &&
+          entry.peerInboxFor === undefined &&
+          entry.feedbackTicketFor === undefined &&
+          entry.designReviewFor === undefined &&
+          entry.warehouseExploreFor === undefined,
+      )
+      .sort(
+        (a, b) =>
+          Number(Boolean(a.archivedAt)) - Number(Boolean(b.archivedAt)) ||
+          a.createdAt - b.createdAt ||
+          a.id.localeCompare(b.id),
+      )
+      .map((entry) => taskSessionRow(entry, botId, main || entry.id, snapshot))
+  );
 }
 
 type TaskSessionRow = {
@@ -1158,9 +1218,7 @@ function productMessage(
                   .join(", "),
             }
           : {}),
-        ...(prompt.kind === "approval" || pluginApproval
-          ? { approvalEffectId: prompt.id }
-          : {}),
+        ...(prompt.kind === "approval" || pluginApproval ? { approvalEffectId: prompt.id } : {}),
         actions:
           prompt.kind === "approval" || pluginApproval
             ? prompt.decisions.map((decision) => ({
@@ -1192,7 +1250,9 @@ function productMessage(
     ...(message.turnSeq !== undefined ? { turnSeq: message.turnSeq } : {}),
     ...(message.taskId ? { taskId: message.taskId } : {}),
     ...(message.clientNonce ? { clientNonce: message.clientNonce } : {}),
-    ...(callIdFromClientNonce(message.clientNonce) ? { callId: callIdFromClientNonce(message.clientNonce) } : {}),
+    ...(callIdFromClientNonce(message.clientNonce)
+      ? { callId: callIdFromClientNonce(message.clientNonce) }
+      : {}),
     role: message.role === "assistant" ? "bot" : message.role,
     blocks,
     ...(message.contextSources?.length ? { contextSources: message.contextSources } : {}),
@@ -1228,7 +1288,12 @@ function questionsActions(question: Interaction["questions"][number] | undefined
  */
 function artifactWorkspacePath(file: Artifact): string | undefined {
   const source = file.sourcePath?.trim();
-  if (source && !source.startsWith("/") && !source.startsWith("~") && !/^[a-zA-Z]:[\\/]/.test(source))
+  if (
+    source &&
+    !source.startsWith("/") &&
+    !source.startsWith("~") &&
+    !/^[a-zA-Z]:[\\/]/.test(source)
+  )
     return source;
   if (file.taskId) return `tasks/${file.taskId}/deliveries/${file.id}/${file.name}`;
   if (file.origin === "attachment") return `inbox/${file.id}/${file.name}`;
@@ -1467,7 +1532,8 @@ export function botStatus(
       now - task.stopRequestedAt > STOP_STUCK_MS
     );
   });
-  if (active.some((task) => task.status === "running" || task.status === "stopping")) return "running";
+  if (active.some((task) => task.status === "running" || task.status === "stopping"))
+    return "running";
   if (active.some((task) => task.status === "waiting")) return "waiting_input";
   return active.length ? "queued" : "idle";
 }
@@ -1491,6 +1557,8 @@ function botFrom(
     id: bot.id,
     spaceId: bot.spaceId ?? SPACE_ID,
     name: bot.name,
+    kind: bot.kind === "companion" ? "companion" : "work",
+    ...(bot.personaId ? { personaId: bot.personaId } : {}),
     title: "",
     description: bot.description ?? "",
     instructions: bot.identity ?? "",
@@ -1681,7 +1749,10 @@ async function bootstrap(
       if (key === "livingbot.botsSidebarDensity" && ["compact", "comfortable"].includes(value))
         setBotsSidebarDensity(value as "compact" | "comfortable");
       if (key === "livingbot.sidebarGroupOrder") applySidebarGroupOrder(value);
-      if (key === "livingbot.appTextSize" && ["small", "default", "large", "largest"].includes(value))
+      if (
+        key === "livingbot.appTextSize" &&
+        ["small", "default", "large", "largest"].includes(value)
+      )
         setAppTextSize(value as AppTextSize);
       if (key === "livingbot.chatWidth" && ["narrow", "default", "wide"].includes(value))
         setChatWidth(value as ChatWidth);
@@ -1735,7 +1806,9 @@ async function bootstrap(
     return botFrom(
       entry,
       threadId,
-      botStatus(snapshot.tasks ?? [], entry.id),
+      // Work a Bot does in a hidden conversation (a feedback ticket, a background task) still
+      // counts as busy: the sidebar must not show it as idle just because no visible thread holds the task.
+      botStatus(allSnapshot.tasks ?? [], entry.id),
       conversationUnread(snapshot, threadId),
       snapshot,
     );
@@ -2054,24 +2127,6 @@ export async function localRpc(
     const raw = await request<Record<string, unknown>>(connection, `/api/usage?${query}`);
     return conversationUsage(target.conversationId, raw);
   }
-  if (path === "usage.summary") {
-    const spaceId = selectedLocalSpaceId(connection);
-    const raw = await request<UsageResponse & { runs: number }>(
-      connection,
-      `/api/usage?${new URLSearchParams({ spaceId })}`,
-    );
-    if (!Number.isInteger(raw.runs) || raw.runs < 0) throw new Error("用量接口返回了未知运行次数");
-    const { total } = conversationUsage(spaceId, raw);
-    return {
-      runs: raw.runs,
-      inputTokens: total.inputTokens,
-      outputTokens: total.outputTokens,
-      totalTokens: total.tokens,
-      modelCalls: total.calls,
-      costUsd: null,
-      models: [],
-    };
-  }
   if (path === "preferences.update") {
     const body = (input ?? {}) as Record<string, unknown>;
     await request<unknown>(connection, "/api/preferences", {
@@ -2129,7 +2184,9 @@ export async function localRpc(
             // A Bot's hidden background-task or peer-inbox conversation is not a sidebar session.
             conversation.helperFor === undefined &&
             conversation.peerInboxFor === undefined &&
-            conversation.feedbackTicketFor === undefined,
+            conversation.feedbackTicketFor === undefined &&
+            conversation.designReviewFor === undefined &&
+            conversation.warehouseExploreFor === undefined,
         )
         .map((conversation) => conversation.id),
     );
@@ -2172,11 +2229,7 @@ export async function localRpc(
     const from = body.from ? Date.parse(body.from) : undefined;
     const to = body.to ? Date.parse(body.to) : undefined;
     const sender = body.sender ?? "all";
-    const terms = query
-      .normalize("NFKC")
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean);
+    const terms = query.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
     const hit = (text: string) => {
       const flat = text.normalize("NFKC").toLowerCase();
       return terms.every((term) => flat.includes(term));
@@ -2743,7 +2796,9 @@ export async function localRpc(
             completedAt: completedAt === undefined ? null : new Date(completedAt).toISOString(),
             summary: meta?.summary ?? null,
             error: meta?.error ?? task.error ?? null,
-            origin: meta?.origin ?? (task.idleReview ? "idle_review" : task.routine ? "routine" : "manual"),
+            origin:
+              meta?.origin ??
+              (task.idleReview ? "idle_review" : task.routine ? "routine" : "manual"),
             routineName: meta?.routineName ?? null,
             artifacts: meta?.artifacts ?? [],
             usage: meta?.usage ?? null,
@@ -3170,12 +3225,13 @@ export async function localRpc(
       else if (body.around?.messageId) pageQuery.around = String(body.around.messageId);
       // A page request reads only that slice: no cached tail is touched, and the
       // conversation snapshot still supplies feedback, artifacts and run cards.
-      const snapshot = pageQuery.before !== undefined || pageQuery.around !== undefined
-        ? await threadSnapshot(connection, target, {
-            page: await threadPage(connection, target.conversationId, pageQuery),
-            includeInteractions: false,
-          })
-        : await threadSnapshot(connection, target);
+      const snapshot =
+        pageQuery.before !== undefined || pageQuery.around !== undefined
+          ? await threadSnapshot(connection, target, {
+              page: await threadPage(connection, target.conversationId, pageQuery),
+              includeInteractions: false,
+            })
+          : await threadSnapshot(connection, target);
       return {
         threadId: snapshot.threadId,
         messages: snapshot.messages,
@@ -3333,7 +3389,11 @@ export async function localRpc(
   }
   if (path === "artifacts.listSpace" || path === "artifacts.list") {
     const body = (input ?? {}) as {
-      botId?: string; cursor?: string; limit?: number; query?: string; kind?: string;
+      botId?: string;
+      cursor?: string;
+      limit?: number;
+      query?: string;
+      kind?: string;
     };
     const query = new URLSearchParams();
     if (body.botId) query.set("botId", body.botId);
@@ -3525,9 +3585,11 @@ export function localLiveMessageEvent(
       blocks: converted.blocks,
       ...(converted.clientNonce ? { clientNonce: converted.clientNonce } : {}),
       ...(converted.callId ? { callId: converted.callId } : {}),
+      ...(converted.contextSources?.length ? { contextSources: converted.contextSources } : {}),
+      ...(converted.botMentions?.length ? { botMentions: converted.botMentions } : {}),
       ...(converted.replyToMessageId ? { replyToMessageId: converted.replyToMessageId } : {}),
       ...(converted.replyQuote ? { replyQuote: converted.replyQuote } : {}),
-      ...(replyPreview ?? converted.replyPreview
+      ...((replyPreview ?? converted.replyPreview)
         ? { replyPreview: replyPreview ?? converted.replyPreview }
         : {}),
       ...(converted.routine ? { routine: true } : {}),
@@ -3640,6 +3702,8 @@ export async function* localThreadSubscription(
           ...(callIdFromClientNonce(message.clientNonce)
             ? { callId: callIdFromClientNonce(message.clientNonce) }
             : {}),
+          ...(message.contextSources?.length ? { contextSources: message.contextSources } : {}),
+          ...(message.botMentions?.length ? { botMentions: message.botMentions } : {}),
           ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
           ...(message.replyQuote ? { replyQuote: message.replyQuote } : {}),
           ...(message.replyToMessageId
@@ -3727,7 +3791,13 @@ const messageFingerprints = new WeakMap<LocalMessage, string>();
 function messageFingerprint(message: LocalMessage): string {
   let fingerprint = messageFingerprints.get(message);
   if (fingerprint === undefined) {
-    fingerprint = JSON.stringify([message.blocks, message.final, message.updatedAt]);
+    fingerprint = JSON.stringify([
+      message.blocks,
+      message.final,
+      message.updatedAt,
+      message.contextSources,
+      message.botMentions,
+    ]);
     messageFingerprints.set(message, fingerprint);
   }
   return fingerprint;
@@ -4063,7 +4133,8 @@ async function pumpLocalEvents(hub: LocalEventHub): Promise<void> {
           .map((line) => line.slice(5).trimStart())
           .join("\n");
         if (!data) {
-          if (frame.startsWith(":")) deliverLocalEvent(hub, { cursor: 0, type: "heartbeat", data: {} });
+          if (frame.startsWith(":"))
+            deliverLocalEvent(hub, { cursor: 0, type: "heartbeat", data: {} });
           continue;
         }
         const stored = JSON.parse(data) as LocalThreadEvent;
@@ -4158,13 +4229,17 @@ export const localPreviewClient = {
   get origin(): string {
     return resolved?.origin ?? "";
   },
-  async request<T>(path: string, body?: unknown): Promise<T> {
+  async request<T>(path: string, body?: unknown, method?: string): Promise<T> {
     const connection = await localConnection();
     if (!connection) throw new Error("本机服务未连接");
     return request<T>(
       connection,
       path,
-      body === undefined ? undefined : { method: "POST", body: JSON.stringify(body) },
+      method
+        ? { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }
+        : body === undefined
+          ? undefined
+          : { method: "POST", body: JSON.stringify(body) },
     );
   },
   send(input: {

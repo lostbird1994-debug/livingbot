@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>怪奇物语风 · 侧身试画 3 只</title>
+<style>
+/*
+ * Retro-horror avatars: 80s midnight-neon mood.
+ * Silhouette-first shapes, rim lights, profile / three-quarter poses, film grain.
+ * States: idle (sway + glow pulse), working (think dots), happy on hover / press / data-mood="happy".
+ */
+
+.lbx-avatar {
+  display: inline-block;
+  overflow: visible;
+  vertical-align: middle;
+}
+.lbx-avatar .lbx-think {
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+.lbx-avatar .lbx-think circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.lbx-avatar[data-working="true"] .lbx-think { opacity: 1; }
+.lbx-avatar[data-working="true"] .lbx-think circle {
+  animation: lbx-think-pulse 1.05s ease-in-out infinite;
+}
+.lbx-avatar[data-working="true"] .lbx-think circle:nth-child(2) { animation-delay: 140ms; }
+.lbx-avatar[data-working="true"] .lbx-think circle:nth-child(3) { animation-delay: 280ms; }
+@keyframes lbx-think-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.05); }
+}
+
+@keyframes lbx-blink {
+  0%, 91%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.08); }
+}
+
+/* ============ 1. 小萤 · 提灯女孩（侧身） ============ */
+
+.lbx-avatar[data-character="girl"] .g-fig {
+  transform-box: view-box;
+  transform-origin: 100px 204px;
+  animation: g-sway 5.8s ease-in-out infinite;
+}
+@keyframes g-sway {
+  0%, 100% { transform: rotate(-1.4deg); }
+  50% { transform: rotate(1.4deg); }
+}
+.lbx-avatar[data-character="girl"] .g-lamp {
+  transform-box: view-box;
+  transform-origin: 156px 137px;
+  animation: g-lamp 3.6s ease-in-out infinite;
+}
+@keyframes g-lamp {
+  0%, 100% { transform: rotate(-3.2deg); }
+  50% { transform: rotate(3.2deg); }
+}
+.lbx-avatar[data-character="girl"] .g-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: g-glow 2.6s ease-in-out infinite;
+}
+@keyframes g-glow {
+  0%, 100% { opacity: 0.07; transform: scale(0.95); }
+  50% { opacity: 0.14; transform: scale(1.06); }
+}
+.lbx-avatar[data-character="girl"] .g-glow2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: g-glow2 2s ease-in-out infinite;
+}
+@keyframes g-glow2 {
+  0%, 100% { opacity: 0.2; transform: scale(0.93); }
+  50% { opacity: 0.34; transform: scale(1.07); }
+}
+.lbx-avatar[data-character="girl"] .g-flame {
+  transform-box: fill-box;
+  transform-origin: 50% 92%;
+  animation: g-flame 1.5s ease-in-out infinite;
+}
+@keyframes g-flame {
+  0%, 100% { transform: scale(1, 1) rotate(0deg); }
+  30% { transform: scale(0.9, 1.1) rotate(-2deg); }
+  65% { transform: scale(1.06, 0.94) rotate(1.5deg); }
+}
+.lbx-avatar[data-character="girl"] .g-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lbx-blink 5.2s ease-in-out infinite;
+}
+.lbx-avatar[data-character="girl"] .g-look { transition: transform 180ms ease; }
+.lbx-avatar[data-character="girl"][data-working="true"] .g-look { transform: translateY(-1.4px); }
+.lbx-avatar[data-character="girl"] .g-spores circle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: g-spore 6s ease-in-out infinite;
+}
+.lbx-avatar[data-character="girl"] .g-spores circle:nth-child(2) { animation-delay: 1.1s; }
+.lbx-avatar[data-character="girl"] .g-spores circle:nth-child(3) { animation-delay: 2.3s; }
+.lbx-avatar[data-character="girl"] .g-spores circle:nth-child(4) { animation-delay: 3.4s; }
+.lbx-avatar[data-character="girl"] .g-spores circle:nth-child(5) { animation-delay: 4.2s; }
+.lbx-avatar[data-character="girl"] .g-spores circle:nth-child(6) { animation-delay: 5s; }
+@keyframes g-spore {
+  0% { transform: translateY(6px); opacity: 0; }
+  25% { opacity: 0.75; }
+  100% { transform: translateY(-20px); opacity: 0; }
+}
+.lbx-avatar[data-character="girl"] .g-eye-happy,
+.lbx-avatar[data-character="girl"] .g-mouth-happy,
+.lbx-avatar[data-character="girl"] .g-spark { display: none; }
+.lbx-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .g-eye,
+.lbx-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .g-mouth-calm { display: none; }
+.lbx-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .g-eye-happy,
+.lbx-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .g-mouth-happy,
+.lbx-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .g-spark { display: inline; }
+.lbx-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .g-lamp {
+  animation: g-lamp-happy 1.4s ease-in-out infinite;
+}
+@keyframes g-lamp-happy {
+  0%, 100% { transform: rotate(-16deg); }
+  50% { transform: rotate(-9deg); }
+}
+.lbx-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .g-glow { animation-duration: 1s; }
+.lbx-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .g-glow2 { animation-duration: 0.9s; }
+.lbx-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .g-flame { animation-duration: 0.7s; }
+.lbx-avatar[data-character="girl"]:is(:hover, :active, [data-mood="happy"]) .g-spark {
+  animation: lbx-sparkle 1.2s ease-in-out infinite;
+}
+@keyframes lbx-sparkle {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+/* ============ 2. 阿丑 · 马戏团小丑（四分之三侧） ============ */
+
+.lbx-avatar[data-character="clown"] .c-body {
+  transform-box: view-box;
+  transform-origin: 104px 204px;
+  animation: c-bob 4.6s ease-in-out infinite;
+}
+@keyframes c-bob {
+  0%, 100% { transform: rotate(-1.6deg) translateY(-1.5px); }
+  50% { transform: rotate(1.6deg) translateY(1.5px); }
+}
+.lbx-avatar[data-character="clown"] .c-head {
+  transform-box: view-box;
+  transform-origin: 104px 146px;
+  animation: c-head 5.2s ease-in-out infinite;
+}
+@keyframes c-head {
+  0%, 100% { transform: rotate(-11deg); }
+  50% { transform: rotate(-4deg); }
+}
+.lbx-avatar[data-character="clown"] .c-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lbx-blink 5.6s ease-in-out infinite;
+}
+.lbx-avatar[data-character="clown"] .c-look { transition: transform 180ms ease; }
+.lbx-avatar[data-character="clown"][data-working="true"] .c-look { transform: translateY(-2px); }
+.lbx-avatar[data-character="clown"] .c-nose {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.lbx-avatar[data-character="clown"] .c-eyes-happy,
+.lbx-avatar[data-character="clown"] .c-mouth-happy,
+.lbx-avatar[data-character="clown"] .c-spark { display: none; }
+.lbx-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .c-eyes,
+.lbx-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .c-mouth-calm { display: none; }
+.lbx-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .c-eyes-happy,
+.lbx-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .c-mouth-happy,
+.lbx-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .c-spark { display: inline; }
+.lbx-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .c-head { animation-duration: 1.9s; }
+.lbx-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .c-nose {
+  animation: c-nose-boing 0.8s ease-in-out infinite;
+}
+@keyframes c-nose-boing {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.18); }
+}
+.lbx-avatar[data-character="clown"]:is(:hover, :active, [data-mood="happy"]) .c-spark {
+  animation: c-sparkle 1.2s ease-in-out infinite;
+}
+@keyframes c-sparkle {
+  0%, 100% { opacity: 0.5; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-2px); }
+}
+
+/* ============ 3. 老爵 · 礼帽幽灵绅士（侧身回望） ============ */
+
+.lbx-avatar[data-character="ghost"] .gh-body {
+  transform-box: view-box;
+  transform-origin: 104px 150px;
+  animation: gh-float 5.2s ease-in-out infinite;
+}
+@keyframes gh-float {
+  0%, 100% { transform: translateY(-5px) rotate(-2deg); }
+  50% { transform: translateY(5px) rotate(2deg); }
+}
+.lbx-avatar[data-character="ghost"] .gh-hat {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: gh-hat 3.8s ease-in-out infinite;
+}
+@keyframes gh-hat {
+  0%, 100% { transform: rotate(-3deg) translateY(0); }
+  50% { transform: rotate(3deg) translateY(-1.5px); }
+}
+.lbx-avatar[data-character="ghost"] .gh-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lbx-blink 5.8s ease-in-out infinite;
+}
+.lbx-avatar[data-character="ghost"] .gh-look { transition: transform 180ms ease; }
+.lbx-avatar[data-character="ghost"][data-working="true"] .gh-look { transform: translateY(-2px); }
+.lbx-avatar[data-character="ghost"] .gh-glint { animation: gh-glint 3.4s ease-in-out infinite; }
+@keyframes gh-glint {
+  0%, 70%, 100% { opacity: 0; }
+  80% { opacity: 1; }
+}
+.lbx-avatar[data-character="ghost"] .gh-eyes-happy,
+.lbx-avatar[data-character="ghost"] .gh-mouth-happy,
+.lbx-avatar[data-character="ghost"] .gh-spark { display: none; }
+.lbx-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .gh-eyes,
+.lbx-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .gh-mouth-calm { display: none; }
+.lbx-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .gh-eyes-happy,
+.lbx-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .gh-mouth-happy,
+.lbx-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .gh-spark { display: inline; }
+.lbx-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .gh-hat { animation-duration: 1.4s; }
+.lbx-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .gh-bow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gh-bow-wiggle 0.8s ease-in-out infinite;
+}
+@keyframes gh-bow-wiggle {
+  0%, 100% { transform: rotate(-5deg); }
+  50% { transform: rotate(5deg); }
+}
+.lbx-avatar[data-character="ghost"]:is(:hover, :active, [data-mood="happy"]) .gh-spark {
+  animation: lbx-sparkle 1.3s ease-in-out infinite;
+}
+
+.lbx-avatar[data-paused="true"],
+.lbx-avatar[data-paused="true"] * {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lbx-avatar,
+  .lbx-avatar * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- page: 80s midnight neon ---------- */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 26px 28px 40px;
+  font-family: -apple-system, "PingFang SC", system-ui, sans-serif;
+  background:
+    radial-gradient(900px 420px at 18% -8%, rgba(200, 32, 60, 0.18), transparent 60%),
+    radial-gradient(700px 380px at 92% 10%, rgba(47, 142, 140, 0.14), transparent 60%),
+    #07060C;
+  color: #F1EADF;
+}
+h1 {
+  font-size: 18px;
+  margin: 0 0 6px;
+  letter-spacing: 0.06em;
+  text-shadow: 0 0 18px rgba(255, 46, 77, 0.55), 0 0 2px rgba(255, 46, 77, 0.9);
+}
+p.lede { margin: 0 0 22px; font-size: 12.5px; color: #8F87A3; line-height: 1.75; }
+.grid { display: grid; grid-template-columns: repeat(3, 214px); gap: 18px; }
+.card {
+  background: #0E0C17;
+  border: 1px solid #2A2038;
+  border-radius: 14px;
+  padding: 12px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 26px rgba(255, 46, 77, 0.05);
+}
+.stage {
+  appearance: none;
+  border: none;
+  position: relative;
+  overflow: hidden;
+  width: 188px;
+  height: 188px;
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 55%, #1A1426 0%, #0A0812 74%);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 1px, transparent 1px 3px);
+  opacity: 0.3;
+  mix-blend-mode: multiply;
+}
+.stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.3;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 140px 140px;
+}
+.stage:focus-visible { outline: 2px solid var(--accent, #FF3B4E); outline-offset: 2px; }
+.meta { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.name {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent, #FF3B4E);
+  text-shadow: 0 0 12px var(--glow, rgba(255, 59, 78, 0.35));
+}
+.species { font-size: 11.5px; color: #8E87A3; }
+.minis { display: flex; gap: 10px; }
+.mini {
+  width: 62px;
+  height: 62px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #2A2038;
+}
+.mini.darkbg { background: #0A0812; }
+.mini.lightbg { background: #EFE9DE; border-color: #DAD1BF; }
+.foot { margin-top: 22px; font-size: 12px; color: #6F6884; line-height: 1.85; }
+</style>
+</head>
+<body>
+<h1>怪奇物语风 · 侧身试画 3 只</h1>
+<p class="lede">不圆滚滚、不正面站桩：剪影优先、硬轮廓光、侧身或四分之三侧、80 年代暗夜霓虹配胶片颗粒。<br>悬停看「开心」的样子，点一下切「思考中」。每张卡片下方是 44px 小图（深底 / 浅底）。</p>
+<div class="grid">
+  <!-- ============ 小萤 · 提灯女孩（侧身） ============ -->
+  <article class="card" style="--accent:#FFB347;--glow:rgba(255,160,60,.4)">
+    <button type="button" class="stage" aria-label="提灯女孩，点击切换思考状态">
+      <svg viewBox="0 0 220 220" class="lbx-avatar" data-character="girl" data-working="false" style="width:172px;height:172px" aria-hidden="true">
+        <ellipse cx="150" cy="203" rx="56" ry="7" fill="#FF9E3D" opacity=".12"/>
+        <ellipse cx="96" cy="205" rx="62" ry="7" fill="#04050A" opacity=".6"/>
+        <g class="g-fig">
+          <path d="M118 108 C 132 132 142 166 144 200 C 124 208 82 208 50 198 C 60 166 76 134 92 110 Z" fill="#101A2E"/>
+          <path d="M104 126 C 100 152 94 178 86 200" fill="none" stroke="#1C2B44" stroke-width="3" stroke-linecap="round"/>
+          <path d="M118 134 C 122 158 126 182 130 202" fill="none" stroke="#1C2B44" stroke-width="3" stroke-linecap="round"/>
+          <path d="M92 112 C 78 140 66 168 58 194" fill="none" stroke="#63E6E0" stroke-width="2.6" stroke-linecap="round" opacity=".7"/>
+          <path d="M124 120 C 134 146 141 174 143 198" fill="none" stroke="#FFB347" stroke-width="2.8" stroke-linecap="round" opacity=".85"/>
+          <path d="M44 64 C 56 42 92 30 116 38 C 130 43 138 54 138 68 C 138 86 130 102 118 112 C 104 114 88 110 78 100 C 60 88 50 78 44 64 Z" fill="#101A2E"/>
+          <path d="M47 66 C 58 46 90 34 114 39" fill="none" stroke="#63E6E0" stroke-width="2.8" stroke-linecap="round" opacity=".9"/>
+          <path d="M60 88 C 66 96 74 103 84 108" fill="none" stroke="#3FA9B4" stroke-width="2.2" stroke-linecap="round" opacity=".7"/>
+          <g fill="#22334E" stroke="#07090E" stroke-width="2">
+            <circle cx="86" cy="118" r="7"/>
+            <circle cx="77" cy="130" r="6.5"/>
+            <circle cx="70" cy="141" r="6"/>
+            <circle cx="65" cy="151" r="5"/>
+          </g>
+          <path d="M61 156 L58 166" stroke="#C24A4A" stroke-width="4" stroke-linecap="round"/>
+          <path d="M124 60 C 133 63 139 70 140 78 C 141 82 140 85 138 86 L 147 93 C 148 95 147 97 144 97 L 138 97 C 140 100 142 102 140 105 C 138 107 135 107 132 106 C 133 110 131 114 126 116 C 120 118 112 114 108 108 C 103 100 103 88 107 78 C 111 68 118 61 124 60 Z" fill="#EBDCC3"/>
+          <g class="g-look">
+            <g class="g-eye">
+              <path d="M120 84 Q125 80 131 83 Q126 87 120 84 Z" fill="#0B0D14"/>
+              <circle cx="127" cy="83" r="1.3" fill="#fff"/>
+            </g>
+            <g class="g-eye-happy" fill="none" stroke="#0B0D14" stroke-width="2.6" stroke-linecap="round"><path d="M120 84 Q126 79 132 83"/></g>
+            <path d="M119 77 Q126 74 132 77" fill="none" stroke="#0B0D14" stroke-width="2.4" stroke-linecap="round"/>
+            <path class="g-mouth-calm" d="M131 103 L137 102" fill="none" stroke="#0B0D14" stroke-width="2.4" stroke-linecap="round"/>
+            <path class="g-mouth-happy" d="M129 101 Q134 107 139 101" fill="none" stroke="#0B0D14" stroke-width="2.4" stroke-linecap="round"/>
+          </g>
+          <path d="M104 44 C 118 42 132 50 138 66 C 133 61 127 59 122 61 C 117 54 110 48 104 44 Z" fill="#101A2E"/>
+          <path d="M106 46 C 120 45 131 52 137 65" fill="none" stroke="#63E6E0" stroke-width="2.2" stroke-linecap="round" opacity=".8"/>
+          <path d="M112 122 C 124 120 142 124 152 130 L 150 143 C 140 140 126 140 114 138 Z" fill="#101A2E"/>
+          <path d="M114 121 C 126 120 143 124 152 130" fill="none" stroke="#FFB347" stroke-width="2.4" stroke-linecap="round" opacity=".8"/>
+          <circle cx="156" cy="137" r="6.5" fill="#EBDCC3"/>
+        </g>
+        <g class="g-lamp">
+          <circle class="g-glow" cx="172" cy="168" r="56" fill="#FF9E3D" opacity=".07"/>
+          <circle class="g-glow2" cx="172" cy="170" r="27" fill="#FFB347" opacity=".22"/>
+          <path d="M157 137 C 155 146 159 150 166 151" fill="none" stroke="#8E6A2E" stroke-width="3.4" stroke-linecap="round"/>
+          <circle cx="171" cy="150" r="5" fill="none" stroke="#8E6A2E" stroke-width="3"/>
+          <path d="M153 161 L160 152 L184 152 L191 161 Z" fill="#24303F" stroke="#07090E" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M154 161 L190 161 L194 173 L190 186 L154 186 L150 173 Z" fill="#FFC65C" stroke="#07090E" stroke-width="3" stroke-linejoin="round"/>
+          <path class="g-flame" d="M172 163 C 180 171 181 179 172 185 C 163 179 164 171 172 163 Z" fill="#FF8C2E"/>
+          <ellipse cx="172" cy="178" rx="3" ry="5" fill="#FFF4C6"/>
+          <path d="M157 164 L161 164 L157 183 L155 175 Z" fill="#fff" opacity=".45"/>
+          <rect x="152" y="185" width="40" height="10" rx="4" fill="#24303F" stroke="#07090E" stroke-width="3"/>
+          <circle cx="193" cy="190" r="4" fill="#C9963B"/>
+        </g>
+        <g class="g-spores" fill="#F3D9D9">
+          <circle cx="42" cy="40" r="1.8" opacity=".7"/>
+          <circle cx="158" cy="34" r="1.6" opacity=".55"/>
+          <circle cx="196" cy="72" r="1.4" opacity=".5"/>
+          <circle cx="30" cy="112" r="1.5" opacity=".45"/>
+          <circle cx="200" cy="128" r="1.8" opacity=".6"/>
+          <circle cx="70" cy="26" r="1.3" opacity=".5"/>
+        </g>
+        <g class="g-spark" fill="#FFD469">
+          <path d="M198 62 Q199 68 205 69 Q199 70 198 76 Q197 70 191 69 Q197 68 198 62 Z"/>
+          <path d="M46 170 Q47 176 53 177 Q47 178 46 184 Q45 178 39 177 Q45 176 46 170 Z" opacity=".85"/>
+          <circle cx="60" cy="40" r="2.6"/>
+        </g>
+        <g class="lbx-think" fill="#FFF6E4" stroke="#C8203C" stroke-width="2">
+          <circle cx="168" cy="64" r="4.4"/>
+          <circle cx="179" cy="49" r="6"/>
+          <circle cx="174" cy="31" r="8"/>
+        </g>
+      </svg>
+    </button>
+    <div class="meta"><span class="name">小萤</span><span class="species">提灯女孩 · lantern girl（侧身）</span></div>
+    <div class="minis">
+      <div class="mini darkbg" data-clone="girl"></div>
+      <div class="mini lightbg" data-clone="girl"></div>
+    </div>
+  </article>
+  <!-- ============ 阿丑 · 马戏团小丑（四分之三侧） ============ -->
+  <article class="card" style="--accent:#FF3B4E;--glow:rgba(255,59,78,.45)">
+    <button type="button" class="stage" aria-label="马戏团小丑，点击切换思考状态">
+      <svg viewBox="0 0 220 220" class="lbx-avatar" data-character="clown" data-working="false" style="width:172px;height:172px" aria-hidden="true">
+        <g class="c-body">
+          <circle cx="106" cy="98" r="88" fill="none" stroke="#FF2E4D" stroke-width="7" opacity=".08"/>
+          <circle cx="106" cy="98" r="88" fill="none" stroke="#FF2E4D" stroke-width="2" opacity=".32"/>
+          <path d="M136 64 C 162 62 178 80 174 104 C 170 124 152 134 132 128 Z" fill="#E07A2A"/>
+          <path d="M70 68 C 52 72 42 86 46 104 C 50 118 60 126 70 128 Z" fill="#E07A2A"/>
+          <path d="M172 78 C 176 92 172 112 158 124" fill="none" stroke="#FF3B4E" stroke-width="2.4" stroke-linecap="round" opacity=".9"/>
+          <path d="M46 88 C 44 100 48 114 56 122" fill="none" stroke="#4FD9E6" stroke-width="2.2" stroke-linecap="round" opacity=".8"/>
+          <g class="c-head">
+            <path d="M104 46 C 128 46 142 66 142 92 C 142 116 128 140 104 148 C 80 140 66 116 66 92 C 66 66 80 46 104 46 Z" fill="#E9E2D6" stroke="#0B0D14" stroke-width="3.5"/>
+            <path d="M66 92 C 66 68 82 48 100 46 C 88 62 80 82 82 104 C 83 122 90 138 100 147 C 80 140 66 118 66 92 Z" fill="#0B0D14" opacity=".18"/>
+            <circle cx="78" cy="114" r="8" fill="#C8203C" opacity=".85"/>
+            <circle cx="126" cy="110" r="7" fill="#C8203C" opacity=".85"/>
+            <g class="c-look">
+              <g class="c-eyes">
+                <ellipse cx="86" cy="88" rx="6.5" ry="8" fill="#0B0D14"/>
+                <circle cx="84" cy="85" r="2" fill="#fff"/>
+                <ellipse cx="122" cy="84" rx="5" ry="6.5" fill="#0B0D14"/>
+                <circle cx="120.4" cy="81.6" r="1.6" fill="#fff"/>
+              </g>
+              <g class="c-eyes-happy" fill="none" stroke="#0B0D14" stroke-width="4" stroke-linecap="round">
+                <path d="M78 90 Q86 82 94 90"/>
+                <path d="M116 86 Q122 80 128 86"/>
+              </g>
+            </g>
+            <path d="M72 76 Q84 68 96 74" fill="none" stroke="#C8203C" stroke-width="4.5" stroke-linecap="round"/>
+            <path d="M114 70 Q124 64 134 70" fill="none" stroke="#C8203C" stroke-width="4.5" stroke-linecap="round"/>
+            <g class="c-nose">
+              <circle cx="98" cy="106" r="11" fill="#D8243F" stroke="#0B0D14" stroke-width="3"/>
+              <circle cx="94.4" cy="102.4" r="3" fill="#FFD3D0" opacity=".85"/>
+            </g>
+            <path class="c-mouth-calm" d="M72 120 Q88 126 102 124 Q118 122 134 112 Q130 136 104 142 Q82 140 72 120 Z" fill="#C8203C" stroke="#0B0D14" stroke-width="3" stroke-linejoin="round"/>
+            <path class="c-mouth-happy" d="M70 118 Q88 124 102 122 Q120 120 136 108 Q134 142 104 147 Q78 143 70 118 Z" fill="#C8203C" stroke="#0B0D14" stroke-width="3" stroke-linejoin="round"/>
+            <g class="c-hat">
+              <path d="M84 54 L118 20 L128 50 Z" fill="#2F8E8C" stroke="#0B0D14" stroke-width="3.5" stroke-linejoin="round"/>
+              <path d="M104 36 L124 32" stroke="#EFE6D2" stroke-width="4.5" stroke-linecap="round"/>
+              <circle cx="121" cy="16" r="8" fill="#C8203C" stroke="#0B0D14" stroke-width="3.5"/>
+            </g>
+          </g>
+          <path d="M74 166 L136 166 L152 204 L58 204 Z" fill="#2A2140" stroke="#0B0D14" stroke-width="3.5" stroke-linejoin="round"/>
+          <path d="M104 166 L86 202 L104 202 Z" fill="#E0A93C"/>
+          <path d="M104 166 L122 202 L104 202 Z" fill="#E0A93C"/>
+          <circle cx="104" cy="184" r="4.5" fill="#C8203C" stroke="#0B0D14" stroke-width="2.5"/>
+          <circle cx="104" cy="196" r="4.5" fill="#2F8E8C" stroke="#0B0D14" stroke-width="2.5"/>
+          <path d="M62 144 L52 160 L74 154 L70 170 L92 160 L94 178 L110 164 L120 180 L132 162 L150 168 L142 154 L158 148 L136 140 Z" fill="#EFE6D2" stroke="#0B0D14" stroke-width="3.5" stroke-linejoin="round"/>
+          <g class="c-spark">
+            <rect x="36" y="54" width="8" height="5" rx="1.5" fill="#C8203C" transform="rotate(-25 40 56)"/>
+            <rect x="172" y="148" width="8" height="5" rx="1.5" fill="#2F8E8C" transform="rotate(18 176 150)"/>
+            <circle cx="178" cy="52" r="3.6" fill="#E0A93C"/>
+            <circle cx="40" cy="146" r="3.2" fill="#4FD9E6"/>
+          </g>
+        </g>
+        <g class="lbx-think" fill="#FFF6E4" stroke="#C8203C" stroke-width="2">
+          <circle cx="166" cy="42" r="4.4"/>
+          <circle cx="176" cy="27" r="6"/>
+          <circle cx="170" cy="11" r="7.5"/>
+        </g>
+      </svg>
+    </button>
+    <div class="meta"><span class="name">阿丑</span><span class="species">马戏团小丑 · circus clown（四分之三侧）</span></div>
+    <div class="minis">
+      <div class="mini darkbg" data-clone="clown"></div>
+      <div class="mini lightbg" data-clone="clown"></div>
+    </div>
+  </article>
+  <!-- ============ 老爵 · 礼帽幽灵绅士（侧身回望） ============ -->
+  <article class="card" style="--accent:#7FF0E6;--glow:rgba(111,230,224,.35)">
+    <button type="button" class="stage" aria-label="礼帽幽灵绅士，点击切换思考状态">
+      <svg viewBox="0 0 220 220" class="lbx-avatar" data-character="ghost" data-working="false" style="width:172px;height:172px" aria-hidden="true">
+        <g class="gh-body">
+          <circle cx="172" cy="44" r="26" fill="#BFE8DF" opacity=".1"/>
+          <circle cx="172" cy="44" r="13" fill="#DDF3EE" opacity=".25"/>
+          <path d="M100 56 C 128 56 146 76 146 100 C 146 118 140 130 144 144 C 150 162 168 176 192 190 C 162 190 136 178 120 156 C 112 144 104 138 88 136 C 64 132 50 112 52 92 C 54 70 76 56 100 56 Z" fill="#D9EFE8" stroke="#07090E" stroke-width="3.5" stroke-linejoin="round"/>
+          <path d="M134 74 C 144 88 146 104 142 120 C 138 134 138 144 144 158 C 152 172 168 184 182 188 C 160 184 138 170 126 150 C 118 134 114 122 116 106 C 118 90 124 80 134 74 Z" fill="#A6CFC6" opacity=".55"/>
+          <path d="M56 94 C 58 74 76 58 98 56" fill="none" stroke="#7FF0E6" stroke-width="2.8" stroke-linecap="round" opacity=".9"/>
+          <path d="M146 108 C 144 124 140 134 146 148 C 154 164 170 178 188 189" fill="none" stroke="#FF3B4E" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>
+          <path d="M88 107 C 94 118 98 130 100 140" fill="none" stroke="#D9A441" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 3"/>
+          <g class="gh-look">
+            <g class="gh-eyes">
+              <ellipse cx="78" cy="94" rx="5.5" ry="7.5" fill="#0B0D14"/>
+              <circle cx="76.4" cy="91.4" r="1.8" fill="#fff"/>
+              <ellipse cx="112" cy="90" rx="5" ry="6.6" fill="#0B0D14"/>
+              <circle cx="110.4" cy="87.6" r="1.6" fill="#fff"/>
+            </g>
+            <g class="gh-eyes-happy" fill="none" stroke="#0B0D14" stroke-width="3.6" stroke-linecap="round">
+              <path d="M72 95 Q78 88 84 95"/>
+              <path d="M107 92 Q112 86 118 92"/>
+            </g>
+          </g>
+          <path d="M70 87 Q77 83 84 86" fill="none" stroke="#0B0D14" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M105 84 Q112 80 119 84" fill="none" stroke="#0B0D14" stroke-width="2.2" stroke-linecap="round"/>
+          <g class="gh-monocle">
+            <circle cx="78" cy="94" r="15" fill="#FFFFFF" fill-opacity=".14" stroke="#D9A441" stroke-width="3.5"/>
+            <path class="gh-glint" d="M69 88 L73 84" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
+          </g>
+          <path d="M82 110 Q88 104 94 110 Q100 104 106 110" fill="none" stroke="#0B0D14" stroke-width="4" stroke-linecap="round"/>
+          <ellipse class="gh-mouth-calm" cx="91" cy="120" rx="3.4" ry="4.6" fill="#0B0D14"/>
+          <path class="gh-mouth-happy" d="M84 117 Q91 127 98 117 Q95 129 91 129 Q87 129 84 117 Z" fill="#0B0D14"/>
+          <g class="gh-bow" transform="rotate(-14 104 148)">
+            <path d="M104 148 L86 139 L86 157 Z" fill="#C8203C" stroke="#07090E" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M104 148 L122 139 L122 157 Z" fill="#C8203C" stroke="#07090E" stroke-width="3" stroke-linejoin="round"/>
+            <circle cx="104" cy="148" r="4.5" fill="#9E1730" stroke="#07090E" stroke-width="3"/>
+          </g>
+          <g class="gh-hat">
+            <g transform="rotate(-12 108 64)">
+              <path d="M86 64 L90 20 L126 20 L130 64 Z" fill="#2A1F3C" stroke="#07090E" stroke-width="3.5" stroke-linejoin="round"/>
+              <path d="M91 46 L125 46 L126 58 L90 58 Z" fill="#C8203C"/>
+              <rect x="100" y="44" width="14" height="15" rx="2.5" fill="#E0A93C" stroke="#07090E" stroke-width="2.5"/>
+              <rect x="74" y="60" width="68" height="11" rx="5.5" fill="#2A1F3C" stroke="#07090E" stroke-width="3.5"/>
+            </g>
+          </g>
+          <g class="gh-spark" fill="#F0C05A">
+            <path d="M48 134 Q49 140 55 141 Q49 142 48 148 Q47 142 41 141 Q47 140 48 134 Z"/>
+            <circle cx="176" cy="110" r="3" fill="#7FF0E6"/>
+            <path d="M170 62 Q171 66 175 67 Q171 68 170 72 Q169 68 165 67 Q169 66 170 62 Z" opacity=".9"/>
+          </g>
+        </g>
+        <g class="lbx-think" fill="#FFF6E4" stroke="#C8203C" stroke-width="2">
+          <circle cx="40" cy="50" r="4.4"/>
+          <circle cx="28" cy="36" r="6"/>
+          <circle cx="34" cy="16" r="7.5"/>
+        </g>
+      </svg>
+    </button>
+    <div class="meta"><span class="name">老爵</span><span class="species">礼帽幽灵绅士 · ghost gentleman（侧身）</span></div>
+    <div class="minis">
+      <div class="mini darkbg" data-clone="ghost"></div>
+      <div class="mini lightbg" data-clone="ghost"></div>
+    </div>
+  </article>
+
+</div>
+<p class="foot">同一套口径：data-character / data-working / data-mood="happy" / data-paused，接入时替换 SVG 即可。<br>如果这版方向对了，再把全套 16 只都按这个画法重画。</p>
+<script>
+document.querySelectorAll('.stage').forEach((s) => {
+  s.addEventListener('click', () => {
+    const svg = s.querySelector('.lbx-avatar');
+    if (svg) svg.setAttribute('data-working', svg.getAttribute('data-working') === 'true' ? 'false' : 'true');
+  });
+});
+document.querySelectorAll('.mini').forEach((m) => {
+  const src = document.querySelector(`.stage svg[data-character="${m.dataset.clone}"]`);
+  if (!src) return;
+  const c = src.cloneNode(true);
+  c.setAttribute('data-working', 'false');
+  c.style.width = '44px';
+  c.style.height = '44px';
+  m.appendChild(c);
+});
+</script>
+</body>
+</html>

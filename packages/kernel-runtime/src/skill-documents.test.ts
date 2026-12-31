@@ -51,6 +51,41 @@ test("skill documents preserve scope, expose support files and reject escape pat
   }
 });
 
+test("skill summaries carry the heading after frontmatter as their title", async () => {
+  await mkdir(resolve("local/test-fixtures"), { recursive: true });
+  const root = await mkdtemp(resolve("local/test-fixtures/skill-titles-"));
+  try {
+    await mkdir(join(root, "headed"));
+    await mkdir(join(root, "plain"));
+    await writeFile(
+      join(root, "headed/SKILL.md"),
+      "---\nname: headed\ndescription: 示例\n---\n\n# 月度应收坏账计提明细（M-02）\n\n正文",
+    );
+    await writeFile(join(root, "plain/SKILL.md"), "---\nname: plain\n---\n\n正文没有标题");
+    const gateway = {
+      request: async (method: string) =>
+        method === "skills.status"
+          ? {
+              skills: [
+                { name: "headed", source: "openclaw-workshop", baseDir: join(root, "headed") },
+                { name: "plain", source: "openclaw-workspace", baseDir: join(root, "plain") },
+                { name: "missing", source: "openclaw-workspace", baseDir: join(root, "absent") },
+              ],
+            }
+          : { changes: [] },
+    } as GatewayRequests;
+    const library = new SkillDocuments(gateway);
+    const listed = await library.list("agent");
+    assert.equal(listed.find((x) => x.name === "headed")?.title, "月度应收坏账计提明细（M-02）");
+    assert.equal(listed.find((x) => x.name === "plain")?.title, undefined);
+    assert.equal(listed.find((x) => x.name === "missing")?.title, undefined);
+  } finally {
+    const trash = await mkdtemp(join(homedir(), ".Trash/LivingBot-skill-titles-test-"));
+    await rename(root, join(trash, "fixture"));
+    console.log(JSON.stringify({ original: root, recovery: join(trash, "fixture") }));
+  }
+});
+
 test("context skill reads select the Bot's native location without collapsing duplicate keys", async () => {
   await mkdir(resolve("local/test-fixtures"), { recursive: true });
   const root = await mkdtemp(resolve("local/test-fixtures/context-skill-documents-"));

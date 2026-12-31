@@ -106,6 +106,25 @@ describe("shellShortcut", () => {
     expect(shellShortcut(keyEvent({ key: "[", ctrlKey: true }), windowsApp)).toBeNull();
   });
 
+  it("toggles to-dos with Cmd/Ctrl-Shift-T everywhere, even while typing", () => {
+    for (const host of [macApp, windowsApp, macBrowser, windowsBrowser]) {
+      expect(shellShortcut(keyEvent({ key: "t", metaKey: true, shiftKey: true }), host)).toEqual({
+        type: "todos",
+      });
+      expect(shellShortcut(keyEvent({ key: "T", ctrlKey: true, shiftKey: true }), host)).toEqual({
+        type: "todos",
+      });
+    }
+    expect(
+      shellShortcut(keyEvent({ key: "t", metaKey: true, shiftKey: true, target: textarea }), macApp),
+    ).toEqual({ type: "todos" });
+    expect(shellShortcut(keyEvent({ key: "t", shiftKey: true }), macApp)).toBeNull();
+    expect(shellShortcut(keyEvent({ key: "t", metaKey: true }), macApp)).toBeNull();
+    expect(
+      shellShortcut(keyEvent({ key: "t", metaKey: true, shiftKey: true, altKey: true }), macApp),
+    ).toBeNull();
+  });
+
   it("switches bots with Ctrl-Tab, even while typing", () => {
     expect(
       shellShortcut(keyEvent({ key: "Tab", ctrlKey: true, target: textarea }), macApp),
@@ -157,6 +176,7 @@ describe("shortcutGuide", () => {
     const keys = desktop.flatMap((group) => group.rows.map((row) => row.keys));
     expect(keys).toContain("⌘ K");
     expect(keys).toContain("⌘ F");
+    expect(keys).toContain("⌘ ⇧ T");
     expect(keys).toContain("Ctrl ⇧ Tab");
     expect(keys).toContain("⌥ Space");
 
@@ -165,6 +185,7 @@ describe("shortcutGuide", () => {
     // A browser owns Cmd/Ctrl-F and the tab chords, so the page never claims them there.
     expect(browserKeys).not.toContain("Ctrl F");
     expect(browserKeys).toContain("Ctrl K");
+    expect(browserKeys).toContain("Ctrl Shift T");
   });
 });
 
