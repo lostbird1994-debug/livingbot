@@ -1,15 +1,21 @@
-import type {
-  Bot,
-  RoutineOverviewEntry,
-  RunActivityRow,
-} from "@livingbot/contracts";
-import { isRetryableError, normalizeRunError } from "@livingbot/core";
-import { Switch } from "@livingbot/ui-web";
 import { useLingui } from "@lingui/react/macro";
+import type { Bot, RoutineOverviewEntry, RunActivityRow } from "@livingbot/contracts";
+import { isRetryableError, normalizeRunError } from "@livingbot/core";
+import { BotAvatar, Switch } from "@livingbot/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  ChevronDown,
+  Clock,
+  FileText,
+  Info,
+  Play,
+  RefreshCw,
+  Search,
+} from "lucide-react";
 import type { KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   PeerStatusBadge,
@@ -23,9 +29,9 @@ import { localConnected, useLocalJournalRefresh } from "../../lib/local-workbenc
 import { useSpaceQueries } from "../../lib/query";
 import { formatRelativeTime } from "../../lib/relative-time";
 import { translateRunError } from "../../lib/run-error";
-import type { RunBucket } from "../../lib/task-board";
 import {
   formatClock,
+  formatClockSeconds,
   formatElapsed,
   formatMoment,
   formatTokens,
@@ -34,26 +40,35 @@ import {
   isActiveRun,
   outcomeDuration,
   runBoardStatus,
+  runDayKey,
+  runDurationText,
   runElapsedMs,
   runEndClock,
   runTimeHint,
   scheduleText,
 } from "../../lib/task-board";
 import { errorText } from "../../lib/user-error";
+import type { TaskTodosHandle, TaskTodosSummary } from "./task-board-todos";
+import { TaskTodosPanel } from "./task-board-todos";
 
 const ROUTINES_KEY = ["local-task-routines"] as const;
 
-const FILTERS: { key: "all" | RunBucket; label: string }[] = [
-  { key: "all", label: "全部" },
-  { key: "running", label: "运行中" },
-  { key: "waiting", label: "等待你处理" },
-  { key: "failed", label: "失败" },
-  { key: "done", label: "完成" },
-];
+type TaskTab = "todos" | "routines" | "runs";
+const TASK_TAB_ORDER: TaskTab[] = ["todos", "routines", "runs"];
 
-/** The "任务" workspace view: run records and the routines schedule, one tab each. */
+type RetryState = { state: "pending" | "queued" | "error"; message?: string };
+
+/** The "任务" workspace view: what is running now, what ran before, the routines schedule and to-dos. */
 export function TaskBoard({ bots }: { bots: Bot[] }) {
-  const [tab, setTab] = useState<"runs" | "routines">("runs");
+  const [tab, setTab] = useState<TaskTab>("todos");
+  // To-dos cover every space, so once opened they stay mounted to keep their summary and filters.
+  const [todosMounted, setTodosMounted] = useState(true);
+  const [todoSummary, setTodoSummary] = useState<TaskTodosSummary | null>(null);
+  const [todosUpdatedAt, setTodosUpdatedAt] = useState(0);
+  const todosRef = useRef<TaskTodosHandle>(null);
+  const runsTabRef = useRef<HTMLButtonElement>(null);
+  const routinesTabRef = useRef<HTMLButtonElement>(null);
+  const todosTabRef = useRef<HTMLButtonElement>(null);
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   // Polls while open in the cloud build; a refused request (signed out, forbidden) stops polling.
@@ -99,45 +114,136 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
   );
   const routinesFailed = routineRows.some((entry) => entry.last?.outcome === "failed");
   const runsReady = active.data !== undefined || recent.data !== undefined;
+  const runningCount = useMemo(() => runs.filter((run) => isActiveRun(run.status)).length, [runs]);
+
+  // "Last updated" is shown to the second so a manual refresh always has visible feedback.
+  const [refreshing, setRefreshing] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState(0);
+  useEffect(() => {
+    const stamp =
+      tab === "runs"
+        ? Math.max(active.dataUpdatedAt, recent.dataUpdatedAt)
+        : tab === "routines"
+          ? routines.dataUpdatedAt
+          : todosUpdatedAt;
+    if (stamp > 0) setUpdatedAt(stamp);
+  }, [tab, active.dataUpdatedAt, recent.dataUpdatedAt, routines.dataUpdatedAt, todosUpdatedAt]);
+
+  const refresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    const started = Date.now();
+    try {
+      if (tab === "runs") await refreshRuns();
+      else if (tab === "routines") await routines.refetch();
+      else await todosRef.current?.refresh();
+    } finally {
+      // Keep the spinner long enough to read (Doherty threshold) instead of a one-frame flash.
+      const wait = Math.max(0, 360 - (Date.now() - started));
+      window.setTimeout(() => setRefreshing(false), wait);
+    }
+  };
+
+  const selectTab = (next: TaskTab) => {
+    setTab(next);
+    if (next === "todos") setTodosMounted(true);
+  };
+
+  const focusTab = (next: TaskTab) => {
+    if (next === "runs") runsTabRef.current?.focus();
+    else if (next === "routines") routinesTabRef.current?.focus();
+    else todosTabRef.current?.focus();
+  };
+
+  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const index = TASK_TAB_ORDER.indexOf(tab);
+    const step = event.key === "ArrowRight" ? 1 : -1;
+    const next = TASK_TAB_ORDER[(index + step + TASK_TAB_ORDER.length) % TASK_TAB_ORDER.length]!;
+    selectTab(next);
+    focusTab(next);
+  };
+
+  const tabClass = (selected: boolean) =>
+    `-mb-px inline-flex items-center gap-1.5 border-b-2 border-transparent py-2.5 text-sm transition-colors ${
+      selected
+        ? "border-foreground font-medium text-foreground"
+        : "text-muted-foreground hover:text-foreground"
+    }`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center border-b border-border px-5 md:px-7">
-        <h1 className="text-[15px] font-medium">任务</h1>
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-5 md:px-7">
+        <div className="flex min-w-0 items-center gap-3">
+          <h1 className="text-[15px] font-medium">任务</h1>
+          {runningCount > 0 ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-status-working/30 bg-status-working/10 px-2 py-0.5 text-[11.5px] leading-4 text-status-working">
+              <span className="relative flex size-1.5" aria-hidden>
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-status-working opacity-60 motion-reduce:hidden" />
+                <span className="relative inline-flex size-1.5 rounded-full bg-status-working" />
+              </span>
+              {runningCount} 个正在运行
+            </span>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+          <span className="tabular-nums">
+            {refreshing
+              ? "刷新中…"
+              : updatedAt > 0
+                ? `更新于 ${formatClockSeconds(updatedAt)}`
+                : ""}
+          </span>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            disabled={refreshing}
+            aria-label="刷新任务"
+            title="刷新"
+            className="grid size-7 place-items-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-60"
+          >
+            <RefreshCw className={`size-3.5 ${refreshing ? "animate-spin" : ""}`} />
+          </button>
+        </div>
       </header>
-      <div className="rk-scroll flex-1 overflow-y-auto px-5 pb-14 pt-4 md:px-7">
-        <div className="mx-auto w-full max-w-[980px]">
+      <div className="rk-scroll flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[1680px] px-5 pb-20 pt-2 md:px-8 xl:px-10">
           <div
-            className="mb-3.5 flex gap-6 border-b border-border"
+            className="sticky top-0 z-20 -mx-5 mb-4 flex gap-7 border-b border-border bg-background/95 px-5 backdrop-blur md:-mx-8 md:px-8 xl:-mx-10 xl:px-10"
             role="tablist"
             aria-label="任务视图"
+            onKeyDown={onTabKeyDown}
           >
             <button
+              ref={todosTabRef}
               type="button"
               role="tab"
-              id="task-tab-runs"
-              aria-selected={tab === "runs"}
-              aria-controls="task-panel-runs"
-              onClick={() => setTab("runs")}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 border-transparent py-2 text-sm text-muted-foreground hover:text-foreground ${
-                tab === "runs" ? "border-foreground font-medium text-foreground" : ""
-              }`}
+              id="task-tab-todos"
+              aria-selected={tab === "todos"}
+              aria-controls="task-panel-todos"
+              tabIndex={tab === "todos" ? 0 : -1}
+              onClick={() => selectTab("todos")}
+              className={tabClass(tab === "todos")}
             >
-              运行记录
+              待办清单
+              {todoSummary && todoSummary.open > 0 ? (
+                <span aria-hidden className="size-1.5 rounded-[2px] bg-[#cf4b45]" title="有待办" />
+              ) : null}
               <span className="text-xs font-normal tabular-nums text-muted-foreground">
-                {runsReady ? runs.length : ""}
+                {todoSummary ? todoSummary.open : ""}
               </span>
             </button>
             <button
+              ref={routinesTabRef}
               type="button"
               role="tab"
               id="task-tab-routines"
               aria-selected={tab === "routines"}
               aria-controls="task-panel-routines"
-              onClick={() => setTab("routines")}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 border-transparent py-2 text-sm text-muted-foreground hover:text-foreground ${
-                tab === "routines" ? "border-foreground font-medium text-foreground" : ""
-              }`}
+              tabIndex={tab === "routines" ? 0 : -1}
+              onClick={() => selectTab("routines")}
+              className={tabClass(tab === "routines")}
             >
               定时任务
               <span className="text-xs font-normal tabular-nums text-muted-foreground">
@@ -151,20 +257,46 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
                 />
               ) : null}
             </button>
+            <button
+              ref={runsTabRef}
+              type="button"
+              role="tab"
+              id="task-tab-runs"
+              aria-selected={tab === "runs"}
+              aria-controls="task-panel-runs"
+              tabIndex={tab === "runs" ? 0 : -1}
+              onClick={() => selectTab("runs")}
+              className={tabClass(tab === "runs")}
+            >
+              运行记录
+              <span className="text-xs font-normal tabular-nums text-muted-foreground">
+                {runsReady ? runs.length : ""}
+              </span>
+              {runningCount > 0 ? (
+                <span
+                  aria-hidden
+                  className="size-1.5 rounded-full bg-status-working"
+                  title="有任务正在运行"
+                />
+              ) : null}
+            </button>
           </div>
 
           <section
-            id="task-panel-runs"
+            id="task-panel-todos"
             role="tabpanel"
-            aria-labelledby="task-tab-runs"
-            hidden={tab !== "runs"}
+            aria-labelledby="task-tab-todos"
+            hidden={tab !== "todos"}
           >
-            <RunsPanel
-              runs={runs}
-              loading={active.isPending || recent.isPending}
-              error={active.error ?? recent.error ?? null}
-              onRefresh={refreshRuns}
-            />
+            {todosMounted ? (
+              <TaskTodosPanel
+                ref={todosRef}
+                bots={bots}
+                active={tab === "todos"}
+                onSummary={setTodoSummary}
+                onUpdatedAt={setTodosUpdatedAt}
+              />
+            ) : null}
           </section>
 
           <section
@@ -175,10 +307,26 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
           >
             <RoutinesPanel
               entries={routineRows}
+              bots={bots}
               loading={routines.isPending}
               error={routines.error ?? null}
               onChanged={refreshAll}
               onRetry={() => void routines.refetch()}
+            />
+          </section>
+
+          <section
+            id="task-panel-runs"
+            role="tabpanel"
+            aria-labelledby="task-tab-runs"
+            hidden={tab !== "runs"}
+          >
+            <RunsPanel
+              runs={runs}
+              bots={bots}
+              loading={active.isPending || recent.isPending}
+              error={active.error ?? recent.error ?? null}
+              onRefresh={refreshRuns}
             />
           </section>
         </div>
@@ -187,73 +335,155 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
   );
 }
 
+type ChipBot = { id: string; name: string; bot?: Bot };
+
+/** Bots that actually appear in a list, keeping the sidebar order, with unknown ids appended. */
+function chipBotsFor(namesById: Map<string, string>, bots: Bot[]): ChipBot[] {
+  const result: ChipBot[] = [];
+  const seen = new Set<string>();
+  for (const bot of bots) {
+    if (!namesById.has(bot.id)) continue;
+    result.push({ id: bot.id, name: bot.name, bot });
+    seen.add(bot.id);
+  }
+  for (const [id, name] of namesById) {
+    if (seen.has(id)) continue;
+    result.push({ id, name });
+  }
+  return result;
+}
+
+const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
+
+function dayStamp(date: Date): string {
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${WEEKDAYS[date.getDay()]}`;
+}
+
+function startOfLocalDay(date: Date): number {
+  const copy = new Date(date);
+  copy.setHours(0, 0, 0, 0);
+  return copy.getTime();
+}
+
+/** Short label under a routine's clock time: "19 分钟后", "2 小时后", "明天", "周一", "1月5日". */
+function relativeNext(at: number, now: number, todayKey: string, tomorrowKey: string): string {
+  if (!Number.isFinite(at)) return "";
+  const date = new Date(at);
+  const key = runDayKey(date.toISOString());
+  if (key === todayKey) {
+    const diff = at - now;
+    if (diff < 60_000) return diff < -60_000 ? "已到点" : "即将运行";
+    if (diff < 3_600_000) return `${Math.max(1, Math.round(diff / 60_000))} 分钟后`;
+    return `${Math.max(1, Math.round(diff / 3_600_000))} 小时后`;
+  }
+  if (key === tomorrowKey) return "明天";
+  const days = Math.round((startOfLocalDay(date) - startOfLocalDay(new Date(now))) / 86_400_000);
+  if (days > 0 && days < 7) return WEEKDAYS[date.getDay()]!;
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
 function RunsPanel({
   runs,
+  bots,
   loading,
   error,
   onRefresh,
 }: {
   runs: RunActivityRow[];
+  bots: Bot[];
   loading: boolean;
   error: unknown;
   onRefresh: () => Promise<unknown>;
 }) {
   const navigate = useNavigate();
-  const [filter, setFilter] = useState<"all" | RunBucket>("all");
+  const [botFilter, setBotFilter] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [onlyFailed, setOnlyFailed] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [retrying, setRetrying] = useState(false);
-  const [retry, setRetry] = useState<
-    Record<string, { state: "pending" | "queued" | "error"; message?: string }>
-  >({});
+  const [retry, setRetry] = useState<Record<string, RetryState>>({});
   const peerLetters = usePeerLetters();
   const recentLetters = useMemo(
     () => [...peerLetters].sort((a, b) => b.createdAt - a.createdAt).slice(0, 20),
     [peerLetters],
   );
   const [peerThread, setPeerThread] = useState<string | null>(null);
+  const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
 
-  const hasActive = runs.some((run) => isActiveRun(run.status));
+  const hasLive = useMemo(
+    () =>
+      runs.some((run) => {
+        const bucket = runBoardStatus(run.status).bucket;
+        return bucket === "running" || bucket === "waiting";
+      }),
+    [runs],
+  );
   useEffect(() => {
-    if (!hasActive) return;
+    if (!hasLive) return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [hasActive]);
+  }, [hasLive]);
 
-  const counts = useMemo(() => {
-    const total: Record<"all" | RunBucket, number> = {
-      all: runs.length,
-      running: 0,
-      waiting: 0,
-      failed: 0,
-      done: 0,
-    };
-    for (const run of runs) total[runBoardStatus(run.status).bucket] += 1;
-    return total;
+  const totals = useMemo(() => {
+    const counts = { all: runs.length, running: 0, waiting: 0, failed: 0, done: 0 };
+    for (const run of runs) counts[runBoardStatus(run.status).bucket] += 1;
+    return counts;
   }, [runs]);
 
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return runs.filter((run) => {
-      if (filter !== "all" && runBoardStatus(run.status).bucket !== filter) return false;
-      if (!needle) return true;
-      return [
-        run.botName,
-        run.promptSnippet,
-        run.summary,
-        run.error,
-        run.routineName,
-        run.groupName,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(needle);
-    });
-  }, [runs, filter, query]);
+  const botNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const run of runs) if (!map.has(run.botId)) map.set(run.botId, run.botName);
+    return map;
+  }, [runs]);
+  const chipBots = useMemo(() => chipBotsFor(botNames, bots), [botNames, bots]);
+  const botCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const run of runs) map.set(run.botId, (map.get(run.botId) ?? 0) + 1);
+    return map;
+  }, [runs]);
 
-  const groups = useMemo(() => groupRunsByDay(visible), [visible]);
+  const needle = query.trim().toLowerCase();
+
+  const visible = useMemo(() => {
+    const spotlight: RunActivityRow[] = [];
+    const history: RunActivityRow[] = [];
+    for (const run of runs) {
+      const bucket = runBoardStatus(run.status).bucket;
+      if (botFilter !== null && run.botId !== botFilter) continue;
+      if (onlyFailed && bucket !== "failed") continue;
+      if (needle) {
+        const haystack = [
+          run.botName,
+          run.promptSnippet,
+          run.summary,
+          run.error,
+          run.routineName,
+          run.groupName,
+          originLabel(run),
+          ...(run.artifacts ?? []),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(needle)) continue;
+      }
+      if (bucket === "running" || bucket === "waiting") spotlight.push(run);
+      else history.push(run);
+    }
+    // Running work first (oldest = longest running on top), then waiting cards.
+    spotlight.sort((a, b) => {
+      const bucketA = runBoardStatus(a.status).bucket;
+      const bucketB = runBoardStatus(b.status).bucket;
+      if (bucketA !== bucketB) return bucketA === "running" ? -1 : 1;
+      return Date.parse(a.startedAt ?? a.updatedAt) - Date.parse(b.startedAt ?? b.updatedAt);
+    });
+    return { spotlight, history };
+  }, [runs, botFilter, onlyFailed, needle]);
+
+  const groups = useMemo(() => groupRunsByDay(visible.history), [visible.history]);
+  const visibleTotal = visible.spotlight.length + visible.history.length;
 
   const openChat = (run: RunActivityRow) => {
     navigate(run.groupId ? `/app/g/${run.groupId}` : `/app/${run.botId}`);
@@ -284,101 +514,265 @@ function RunsPanel({
     setRetrying(true);
     void onRefresh().finally(() => setRetrying(false));
   };
+  const resetFilters = () => {
+    setBotFilter(null);
+    setOnlyFailed(false);
+    setQuery("");
+  };
 
   const errorMessage = error ? errorText(error, "读取运行记录失败") : null;
+  const q = query.trim();
+  const botFilterName =
+    botFilter !== null
+      ? (botNames.get(botFilter) ?? botsById.get(botFilter)?.name ?? "这个 Bot")
+      : "";
 
   return (
-    <>
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="按状态筛选">
-          {FILTERS.map((item) => {
-            const pressed = filter === item.key;
-            return (
+    <div className="lb-qt lb-tb">
+      {runs.length > 0 ? (
+        <div className="lb-qt-bar">
+          <div className="lb-qt-chips" role="group" aria-label="按 Bot 筛选运行记录">
+            <button
+              type="button"
+              className="lb-qt-chip"
+              aria-pressed={botFilter === null}
+              onClick={() => setBotFilter(null)}
+            >
+              全部
+              <span className="lb-qt-num">{runs.length}</span>
+            </button>
+            {chipBots.map((chip) => (
               <button
-                key={item.key}
+                key={chip.id}
                 type="button"
-                aria-pressed={pressed}
-                onClick={() => setFilter(item.key)}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-[3px] text-xs leading-[18px] ${
-                  pressed
-                    ? "border-foreground bg-foreground text-background"
-                    : "border-border text-muted-foreground hover:text-foreground"
-                }`}
+                className="lb-qt-chip"
+                aria-pressed={botFilter === chip.id}
+                onClick={() => setBotFilter(chip.id)}
               >
-                {item.label}
-                <span className="tabular-nums opacity-70">{counts[item.key]}</span>
+                {chip.bot ? (
+                  <span className="lb-qt-chip-av" aria-hidden="true">
+                    <BotAvatar
+                      color={chip.bot.color}
+                      avatarSet={chip.bot.avatarSet}
+                      identity={chip.bot.id}
+                      size={18}
+                    />
+                  </span>
+                ) : null}
+                {chip.name}
+                <span className="lb-qt-num">{botCounts.get(chip.id) ?? 0}</span>
               </button>
-            );
-          })}
+            ))}
+          </div>
+          <div className="lb-qt-bar-right">
+            <label className="lb-qt-search">
+              <Search size={13} strokeWidth={1.8} aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="搜索运行、Bot 或结果"
+                aria-label="搜索运行记录"
+              />
+            </label>
+          </div>
         </div>
-        <label className="relative block md:w-[196px] md:shrink-0">
-          <Search
-            aria-hidden
-            className="pointer-events-none absolute start-2.5 top-[9px] size-3.5 text-muted-foreground"
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索任务或 Bot"
-            aria-label="搜索运行记录"
-            className="h-8 w-full rounded-[10px] border border-border bg-transparent ps-[30px] pe-2.5 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:shadow-[0_0_0_1px_var(--ring)]"
-          />
-        </label>
-      </div>
+      ) : null}
+
+      {errorMessage ? null : (
+        <div className="lb-qt-status">
+          {q ? (
+            <>
+              <span>
+                找到 <b>{visibleTotal}</b> 条匹配「{q}」
+              </span>
+              <button type="button" className="lb-qt-link" onClick={() => setQuery("")}>
+                清除搜索
+              </button>
+            </>
+          ) : botFilter !== null ? (
+            <>
+              <span>
+                只看「{botFilterName}」的 <b>{visibleTotal}</b> 条运行
+              </span>
+              <button type="button" className="lb-qt-link" onClick={resetFilters}>
+                看全部
+              </button>
+            </>
+          ) : onlyFailed ? (
+            <>
+              <span>
+                只看失败 <b>{visibleTotal}</b> 条
+              </span>
+              <button type="button" className="lb-qt-link" onClick={() => setOnlyFailed(false)}>
+                看全部
+              </button>
+            </>
+          ) : (
+            <>
+              <span>
+                共 <b>{runs.length}</b> 条运行
+              </span>
+              {totals.running > 0 ? (
+                <>
+                  <span className="lb-qt-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="lb-tb-stat">
+                    <span className="lb-tb-sdot is-run" aria-hidden="true" />
+                    <b>{totals.running}</b> 个正在进行
+                  </span>
+                </>
+              ) : null}
+              {totals.waiting > 0 ? (
+                <>
+                  <span className="lb-qt-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="lb-tb-stat">
+                    <span className="lb-tb-sdot is-wait" aria-hidden="true" />
+                    <b>{totals.waiting}</b> 个待你处理
+                  </span>
+                </>
+              ) : null}
+              {totals.failed > 0 ? (
+                <>
+                  <span className="lb-qt-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="lb-tb-stat">
+                    <span className="lb-tb-sdot is-bad" aria-hidden="true" />
+                    <b>{totals.failed}</b> 个失败
+                  </span>
+                  <button type="button" className="lb-qt-link" onClick={() => setOnlyFailed(true)}>
+                    只看失败
+                  </button>
+                </>
+              ) : null}
+            </>
+          )}
+        </div>
+      )}
 
       {errorMessage ? (
-        <div className="mt-4 rounded-xl border border-border px-4 py-6" role="alert">
-          <p className="text-[13px] text-destructive">{errorMessage}</p>
-          <button
-            type="button"
-            disabled={retrying}
-            onClick={tryAgain}
-            className="mt-2 h-[26px] rounded-lg border border-border px-2.5 text-xs leading-none hover:bg-accent disabled:text-muted-foreground"
-          >
+        <div className="lb-qt-state is-error" role="alert">
+          <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+          <span>{errorMessage}</span>
+          <button type="button" className="lb-qt-btn" disabled={retrying} onClick={tryAgain}>
             重试
           </button>
         </div>
       ) : loading && runs.length === 0 ? (
-        <div className="mt-4 rounded-xl border border-border">
-          <p className="py-11 text-center text-[13px] text-muted-foreground" role="status">
-            正在加载运行记录…
-          </p>
+        <div className="lb-qt-state" role="status">
+          <span>正在加载运行记录…</span>
         </div>
       ) : runs.length === 0 ? (
-        <div className="mt-4 rounded-xl border border-border">
-          <p className="py-11 text-center text-[13px] text-muted-foreground">还没有运行记录</p>
+        <div className="lb-qt-hero">
+          <div className="lb-qt-hero-ring" aria-hidden="true">
+            <Play size={17} strokeWidth={1.8} />
+          </div>
+          <h3>还没有运行记录</h3>
+          <p>和 Bot 聊点什么，或者创建一个定时任务，运行情况会出现在这里。</p>
+          <div className="lb-qt-hero-acts">
+            <button type="button" className="lb-qt-btn is-primary" onClick={() => navigate("/app")}>
+              回到会话
+            </button>
+          </div>
         </div>
-      ) : visible.length === 0 ? (
-        <div className="mt-4 rounded-xl border border-border">
-          <p className="py-11 text-center text-[13px] text-muted-foreground" role="status">
-            没有符合条件的运行记录
+      ) : visibleTotal === 0 ? (
+        <div className="lb-qt-hero" role="status">
+          <div className="lb-qt-hero-ring" aria-hidden="true">
+            <Search size={17} strokeWidth={1.8} />
+          </div>
+          <h3>没有找到匹配的运行记录</h3>
+          <p>
+            {q
+              ? `没有匹配「${q}」的运行记录，换个词试试，或清空搜索。`
+              : "这个筛选下没有运行记录。"}
           </p>
+          <div className="lb-qt-hero-acts">
+            {q ? (
+              <button type="button" className="lb-qt-btn" onClick={() => setQuery("")}>
+                清除搜索
+              </button>
+            ) : null}
+            {botFilter !== null || onlyFailed ? (
+              <button type="button" className="lb-qt-btn" onClick={resetFilters}>
+                看全部
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : (
-        groups.map((group) => (
-          <div key={group.key}>
-            <div className="flex items-baseline justify-between px-0.5 pb-2 pt-[18px] text-xs text-muted-foreground">
-              <span>
-                {group.label} · {group.runs.length} 条
-              </span>
-            </div>
-            <div className="overflow-hidden rounded-xl border border-border">
-              {group.runs.map((run, index) => (
-                <div key={run.runId} className={index > 0 ? "border-t border-border" : undefined}>
-                  <RunRow
+        <>
+          {visible.spotlight.length > 0 ? (
+            <section aria-label="正在进行">
+              <div className="lb-tb-day">
+                <span className="lb-tb-day-name">正在进行</span>
+                <span className="lb-tb-day-date">{visible.spotlight.length} 个</span>
+                <span className="lb-tb-day-line" aria-hidden="true" />
+              </div>
+              <div className="lb-tb-live-grid">
+                {visible.spotlight.map((run) => (
+                  <LiveRunCard
+                    key={run.runId}
                     run={run}
+                    bot={botsById.get(run.botId)}
                     now={now}
-                    retry={retry[run.runId]}
-                    onRetry={() => void retryRun(run)}
                     onOpen={() => openChat(run)}
                   />
+                ))}
+              </div>
+            </section>
+          ) : null}
+          {groups.map((group) => {
+            const [year, month, day] = group.key.split("-").map(Number);
+            const date = year && month && day ? `${month}月${day}日` : "";
+            const relativeDay = group.label === "今天" || group.label === "昨天";
+            return (
+              <section key={group.key} aria-label={group.label}>
+                <div className="lb-tb-day">
+                  <span className="lb-tb-day-name">{group.label}</span>
+                  {relativeDay && date ? <span className="lb-tb-day-date">{date}</span> : null}
+                  <span className="lb-tb-day-line" aria-hidden="true" />
+                  <span className="lb-tb-day-count">{group.runs.length} 条</span>
                 </div>
-              ))}
-            </div>
-          </div>
-        ))
+                <div className="lb-tb-runs">
+                  {group.runs.map((run) => (
+                    <RunRow
+                      key={run.runId}
+                      run={run}
+                      bot={botsById.get(run.botId)}
+                      now={now}
+                      expanded={expanded === run.runId}
+                      onToggle={() =>
+                        setExpanded((current) => (current === run.runId ? null : run.runId))
+                      }
+                      retry={retry[run.runId]}
+                      onRetry={() => void retryRun(run)}
+                      onOpen={() => openChat(run)}
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </>
       )}
+
+      {runs.length > 0 ? (
+        <div className="mt-6 flex flex-col items-start justify-between gap-2 border-t border-border pt-4 text-xs text-muted-foreground sm:flex-row sm:items-center">
+          <span>显示最近 {runs.length} 条运行 · 成功率、Token 与耗时趋势在「运行看板」</span>
+          <button
+            type="button"
+            onClick={() => navigate("/app/insights")}
+            className="inline-flex shrink-0 items-center gap-1 text-foreground hover:underline"
+          >
+            打开运行看板
+            <ArrowUpRight className="size-3.5" aria-hidden />
+          </button>
+        </div>
+      ) : null}
 
       {recentLetters.length > 0 ? (
         <details className="mt-6 text-sm">
@@ -420,33 +814,109 @@ function RunsPanel({
           onClose={() => setPeerThread(null)}
         />
       ) : null}
-    </>
+    </div>
   );
 }
 
 function originLabel(run: RunActivityRow): string {
   switch (run.origin) {
     case "routine":
-      return run.routineName ? `来自「${run.routineName}」` : "来自定时任务";
+      return run.routineName ? `来自定时任务「${run.routineName}」` : "来自定时任务";
     case "idle_review":
       return "来自「空闲复盘」";
     case "delegation":
       return "来自其他 Bot";
     default:
-      return run.groupName ? `来自群聊「${run.groupName}」` : "手动触发";
+      return run.groupName ? `来自群聊「${run.groupName}」` : "来自私聊";
   }
+}
+
+/** A run still in flight or waiting for the user: the board's highest-priority card. */
+function LiveRunCard({
+  run,
+  bot,
+  now,
+  onOpen,
+}: {
+  run: RunActivityRow;
+  bot: Bot | undefined;
+  now: number;
+  onOpen: () => void;
+}) {
+  const status = runBoardStatus(run.status);
+  const waiting = status.bucket === "waiting";
+  const elapsed = runElapsedMs(run, now);
+  const tokens = run.usage && run.usage.total > 0 ? `${formatTokens(run.usage.total)} tok` : "";
+  const clock =
+    elapsed !== null ? `${waiting ? "已等待" : "已运行"} ${formatElapsed(elapsed)}` : status.label;
+  const openOnKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onOpen();
+    }
+  };
+  return (
+    <div
+      role="link"
+      tabIndex={0}
+      aria-label={`打开会话：${run.botName} · ${run.promptSnippet}`}
+      onClick={onOpen}
+      onKeyDown={openOnKey}
+      data-testid="task-board-live-run"
+      data-status={run.status}
+      className={`lb-tb-live ${waiting ? "is-wait" : "is-run"}`}
+    >
+      <span className="lb-tb-live-edge" aria-hidden="true" />
+      <div className="lb-tb-live-main">
+        {bot ? (
+          <span className="lb-tb-live-av" aria-hidden="true">
+            <BotAvatar color={bot.color} avatarSet={bot.avatarSet} identity={bot.id} size={26} />
+          </span>
+        ) : null}
+        <div className="lb-tb-live-txt">
+          <div className="lb-tb-live-title">
+            {waiting ? null : <span className="lb-tb-live-pulse" aria-hidden="true" />}
+            <span>{run.promptSnippet}</span>
+          </div>
+          <div className="lb-tb-live-meta" title={originLabel(run)}>
+            {run.botName} · {originLabel(run)}
+            {tokens ? ` · ${tokens}` : ""}
+          </div>
+          {waiting && run.summary ? <div className="lb-tb-live-sum">{run.summary}</div> : null}
+          <div className="lb-tb-live-clock">{clock}</div>
+        </div>
+        <span className="lb-tb-live-go">
+          {waiting ? "去回复" : "查看对话"}
+          <ArrowUpRight className="size-3" aria-hidden="true" />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function retryLabel(retry?: RetryState): string {
+  if (retry?.state === "pending") return "重试中…";
+  if (retry?.state === "queued") return "已排队";
+  return "重试";
 }
 
 function RunRow({
   run,
+  bot,
   now,
+  expanded,
   retry,
+  onToggle,
   onRetry,
   onOpen,
 }: {
   run: RunActivityRow;
+  bot: Bot | undefined;
   now: number;
-  retry?: { state: "pending" | "queued" | "error"; message?: string };
+  expanded: boolean;
+  retry?: RetryState;
+  onToggle: () => void;
   onRetry: () => void;
   onOpen: () => void;
 }) {
@@ -456,259 +926,718 @@ function RunRow({
   const active = isActiveRun(run.status);
   const elapsed = active ? runElapsedMs(run, now) : null;
   const endClock = runEndClock(run);
-  const tokens =
-    run.usage && run.usage.total > 0 ? `${formatTokens(run.usage.total)} tok` : "";
+  const duration = runDurationText(run);
+  const tokens = run.usage && run.usage.total > 0 ? `${formatTokens(run.usage.total)} tok` : "";
+  const artifacts = run.artifacts ?? [];
   const hint = runTimeHint(run);
+  const normalized = run.error ? normalizeRunError(run.error, translateRunError, locale) : null;
   const failedSummary =
-    run.error && (run.status === "failed" || run.status === "cancelled" || run.status === "waiting_input")
-      ? normalizeRunError(run.error, translateRunError, locale).summary
+    normalized &&
+    (run.status === "failed" || run.status === "cancelled" || run.status === "waiting_input")
+      ? normalized.summary
       : null;
-  const summary = failedSummary ?? run.summary ?? null;
-  const meta = summary ? `${summary} · ${originLabel(run)}` : originLabel(run);
-  const retryable = run.status === "failed" && run.retryable === true;
+  const origin = originLabel(run);
   const retryFailed = retry?.state === "error" && retry.message;
-  const secondary = retryFailed ? retry.message : meta;
-
-  const openOnKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onOpen();
-    }
-  };
+  const outcome =
+    run.status === "failed" ? "failed" : run.status === "cancelled" ? "cancelled" : "done";
+  const stateWord =
+    run.status === "failed"
+      ? "失败"
+      : run.status === "cancelled"
+        ? "已取消"
+        : run.status === "completed"
+          ? "成功"
+          : status.label;
+  const retryable = run.status === "failed" && run.retryable === true;
+  const detailId = `run-detail-${run.runId}`;
+  const time = endClock || "—";
 
   return (
     <div
-      role="link"
-      tabIndex={0}
-      aria-label={`打开会话：${run.botName} · ${run.promptSnippet}`}
-      onClick={onOpen}
-      onKeyDown={openOnKey}
       data-testid="task-board-run"
       data-status={run.status}
-      className="relative cursor-pointer outline-none hover:bg-muted/40 focus-visible:bg-muted/40"
+      className={`lb-tb-run is-${outcome} ${expanded ? "is-open" : ""}`}
     >
-      <span aria-hidden className={`absolute inset-y-0 left-0 w-0.5 ${status.bar}`} />
-      <div className="grid h-[62px] grid-cols-[76px_minmax(0,1fr)_92px] items-center gap-3 ps-3.5 pe-4 sm:grid-cols-[92px_minmax(0,1fr)_104px] sm:gap-3.5">
-        <span
-          className={`whitespace-nowrap text-xs leading-[22px] tabular-nums ${status.tone}`}
-        >
-          {status.label}
-          {elapsed !== null ? <span className="ms-1.5">{formatElapsed(elapsed)}</span> : null}
-        </span>
-        <div className="min-w-0">
-          <div
-            className="truncate text-sm font-medium leading-[22px]"
-            title={`${run.botName} · ${run.promptSnippet}`}
-          >
-            {run.botName} · {run.promptSnippet}
-          </div>
-          <div
-            role={retryFailed ? "alert" : undefined}
-            className={`truncate text-[13px] leading-[20px] ${
-              retryFailed ? "text-destructive" : "text-muted-foreground"
-            }`}
-            title={secondary}
-          >
-            {secondary}
-          </div>
-        </div>
-        <div
-          className="flex flex-col items-end text-right"
-          title={hint || undefined}
-        >
-          <span className="whitespace-nowrap text-xs leading-[20px] tabular-nums text-muted-foreground">
-            {endClock}
+      <span className="lb-tb-run-edge" aria-hidden="true" />
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        aria-controls={detailId}
+        className="lb-tb-run-main"
+      >
+        {bot ? (
+          <span className="lb-tb-run-av" aria-hidden="true">
+            <BotAvatar color={bot.color} avatarSet={bot.avatarSet} identity={bot.id} size={24} />
           </span>
-          {retryable ? (
+        ) : null}
+        <span className="lb-tb-run-txt">
+          <span className="lb-tb-run-title" title={run.promptSnippet}>
+            {run.promptSnippet}
+          </span>
+          {failedSummary ? <span className="lb-tb-run-error">{failedSummary}</span> : null}
+          {retryFailed ? (
+            <span className="lb-tb-run-error" role="alert">
+              {retry.message}
+            </span>
+          ) : null}
+          <span className="lb-tb-run-meta" title={hint || undefined}>
+            <span className="lb-tb-run-src">{origin}</span>
+            <span className="lb-tb-sep" aria-hidden="true">
+              ·
+            </span>
+            <span>{time}</span>
+            {duration ? (
+              <>
+                <span className="lb-tb-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span>耗时 {duration}</span>
+              </>
+            ) : null}
+            {elapsed !== null ? (
+              <>
+                <span className="lb-tb-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span>已运行 {formatElapsed(elapsed)}</span>
+              </>
+            ) : null}
+            {tokens ? (
+              <>
+                <span className="lb-tb-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span>{tokens}</span>
+              </>
+            ) : null}
+            {artifacts.length > 0 ? (
+              <>
+                <span className="lb-tb-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span>{artifacts.length} 个文件</span>
+              </>
+            ) : null}
+          </span>
+        </span>
+        <span className="lb-tb-run-right">
+          <span className="lb-tb-run-state">{stateWord}</span>
+          <span className="lb-tb-run-chev" aria-hidden="true">
+            <ChevronDown className="size-3.5" />
+          </span>
+        </span>
+      </button>
+      {expanded ? (
+        <RunDetail
+          id={detailId}
+          run={run}
+          bot={bot}
+          origin={origin}
+          now={now}
+          retry={retry}
+          retryable={retryable}
+          onRetry={onRetry}
+          onOpen={onOpen}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Everything about one run that the row leaves out, revealed in place on demand. */
+function RunDetail({
+  id,
+  run,
+  bot,
+  origin,
+  now,
+  retry,
+  retryable,
+  onRetry,
+  onOpen,
+}: {
+  id: string;
+  run: RunActivityRow;
+  bot: Bot | undefined;
+  origin: string;
+  now: number;
+  retry?: RetryState;
+  retryable: boolean;
+  onRetry: () => void;
+  onOpen: () => void;
+}) {
+  const { i18n } = useLingui();
+  const locale = i18n.locale || "en";
+  const normalized = run.error ? normalizeRunError(run.error, translateRunError, locale) : null;
+  const showsError =
+    normalized &&
+    (run.status === "failed" || run.status === "cancelled" || run.status === "waiting_input")
+      ? normalized
+      : null;
+  const usage = run.usage;
+  const artifacts = run.artifacts ?? [];
+  const active = isActiveRun(run.status);
+  const started = formatMoment(run.startedAt ? Date.parse(run.startedAt) : null);
+  const completed = run.completedAt ? formatMoment(Date.parse(run.completedAt)) : "";
+  const elapsed = active ? runElapsedMs(run, now) : null;
+  const duration = runDurationText(run);
+  const retryBusy = retry?.state === "pending" || retry?.state === "queued";
+
+  return (
+    <div id={id} className="lb-tb-detail">
+      <div className="lb-tb-detail-grid">
+        <div className="lb-tb-detail-main">
+          {showsError ? (
+            <div className="lb-tb-errbox">
+              <div className="lb-tb-errbox-h">
+                <AlertTriangle className="size-3.5" aria-hidden="true" />
+                失败原因
+              </div>
+              <p className="lb-tb-errbox-p">{showsError.summary}</p>
+              {showsError.details && showsError.details.trim() !== showsError.summary.trim() ? (
+                <details>
+                  <summary>原始错误信息</summary>
+                  <p className="lb-tb-errbox-raw">{showsError.details}</p>
+                </details>
+              ) : null}
+            </div>
+          ) : null}
+          <div>
+            <div className="lb-tb-field-k">结果摘要</div>
+            <p className="lb-tb-field-v">
+              {run.summary?.trim() ||
+                (active ? "任务还在运行，完成后会显示回复摘要。" : "这次运行没有留下文字摘要。")}
+            </p>
+          </div>
+          {artifacts.length > 0 ? (
+            <div>
+              <div className="lb-tb-field-k">交付文件 · {artifacts.length}</div>
+              <div className="lb-tb-files">
+                {artifacts.map((name) => (
+                  <span key={name} className="lb-tb-file">
+                    <FileText
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <span>{name}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          <div className="lb-tb-detail-acts">
+            {retryable ? (
+              <button
+                type="button"
+                onClick={onRetry}
+                disabled={retryBusy}
+                className="lb-tb-btn is-primary"
+              >
+                {retryLabel(retry)}
+              </button>
+            ) : null}
             <button
               type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onRetry();
-              }}
-              disabled={retry?.state === "pending" || retry?.state === "queued"}
-              className="whitespace-nowrap text-xs leading-[18px] text-link hover:underline disabled:cursor-default disabled:text-muted-foreground disabled:no-underline"
+              onClick={onOpen}
+              className={`lb-tb-btn ${retryable ? "" : "is-primary"}`}
             >
-              {retry?.state === "pending"
-                ? "重试中…"
-                : retry?.state === "queued"
-                  ? "已排队"
-                  : "重试"}
+              打开会话
+              <ArrowUpRight className="size-3.5" aria-hidden="true" />
             </button>
-          ) : (
-            <span className="min-h-[18px] whitespace-nowrap text-[11px] leading-[18px] tabular-nums text-muted-foreground/80">
-              {tokens}
-            </span>
-          )}
+          </div>
         </div>
+        <dl className="lb-tb-dl">
+          <dt>所属 Bot</dt>
+          <dd>
+            <span className="lb-tb-dl-bot">
+              {bot ? (
+                <BotAvatar
+                  color={bot.color}
+                  avatarSet={bot.avatarSet}
+                  identity={bot.id}
+                  size={16}
+                />
+              ) : null}
+              <span>{run.botName}</span>
+            </span>
+          </dd>
+          <dt>来源</dt>
+          <dd className="is-truncate" title={origin}>
+            {origin}
+          </dd>
+          <dt>开始</dt>
+          <dd>{started || "—"}</dd>
+          <dt>{active ? "用时" : "结束"}</dt>
+          <dd>
+            {active
+              ? elapsed !== null
+                ? `已运行 ${formatElapsed(elapsed)}`
+                : "—"
+              : completed || "—"}
+          </dd>
+          {active ? null : (
+            <>
+              <dt>用时</dt>
+              <dd>{duration || "—"}</dd>
+            </>
+          )}
+          <dt>Token</dt>
+          <dd>
+            {usage && usage.total > 0 ? (
+              <>
+                {formatTokens(usage.total)} tok
+                <span className="lb-tb-dl-sub">
+                  输入 {formatTokens(usage.input)} · 输出 {formatTokens(usage.output)}
+                  {usage.cacheRead > 0 ? ` · 缓存读取 ${formatTokens(usage.cacheRead)}` : ""}
+                </span>
+              </>
+            ) : (
+              "—"
+            )}
+          </dd>
+          <dt>调用</dt>
+          <dd>
+            {usage && (usage.calls > 0 || usage.toolCalls > 0)
+              ? `${usage.calls} 步模型 · ${usage.toolCalls} 次工具`
+              : "—"}
+          </dd>
+        </dl>
       </div>
     </div>
   );
 }
 
+type RoutineRowModel = {
+  entry: RoutineOverviewEntry;
+  time: string;
+  sub: string;
+  subRun?: boolean;
+};
+
+type RoutineSection = {
+  key: "today" | "tomorrow" | "later" | "ondemand" | "paused";
+  name: string;
+  date?: string;
+  hint?: string;
+  rows: RoutineRowModel[];
+};
+
 function RoutinesPanel({
   entries,
+  bots,
   loading,
   error,
   onChanged,
   onRetry,
 }: {
   entries: RoutineOverviewEntry[];
+  bots: Bot[];
   loading: boolean;
   error: unknown;
   onChanged: () => Promise<unknown>;
   onRetry: () => void;
 }) {
+  const { i18n } = useLingui();
+  const locale = i18n.locale || "en";
+  const [botFilter, setBotFilter] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const botById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
+  const botNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of entries) if (!map.has(entry.botId)) map.set(entry.botId, entry.botName);
+    return map;
+  }, [entries]);
+  const chipBots = useMemo(() => chipBotsFor(botNames, bots), [botNames, bots]);
+  const botCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const entry of entries) map.set(entry.botId, (map.get(entry.botId) ?? 0) + 1);
+    return map;
+  }, [entries]);
+
+  const needle = query.trim().toLowerCase();
+  const visibleEntries = useMemo(() => {
+    return entries.filter((entry) => {
+      if (botFilter !== null && entry.botId !== botFilter) return false;
+      if (!needle) return true;
+      const haystack = [
+        entry.name,
+        entry.botName,
+        scheduleText(entry.schedule, cronLabels(locale)),
+        entry.disabledReason ?? "",
+        entry.last?.summary ?? "",
+        entry.last?.error ?? "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(needle);
+    });
+  }, [entries, botFilter, needle, locale]);
+
+  const sections = useMemo<RoutineSection[]>(() => {
+    const ref = new Date(now);
+    const todayKey = runDayKey(undefined, ref);
+    const tomorrowDate = new Date(ref);
+    tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+    const tomorrowKey = runDayKey(tomorrowDate.toISOString(), ref);
+    const { scheduled: days, unscheduled: rest } = groupRoutinesByNextRun(visibleEntries, ref);
+    const today: RoutineRowModel[] = [];
+    const tomorrow: RoutineRowModel[] = [];
+    const later: RoutineRowModel[] = [];
+    for (const day of days) {
+      for (const entry of day.entries) {
+        const at = entry.nextRunAt;
+        const row: RoutineRowModel = {
+          entry,
+          time: formatClock(at ?? undefined),
+          sub: entry.running
+            ? "正在运行"
+            : at !== null
+              ? relativeNext(at, now, todayKey, tomorrowKey)
+              : "即将运行",
+          subRun: entry.running,
+        };
+        if (day.key === todayKey) today.push(row);
+        else if (day.key === tomorrowKey) tomorrow.push(row);
+        else later.push(row);
+      }
+    }
+    const isIdle = (entry: RoutineOverviewEntry) =>
+      entry.kind === "idle-review" || entry.schedule.kind === "idle";
+    const onDemand: RoutineRowModel[] = rest
+      .filter((entry) => isIdle(entry) || entry.enabled)
+      .map((entry) => ({
+        entry,
+        time: isIdle(entry) ? "按需" : "—",
+        sub: entry.running
+          ? "正在运行"
+          : entry.enabled
+            ? isIdle(entry)
+              ? "不按钟点"
+              : "未排期"
+            : "已停用",
+        subRun: entry.running,
+      }));
+    const paused: RoutineRowModel[] = rest
+      .filter((entry) => !isIdle(entry) && !entry.enabled)
+      .map((entry) => ({ entry, time: "—", sub: "已停用" }));
+
+    const list: RoutineSection[] = [];
+    if (today.length > 0) {
+      list.push({ key: "today", name: "今天", date: dayStamp(ref), rows: today });
+    }
+    if (tomorrow.length > 0) {
+      list.push({ key: "tomorrow", name: "明天", date: dayStamp(tomorrowDate), rows: tomorrow });
+    }
+    if (later.length > 0) list.push({ key: "later", name: "之后", rows: later });
+    if (onDemand.length > 0) {
+      list.push({
+        key: "ondemand",
+        name: "按需 / 闲时",
+        hint: "不按钟点，空闲或手动时才跑",
+        rows: onDemand,
+      });
+    }
+    if (paused.length > 0) {
+      list.push({
+        key: "paused",
+        name: "已停用",
+        hint: "不会自动跑，仍可随时立即运行",
+        rows: paused,
+      });
+    }
+    return list;
+  }, [visibleEntries, now]);
+
+  const upcoming = useMemo(() => {
+    const list = entries
+      .filter((entry) => entry.enabled && entry.nextRunAt !== null)
+      .sort((a, b) => (a.nextRunAt ?? 0) - (b.nextRunAt ?? 0));
+    return list.find((entry) => !entry.running) ?? list[0] ?? null;
+  }, [entries]);
+
   if (!localConnected()) {
     return (
-      <div className="rounded-xl border border-border">
-        <p className="px-6 py-10 text-center text-[13px] text-muted-foreground">
-          定时任务清单在桌面端提供
-        </p>
+      <div className="lb-qt lb-tb">
+        <div className="lb-qt-state">
+          <span>定时任务清单在桌面端提供</span>
+        </div>
       </div>
     );
   }
   if (error) {
     return (
-      <div className="rounded-xl border border-border px-4 py-6" role="alert">
-        <p className="text-[13px] text-destructive">{errorText(error, "读取定时任务失败")}</p>
-        <button
-          type="button"
-          onClick={onRetry}
-          className="mt-2 h-[26px] rounded-lg border border-border px-2.5 text-xs leading-none hover:bg-accent"
-        >
-          重试
-        </button>
+      <div className="lb-qt lb-tb">
+        <div className="lb-qt-state is-error" role="alert">
+          <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+          <span>{errorText(error, "读取定时任务失败")}</span>
+          <button type="button" className="lb-qt-btn" onClick={onRetry}>
+            重试
+          </button>
+        </div>
       </div>
     );
   }
   if (loading && entries.length === 0) {
     return (
-      <div className="rounded-xl border border-border">
-        <p className="py-11 text-center text-[13px] text-muted-foreground" role="status">
-          正在加载定时任务…
-        </p>
+      <div className="lb-qt lb-tb">
+        <div className="lb-qt-state" role="status">
+          <span>正在加载定时任务…</span>
+        </div>
       </div>
     );
   }
-  if (entries.length === 0) {
-    return (
-      <div className="rounded-xl border border-border">
-        <p className="py-11 text-center text-[13px] text-muted-foreground">还没有定时任务</p>
-      </div>
-    );
-  }
-  const { scheduled, unscheduled } = useMemo(
-    () => groupRoutinesByNextRun(entries),
-    [entries],
-  );
-  const onDemand = unscheduled.filter((entry) => entry.kind === "idle-review" || entry.enabled);
-  const paused = unscheduled.filter((entry) => entry.kind !== "idle-review" && !entry.enabled);
+
+  const enabledCount = entries.filter((entry) => entry.enabled).length;
+  const pausedCount = entries.length - enabledCount;
+  const q = query.trim();
+  const botFilterName =
+    botFilter !== null
+      ? (botNames.get(botFilter) ?? botById.get(botFilter)?.name ?? "这个 Bot")
+      : "";
+  const upcomingWhen = upcoming
+    ? runDayKey(new Date(upcoming.nextRunAt ?? 0).toISOString()) ===
+      runDayKey(undefined, new Date(now))
+      ? formatClock(upcoming.nextRunAt)
+      : formatMoment(upcoming.nextRunAt, new Date(now))
+    : "";
+  const resetFilters = () => {
+    setBotFilter(null);
+    setQuery("");
+  };
 
   return (
-    <div>
-      {scheduled.map((group) => (
-        <section key={group.key}>
-          <div className="flex items-baseline justify-between px-0.5 pb-2 pt-[18px] text-xs text-muted-foreground">
+    <div className="lb-qt lb-tb">
+      <div className="lb-qt-bar">
+        <div className="lb-qt-chips" role="group" aria-label="按 Bot 筛选定时任务">
+          <button
+            type="button"
+            className="lb-qt-chip"
+            aria-pressed={botFilter === null}
+            onClick={() => setBotFilter(null)}
+          >
+            全部
+            <span className="lb-qt-num">{entries.length}</span>
+          </button>
+          {chipBots.map((chip) => (
+            <button
+              key={chip.id}
+              type="button"
+              className="lb-qt-chip"
+              aria-pressed={botFilter === chip.id}
+              onClick={() => setBotFilter(chip.id)}
+            >
+              {chip.bot ? (
+                <span className="lb-qt-chip-av" aria-hidden="true">
+                  <BotAvatar
+                    color={chip.bot.color}
+                    avatarSet={chip.bot.avatarSet}
+                    identity={chip.bot.id}
+                    size={18}
+                  />
+                </span>
+              ) : null}
+              {chip.name}
+              <span className="lb-qt-num">{botCounts.get(chip.id) ?? 0}</span>
+            </button>
+          ))}
+        </div>
+        <div className="lb-qt-bar-right">
+          <label className="lb-qt-search">
+            <Search size={13} strokeWidth={1.8} aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索定时任务或 Bot"
+              aria-label="搜索定时任务或 Bot"
+            />
+          </label>
+        </div>
+      </div>
+
+      <div className="lb-qt-status">
+        {q ? (
+          <>
             <span>
-              {group.label} · {group.entries.length} 个
+              找到 <b>{visibleEntries.length}</b> 个匹配「{q}」
+            </span>
+            <button type="button" className="lb-qt-link" onClick={() => setQuery("")}>
+              清除搜索
+            </button>
+          </>
+        ) : botFilter !== null ? (
+          <>
+            <span>
+              只看「{botFilterName}」的 <b>{visibleEntries.length}</b> 个 · 启用{" "}
+              <b>{visibleEntries.filter((entry) => entry.enabled).length}</b>
+            </span>
+            <button type="button" className="lb-qt-link" onClick={resetFilters}>
+              看全部
+            </button>
+          </>
+        ) : (
+          <>
+            <span>
+              共 <b>{entries.length}</b> 个定时任务
+            </span>
+            <span className="lb-qt-sep" aria-hidden="true">
+              ·
+            </span>
+            <span>
+              启用 <b>{enabledCount}</b>
+            </span>
+            <span className="lb-qt-sep" aria-hidden="true">
+              ·
+            </span>
+            <span>
+              停用 <b>{pausedCount}</b>
+            </span>
+            {upcoming ? (
+              <>
+                <span className="lb-qt-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span>
+                  接下来 <b>{upcomingWhen}</b>「{upcoming.name}」
+                </span>
+              </>
+            ) : null}
+          </>
+        )}
+      </div>
+
+      {entries.length === 0 ? (
+        <div className="lb-qt-hero">
+          <div className="lb-qt-hero-ring" aria-hidden="true">
+            <Clock size={17} strokeWidth={1.8} />
+          </div>
+          <h3>还没有定时任务</h3>
+          <p>在聊天里跟 Bot 说「每天 9 点帮我…」，建好的例行任务会按时间排在这里。</p>
+        </div>
+      ) : visibleEntries.length === 0 ? (
+        <div className="lb-qt-hero" role="status">
+          <div className="lb-qt-hero-ring" aria-hidden="true">
+            <Search size={17} strokeWidth={1.8} />
+          </div>
+          <h3>没有找到匹配的定时任务</h3>
+          <p>
+            {q
+              ? `没有匹配「${q}」的定时任务，换个词试试，或清空搜索。`
+              : "这个筛选下没有定时任务。"}
+          </p>
+          <div className="lb-qt-hero-acts">
+            {q ? (
+              <button type="button" className="lb-qt-btn" onClick={() => setQuery("")}>
+                清除搜索
+              </button>
+            ) : null}
+            {botFilter !== null ? (
+              <button type="button" className="lb-qt-btn" onClick={resetFilters}>
+                看全部
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <>
+          {sections.map((section, index) => (
+            <section key={section.key} aria-label={section.name}>
+              <div className={`lb-tb-day ${index === 0 ? "is-first" : ""}`}>
+                <span className="lb-tb-day-name">{section.name}</span>
+                {section.date ? <span className="lb-tb-day-date">{section.date}</span> : null}
+                {section.hint ? <span className="lb-tb-day-hint">{section.hint}</span> : null}
+                <span className="lb-tb-day-line" aria-hidden="true" />
+                <span className="lb-tb-day-count">{section.rows.length} 个</span>
+              </div>
+              {section.key === "today" ? (
+                <div className="lb-tb-now" aria-hidden="true">
+                  <span className="lb-tb-now-t">现在 {formatClock(now)}</span>
+                  <span className="lb-tb-now-dot" />
+                  <span className="lb-tb-now-ln" />
+                </div>
+              ) : null}
+              <div className={`lb-tb-rows ${section.rows.length > 1 ? "is-multi" : ""}`}>
+                {section.rows.map((row) => (
+                  <TimelineEntry
+                    key={row.entry.id}
+                    entry={row.entry}
+                    bot={botById.get(row.entry.botId)}
+                    time={row.time}
+                    sub={row.sub}
+                    subRun={row.subRun}
+                    onChanged={onChanged}
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
+          <div className="lb-tb-legend">
+            <Info className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              时间按本机时区排，竖线是「接下来会发生什么」：越靠上越先跑。关掉开关的任务不会自动跑，但仍可「立即运行」。
             </span>
           </div>
-          <div className="overflow-hidden rounded-xl border border-border">
-            {group.entries.map((entry, index) => (
-              <TimelineEntry
-                key={entry.id}
-                entry={entry}
-                time={formatClock(entry.nextRunAt ?? undefined)}
-                onChanged={onChanged}
-                className={index > 0 ? "border-t border-border" : undefined}
-              />
-            ))}
-          </div>
-        </section>
-      ))}
-      {onDemand.length > 0 ? (
-        <section>
-          <div className="flex items-baseline justify-between px-0.5 pb-2 pt-[18px] text-xs text-muted-foreground">
-            <span>不按时间运行 · {onDemand.length} 个</span>
-          </div>
-          <div className="overflow-hidden rounded-xl border border-border">
-            {onDemand.map((entry, index) => (
-              <TimelineEntry
-                key={entry.id}
-                entry={entry}
-                time={entry.kind === "idle-review" ? "按需" : "—"}
-                onChanged={onChanged}
-                className={index > 0 ? "border-t border-border" : undefined}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
-      {paused.length > 0 ? (
-        <section>
-          <div className="flex items-baseline justify-between px-0.5 pb-2 pt-[18px] text-xs text-muted-foreground">
-            <span>已停用 · {paused.length} 个</span>
-          </div>
-          <div className="overflow-hidden rounded-xl border border-border">
-            {paused.map((entry, index) => (
-              <TimelineEntry
-                key={entry.id}
-                entry={entry}
-                time="—"
-                onChanged={onChanged}
-                className={index > 0 ? "border-t border-border" : undefined}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
+        </>
+      )}
     </div>
   );
 }
 
 function TimelineEntry({
   entry,
+  bot,
   time,
+  sub,
+  subRun,
   onChanged,
-  className,
 }: {
   entry: RoutineOverviewEntry;
+  bot: Bot | undefined;
   time: string;
+  sub: string;
+  subRun?: boolean;
   onChanged: () => Promise<unknown>;
-  className?: string;
 }) {
-  const dot = entry.running
-    ? "bg-status-working"
-    : entry.last?.outcome === "failed"
-      ? "bg-destructive"
-      : entry.enabled
-        ? "bg-foreground/65"
-        : "bg-muted-foreground/45";
+  const idle = entry.kind === "idle-review" || entry.schedule.kind === "idle";
+  const node = !entry.enabled
+    ? "is-off"
+    : entry.running
+      ? "is-run"
+      : entry.last?.outcome === "failed"
+        ? "is-fail"
+        : idle
+          ? "is-idle"
+          : "is-on";
   return (
-    <div className={`group flex hover:bg-muted/40 ${className ?? ""}`} data-testid="task-board-routine">
-      <div className="w-[54px] shrink-0 pe-2 pt-[13px] text-right text-xs leading-[18px] tabular-nums text-muted-foreground sm:w-[64px] sm:pe-3">
-        {time}
+    <div className={`lb-tb-tl ${entry.enabled ? "" : "is-off"}`} data-testid="task-board-routine">
+      <div className="lb-tb-tl-time">
+        <div className="t">{time}</div>
+        <div className={`t-sub ${subRun ? "is-run" : ""}`} title={sub}>
+          {sub}
+        </div>
       </div>
-      <div aria-hidden className="relative w-4 shrink-0 self-stretch">
-        <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border" />
-        <span
-          className={`absolute left-1/2 top-[18px] size-2 -translate-x-1/2 rounded-full ${dot}`}
-        />
+      <div className="lb-tb-tl-node" aria-hidden="true">
+        <span className={`lb-tb-node ${node}`} />
       </div>
-      <div className="min-w-0 flex-1">
-        <RoutineRow entry={entry} onChanged={onChanged} />
-      </div>
+      <RoutineRow entry={entry} bot={bot} onChanged={onChanged} />
     </div>
   );
 }
 
 function RoutineRow({
   entry,
+  bot,
   onChanged,
 }: {
   entry: RoutineOverviewEntry;
+  bot: Bot | undefined;
   onChanged: () => Promise<unknown>;
 }) {
   const { i18n } = useLingui();
@@ -720,8 +1649,6 @@ function RoutineRow({
   useEffect(() => setEnabled(entry.enabled), [entry.enabled]);
 
   const cadence = scheduleText(entry.schedule, cronLabels(locale));
-  const next =
-    entry.enabled && entry.nextRunAt !== null ? ` · 下次 ${formatMoment(entry.nextRunAt)}` : "";
   const reason = entry.disabledReason ? ` · ${entry.disabledReason}` : "";
   const last = describeLast(entry, locale);
 
@@ -771,38 +1698,53 @@ function RoutineRow({
   const runningNow = entry.running || action === "run";
 
   return (
-    <div className="py-3 pe-4">
-      <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-            <span className="font-medium">{entry.name}</span>
-            {entry.source === "system" ? (
-              <span className="rounded-md border border-border px-1.5 py-px text-[11px] leading-4 text-muted-foreground">
-                系统
+    <div className="lb-tb-r-cell">
+      <div className="lb-tb-r-main">
+        <div className="lb-tb-r-info">
+          <div className="lb-tb-r-title">
+            <span className="lb-tb-r-name">{entry.name}</span>
+            {entry.source === "system" ? <span className="lb-tb-r-sys">系统</span> : null}
+            {entry.running ? (
+              <span className="lb-tb-r-live">
+                <i aria-hidden="true" />
+                运行中
               </span>
             ) : null}
-            {entry.running ? <span className="text-xs text-status-working">运行中</span> : null}
           </div>
-          <div className="mt-0.5 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
-            {entry.botName} · {cadence}
-            {next}
-            {reason}
-          </div>
-          <div
-            className={`mt-px line-clamp-1 text-[12.5px] [overflow-wrap:anywhere] ${
-              last.tone === "error" ? "text-destructive" : "text-muted-foreground"
-            }`}
-            title={last.title}
-          >
-            {last.text}
+          <div className="lb-tb-r-meta">
+            {bot ? (
+              <span className="lb-tb-r-av" aria-hidden="true">
+                <BotAvatar
+                  color={bot.color}
+                  avatarSet={bot.avatarSet}
+                  identity={bot.id}
+                  size={16}
+                />
+              </span>
+            ) : null}
+            <span className="lb-tb-r-who">{entry.botName}</span>
+            <span className="lb-tb-r-sep" aria-hidden="true">
+              ·
+            </span>
+            <span className="lb-tb-r-cad" title={`${cadence}${reason}`}>
+              {cadence}
+              {reason}
+            </span>
           </div>
         </div>
-        <div className="flex items-center gap-2.5 md:justify-end">
+        <div
+          className={`lb-tb-r-last ${last.tone === "error" ? "is-bad" : ""}`}
+          title={last.title ?? last.text}
+        >
+          <span className="lb-tb-r-ldot" aria-hidden="true" />
+          <span className="lb-tb-r-last-t">{last.text}</span>
+        </div>
+        <div className="lb-tb-r-acts">
           <button
             type="button"
             onClick={() => void runNow()}
             disabled={busy || entry.running}
-            className="h-[26px] whitespace-nowrap rounded-lg border border-border px-2.5 text-xs leading-none hover:bg-accent disabled:cursor-default disabled:text-muted-foreground"
+            className="lb-tb-mini"
           >
             {runningNow ? "运行中…" : "立即运行"}
           </button>
@@ -814,11 +1756,8 @@ function RoutineRow({
           />
         </div>
       </div>
-      {error ?? note ? (
-        <p
-          role={error ? "alert" : "status"}
-          className={`mt-1.5 text-xs ${error ? "text-destructive" : "text-muted-foreground"}`}
-        >
+      {(error ?? note) ? (
+        <p role={error ? "alert" : "status"} className={`lb-tb-msg ${error ? "is-error" : ""}`}>
           {error ?? note}
         </p>
       ) : null}
