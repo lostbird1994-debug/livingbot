@@ -13,6 +13,16 @@ msgstr ""
 "Language-Team: \n"
 "Plural-Forms: \n"
 
+#. placeholder {0}: formatInteger(bot.failed)
+#: src/components/insights/tabs/Tools.tsx
+msgid " · {0} failed"
+msgstr " · {0} failed"
+
+#. placeholder {0}: formatPercent((row?.failed ?? 0) / calls)
+#: src/components/insights/tabs/Tools.tsx
+msgid " · Failure rate {0}"
+msgstr " · Failure rate {0}"
+
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid " (paused)"
 msgstr " (paused)"
@@ -20,6 +30,26 @@ msgstr " (paused)"
 #: src/pages/shell/sidebar-roster.tsx
 msgid " (unread)"
 msgstr " (unread)"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "、"
+msgstr "、"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "· Fine-grained durations and rarely used tools live on the Tool usage tab; instrumentation failures never affect normal chats."
+msgstr "· Fine-grained durations and rarely used tools live on the Tool usage tab; instrumentation failures never affect normal chats."
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "· Skill counts are parsed from kernel session records, so history can be backfilled; durations and pass/fail come from after_tool_call instrumentation and only accumulate from launch onward — earlier periods show \"—\"."
+msgstr "· Skill counts are parsed from kernel session records, so history can be backfilled; durations and pass/fail come from after_tool_call instrumentation and only accumulate from launch onward — earlier periods show \"—\"."
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "· Skills are counted when the model reads the skill's instructions (skills_read); any read counts as used."
+msgstr "· Skills are counted when the model reads the skill's instructions (skills_read); any read counts as used."
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "“Never used” counts the selected range; “Long unused” looks at the last use across all history (over 30 days); “Used occasionally” means 1–5 calls this period."
+msgstr "“Never used” counts the selected range; “Long unused” looks at the last use across all history (over 30 days); “Used occasionally” means 1–5 calls this period."
 
 #. placeholder {0}: pinned.length
 #: src/pages/model-settings/space-bots-model.tsx
@@ -77,6 +107,27 @@ msgstr "{0, plural, one {Waiting for sign-in — the code expires in about # min
 msgid "{0, plural, one {Waiting for sign-in — the link expires in about # minute.} other {Waiting for sign-in — the link expires in about # minutes.}}"
 msgstr "{0, plural, one {Waiting for sign-in — the link expires in about # minute.} other {Waiting for sign-in — the link expires in about # minutes.}}"
 
+#. placeholder {0}: riskiest.name
+#: src/lib/insights-highlights.ts
+msgid "{0} · {failedCount} failures"
+msgstr "{0} · {failedCount} failures"
+
+#. placeholder {0}: fastest.name
+#: src/lib/insights-highlights.ts
+msgid "{0} · {fastestSpeed} Tok/S"
+msgstr "{0} · {fastestSpeed} Tok/S"
+
+#. placeholder {0}: delta.text
+#: src/lib/insights-highlights.ts
+msgid "{0} · estimated cost is under Token & cost"
+msgstr "{0} · estimated cost is under Token & cost"
+
+#. placeholder {0}: formatInteger(entry.toolCalls)
+#. placeholder {1}: formatInteger(entry.toolsFailed)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} ({1} failed)"
+msgstr "{0} ({1} failed)"
+
 #. placeholder {0}: file.name
 #: src/pages/shell/use-composer-actions.ts
 msgid "{0} (max {ATTACHMENT_MAX_COUNT} attachments)"
@@ -87,6 +138,12 @@ msgstr "{0} (max {ATTACHMENT_MAX_COUNT} attachments)"
 #: src/pages/shell/use-composer-actions.ts
 msgid "{0} (over {1})"
 msgstr "{0} (over {1})"
+
+#. placeholder {0}: sourceLabel(row.source)
+#. placeholder {1}: formatInteger(row.metrics.runs)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} {1} runs"
+msgstr "{0} {1} runs"
 
 #. placeholder {0}: preset.n
 #: src/lib/cron.ts
@@ -99,10 +156,50 @@ msgstr "{0} {unitLabel}"
 msgid "{0} / {1} source characters loaded"
 msgstr "{0} / {1} source characters loaded"
 
+#. placeholder {0}: formatInteger(tokens.sessions)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} active sessions in this range"
+msgstr "{0} active sessions in this range"
+
 #. placeholder {0}: provider.name
 #: src/pages/WebSearchSettings.tsx
 msgid "{0} API key"
 msgstr "{0} API key"
+
+#. placeholder {0}: formatInteger(row.botCount)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "{0} bots"
+msgstr "{0} bots"
+
+#. placeholder {0}: formatInteger(anomalyCount)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} bots need attention (see the criteria under \"Column guide & anomaly rules\" below)"
+msgstr "{0} bots need attention (see the criteria under \"Column guide & anomaly rules\" below)"
+
+#. placeholder {0}: formatExact(summary.calls)
+#. placeholder {0}: formatInteger(bot.calls)
+#. placeholder {0}: formatInteger(calls)
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tokens.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} calls"
+msgstr "{0} calls"
+
+#. placeholder {0}: formatInteger(row.slice.calls)
+#. placeholder {1}: speedRow ? formatSampleSpeed(speedRow.calls, speedRow.p50) : "—"
+#. placeholder {2}: formatTokens(row.slice.input)
+#. placeholder {3}: formatTokens( row.slice.cacheRead, )
+#. placeholder {4}: formatTokens(row.slice.output)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} calls · End-to-end Tok/S median {1} · Input {2} / Cache read {3} / Output {4}"
+msgstr "{0} calls · End-to-end Tok/S median {1} · Input {2} / Cache read {3} / Output {4}"
+
+#. placeholder {0}: formatInteger(totalCalls)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} calls in this range; deduplicated by toolCallId, the dispatch shell `dispatch_action` is not counted separately."
+msgstr "{0} calls in this range; deduplicated by toolCallId, the dispatch shell `dispatch_action` is not counted separately."
 
 #. placeholder {0}: characters(data.identity)
 #. placeholder {0}: characters(data.scratchpad)
@@ -110,25 +207,106 @@ msgstr "{0} API key"
 msgid "{0} characters"
 msgstr "{0} characters"
 
+#. placeholder {0}: formatInteger(completed)
+#. placeholder {0}: formatInteger(detail.chat.metrics.completed)
+#. placeholder {0}: formatInteger(metrics.completed)
+#. placeholder {1}: formatInteger( detail.chat.metrics.failed, )
+#. placeholder {1}: formatInteger(failed)
+#. placeholder {1}: formatInteger(metrics.failed)
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "{0} completed · {1} failed"
+msgstr "{0} completed · {1} failed"
+
+#. placeholder {0}: formatInteger(row.completed)
+#. placeholder {1}: formatInteger(row.failed)
+#. placeholder {2}: formatPercent(row.successRate)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "{0} completed · {1} failed · Success rate {2}"
+msgstr "{0} completed · {1} failed · Success rate {2}"
+
 #. placeholder {0}: block.name
 #: src/pages/shell/message-cards.tsx
 msgid "{0} connection"
 msgstr "{0} connection"
+
+#. placeholder {0}: formatInteger(connectors.length)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "{0} connectors in total"
+msgstr "{0} connectors in total"
+
+#. placeholder {0}: formatInteger(heatYear.active)
+#. placeholder {0}: formatInteger(heatYear.longest)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} days"
+msgstr "{0} days"
+
+#. placeholder {0}: formatInteger(item.daysSince)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} days ago"
+msgstr "{0} days ago"
 
 #. placeholder {0}: onDemand.length
 #: src/pages/LoadedContextPanel.tsx
 msgid "{0} documents"
 msgstr "{0} documents"
 
+#. placeholder {0}: formatInteger(summary.durationSamples)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} duration samples"
+msgstr "{0} duration samples"
+
+#. placeholder {0}: formatInteger(row.durationSamples)
+#. placeholder {1}: formatDuration(row.avgDurationMs)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} duration samples · Avg {1}"
+msgstr "{0} duration samples · Avg {1}"
+
 #. placeholder {0}: provider.name
 #: src/pages/WebSearchSettings.tsx
 msgid "{0} endpoint"
 msgstr "{0} endpoint"
 
+#. placeholder {0}: formatInteger(metrics.toolFailed)
+#: src/pages/Insights.tsx
+msgid "{0} failed"
+msgstr "{0} failed"
+
+#. placeholder {0}: formatInteger(toolSummary.failed)
+#. placeholder {1}: formatInteger(toolSummary.toolCount)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} failed · {1} tools"
+msgstr "{0} failed · {1} tools"
+
+#. placeholder {0}: formatInteger(row.failed)
+#. placeholder {0}: formatInteger(tool.failed)
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} failures"
+msgstr "{0} failures"
+
+#. placeholder {0}: formatInteger(metrics.completed + metrics.failed)
+#: src/components/insights/tabs/Overview.tsx
+#: src/pages/Insights.tsx
+msgid "{0} finished"
+msgstr "{0} finished"
+
 #. placeholder {0}: parts.amount
 #: src/components/ArtifactFileCard.tsx
 msgid "{0} GB"
 msgstr "{0} GB"
+
+#. placeholder {0}: formatInteger(chat.feedback.up + chat.feedback.down)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "{0} in total"
+msgstr "{0} in total"
+
+#. placeholder {0}: formatInteger(installed)
+#. placeholder {1}: formatInteger(usedCount)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "{0} installed · {1} used this period; counted when the model reads the skill's instructions (skills_read)"
+msgstr "{0} installed · {1} used this period; counted when the model reads the skill's instructions (skills_read)"
 
 #. placeholder {0}: bot.name
 #: src/components/call/IncomingCall.tsx
@@ -145,6 +323,11 @@ msgstr "{0} is not working"
 msgid "{0} is running"
 msgstr "{0} is running"
 
+#. placeholder {0}: visible.length - 6
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} items"
+msgstr "{0} items"
+
 #. placeholder {0}: parts.amount
 #: src/components/ArtifactFileCard.tsx
 msgid "{0} KB"
@@ -160,20 +343,232 @@ msgstr "{0} matching messages"
 msgid "{0} MB"
 msgstr "{0} MB"
 
+#. placeholder {0}: Math.floor(diff / 60_000)
+#: src/lib/insights-format.ts
+msgid "{0} min ago"
+msgstr "{0} min ago"
+
+#. placeholder {0}: formatInteger(detail.chat.metrics.tokens.calls)
+#. placeholder {0}: formatInteger(metrics.tokens.calls)
+#. placeholder {0}: formatInteger(summary.calls)
+#: src/components/insights/tabs/Tokens.tsx
+#: src/pages/Insights.tsx
+msgid "{0} model calls"
+msgstr "{0} model calls"
+
+#. placeholder {0}: formatInteger(detail.outputSpeed.n)
+#. placeholder {1}: formatSampleSpeed(detail.runSpeed.n, detail.runSpeed.p50)
+#: src/pages/Insights.tsx
+msgid "{0} model calls · Turn throughput {1}"
+msgstr "{0} model calls · Turn throughput {1}"
+
+#. placeholder {0}: formatInteger(summary.calls)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} model calls in total"
+msgstr "{0} model calls in total"
+
+#. placeholder {0}: formatPercent(heatYear.totalDays > 0 ? heatYear.active / heatYear.totalDays : 0)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} of days"
+msgstr "{0} of days"
+
+#. placeholder {0}: formatPercent(summary.total > 0 ? summary.input / summary.total : null)
+#. placeholder {0}: formatPercent(summary.total > 0 ? summary.output / summary.total : null)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} of total"
+msgstr "{0} of total"
+
+#. placeholder {0}: ctx.day
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} only"
+msgstr "{0} only"
+
+#. placeholder {0}: ctx.day
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} only; click a column header to sort"
+msgstr "{0} only; click a column header to sort"
+
+#. placeholder {0}: formatTokens(outputSpeed.outputTokens)
+#. placeholder {1}: formatDuration(outputSpeed.decodeMs)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} output tokens over {1} of streaming"
+msgstr "{0} output tokens over {1} of streaming"
+
+#. placeholder {0}: formatExact(metrics.runs)
+#. placeholder {0}: formatInteger(chat.runSpeed.n)
+#. placeholder {0}: formatInteger(counts.runs)
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tokens.tsx
+#: src/pages/Insights.tsx
+msgid "{0} runs"
+msgstr "{0} runs"
+
+#. placeholder {0}: formatInteger(row.runs)
+#. placeholder {1}: row.avgPerRun === null ? "—" : formatTokens(Math.round(row.avgPerRun))
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} runs · Avg {1} / run"
+msgstr "{0} runs · Avg {1} / run"
+
+#. placeholder {0}: formatInteger(row.metrics.runs)
+#. placeholder {1}: formatPercent( row.metrics.successRate, )
+#. placeholder {2}: formatSampleDuration( row.metrics.durationSamples, row.metrics.durationP50Ms, )
+#. placeholder {3}: formatInteger(row.metrics.failed)
+#: src/pages/Insights.tsx
+msgid "{0} runs · Success rate {1} · P50 {2} · Failed {3}"
+msgstr "{0} runs · Success rate {1} · P50 {2} · Failed {3}"
+
+#. placeholder {0}: formatInteger(entry.failed)
+#. placeholder {1}: formatPercent(entry.failed / entry.runs)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} runs ({1})"
+msgstr "{0} runs ({1})"
+
+#. placeholder {0}: formatInteger(chat.firstResponseSamples)
+#. placeholder {0}: formatInteger(metrics.durationSamples)
+#. placeholder {0}: formatInteger(metrics.firstResponseSamples)
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "{0} samples"
+msgstr "{0} samples"
+
+#. placeholder {0}: formatInteger(visible.length)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "{0} scheduled tasks — use search to narrow down."
+msgstr "{0} scheduled tasks — use search to narrow down."
+
 #. placeholder {0}: selection.size
 #: src/pages/Artifacts.tsx
 msgid "{0} selected"
 msgstr "{0} selected"
+
+#. placeholder {0}: formatInteger(used.length)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "{0} skills used"
+msgstr "{0} skills used"
+
+#. placeholder {0}: formatInteger(chat.submissions)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "{0} submissions"
+msgstr "{0} submissions"
+
+#. placeholder {0}: formatPercent(row.metrics.successRate)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} success rate"
+msgstr "{0} success rate"
 
 #. placeholder {0}: parts.amount
 #: src/components/ArtifactFileCard.tsx
 msgid "{0} TB"
 msgstr "{0} TB"
 
-#. placeholder {0}: doneItems.length
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "{0} 件事全部完成。"
-msgstr "{0} 件事全部完成。"
+#. placeholder {0}: formatSpeedNumber(value)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} Tok/S"
+msgstr "{0} Tok/S"
+
+#. placeholder {0}: formatExact(metrics.tokens.total)
+#. placeholder {0}: formatExact(row.slice.total)
+#. placeholder {0}: formatExact(summary.cacheRead)
+#: src/components/insights/tabs/Tokens.tsx
+#: src/pages/Insights.tsx
+msgid "{0} tokens"
+msgstr "{0} tokens"
+
+#. placeholder {0}: formatTokens(tokens.unassigned.total)
+#. placeholder {1}: formatInteger(tokens.unassigned.calls)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} tokens · {1} calls"
+msgstr "{0} tokens · {1} calls"
+
+#. placeholder {0}: formatInteger(rare.never.length)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} tools · 0 calls in this range"
+msgstr "{0} tools · 0 calls in this range"
+
+#. placeholder {0}: formatInteger(rare.seldom.length)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} tools · 1–5 calls"
+msgstr "{0} tools · 1–5 calls"
+
+#. placeholder {0}: formatInteger(summary.toolCount)
+#. placeholder {1}: formatPercent(summary.failureRate)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} tools · Failure rate {1}"
+msgstr "{0} tools · Failure rate {1}"
+
+#. placeholder {0}: formatInteger(rare.stale.length)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} tools · not used for 30+ days"
+msgstr "{0} tools · not used for 30+ days"
+
+#. placeholder {0}: formatInteger(tools.catalog.tools)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} tools installed"
+msgstr "{0} tools installed"
+
+#. placeholder {0}: formatInteger(chat.toolCalls)
+#. placeholder {0}: formatTokens(chat.tokensTotal)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "{0} total"
+msgstr "{0} total"
+
+#. placeholder {0}: formatInteger(unused.length)
+#. placeholder {1}: formatInteger(installed)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "{0} unused · {1} installed"
+msgstr "{0} unused · {1} installed"
+
+#. placeholder {0}: formatInteger(chat.feedback.up)
+#. placeholder {0}: formatInteger(feedback.up)
+#. placeholder {1}: formatInteger(chat.feedback.down)
+#. placeholder {1}: formatInteger(feedback.down)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "{0} up · {1} down"
+msgstr "{0} up · {1} down"
+
+#. placeholder {0}: formatInteger(calls.n)
+#. placeholder {0}: formatInteger(outputSpeed.n)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} valid calls"
+msgstr "{0} valid calls"
+
+#. placeholder {0}: formatInteger(outputSpeed.n)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} valid calls; shows after {MIN_SAMPLES}"
+msgstr "{0} valid calls; shows after {MIN_SAMPLES}"
+
+#. placeholder {0}: slice.label
+#. placeholder {1}: formatValue(slice.value)
+#. placeholder {2}: Math.round(share * 100)
+#: src/components/insights/board/DonutChart.tsx
+msgid "{0}: {1} ({2}%)"
+msgstr "{0}: {1} ({2}%)"
+
+#. placeholder {0}: peak.day
+#. placeholder {0}: row.label
+#. placeholder {1}: formatExact(peak.total)
+#. placeholder {1}: formatExact(row.slice.total)
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0}: {1} tokens"
+msgstr "{0}: {1} tokens"
+
+#. placeholder {0}: Math.floor(diff / 86_400_000)
+#: src/lib/insights-format.ts
+msgid "{0}d ago"
+msgstr "{0}d ago"
+
+#. placeholder {0}: Math.floor(diff / 3_600_000)
+#: src/lib/insights-format.ts
+msgid "{0}h ago"
+msgstr "{0}h ago"
+
+#. placeholder {0}: (ms / 60_000).toFixed(1)
+#: src/components/insights/tabs/shared.tsx
+msgid "{0}m"
+msgstr "{0}m"
 
 #: src/pages/shell/computer-view.tsx
 msgid "{botName}’s computer"
@@ -202,6 +597,10 @@ msgstr "{count}+ files"
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
 msgstr "{days}d ago"
+
+#: src/components/feedback-tickets.tsx
+msgid "{displayBotName} 的回复被点踩"
+msgstr "{displayBotName} 的回复被点踩"
 
 #. placeholder {0}: ticketStatusText(capsuleTicket)
 #: src/components/feedback-tickets.tsx
@@ -251,6 +650,14 @@ msgstr "{hiddenCount} more skills — keep typing to filter"
 msgid "{hiddenSelectedCount, plural, one {# selected model is hidden by your search.} other {# selected models are hidden by your search.}}"
 msgstr "{hiddenSelectedCount, plural, one {# selected model is hidden by your search.} other {# selected models are hidden by your search.}}"
 
+#: src/lib/insights-format.ts
+msgid "{hours}h"
+msgstr "{hours}h"
+
+#: src/lib/insights-format.ts
+msgid "{hours}h {minutes}m"
+msgstr "{hours}h {minutes}m"
+
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
@@ -258,6 +665,14 @@ msgstr "{hours}h ago"
 #: src/components/markdown-copy.tsx
 msgid "{label}, empty"
 msgstr "{label}, empty"
+
+#: src/lib/insights-format.ts
+msgid "{minutes}m"
+msgstr "{minutes}m"
+
+#: src/lib/insights-format.ts
+msgid "{minutes}m {seconds}s"
+msgstr "{minutes}m {seconds}s"
 
 #: src/lib/relative-time.ts
 msgid "{minutes}m ago"
@@ -297,6 +712,16 @@ msgstr "{name} options"
 #: src/lib/browser-notifications.ts
 msgid "{name} stopped"
 msgstr "{name} stopped"
+
+#. placeholder {0}: formatDayInput(ctx.from)
+#. placeholder {1}: formatDayInput(ctx.to - 1)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{outsideDay} is outside the current range ({0} to {1})."
+msgstr "{outsideDay} is outside the current range ({0} to {1})."
+
+#: src/lib/insights-highlights.ts
+msgid "{perRun} tokens per run on average"
+msgstr "{perRun} tokens per run on average"
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -397,6 +822,10 @@ msgstr "{provider} took too long to respond. Try again."
 msgid "{remaining} left"
 msgstr "{remaining} left"
 
+#: src/lib/insights-highlights.ts
+msgid "{runCount} runs"
+msgstr "{runCount} runs"
+
 #: src/components/ArtifactFileCard.tsx
 msgid "{size} B"
 msgstr "{size} B"
@@ -404,6 +833,10 @@ msgstr "{size} B"
 #: src/pages/PluginsOverlay.tsx
 msgid "{skillCount, plural, one {# skill} other {# skills}}"
 msgstr "{skillCount, plural, one {# skill} other {# skills}}"
+
+#: src/lib/insights-highlights.ts
+msgid "{successRate} success rate · {runCount} runs"
+msgstr "{successRate} success rate · {runCount} runs"
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -504,15 +937,30 @@ msgstr "Actions for {0}"
 msgid "Active"
 msgstr "Active"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Active days"
+msgstr "Active days"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Active sessions"
+msgstr "Active sessions"
+
 #: src/pages/shell/sidebar-header.tsx
 msgid "Activity"
 msgstr "Activity"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Activity heatmap"
+msgstr "Activity heatmap"
+
+#: src/components/insights/board/HeatMap.tsx
+msgid "Activity level"
+msgstr "Activity level"
 
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
-#: src/pages/ScratchpadSection.tsx
 msgid "Add"
 msgstr "Add"
 
@@ -582,10 +1030,6 @@ msgstr "Add field"
 msgid "Add header"
 msgstr "Add header"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Add item"
-msgstr "Add item"
-
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Add MCP server"
 msgstr "Add MCP server"
@@ -614,15 +1058,12 @@ msgstr "Add to conversation"
 msgid "Add to routine"
 msgstr "Add to routine"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Add to-do"
-msgstr "Add to-do"
-
 #: src/pages/RoutineEditor.tsx
 msgid "Add trigger"
 msgstr "Add trigger"
 
 #: src/components/integrations/plugin-marketplace.tsx
+#: src/lib/insights-format.ts
 #: src/pages/PluginsOverlay.tsx
 msgid "Added"
 msgstr "Added"
@@ -658,15 +1099,30 @@ msgstr "After"
 msgid "All"
 msgstr "All"
 
+#: src/components/insights/BotPicker.tsx
 #: src/components/integrations/agent-access.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/shell/agent-import.tsx
 msgid "All bots"
 msgstr "All bots"
 
+#: src/components/insights/tabs/Tools.tsx
 #: src/pages/Artifacts.tsx
 msgid "All categories"
 msgstr "All categories"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "All categories are hidden"
+msgstr "All categories are hidden"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "All installed skills were used this period"
+msgstr "All installed skills were used this period"
+
+#: src/lib/insights-format.ts
+#: src/pages/Insights.tsx
+msgid "All sources"
+msgstr "All sources"
 
 #: src/components/integrations/space-availability.tsx
 msgid "All spaces"
@@ -765,6 +1221,11 @@ msgstr "An imported API key could not be used. Untick it and try again."
 msgid "An integration tool"
 msgstr "An integration tool"
 
+#. placeholder {0}: formatInteger(anomalyCount)
+#: src/components/insights/tabs/Overview.tsx
+msgid "Anomalies only ({0})"
+msgstr "Anomalies only ({0})"
+
 #: src/lib/activity-list-filters.ts
 msgid "Another agent"
 msgstr "Another agent"
@@ -830,6 +1291,7 @@ msgid "Appearance: {0}"
 msgstr "Appearance: {0}"
 
 #: src/components/AskCard.tsx
+#: src/pages/Insights.tsx
 msgid "Apply"
 msgstr "Apply"
 
@@ -989,6 +1451,53 @@ msgstr "Available in"
 msgid "Avatar Studio"
 msgstr "Avatar Studio"
 
+#: src/components/insights/board/theme.ts
+msgid "Average duration: only counts calls with duration instrumentation"
+msgstr "Average duration: only counts calls with duration instrumentation"
+
+#: src/components/insights/board/theme.ts
+msgid "Average tool calls per run"
+msgstr "Average tool calls per run"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "avg —"
+msgstr "avg —"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Avg —"
+msgstr "Avg —"
+
+#. placeholder {0}: formatDuration(row.avgDurationMs)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "avg {0}"
+msgstr "avg {0}"
+
+#. placeholder {0}: formatTokens(Math.round(row.avgPerRun))
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Avg {0} / run"
+msgstr "Avg {0} / run"
+
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Avg duration"
+msgstr "Avg duration"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Avg duration per call"
+msgstr "Avg duration per call"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Avg tools / run"
+msgstr "Avg tools / run"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Avg tools per run"
+msgstr "Avg tools per run"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Avg turns per conversation"
+msgstr "Avg turns per conversation"
+
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/integrations/skills-dialog.tsx
 #: src/pages/McpServersOverlay.tsx
@@ -996,6 +1505,10 @@ msgstr "Avatar Studio"
 #: src/pages/shell/panel-header.tsx
 msgid "Back"
 msgstr "Back"
+
+#: src/pages/Insights.tsx
+msgid "Back to run board"
+msgstr "Back to run board"
 
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Background preview for {botName}"
@@ -1008,6 +1521,15 @@ msgstr "Base URL"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Base URL（可选）"
 msgstr "Base URL（可选）"
+
+#. placeholder {0}: formatInteger(outputSpeed.n)
+#: src/components/insights/tabs/Overview.tsx
+msgid "Based on {0} model calls"
+msgstr "Based on {0} model calls"
+
+#: src/lib/insights-highlights.ts
+msgid "Based on {samples} completed runs"
+msgstr "Based on {samples} completed runs"
 
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -1038,6 +1560,10 @@ msgstr "Blur"
 msgid "Board"
 msgstr "Board"
 
+#: src/pages/Insights.tsx
+msgid "Board tabs"
+msgstr "Board tabs"
+
 #: src/pages/shell/computer-view.tsx
 #: src/pages/shell/use-computer.tsx
 msgid "Booting live desktop…"
@@ -1047,6 +1573,7 @@ msgstr "Booting live desktop…"
 msgid "bot"
 msgstr "bot"
 
+#: src/components/insights/tabs/Tokens.tsx
 #: src/lib/identity-display.ts
 #: src/pages/SettingsOverlay.tsx
 #: src/pages/Shell.tsx
@@ -1063,6 +1590,19 @@ msgstr "Bot"
 msgid "Bot"
 msgstr "Bot"
 
+#. placeholder {0}: formatInteger(row.botCount)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Bot breakdown ({0} bots)"
+msgstr "Bot breakdown ({0} bots)"
+
+#: src/pages/Insights.tsx
+msgid "Bot details"
+msgstr "Bot details"
+
+#: src/components/insights/BotPicker.tsx
+msgid "Bot filter: {currentName}"
+msgstr "Bot filter: {currentName}"
+
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Bot folder"
 msgstr "Bot folder"
@@ -1074,6 +1614,10 @@ msgstr "Bot is watching, not acting"
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "Bot models"
 msgstr "Bot models"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Bot performance"
+msgstr "Bot performance"
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "Bot private memory"
@@ -1092,6 +1636,10 @@ msgstr "Bot screen preview"
 msgid "Bot settings"
 msgstr "Bot settings"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Bot token ranking"
+msgstr "Bot token ranking"
+
 #. placeholder {0}: ticketLetters.length
 #: src/components/feedback-tickets.tsx
 msgid "Bot 与超级管理员的处理记录（{0}）"
@@ -1106,9 +1654,30 @@ msgstr "Bot's model"
 msgid "Bots"
 msgstr "Bots"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Bots covered"
+msgstr "Bots covered"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Bots involved"
+msgstr "Bots involved"
+
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Bots using it"
+msgstr "Bots using it"
+
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 msgid "Brain label"
 msgstr "Brain label"
+
+#: src/pages/Insights.tsx
+msgid "Breadcrumb"
+msgstr "Breadcrumb"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Breakdown by source"
+msgstr "Breakdown by source"
 
 #: src/components/integrations/skills-dialog.tsx
 msgid "Browse"
@@ -1139,13 +1708,54 @@ msgstr "Building"
 msgid "Built-in"
 msgstr "Built-in"
 
+#: src/components/insights/board/theme.ts
+#: src/lib/insights-format.ts
+msgid "Built-in tools"
+msgstr "Built-in tools"
+
+#: src/lib/insights-format.ts
+msgid "Bundled"
+msgstr "Bundled"
+
 #: src/pages/Artifacts.tsx
 msgid "By bot"
 msgstr "By bot"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "By category"
+msgstr "By category"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "By outcome"
+msgstr "By outcome"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "By source"
+msgstr "By source"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "By tool"
+msgstr "By tool"
+
 #: src/pages/shell/composer-usage.tsx
 msgid "Cache hit"
 msgstr "Cache hit"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Cache hit rate"
+msgstr "Cache hit rate"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Cache read"
+msgstr "Cache read"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Cache read ÷ (input + cache read)"
+msgstr "Cache read ÷ (input + cache read)"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Cache read tokens"
+msgstr "Cache read tokens"
 
 #: src/pages/Shell.tsx
 msgid "Call"
@@ -1159,6 +1769,11 @@ msgstr "Call back"
 #: src/components/call/CallCard.tsx
 msgid "Call with {0}"
 msgstr "Call with {0}"
+
+#. placeholder {0}: formatSampleSpeed(row.speedN, row.speedP50)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Call-level Tok/S median {0}"
+msgstr "Call-level Tok/S median {0}"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Called"
@@ -1175,6 +1790,23 @@ msgstr "Calling you…"
 #: src/components/call/CallCard.tsx
 msgid "Calling…"
 msgstr "Calling…"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "calls"
+msgstr "calls"
+
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Calls"
+msgstr "Calls"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Calls & share"
+msgstr "Calls & share"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Calls from all attributed bots"
+msgstr "Calls from all attributed bots"
 
 #. placeholder {0}: trashReceipt.recovery
 #: src/pages/Artifacts.tsx
@@ -1199,7 +1831,6 @@ msgstr "Can't read images"
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/model-settings/space-bots-model.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/ScratchpadSection.tsx
 #: src/pages/shell/dialogs.tsx
 #: src/pages/shell/message-view.tsx
 #: src/pages/WebSearchSettings.tsx
@@ -1224,7 +1855,12 @@ msgstr "cancelled"
 
 #: src/components/AskCard.tsx
 #: src/components/call/VoiceTaskCard.tsx
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/lib/insights-format.ts
 #: src/pages/ActivityList.tsx
+#: src/pages/Insights.tsx
 msgid "Cancelled"
 msgstr "Cancelled"
 
@@ -1260,7 +1896,16 @@ msgstr "Changing directory"
 msgid "Chart failed to render: {error}"
 msgstr "Chart failed to render: {error}"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Chart type"
+msgstr "Chart type"
+
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/lib/insights-format.ts
 #: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/Insights.tsx
 #: src/pages/settings-nav.ts
 msgid "Chat"
 msgstr "Chat"
@@ -1269,6 +1914,10 @@ msgstr "Chat"
 msgid "Chat background"
 msgstr "Chat background"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Chat bots ranking"
+msgstr "Chat bots ranking"
+
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Chat Completions"
 msgstr "Chat Completions"
@@ -1276,6 +1925,14 @@ msgstr "Chat Completions"
 #: src/pages/SpaceSearch.tsx
 msgid "Chat history"
 msgstr "Chat history"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Chat runs"
+msgstr "Chat runs"
+
+#: src/pages/Insights.tsx
+msgid "Chat summary"
+msgstr "Chat summary"
 
 #: src/lib/localized-provider-hint.ts
 msgid "ChatGPT subscription"
@@ -1341,6 +1998,10 @@ msgstr "Checking…"
 msgid "China"
 msgstr "China"
 
+#: src/components/insights/BotPicker.tsx
+msgid "Choose a bot"
+msgstr "Choose a bot"
+
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Choose a bot shape, color, or upload an image"
 msgstr "Choose a bot shape, color, or upload an image"
@@ -1376,6 +2037,7 @@ msgid "Claude subscription"
 msgstr "Claude subscription"
 
 #: src/components/AskCard.tsx
+#: src/pages/Insights.tsx
 msgid "Clear"
 msgstr "Clear"
 
@@ -1403,6 +2065,26 @@ msgstr "Clear key"
 #: src/pages/shell/dialogs.tsx
 msgid "Clearing…"
 msgstr "Clearing…"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Click a category to filter the tool ranking below"
+msgstr "Click a category to filter the tool ranking below"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Click a column header to sort"
+msgstr "Click a column header to sort"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Click a tool name to filter it on the Tool usage tab"
+msgstr "Click a tool name to filter it on the Tool usage tab"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Click the legend above to show categories again"
+msgstr "Click the legend above to show categories again"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Click to filter"
+msgstr "Click to filter"
 
 #: src/components/ErrorBoundary.tsx
 #: src/pages/KnowledgeSection.tsx
@@ -1486,6 +2168,14 @@ msgstr "Code"
 msgid "Code formatting"
 msgstr "Code formatting"
 
+#: src/lib/insights-format.ts
+msgid "Code formatting issue"
+msgstr "Code formatting issue"
+
+#: src/lib/insights-format.ts
+msgid "Code has an error"
+msgstr "Code has an error"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Code opacity"
 msgstr "Code opacity"
@@ -1500,6 +2190,14 @@ msgstr "Code valid for {0} minutes."
 msgid "Collapse {0}"
 msgstr "Collapse {0}"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "Collapse to the first 12"
+msgstr "Collapse to the first 12"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Collected since instrumentation shipped"
+msgstr "Collected since instrumentation shipped"
+
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Color {color}"
 msgstr "Color {color}"
@@ -1507,6 +2205,10 @@ msgstr "Color {color}"
 #: src/components/markdown-copy.tsx
 msgid "column {index}"
 msgstr "column {index}"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Column guide & anomaly rules"
+msgstr "Column guide & anomaly rules"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Comfortable"
@@ -1537,19 +2239,35 @@ msgstr "Communication"
 msgid "Compact"
 msgstr "Compact"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Complete"
-msgstr "Complete"
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Compare by model"
+msgstr "Compare by model"
 
+#: src/pages/Insights.tsx
+msgid "Compare with previous period"
+msgstr "Compare with previous period"
+
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
 #: src/components/SubagentCard.tsx
 #: src/components/ToolActivityDisclosure.tsx
-#: src/pages/ScratchpadSection.tsx
+#: src/lib/insights-format.ts
+#: src/pages/Insights.tsx
 msgid "Completed"
 msgstr "Completed"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Completed {duration}"
 msgstr "Completed {duration}"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Completed ÷ (completed + failed); cancelled and interrupted are excluded"
+msgstr "Completed ÷ (completed + failed); cancelled and interrupted are excluded"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Completed runs only"
+msgstr "Completed runs only"
 
 #: src/pages/settings-nav.ts
 #: src/pages/shell/message-view.tsx
@@ -1648,6 +2366,7 @@ msgid "Connect your own API key in Models or choose LivingBot credits in Billing
 msgstr "Connect your own API key in Models or choose LivingBot credits in Billing."
 
 #: src/components/ComputerDeviceSettings.tsx
+#: src/components/insights/tabs/Abilities.tsx
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -1661,12 +2380,22 @@ msgstr "Connected"
 msgid "Connected {0}."
 msgstr "Connected {0}."
 
+#: src/components/insights/board/theme.ts
+#: src/lib/insights-format.ts
+msgid "Connected apps"
+msgstr "Connected apps"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Connected apps (MCP)"
+msgstr "Connected apps (MCP)"
+
 #: src/App.tsx
 msgid "Connecting to the local service"
 msgstr "Connecting to the local service"
 
 #: src/components/call/CallCard.tsx
 #: src/components/integrations/plugin-marketplace.tsx
+#: src/pages/Insights.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
@@ -1696,6 +2425,14 @@ msgstr "Connections and accounts"
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Connector"
 msgstr "Connector"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Connector not ready; no calls in this range"
+msgstr "Connector not ready; no calls in this range"
+
+#: src/pages/shell/composer.tsx
+msgid "Connectors"
+msgstr "Connectors"
 
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/import-status.ts
@@ -1732,6 +2469,7 @@ msgstr "Conversation usage"
 msgid "Conversation usage details"
 msgstr "Conversation usage details"
 
+#: src/components/insights/tabs/Tasks.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Conversations"
 msgstr "Conversations"
@@ -1787,9 +2525,9 @@ msgstr "Copy prompt"
 msgid "Copy rows"
 msgstr "Copy rows"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Could not add"
-msgstr "Could not add"
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Cost"
+msgstr "Cost"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Could not add MCP server"
@@ -2006,10 +2744,6 @@ msgstr "Could not load run history"
 msgid "Could not load skill"
 msgstr "Could not load skill"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Could not load tasks"
-msgstr "Could not load tasks"
-
 #: src/pages/PeerMessagesOverlay.tsx
 msgid "Could not load this chat."
 msgstr "Could not load this chat."
@@ -2064,7 +2798,6 @@ msgstr "Could not read this file."
 #: src/components/ComputerDeviceSettings.tsx
 #: src/lib/user-devices.ts
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/ScratchpadSection.tsx
 msgid "Could not remove"
 msgstr "Could not remove"
 
@@ -2229,10 +2962,6 @@ msgstr "Could not test MCP server"
 msgid "Could not transcribe that recording."
 msgstr "Could not transcribe that recording."
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Could not update"
-msgstr "Could not update"
-
 #: src/pages/McpServersOverlay.tsx
 msgid "Could not update bot access"
 msgstr "Could not update bot access"
@@ -2244,6 +2973,18 @@ msgstr "Could not update computer"
 #: src/components/ComputersUnavailableHint.tsx
 msgid "Could not verify computer setup ({failureMessage}). Fix the connection, then check again."
 msgstr "Could not verify computer setup ({failureMessage}). Fix the connection, then check again."
+
+#: src/pages/Insights.tsx
+msgid "Couldn't find this bot — it may have been deleted or the link is no longer valid."
+msgstr "Couldn't find this bot — it may have been deleted or the link is no longer valid."
+
+#: src/pages/Insights.tsx
+msgid "Couldn't find this scheduled task — it may have been deleted or the link is no longer valid."
+msgstr "Couldn't find this scheduled task — it may have been deleted or the link is no longer valid."
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Couldn't load data. Try again shortly."
+msgstr "Couldn't load data. Try again shortly."
 
 #: src/pages/shell/composer.tsx
 msgid "Couldn't load outputs"
@@ -2260,6 +3001,20 @@ msgstr "Couldn't save this image on this device"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Couldn't update your timezone"
 msgstr "Couldn't update your timezone"
+
+#. placeholder {0}: ctx.day
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Counting {0} only"
+msgstr "Counting {0} only"
+
+#. placeholder {0}: ctx.day
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Counting {0} only; non-routine stats follow the Bot filter, not the source filter"
+msgstr "Counting {0} only; non-routine stats follow the Bot filter, not the source filter"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Coverage"
+msgstr "Coverage"
 
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/dialogs.tsx
@@ -2335,6 +3090,10 @@ msgstr "Current preview for a private chat. Not a record of a past model request
 msgid "Current workspace · shared by your bots"
 msgstr "Current workspace · shared by your bots"
 
+#: src/pages/Insights.tsx
+msgid "Custom"
+msgstr "Custom"
+
 #: src/pages/Shell.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Customize bot avatar"
@@ -2349,9 +3108,38 @@ msgstr "Customized"
 msgid "Dai"
 msgstr "Dai"
 
+#: src/components/insights/board/HeatMap.tsx
+msgid "Daily {metricLabel} heatmap for the past year; arrow keys move by day or week"
+msgstr "Daily {metricLabel} heatmap for the past year; arrow keys move by day or week"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Daily activity over the past year, independent of the time range above; click a day to focus it, click again to clear"
+msgstr "Daily activity over the past year, independent of the time range above; click a day to focus it, click again to clear"
+
+#. placeholder {0}: row.alias || row.tool
+#: src/components/insights/tabs/Tools.tsx
+msgid "Daily call trend for {0}"
+msgstr "Daily call trend for {0}"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Daily chat runs"
+msgstr "Daily chat runs"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Daily chat runs, stacked by outcome"
+msgstr "Daily chat runs, stacked by outcome"
+
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Daily check, or earlier after 30 messages or a large summary. At least 6 hours between checks."
 msgstr "Daily check, or earlier after 30 messages or a large summary. At least 6 hours between checks."
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Daily data details"
+msgstr "Daily data details"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Daily end-to-end Tok/S trend"
+msgstr "Daily end-to-end Tok/S trend"
 
 #: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/GlobalDailyMaintenanceSettings.tsx
@@ -2359,10 +3147,72 @@ msgstr "Daily check, or earlier after 30 messages or a large summary. At least 6
 msgid "Daily maintenance"
 msgstr "Daily maintenance"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Daily output speed"
+msgstr "Daily output speed"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Daily run trend"
+msgstr "Daily run trend"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Daily run trend stacked bar chart"
+msgstr "Daily run trend stacked bar chart"
+
+#: src/pages/Insights.tsx
+msgid "Daily runs"
+msgstr "Daily runs"
+
+#: src/pages/Insights.tsx
+msgid "Daily runs for this detail"
+msgstr "Daily runs for this detail"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Daily token spend"
+msgstr "Daily token spend"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Daily tool call trend"
+msgstr "Daily tool call trend"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Daily tool calls, stacked"
+msgstr "Daily tool calls, stacked"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Daily totals for the selected metric"
+msgstr "Daily totals for the selected metric"
+
+#. placeholder {0}: compare && previous ? "; dashed line is the same day last period; shaded area is the selected range" : "; shaded area is the selected range"
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Daily totals for the selected metric{0}"
+msgstr "Daily totals for the selected metric{0}"
+
+#. placeholder {0}: item.label
+#: src/components/insights/board/BigStat.tsx
+msgid "Daily trend of {0}"
+msgstr "Daily trend of {0}"
+
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
 msgid "Dark"
 msgstr "Dark"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Dashed line is the previous period's same-day runs"
+msgstr "Dashed line is the previous period's same-day runs"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Dashed line is the previous period's same-day runs; faded bars are outside the selected range"
+msgstr "Dashed line is the previous period's same-day runs; faded bars are outside the selected range"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Dashed line is the same day last period"
+msgstr "Dashed line is the same day last period"
+
+#: src/pages/Insights.tsx
+msgid "Dashed line is the same-day run count last period"
+msgstr "Dashed line is the same-day run count last period"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Data"
@@ -2371,6 +3221,10 @@ msgstr "Data"
 #: src/pages/settings-nav.ts
 msgid "Data and import"
 msgstr "Data and import"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Date"
+msgstr "Date"
 
 #: src/lib/cron.ts
 msgid "day"
@@ -2387,6 +3241,10 @@ msgstr "days"
 #: src/components/call/IncomingCall.tsx
 msgid "Decline"
 msgstr "Decline"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Deduplicated by toolCallId"
+msgstr "Deduplicated by toolCallId"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Deep thought"
@@ -2411,6 +3269,18 @@ msgstr "Default from Hermes"
 #: src/pages/shell/agent-import.tsx
 msgid "Default from OpenClaw"
 msgstr "Default from OpenClaw"
+
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/lib/insights-format.ts
+#: src/pages/Insights.tsx
+msgid "Delegation"
+msgstr "Delegation"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Delegations"
+msgstr "Delegations"
 
 #: src/pages/Artifacts.tsx
 #: src/pages/BotContextMenu.tsx
@@ -2504,7 +3374,6 @@ msgid "Desktop update"
 msgstr "Desktop update"
 
 #: src/pages/RoutineRunHistory.tsx
-#: src/pages/ScratchpadSection.tsx
 #: src/pages/shell/composer-error.tsx
 msgid "Details"
 msgstr "Details"
@@ -2533,6 +3402,7 @@ msgstr "Dictation failed."
 msgid "Dim"
 msgstr "Dim"
 
+#: src/components/insights/tabs/Abilities.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/WebSearchSettings.tsx
 msgid "Disabled"
@@ -2568,6 +3438,7 @@ msgstr "Disconnecting…"
 #: src/components/AskCard.tsx
 #: src/components/ComputerUpdateProgress.tsx
 #: src/components/DesktopPermissionsBanner.tsx
+#: src/components/insights/tabs/Overview.tsx
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Dismiss"
@@ -2584,6 +3455,10 @@ msgstr "Dismissed"
 #: src/pages/shell/message-cards.tsx
 msgid "Dismissed. Reconnect anytime from MCP settings."
 msgstr "Dismissed. Reconnect anytime from MCP settings."
+
+#: src/components/insights/board/theme.ts
+msgid "Distinct tools called in the selected period"
+msgstr "Distinct tools called in the selected period"
 
 #: src/pages/HostComputerPrompt.tsx
 msgid "Docker"
@@ -2618,6 +3493,10 @@ msgstr "Document changed. Reopen to edit the latest version."
 #: src/pages/shell/message-view.tsx
 msgid "Done"
 msgstr "Done"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Down"
+msgstr "Down"
 
 #: src/components/markdown-copy.tsx
 #: src/pages/KnowledgeSection.tsx
@@ -2656,6 +3535,18 @@ msgstr "Drag, drop, or paste an image"
 #: src/pages/BotContextMenu.tsx
 msgid "Duplicate"
 msgstr "Duplicate"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Duration collected since 12-21"
+msgstr "Duration collected since 12-21"
+
+#: src/pages/Insights.tsx
+msgid "Duration trend"
+msgstr "Duration trend"
+
+#: src/pages/Insights.tsx
+msgid "Duration trend for this detail"
+msgstr "Duration trend for this detail"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Each name can be used once."
@@ -2708,6 +3599,18 @@ msgstr "Editing restarts the conversation here. Later messages and files are rem
 msgid "Edits affect your bots using this document in this workspace."
 msgstr "Edits affect your bots using this document in this workspace."
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Efficiency metric"
+msgstr "Efficiency metric"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Efficiency trends"
+msgstr "Efficiency trends"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Efficiency trends: {metricLabel}"
+msgstr "Efficiency trends: {metricLabel}"
+
 #: src/lib/user-error.ts
 msgid "Email is not allowed to register"
 msgstr "Email is not allowed to register"
@@ -2721,6 +3624,7 @@ msgstr "Email verification required"
 msgid "Enable {0}"
 msgstr "Enable {0}"
 
+#: src/components/insights/tabs/Abilities.tsx
 #: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/GlobalDailyMaintenanceSettings.tsx
 #: src/pages/WebSearchSettings.tsx
@@ -2730,6 +3634,18 @@ msgstr "Enabled"
 #: src/pages/WebSearchSettings.tsx
 msgid "Enabling installs its component automatically; the first save can take a minute."
 msgstr "Enabling installs its component automatically; the first save can take a minute."
+
+#: src/pages/Insights.tsx
+msgid "End date"
+msgstr "End date"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "End-to-end Tok/S median"
+msgstr "End-to-end Tok/S median"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "End-to-end Tok/S P90"
+msgstr "End-to-end Tok/S P90"
 
 #: src/pages/WebSearchSettings.tsx
 msgid "Endpoint"
@@ -2789,6 +3705,24 @@ msgstr "Esc to close"
 msgid "Estimated context / window"
 msgstr "Estimated context / window"
 
+#. placeholder {0}: formatCost(metrics.tokens)
+#. placeholder {1}: formatInteger(metrics.tokens.calls)
+#: src/components/insights/tabs/Overview.tsx
+msgid "Estimated cost {0} · {1} model calls"
+msgstr "Estimated cost {0} · {1} model calls"
+
+#: src/lib/insights-highlights.ts
+msgid "Estimated cost is under Token & cost"
+msgstr "Estimated cost is under Token & cost"
+
+#: src/components/insights/board/theme.ts
+msgid "Estimated cost: computed from the unit prices configured on the model; shows Unpriced when none is set"
+msgstr "Estimated cost: computed from the unit prices configured on the model; shows Unpriced when none is set"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Estimated from model unit prices, counting model calls in the selected range only."
+msgstr "Estimated from model unit prices, counting model calls in the selected range only."
+
 #: src/pages/RoutineEditor.tsx
 msgid "Even a run with nothing to report posts a short reply."
 msgstr "Even a run with nothing to report posts a short reply."
@@ -2842,6 +3776,10 @@ msgstr "Every hour"
 msgid "Every hour at :{0}"
 msgstr "Every hour at :{0}"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "Every installed tool was used in this period"
+msgstr "Every installed tool was used in this period"
+
 #: src/lib/cron.ts
 msgid "Every Monday"
 msgstr "Every Monday"
@@ -2863,6 +3801,10 @@ msgstr "Exact assembled memory block"
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Execution model"
 msgstr "Execution model"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Executor breakdown"
+msgstr "Executor breakdown"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Executor token"
@@ -2894,6 +3836,10 @@ msgstr "expired"
 msgid "Export this week's list from the CRM and drop it in the shared folder"
 msgstr "Export this week's list from the CRM and drop it in the shared folder"
 
+#: src/lib/insights-format.ts
+msgid "Extension pack"
+msgstr "Extension pack"
+
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Extra high"
 msgstr "Extra high"
@@ -2903,16 +3849,32 @@ msgstr "Extra high"
 msgid "Extra high"
 msgstr "Extra high"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Faded bars are outside the selected range and only show the trend; click a bar inside the range to focus that day"
+msgstr "Faded bars are outside the selected range and only show the trend; click a bar inside the range to focus that day"
+
 #: src/components/CloudAgentCard.tsx
 msgid "failed"
 msgstr "failed"
 
 #: src/components/call/VoiceTaskCard.tsx
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tools.tsx
 #: src/components/SubagentCard.tsx
+#: src/lib/insights-format.ts
 #: src/pages/ActivityList.tsx
+#: src/pages/Insights.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Failed"
 msgstr "Failed"
+
+#. placeholder {0}: formatInteger(row?.failed ?? 0)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Failed {0}"
+msgstr "Failed {0}"
 
 #: src/pages/shell/use-composer-actions.ts
 msgid "Failed to send message"
@@ -2922,6 +3884,11 @@ msgstr "Failed to send message"
 msgid "Failed to stop"
 msgstr "Failed to stop"
 
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Failed top 5"
+msgstr "Failed top 5"
+
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
 msgid "Failed."
@@ -2930,6 +3897,38 @@ msgstr "Failed."
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Failure handling"
 msgstr "Failure handling"
+
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Failure rate"
+msgstr "Failure rate"
+
+#. placeholder {0}: formatPercent(row.failureRate)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "failure rate {0}"
+msgstr "failure rate {0}"
+
+#. placeholder {0}: formatPercent(summary.failureRate)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Failure rate {0}"
+msgstr "Failure rate {0}"
+
+#: src/components/insights/board/theme.ts
+msgid "Failure rate = failed calls ÷ total tool calls"
+msgstr "Failure rate = failed calls ÷ total tool calls"
+
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Failures"
+msgstr "Failures"
+
+#: src/components/insights/board/theme.ts
+msgid "Failures: runs or tool calls that ended in failure"
+msgstr "Failures: runs or tool calls that ended in failure"
+
+#: src/lib/insights-highlights.ts
+msgid "Fastest bot · median turn throughput"
+msgstr "Fastest bot · median turn throughput"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Fields that mark a change"
@@ -2966,9 +3965,22 @@ msgstr "Files or folders, one per line"
 msgid "Filter bots"
 msgstr "Filter bots"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Filtered · click to clear"
+msgstr "Filtered · click to clear"
+
+#. placeholder {0}: toolCategoryLabel(category)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Filtered by “{0}” below; click again to clear"
+msgstr "Filtered by “{0}” below; click again to clear"
+
 #: src/pages/shell/shell-sidebar.tsx
 msgid "Filters"
 msgstr "Filters"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Filters every tab by source"
+msgstr "Filters every tab by source"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Finance"
@@ -3007,6 +4019,36 @@ msgstr "finished"
 msgid "Finished."
 msgstr "Finished."
 
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "First response P50"
+msgstr "First response P50"
+
+#: src/components/insights/board/theme.ts
+msgid "First response: time from run start until the model outputs its first token; P50 is the median"
+msgstr "First response: time from run start until the model outputs its first token; P50 is the median"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Flagged as anomalies: 5+ runs with a success rate under 90%; P90 duration more than 2× the table's median P50; or P50 duration more than 30% slower than the previous period."
+msgstr "Flagged as anomalies: 5+ runs with a success rate under 90%; P90 duration more than 2× the table's median P50; or P50 duration more than 30% slower than the previous period."
+
+#: src/lib/insights-format.ts
+msgid "Flat"
+msgstr "Flat"
+
+#: src/lib/insights-format.ts
+msgid "flat vs previous"
+msgstr "flat vs previous"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Flat vs previous"
+msgstr "Flat vs previous"
+
+#: src/pages/Insights.tsx
+msgid "Focused {day}"
+msgstr "Focused {day}"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Followed by the bots in this group unless a Bot has its own picture. Stays on this device."
 msgstr "Followed by the bots in this group unless a Bot has its own picture. Stays on this device."
@@ -3019,9 +4061,17 @@ msgstr "Following the global default"
 msgid "Forgets earlier context"
 msgstr "Forgets earlier context"
 
+#: src/lib/insights-format.ts
+msgid "Forgot what was said before"
+msgstr "Forgot what was said before"
+
 #: src/pages/model-settings/model-picker.tsx
 msgid "Free"
 msgstr "Free"
+
+#: src/lib/insights-format.ts
+msgid "Fri"
+msgstr "Fri"
 
 #: src/lib/cron.ts
 msgid "Friday"
@@ -3052,6 +4102,10 @@ msgstr "Full original archive"
 #: src/pages/shell/panel-bar.tsx
 msgid "Full screen"
 msgstr "Full screen"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Full year total"
+msgstr "Full year total"
 
 #: src/pages/WindowChrome.tsx
 msgid "Fullscreen"
@@ -3095,6 +4149,10 @@ msgstr "Group chat"
 msgid "Group settings"
 msgstr "Group settings"
 
+#: src/lib/insights-format.ts
+msgid "Guardian"
+msgstr "Guardian"
+
 #: src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "Hang up"
@@ -3130,6 +4188,10 @@ msgstr "Headers"
 msgid "Hear a sample"
 msgstr "Hear a sample"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Heatmap metric"
+msgstr "Heatmap metric"
+
 #: src/pages/shell/message-hover-actions.tsx
 msgid "Helpful"
 msgstr "Helpful"
@@ -3146,10 +4208,6 @@ msgstr "Hidden"
 msgid "Hide from view"
 msgstr "Hide from view"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Hide new to-do"
-msgstr "Hide new to-do"
-
 #: src/pages/shell/chat-header.tsx
 msgid "Hide panel"
 msgstr "Hide panel"
@@ -3157,6 +4215,10 @@ msgstr "Hide panel"
 #: src/components/I18nBootstrap.tsx
 msgid "Hide password"
 msgstr "Hide password"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Hide per-tool calls"
+msgstr "Hide per-tool calls"
 
 #: src/components/call/VoiceChatCard.tsx
 msgid "Hide transcript"
@@ -3179,6 +4241,15 @@ msgstr "High"
 #: src/lib/model-catalog.ts
 msgid "High"
 msgstr "High"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Historical model calls have no paired output-token and duration records, so nothing is back-filled; turn-level Tok/S is still available on the Tasks & efficiency tab."
+msgstr "Historical model calls have no paired output-token and duration records, so nothing is back-filled; turn-level Tok/S is still available on the Tasks & efficiency tab."
+
+#. placeholder {0}: formatPercent(hitRate)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Hit rate {0}"
+msgstr "Hit rate {0}"
 
 #: src/components/composer/HoldToTalk.tsx
 msgid "Hold to talk"
@@ -3299,9 +4370,17 @@ msgstr "Inherit default"
 msgid "Inherited"
 msgstr "Inherited"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Input"
+msgstr "Input"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Input opacity"
 msgstr "Input opacity"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Input tokens"
+msgstr "Input tokens"
 
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Inputs"
@@ -3310,6 +4389,17 @@ msgstr "Inputs"
 #: src/components/SidebarFooter.tsx
 msgid "Install update"
 msgstr "Install update"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Installed shared abilities"
+msgstr "Installed shared abilities"
+
+#. placeholder {0}: formatInteger(catalog.tools)
+#. placeholder {1}: formatInteger( catalog.connectors, )
+#. placeholder {2}: formatInteger(catalog.skills)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Installed: {0} tools · {1} connectors · {2} skills (skills are counted on the Shared abilities tab)"
+msgstr "Installed: {0} tools · {1} connectors · {2} skills (skills are counted on the Shared abilities tab)"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Installing dependencies"
@@ -3371,6 +4461,14 @@ msgstr "Interface"
 msgid "International"
 msgstr "International"
 
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/lib/insights-format.ts
+#: src/pages/Insights.tsx
+msgid "Interrupted"
+msgstr "Interrupted"
+
 #: src/pages/RoutineEditor.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "Interval"
@@ -3387,6 +4485,18 @@ msgstr "Interval unit"
 #: src/lib/user-error.ts
 msgid "Invalid code"
 msgstr "Invalid code"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Invalid date filter. Pick the date again."
+msgstr "Invalid date filter. Pick the date again."
+
+#: src/lib/insights-format.ts
+msgid "Invalid date format. Pick the dates again."
+msgstr "Invalid date format. Pick the dates again."
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Invalid time range: the start date can't be after the end date, and the range can be at most 366 days."
+msgstr "Invalid time range: the start date can't be after the end date, and the range can be at most 366 days."
 
 #: src/components/SidebarFooter.tsx
 msgid "Invite friends"
@@ -3412,6 +4522,7 @@ msgstr "Jump to latest"
 msgid "Jump to replied message: {excerpt}"
 msgstr "Jump to replied message: {excerpt}"
 
+#: src/lib/insights-format.ts
 #: src/lib/relative-time.ts
 msgid "just now"
 msgstr "just now"
@@ -3432,6 +4543,10 @@ msgstr "Keep typing, or press Esc to clear"
 msgid "key"
 msgstr "key"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Key takeaways"
+msgstr "Key takeaways"
+
 #: src/pages/settings-nav.ts
 msgid "Keyboard shortcuts"
 msgstr "Keyboard shortcuts"
@@ -3448,6 +4563,23 @@ msgstr "Language"
 msgid "Language and region"
 msgstr "Language and region"
 
+#. placeholder {0}: relativeTime(row.lastAt, now)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "last {0}"
+msgstr "last {0}"
+
+#: src/pages/Insights.tsx
+msgid "Last 3 days"
+msgstr "Last 3 days"
+
+#: src/pages/Insights.tsx
+msgid "Last 30 days"
+msgstr "Last 30 days"
+
+#: src/pages/Insights.tsx
+msgid "Last 7 days"
+msgstr "Last 7 days"
+
 #. placeholder {0}: new Date(state.checkedAt).toLocaleString()
 #: src/pages/RoutineEditor.tsx
 msgid "Last check {0}: changed"
@@ -3457,6 +4589,15 @@ msgstr "Last check {0}: changed"
 #: src/pages/RoutineEditor.tsx
 msgid "Last check {0}: no changes"
 msgstr "Last check {0}: no changes"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Last used"
+msgstr "Last used"
+
+#. placeholder {0}: relativeTime(row.lastAt, ctx.now)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Last used {0}"
+msgstr "Last used {0}"
 
 #: src/components/DesktopUpdates.tsx
 msgid "Later"
@@ -3486,6 +4627,14 @@ msgstr "Latest output (including reasoning)"
 msgid "Leave blank to keep the saved key"
 msgstr "Leave blank to keep the saved key"
 
+#: src/components/insights/board/Segmented.tsx
+msgid "Legend"
+msgstr "Legend"
+
+#: src/components/insights/board/HeatMap.tsx
+msgid "Less active"
+msgstr "Less active"
+
 #: src/components/ComputerDeviceSettings.tsx
 msgid "Let bots use this computer"
 msgstr "Let bots use this computer"
@@ -3498,6 +4647,10 @@ msgstr "Light"
 #: src/pages/RoutineEditor.tsx
 msgid "Linear issue"
 msgstr "Linear issue"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Lines"
+msgstr "Lines"
 
 #: src/pages/Artifacts.tsx
 msgid "List view"
@@ -3516,9 +4669,23 @@ msgstr "Listening…"
 msgid "Listing files"
 msgstr "Listing files"
 
+#. placeholder {0}: formatClock(now)
+#: src/pages/Insights.tsx
+msgid "Live · updated at {0}"
+msgstr "Live · updated at {0}"
+
+#: src/components/insights/board/theme.ts
+#: src/lib/insights-format.ts
+msgid "LivingBot actions"
+msgstr "LivingBot actions"
+
 #: src/pages/LoadedContextPanel.tsx
-msgid "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md and TOOLS.md are not automatically included just because they exist. External messaging channels use different loading rules."
-msgstr "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md and TOOLS.md are not automatically included just because they exist. External messaging channels use different loading rules."
+#~ msgid "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md and TOOLS.md are not automatically included just because they exist. External messaging channels use different loading rules."
+#~ msgstr "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md and TOOLS.md are not automatically included just because they exist. External messaging channels use different loading rules."
+
+#: src/pages/LoadedContextPanel.tsx
+msgid "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md are not automatically included just because they exist. External messaging channels use different loading rules."
+msgstr "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md are not automatically included just because they exist. External messaging channels use different loading rules."
 
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 msgid "livingbot-shared and IDs starting with bot- are reserved for LivingBot."
@@ -3545,6 +4712,10 @@ msgstr "Loading activity…"
 msgid "Loading context…"
 msgstr "Loading context…"
 
+#: src/pages/Insights.tsx
+msgid "Loading details…"
+msgstr "Loading details…"
+
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Loading files…"
 msgstr "Loading files…"
@@ -3568,9 +4739,9 @@ msgstr "Loading plugins…"
 msgid "Loading preview…"
 msgstr "Loading preview…"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Loading tasks…"
-msgstr "Loading tasks…"
+#: src/components/insights/board/EmptyState.tsx
+msgid "Loading run data…"
+msgstr "Loading run data…"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Loading voice providers…"
@@ -3600,9 +4771,21 @@ msgstr "Local access lets bots run commands without asking. Avoid it on shared o
 msgid "Local computer access requires the latest desktop app."
 msgstr "Local computer access requires the latest desktop app."
 
+#: src/components/insights/tabs/shared.tsx
+msgid "Local service isn't connected. Try again shortly."
+msgstr "Local service isn't connected. Try again shortly."
+
 #: src/components/SidebarFooter.tsx
 msgid "Log out"
 msgstr "Log out"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Long unused"
+msgstr "Long unused"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Longest streak"
+msgstr "Longest streak"
 
 #: src/pages/shell/agent-import.tsx
 msgid "Looks like it contains a key"
@@ -3618,9 +4801,17 @@ msgstr "Low"
 msgid "Low"
 msgstr "Low"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Low success rate"
+msgstr "Low success rate"
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Main model"
 msgstr "Main model"
+
+#: src/pages/Insights.tsx
+msgid "Make sure LivingBot is running; if it just started, click Retry connection."
+msgstr "Make sure LivingBot is running; if it just started, click Retry connection."
 
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
@@ -3639,6 +4830,10 @@ msgstr "Manage MCP servers"
 #: src/pages/shell/bot-panel.tsx
 msgid "Manage the bots it creates"
 msgstr "Manage the bots it creates"
+
+#: src/lib/insights-format.ts
+msgid "Managed"
+msgstr "Managed"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Manual"
@@ -3694,6 +4889,18 @@ msgstr "MCP server"
 #: src/pages/shell/agent-import.tsx
 msgid "MCP servers"
 msgstr "MCP servers"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Median"
+msgstr "Median"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Median Tok/S"
+msgstr "Median Tok/S"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Median turn throughput = output tokens ÷ run duration (completed runs only, including tool wait)"
+msgstr "Median turn throughput = output tokens ÷ run duration (completed runs only, including tool wait)"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Medium"
@@ -3808,6 +5015,10 @@ msgstr "Messaged {peer}"
 msgid "Messaging"
 msgstr "Messaging"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Metric"
+msgstr "Metric"
+
 #: src/lib/call-session.ts
 #: src/lib/dictation.ts
 #: src/lib/wake-listener.ts
@@ -3848,6 +5059,7 @@ msgstr "minutes"
 msgid "Missed call"
 msgstr "Missed call"
 
+#: src/lib/insights-format.ts
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Misunderstood my question"
 msgstr "Misunderstood my question"
@@ -3856,6 +5068,7 @@ msgstr "Misunderstood my question"
 msgid "Mode"
 msgstr "Mode"
 
+#: src/components/insights/tabs/Tokens.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
 #: src/pages/RoutineEditor.tsx
@@ -3872,6 +5085,14 @@ msgstr "Model \"{modelId}\" was not listed."
 msgid "Model and thinking"
 msgstr "Model and thinking"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Model calls"
+msgstr "Model calls"
+
+#: src/components/insights/board/theme.ts
+msgid "Model calls: one per request to the model (including tool turns)"
+msgstr "Model calls: one per request to the model (including tool turns)"
+
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Model id"
 msgstr "Model id"
@@ -3880,6 +5101,14 @@ msgstr "Model id"
 #: src/pages/model-settings/role-model-picker.tsx
 msgid "Model options"
 msgstr "Model options"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Model ranking"
+msgstr "Model ranking"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Model usage"
+msgstr "Model usage"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/settings-nav.ts
@@ -3894,6 +5123,10 @@ msgstr "Models from server"
 #: src/lib/model-connection-preflight.ts
 msgid "Models list OK. {modelCount, plural, one {# model} other {# models}} available. Chat was not tested."
 msgstr "Models list OK. {modelCount, plural, one {# model} other {# models}} available. Chat was not tested."
+
+#: src/lib/insights-format.ts
+msgid "Mon"
+msgstr "Mon"
 
 #: src/lib/cron.ts
 msgid "Monday"
@@ -3910,6 +5143,10 @@ msgstr "Monthly"
 msgid "More"
 msgstr "More"
 
+#: src/components/insights/board/HeatMap.tsx
+msgid "More active"
+msgstr "More active"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "More apps"
 msgstr "More apps"
@@ -3917,6 +5154,14 @@ msgstr "More apps"
 #: src/components/ComputerMaintenanceActions.tsx
 msgid "More computer actions"
 msgstr "More computer actions"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Most called tools"
+msgstr "Most called tools"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Most used"
+msgstr "Most used"
 
 #: src/pages/ModelRoleSettings.tsx
 msgid "Move down"
@@ -4003,6 +5248,11 @@ msgstr "Needs: {names}"
 msgid "Never ask"
 msgstr "Never ask"
 
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Never used"
+msgstr "Never used"
+
 #: src/pages/shell/chat-context.tsx
 msgid "New"
 msgstr "New"
@@ -4034,9 +5284,13 @@ msgstr "New section"
 msgid "New skill"
 msgstr "New skill"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "New to-do"
-msgstr "New to-do"
+#: src/lib/insights-format.ts
+msgid "new vs previous"
+msgstr "new vs previous"
+
+#: src/components/insights/board/HeatMap.tsx
+msgid "No activity data yet"
+msgstr "No activity data yet"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "No apps match your search."
@@ -4054,6 +5308,18 @@ msgstr "No auth"
 msgid "No authentication"
 msgstr "No authentication"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "No bot breakdown data"
+msgstr "No bot breakdown data"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "No bot runs in this range"
+msgstr "No bot runs in this range"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No bot token spend in this range"
+msgstr "No bot token spend in this range"
+
 #: src/components/integrations/agent-access.tsx
 msgid "No bots"
 msgstr "No bots"
@@ -4062,21 +5328,99 @@ msgstr "No bots"
 msgid "No bots match"
 msgstr "No bots match"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "No bots match the anomaly filters"
+msgstr "No bots match the anomaly filters"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "No calls in this range (never used, or not in this period)"
+msgstr "No calls in this range (never used, or not in this period)"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "No calls with a first-token timestamp yet"
+msgstr "No calls with a first-token timestamp yet"
+
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "No changes; model was not called"
 msgstr "No changes; model was not called"
+
+#: src/pages/Insights.tsx
+msgid "No chat or delegation runs in this range"
+msgstr "No chat or delegation runs in this range"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "No chat runs in this range"
+msgstr "No chat runs in this range"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "No connected apps configured"
+msgstr "No connected apps configured"
+
+#: src/pages/shell/composer.tsx
+msgid "No connectors"
+msgstr "No connectors"
 
 #: src/pages/DailyMaintenanceSettings.tsx
 msgid "No daily maintenance for this Bot yet."
 msgstr "No daily maintenance for this Bot yet."
 
+#: src/components/insights/board/TrendChart.tsx
+msgid "No data"
+msgstr "No data"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "No data for this metric in this range"
+msgstr "No data for this metric in this range"
+
+#: src/components/insights/board/LineChart.tsx
+#: src/components/insights/board/StackedBars.tsx
+#: src/components/insights/board/TrendChart.tsx
+msgid "No data in this range"
+msgstr "No data in this range"
+
+#: src/components/insights/board/BarList.tsx
+#: src/components/insights/board/DonutChart.tsx
+msgid "No data yet"
+msgstr "No data yet"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "No delegations in this range"
+msgstr "No delegations in this range"
+
+#: src/pages/Insights.tsx
+msgid "No duration data in this range"
+msgstr "No duration data in this range"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "No duration samples yet"
+msgstr "No duration samples yet"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "No earlier versions"
 msgstr "No earlier versions"
 
+#: src/components/insights/tabs/Tasks.tsx
+#: src/lib/insights-highlights.ts
+#: src/pages/Insights.tsx
+msgid "No failed runs in this range"
+msgstr "No failed runs in this range"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "No feedback in this range"
+msgstr "No feedback in this range"
+
 #: src/pages/shell/bot-files-panel.tsx
 msgid "No files yet."
 msgstr "No files yet."
+
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "No finished runs in this range"
+msgstr "No finished runs in this range"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "No long-unused tools"
+msgstr "No long-unused tools"
 
 #: src/components/AskCard.tsx
 msgid "No longer active"
@@ -4085,6 +5429,10 @@ msgstr "No longer active"
 #: src/pages/PluginsOverlay.tsx
 msgid "No managed app catalog is configured on this deployment."
 msgstr "No managed app catalog is configured on this deployment."
+
+#: src/components/insights/BotPicker.tsx
+msgid "No matching bots"
+msgstr "No matching bots"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
@@ -4097,6 +5445,10 @@ msgstr "No matching models"
 msgid "No matching outputs"
 msgstr "No matching outputs"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "No matching scheduled tasks"
+msgstr "No matching scheduled tasks"
+
 #: src/pages/shell/composer-slash-picker.tsx
 msgid "No matching skills"
 msgstr "No matching skills"
@@ -4104,6 +5456,14 @@ msgstr "No matching skills"
 #: src/pages/shell/composer.tsx
 msgid "No matching sources"
 msgstr "No matching sources"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "No matching tools"
+msgstr "No matching tools"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "No matching unused skills"
+msgstr "No matching unused skills"
 
 #: src/pages/GroupPanel.tsx
 msgid "No members yet"
@@ -4129,9 +5489,18 @@ msgstr "No messages with {peerBotName} yet."
 msgid "No model catalog is available."
 msgstr "No model catalog is available."
 
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No model usage in this range"
+msgstr "No model usage in this range"
+
 #: src/lib/model-connection-preflight.ts
 msgid "No models listed."
 msgstr "No models listed."
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "No occasionally used tools"
+msgstr "No occasionally used tools"
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "No open work is currently included."
@@ -4158,6 +5527,10 @@ msgstr "No preview for this file type. Download it to open it in another app."
 msgid "No provider is enabled yet, so web search stays off until one is turned on."
 msgstr "No provider is enabled yet, so web search stays off until one is turned on."
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "No records that day"
+msgstr "No records that day"
+
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "No remote MCP servers found"
 msgstr "No remote MCP servers found"
@@ -4181,6 +5554,11 @@ msgstr "No routines yet"
 msgid "No rows"
 msgstr "No rows"
 
+#: src/components/insights/tabs/Overview.tsx
+#: src/pages/Insights.tsx
+msgid "No runs in this range"
+msgstr "No runs in this range"
+
 #: src/pages/ActivityList.tsx
 msgid "No runs match these filters."
 msgstr "No runs match these filters."
@@ -4189,17 +5567,70 @@ msgstr "No runs match these filters."
 msgid "No runs yet"
 msgstr "No runs yet"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "No scheduled task runs in this range"
+msgstr "No scheduled task runs in this range"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No session token data in this range"
+msgstr "No session token data in this range"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "No skill reads in this range"
+msgstr "No skill reads in this range"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "No skills yet"
 msgstr "No skills yet"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "No to-dos yet"
-msgstr "No to-dos yet"
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No spend in this range"
+msgstr "No spend in this range"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No token spend from attributed bots in this range"
+msgstr "No token spend from attributed bots in this range"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No token usage in this range"
+msgstr "No token usage in this range"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "No tool calls in this range"
+msgstr "No tool calls in this range"
 
 #: src/pages/RoutineEditor.tsx
 msgid "No trigger"
 msgstr "No trigger"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No unit price configured for this model; tokens only this period"
+msgstr "No unit price configured for this model; tokens only this period"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No unit prices configured for the models, so this period only counts tokens; the amount will appear here once prices are set."
+msgstr "No unit prices configured for the models, so this period only counts tokens; the amount will appear here once prices are set."
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No usable call-level speed samples in this range"
+msgstr "No usable call-level speed samples in this range"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "No usable calls"
+msgstr "No usable calls"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Non-routine runs"
+msgstr "Non-routine runs"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Non-routine stats follow the Bot filter, not the source filter"
+msgstr "Non-routine stats follow the Bot filter, not the source filter"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Non-routine type"
+msgstr "Non-routine type"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Non-time conditions"
@@ -4226,6 +5657,12 @@ msgstr "Not added: {0}"
 msgid "Not checked yet"
 msgstr "Not checked yet"
 
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tokens.tsx
+#: src/lib/insights-format.ts
+msgid "Not enough samples"
+msgstr "Not enough samples"
+
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Not filled in"
 msgstr "Not filled in"
@@ -4242,6 +5679,10 @@ msgstr "Not imported"
 msgid "Not in LivingBot's catalog"
 msgstr "Not in LivingBot's catalog"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Not in the currently installed skills list; excluded from coverage"
+msgstr "Not in the currently installed skills list; excluded from coverage"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Not in the plugin catalog"
 msgstr "Not in the plugin catalog"
@@ -4249,6 +5690,10 @@ msgstr "Not in the plugin catalog"
 #: src/pages/shell/message-cards.tsx
 msgid "Not now"
 msgstr "Not now"
+
+#: src/pages/shell/composer.tsx
+msgid "Not on a schedule"
+msgstr "Not on a schedule"
 
 #: src/pages/shell/composer-usage.tsx
 msgid "Not reported"
@@ -4258,6 +5703,10 @@ msgstr "Not reported"
 #: src/pages/shell/import-status.ts
 msgid "Not supported in LivingBot"
 msgstr "Not supported in LivingBot"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Not used at all this period"
+msgstr "Not used at all this period"
 
 #: src/pages/shell/agent-import.tsx
 msgid "Not used by LivingBot"
@@ -4336,6 +5785,11 @@ msgstr "One-time"
 #: src/pages/WebSearchSettings.tsx
 msgid "Only {0}"
 msgstr "Only {0}"
+
+#. placeholder {0}: formatInteger(delegation.runs)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Only {0} delegations so far — the sample is too small, so the breakdown below is for reference and will update as data builds up."
+msgstr "Only {0} delegations so far — the sample is too small, so the breakdown below is for reference and will update as data builds up."
 
 #: src/pages/Artifacts.tsx
 msgid "Only a file on this Mac can show its folder."
@@ -4462,27 +5916,90 @@ msgstr "Organizer settings"
 msgid "Original message unavailable"
 msgstr "Original message unavailable"
 
+#: src/components/insights/tabs/Tools.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/settings-nav.ts
 msgid "Other"
 msgstr "Other"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Other categories"
+msgstr "Other categories"
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "Other inputs depend on the conversation"
 msgstr "Other inputs depend on the conversation"
+
+#: src/lib/insights-format.ts
+msgid "Other kernel calls"
+msgstr "Other kernel calls"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Other model…"
 msgstr "Other model…"
 
+#: src/lib/insights-format.ts
+msgid "Other reason"
+msgstr "Other reason"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Output"
+msgstr "Output"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tokens.tsx
+#: src/pages/Insights.tsx
+msgid "Output speed"
+msgstr "Output speed"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Output speed (no first-token wait)"
+msgstr "Output speed (no first-token wait)"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Output speed & call throughput"
+msgstr "Output speed & call throughput"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Output speed = total output tokens ÷ streaming time (call duration minus time to first token), the same definition as the harness readout; end-to-end Tok/S includes the first-token wait"
+msgstr "Output speed = total output tokens ÷ streaming time (call duration minus time to first token), the same definition as the harness readout; end-to-end Tok/S includes the first-token wait"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Output speed = total output tokens ÷ total streaming time (call duration minus time to first token)"
+msgstr "Output speed = total output tokens ÷ total streaming time (call duration minus time to first token)"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Output speed Tok/S = total output tokens ÷ total streaming time (each call's duration minus time to first token), the same definition as the harness readout; first-token wait and tool time are included in neither, longer generations weigh more"
+msgstr "Output speed Tok/S = total output tokens ÷ total streaming time (each call's duration minus time to first token), the same definition as the harness readout; first-token wait and tool time are included in neither, longer generations weigh more"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Output tokens"
+msgstr "Output tokens"
+
 #: src/pages/shell/composer.tsx
 msgid "Outputs"
 msgstr "Outputs"
 
+#: src/pages/Insights.tsx
+msgid "Overlay the previous period of equal length on metrics and charts for comparison"
+msgstr "Overlay the previous period of equal length on metrics and charts for comparison"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Overview"
+msgstr "Overview"
+
 #: src/lib/identity-display.ts
 msgid "Owner"
 msgstr "Owner"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "P50 median duration: half of the runs are faster than this"
+msgstr "P50 median duration: half of the runs are faster than this"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "P90 Tok/S"
+msgstr "P90 Tok/S"
 
 #: src/pages/RoutineEditor.tsx
 msgid "PagerDuty incident"
@@ -4512,6 +6029,10 @@ msgstr "Password must be {MAX_PASSWORD_LENGTH} characters or fewer"
 msgid "Password sign-in is turned off on this server"
 msgstr "Password sign-in is turned off on this server"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Past year at a glance"
+msgstr "Past year at a glance"
+
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste a replacement key"
@@ -4540,6 +6061,11 @@ msgstr "Paste your API key, then test again."
 #: src/pages/shell/import-status.ts
 msgid "Paused"
 msgstr "Paused"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Peak day"
+msgstr "Peak day"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Permissions"
@@ -4574,6 +6100,10 @@ msgstr "Pick a model from the catalog."
 #: src/lib/model-connection-preflight.ts
 msgid "Pick a model from the list or enter a model id served by this endpoint."
 msgstr "Pick a model from the list or enter a model id served by this endpoint."
+
+#: src/lib/insights-format.ts
+msgid "Pick a start and end date."
+msgstr "Pick a start and end date."
 
 #: src/pages/RoutineEditor.tsx
 msgid "Pick a tool to check"
@@ -4620,6 +6150,11 @@ msgstr "Plugin GitHub URL"
 msgid "Plugins"
 msgstr "Plugins"
 
+#. placeholder {0}: formatInteger(output.n)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Pooled · {0} calls"
+msgstr "Pooled · {0} calls"
+
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
 msgid "Porcelain"
@@ -4658,6 +6193,18 @@ msgstr "Preview {0}"
 #: src/pages/LoadedContextPanel.tsx
 msgid "Preview for the current private-chat settings"
 msgstr "Preview for the current private-chat settings"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Previous median"
+msgstr "Previous median"
+
+#: src/pages/Insights.tsx
+msgid "Previous P50"
+msgstr "Previous P50"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Previous period"
+msgstr "Previous period"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Private"
@@ -4707,6 +6254,10 @@ msgstr "Providers"
 msgid "Pull request"
 msgstr "Pull request"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Queue wait P50"
+msgstr "Queue wait P50"
+
 #: src/pages/ActivityList.tsx
 #: src/pages/shell/pending-queue.tsx
 msgid "Queued"
@@ -4715,6 +6266,14 @@ msgstr "Queued"
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Ran"
 msgstr "Ran"
+
+#: src/lib/insights-format.ts
+msgid "Range can be at most 366 days."
+msgstr "Range can be at most 366 days."
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Rarely used tools"
+msgstr "Rarely used tools"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Read"
@@ -4751,6 +6310,10 @@ msgstr "Recall only"
 #: src/pages/ActivityList.tsx
 msgid "Recent"
 msgstr "Recent"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Recent feedback"
+msgstr "Recent feedback"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Recommended"
@@ -4839,6 +6402,7 @@ msgstr "Redirect URI"
 
 #: src/App.tsx
 #: src/components/ErrorBoundary.tsx
+#: src/pages/Insights.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Refresh"
@@ -4856,7 +6420,12 @@ msgstr "Refresh loaded context"
 msgid "Refresh view"
 msgstr "Refresh view"
 
+#: src/pages/Insights.tsx
+msgid "Refreshes automatically every 30 seconds; you can also click Refresh on the right"
+msgstr "Refreshes automatically every 30 seconds; you can also click Refresh on the right"
+
 #: src/components/teach/TeachComputerOverlay.tsx
+#: src/pages/Insights.tsx
 msgid "Refreshing…"
 msgstr "Refreshing…"
 
@@ -4881,7 +6450,6 @@ msgstr "Reload"
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/ModelRoleSettings.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/ScratchpadSection.tsx
 msgid "Remove"
 msgstr "Remove"
 
@@ -4941,10 +6509,6 @@ msgstr "Remove skills"
 msgid "Remove webhook"
 msgstr "Remove webhook"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Removed, but list refresh failed"
-msgstr "Removed, but list refresh failed"
-
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Removing…"
@@ -4954,9 +6518,9 @@ msgstr "Removing…"
 msgid "Rename section"
 msgstr "Rename section"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Reopen"
-msgstr "Reopen"
+#: src/lib/insights-format.ts
+msgid "Repeated mistakes"
+msgstr "Repeated mistakes"
 
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Repeats mistakes"
@@ -5024,6 +6588,10 @@ msgstr "Reset computer"
 msgid "Reset computer?"
 msgstr "Reset computer?"
 
+#: src/pages/Insights.tsx
+msgid "Reset filters"
+msgstr "Reset filters"
+
 #: src/components/ComputerMaintenanceActions.tsx
 msgid "Resetting…"
 msgstr "Resetting…"
@@ -5066,6 +6634,11 @@ msgstr "Restored"
 msgid "Restoring your workspace"
 msgstr "Restoring your workspace"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Retries"
+msgstr "Retries"
+
+#: src/components/insights/board/EmptyState.tsx
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/integrations/skills-dialog.tsx
 #: src/components/MarkdownDocumentView.tsx
@@ -5074,11 +6647,14 @@ msgstr "Restoring your workspace"
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/ModelRoleSettings.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/ScratchpadSection.tsx
 #: src/pages/shell/message-hover-actions.tsx
 #: src/pages/shell/pending-message.tsx
 msgid "Retry"
 msgstr "Retry"
+
+#: src/pages/Insights.tsx
+msgid "Retry connection"
+msgstr "Retry connection"
 
 #: src/App.tsx
 #: src/pages/PeerMessagesOverlay.tsx
@@ -5151,9 +6727,21 @@ msgstr "Rules"
 msgid "Run at"
 msgstr "Run at"
 
+#: src/pages/Insights.tsx
+msgid "Run board"
+msgstr "Run board"
+
 #: src/pages/RoutineRunHistory.tsx
 msgid "Run history"
 msgstr "Run history"
+
+#: src/pages/Insights.tsx
+msgid "Run list"
+msgstr "Run list"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Run source breakdown: {sourceBreakdown}"
+msgstr "Run source breakdown: {sourceBreakdown}"
 
 #: src/pages/shell/use-routine-editor.ts
 msgid "Run time must be in the future."
@@ -5164,7 +6752,9 @@ msgid "running"
 msgstr "running"
 
 #: src/components/call/VoiceTaskCard.tsx
+#: src/components/insights/board/theme.ts
 #: src/components/SubagentCard.tsx
+#: src/lib/insights-format.ts
 #: src/pages/ActivityList.tsx
 #: src/pages/RoutineEditor.tsx
 msgid "Running"
@@ -5182,13 +6772,44 @@ msgstr "Running tests"
 msgid "Running…"
 msgstr "Running…"
 
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+msgid "runs"
+msgstr "runs"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Runs"
+msgstr "Runs"
+
+#: src/pages/Insights.tsx
+msgid "Runs for this bot"
+msgstr "Runs for this bot"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Runs marked as failed"
+msgstr "Runs marked as failed"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Runs that called tools"
+msgstr "Runs that called tools"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Runs when this bot receives a verified message from this provider."
 msgstr "Runs when this bot receives a verified message from this provider."
 
+#: src/components/insights/board/theme.ts
+msgid "Runs: one chat reply or one scheduled task execution counts as one run"
+msgstr "Runs: one chat reply or one scheduled task execution counts as one run"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Sales & CRM"
 msgstr "Sales & CRM"
+
+#: src/lib/insights-format.ts
+msgid "Sat"
+msgstr "Sat"
 
 #: src/lib/cron.ts
 msgid "Saturday"
@@ -5244,10 +6865,6 @@ msgstr "Saved"
 msgid "Saved {0} characters"
 msgstr "Saved {0} characters"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Saved, but list refresh failed"
-msgstr "Saved, but list refresh failed"
-
 #: src/pages/model-settings/use-model-settings.ts
 msgid "Saved."
 msgstr "Saved."
@@ -5278,6 +6895,21 @@ msgstr "Saving…"
 msgid "Say yes or no, or answer in a sentence."
 msgstr "Say yes or no, or answer in a sentence."
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Scheduled task / Bot"
+msgstr "Scheduled task / Bot"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Scheduled task ranking"
+msgstr "Scheduled task ranking"
+
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Overview.tsx
+#: src/lib/insights-format.ts
+#: src/pages/Insights.tsx
+msgid "Scheduled tasks"
+msgstr "Scheduled tasks"
+
 #: src/pages/McpServersOverlay.tsx
 msgid "Scopes (optional)"
 msgstr "Scopes (optional)"
@@ -5307,6 +6939,14 @@ msgstr "Search apps"
 msgid "Search artifacts"
 msgstr "Search artifacts"
 
+#: src/components/insights/BotPicker.tsx
+msgid "Search bot name"
+msgstr "Search bot name"
+
+#: src/components/insights/BotPicker.tsx
+msgid "Search bots"
+msgstr "Search bots"
+
 #: src/pages/shell/command-palette.tsx
 msgid "Search bots, actions, and settings"
 msgstr "Search bots, actions, and settings"
@@ -5326,6 +6966,10 @@ msgstr "Search integrations.sh"
 msgid "Search models"
 msgstr "Search models"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "Search never-used tools"
+msgstr "Search never-used tools"
+
 #: src/pages/WebSearchSettings.tsx
 msgid "Search providers"
 msgstr "Search providers"
@@ -5334,9 +6978,37 @@ msgstr "Search providers"
 msgid "Search runs"
 msgstr "Search runs"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Search scheduled tasks"
+msgstr "Search scheduled tasks"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Search scheduled tasks or bots"
+msgstr "Search scheduled tasks or bots"
+
 #: src/components/integrations/skills-dialog.tsx
 msgid "Search skills"
 msgstr "Search skills"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Search tool name / alias"
+msgstr "Search tool name / alias"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Search tools"
+msgstr "Search tools"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Search unused skills"
+msgstr "Search unused skills"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Search unused skills by name or source"
+msgstr "Search unused skills by name or source"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Search unused tools"
+msgstr "Search unused tools"
 
 #. placeholder {0}: filters.query.trim()
 #: src/pages/ActivityList.tsx
@@ -5451,6 +7123,18 @@ msgstr "Server name"
 msgid "Server URL"
 msgstr "Server URL"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Session attribution depends on the kernel's mapping between sessions and runs."
+msgstr "Session attribution depends on the kernel's mapping between sessions and runs."
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Sessions not tied to a single run"
+msgstr "Sessions not tied to a single run"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Sessions with token spend"
+msgstr "Sessions with token spend"
+
 #: src/components/InheritanceBadge.tsx
 msgid "Set here"
 msgstr "Set here"
@@ -5476,9 +7160,17 @@ msgstr "Setup complete"
 msgid "Setup help"
 msgstr "Setup help"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "Share of runs with tool use"
+msgstr "Share of runs with tool use"
+
 #: src/pages/shell/bot-panel.tsx
 msgid "Shared"
 msgstr "Shared"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Shared abilities"
+msgstr "Shared abilities"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Shared by your bots in this workspace. Summaries load automatically; other notes are read on demand."
@@ -5496,6 +7188,29 @@ msgstr "Shared rules"
 msgid "Show all"
 msgstr "Show all"
 
+#. placeholder {0}: formatInteger(items.length)
+#. placeholder {0}: formatInteger(neverMatched.length)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Show all {0}"
+msgstr "Show all {0}"
+
+#. placeholder {0}: formatInteger(filteredUnused.length)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Show all {0} (grouped by source)"
+msgstr "Show all {0} (grouped by source)"
+
+#. placeholder {0}: formatInteger(filtered.length)
+#: src/components/insights/tabs/Overview.tsx
+msgid "Show all {0} bots"
+msgstr "Show all {0} bots"
+
+#. placeholder {0}: formatInteger(row.tools.length)
+#. placeholder {0}: formatInteger(visibleTools.length)
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Show all {0} tools"
+msgstr "Show all {0} tools"
+
 #: src/pages/shell/chat-header.tsx
 msgid "Show all messages"
 msgstr "Show all messages"
@@ -5503,6 +7218,10 @@ msgstr "Show all messages"
 #: src/pages/shell/sidebar-header.tsx
 msgid "Show bots"
 msgstr "Show bots"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Show fewer (top 5)"
+msgstr "Show fewer (top 5)"
 
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Show in Finder"
@@ -5512,7 +7231,8 @@ msgstr "Show in Finder"
 msgid "Show in folder"
 msgstr "Show in folder"
 
-#: src/pages/ScratchpadSection.tsx
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Show less"
 msgstr "Show less"
@@ -5541,6 +7261,15 @@ msgstr "Show thinking and tool activity"
 #: src/components/call/VoiceChatCard.tsx
 msgid "Show transcript"
 msgstr "Show transcript"
+
+#. placeholder {0}: formatInteger(detail.runs.length)
+#: src/pages/Insights.tsx
+msgid "Showing the latest {0}"
+msgstr "Showing the latest {0}"
+
+#: src/pages/Insights.tsx
+msgid "Showing the latest 20 only; narrow the time range or change the source filter."
+msgstr "Showing the latest 20 only; narrow the time range or change the source filter."
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Sidebar density"
@@ -5617,14 +7346,31 @@ msgstr "Skill {0}"
 msgid "Skill {position}"
 msgstr "Skill {position}"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Skill reads + connector calls"
+msgstr "Skill reads + connector calls"
+
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Abilities.tsx
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/integrations/skills-dialog.tsx
 #: src/components/SidebarFooter.tsx
+#: src/lib/insights-format.ts
 #: src/pages/Shell.tsx
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/composer-slash-picker.tsx
 msgid "Skills"
 msgstr "Skills"
+
+#. placeholder {0}: formatInteger(summary.installed.skills)
+#. placeholder {0}: formatInteger(summary.used.skills)
+#. placeholder {1}: formatInteger( summary.installed.connectors, )
+#. placeholder {1}: formatInteger( summary.used.connectors, )
+#. placeholder {2}: formatInteger(summary.installed.tools)
+#. placeholder {2}: formatInteger(summary.used.tools)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Skills {0} · Connectors {1} · Tools {2}"
+msgstr "Skills {0} · Connectors {1} · Tools {2}"
 
 #: src/pages/shell/agent-import.tsx
 msgid "Skills join the library all your bots share."
@@ -5658,6 +7404,40 @@ msgstr "Slack not enabled"
 #: src/components/composer/HoldToTalk.tsx
 msgid "Slide up to lock"
 msgstr "Slide up to lock"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Slow"
+msgstr "Slow"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Slow duration P90"
+msgstr "Slow duration P90"
+
+#: src/components/insights/board/theme.ts
+msgid "Slow duration P90: 90% of the runs are faster; shows occasional slow tasks"
+msgstr "Slow duration P90: 90% of the runs are faster; shows occasional slow tasks"
+
+#: src/pages/Insights.tsx
+msgid "Slow P90"
+msgstr "Slow P90"
+
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Slow tail P90"
+msgstr "Slow tail P90"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Slower than last period"
+msgstr "Slower than last period"
+
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Slowest top 5"
+msgstr "Slowest top 5"
+
+#: src/lib/insights-highlights.ts
+msgid "Slowest: {slowestName} · {slowestSpeed} Tok/S ({rankedCount} bots with enough samples)"
+msgstr "Slowest: {slowestName} · {slowestSpeed} Tok/S ({rankedCount} bots with enough samples)"
 
 #: src/pages/Artifacts.tsx
 msgid "Some files could not be deleted. Try again."
@@ -5702,6 +7482,14 @@ msgstr "Sort by {column}"
 msgid "Sort cleared"
 msgstr "Sort cleared"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Sort scheduled tasks"
+msgstr "Sort scheduled tasks"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Sort tools"
+msgstr "Sort tools"
+
 #: src/components/markdown-copy.tsx
 msgid "Sorted by {column}, ascending"
 msgstr "Sorted by {column}, ascending"
@@ -5709,6 +7497,23 @@ msgstr "Sorted by {column}, ascending"
 #: src/components/markdown-copy.tsx
 msgid "Sorted by {column}, descending"
 msgstr "Sorted by {column}, descending"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Sorted by calls"
+msgstr "Sorted by calls"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Sorted by tokens"
+msgstr "Sorted by tokens"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Sorted by tokens descending; models without unit prices show tokens only"
+msgstr "Sorted by tokens descending; models without unit prices show tokens only"
+
+#: src/components/insights/tabs/Tokens.tsx
+#: src/pages/Insights.tsx
+msgid "Source"
+msgstr "Source"
 
 #: src/lib/identity-display.ts
 msgid "Space"
@@ -5726,6 +7531,23 @@ msgstr "Speaking"
 msgid "Speech model"
 msgstr "Speech model"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Speed · output speed"
+msgstr "Speed · output speed"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Spend · total tokens"
+msgstr "Spend · total tokens"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Split by"
+msgstr "Split by"
+
+#. placeholder {0}: compare && previousTotals ? " · dashed line is the same-day total last period" : ""
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Split by {dimLabel} · Metric: {metricLabel}{0}"
+msgstr "Split by {dimLabel} · Metric: {metricLabel}{0}"
+
 #: src/pages/Artifacts.tsx
 msgid "Spreadsheet"
 msgstr "Spreadsheet"
@@ -5734,9 +7556,42 @@ msgstr "Spreadsheet"
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO is temporarily unavailable. Try again."
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Stack by"
+msgstr "Stack by"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Stacked bars"
+msgstr "Stacked bars"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Stacked by day; click a bar to focus that day"
+msgstr "Stacked by day; click a bar to focus that day"
+
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Stacked by outcome"
+msgstr "Stacked by outcome"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Stacked by the four tool categories; faded bars sit outside the selected range and are for context only"
+msgstr "Stacked by the four tool categories; faded bars sit outside the selected range and are for context only"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Stacked: top 5 tools + Other; faded bars sit outside the selected range and are for context only"
+msgstr "Stacked: top 5 tools + Other; faded bars sit outside the selected range and are for context only"
+
 #: src/pages/shell/computer-overlay.tsx
 msgid "Start"
 msgstr "Start"
+
+#: src/pages/Insights.tsx
+msgid "Start date"
+msgstr "Start date"
+
+#: src/lib/insights-format.ts
+msgid "Start date can't be after end date."
+msgstr "Start date can't be after end date."
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Start recording"
@@ -5807,6 +7662,10 @@ msgstr "Stream replies"
 msgid "subagent"
 msgstr "subagent"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Submissions ÷ conversations"
+msgstr "Submissions ÷ conversations"
+
 #: src/pages/model-settings/connection-controls.tsx
 msgid "Submit"
 msgstr "Submit"
@@ -5814,6 +7673,32 @@ msgstr "Submit"
 #: src/pages/PluginsOverlay.tsx
 msgid "Submit a plugin"
 msgstr "Submit a plugin"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Success rate"
+msgstr "Success rate"
+
+#. placeholder {0}: formatPercent(chat.successRate)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Success rate {0}"
+msgstr "Success rate {0}"
+
+#. placeholder {0}: formatPercent(row.successRate)
+#. placeholder {1}: row.firstResponseSamples > 0 ? formatSampleDuration(row.firstResponseSamples, row.firstResponseP50Ms) : "—"
+#. placeholder {2}: formatTokens(row.tokensTotal)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Success rate {0} · First response {1} · Token {2}"
+msgstr "Success rate {0} · First response {1} · Token {2}"
+
+#: src/components/insights/board/theme.ts
+msgid "Success rate = completed ÷ finished runs (excludes running and cancelled)"
+msgstr "Success rate = completed ÷ finished runs (excludes running and cancelled)"
+
+#: src/lib/insights-format.ts
+msgid "Sun"
+msgstr "Sun"
 
 #: src/lib/cron.ts
 msgid "Sunday"
@@ -5835,6 +7720,16 @@ msgstr "Supports thinking"
 msgid "Switch"
 msgstr "Switch"
 
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Switch to last 30 days"
+msgstr "Switch to last 30 days"
+
+#: src/pages/shell/composer.tsx
+msgid "Switched off"
+msgstr "Switched off"
+
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "Switching…"
 msgstr "Switching…"
@@ -5853,6 +7748,10 @@ msgstr "Table"
 #: src/pages/shell/computer-overlay.tsx
 msgid "Take control"
 msgstr "Take control"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Tasks & efficiency"
+msgstr "Tasks & efficiency"
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -5961,6 +7860,10 @@ msgstr "The previous task is unresolved. Check its status before continuing."
 msgid "The provider is rate-limiting requests."
 msgstr "The provider is rate-limiting requests."
 
+#: src/pages/Insights.tsx
+msgid "The run board needs a connection to the local service"
+msgstr "The run board needs a connection to the local service"
+
 #: src/lib/computer-screen.ts
 msgid "The screen connection closed."
 msgstr "The screen connection closed."
@@ -6023,6 +7926,10 @@ msgstr "This backup could not be read."
 msgid "This bot"
 msgstr "This bot"
 
+#: src/pages/Insights.tsx
+msgid "This bot had no scheduled task runs in this range"
+msgstr "This bot had no scheduled task runs in this range"
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "This bot only"
 msgstr "This bot only"
@@ -6030,6 +7937,10 @@ msgstr "This bot only"
 #: src/pages/shell/computer-view.tsx
 msgid "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
 msgstr "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
+
+#: src/pages/Insights.tsx
+msgid "This bot's non-scheduled runs in this period"
+msgstr "This bot's non-scheduled runs in this period"
 
 #: src/lib/dictation.ts
 msgid "This browser can't detect when you stop talking. Use Chrome, the desktop app, or hold-to-talk in the composer."
@@ -6162,6 +8073,10 @@ msgstr "This visual could not render."
 msgid "This workspace's own settings"
 msgstr "This workspace's own settings"
 
+#: src/lib/insights-format.ts
+msgid "Thu"
+msgstr "Thu"
+
 #: src/lib/cron.ts
 msgid "Thursday"
 msgstr "Thursday"
@@ -6180,6 +8095,14 @@ msgstr "Tidy workspace"
 msgid "Time of day"
 msgstr "Time of day"
 
+#: src/pages/Insights.tsx
+msgid "Time range"
+msgstr "Time range"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Time to first token median"
+msgstr "Time to first token median"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Timezone"
 msgstr "Timezone"
@@ -6187,6 +8110,10 @@ msgstr "Timezone"
 #: src/pages/shell/agent-import.tsx
 msgid "Timing may differ"
 msgstr "Timing may differ"
+
+#: src/pages/Insights.tsx
+msgid "to"
+msgstr "to"
 
 #: src/pages/ActivityList.tsx
 msgid "To"
@@ -6201,17 +8128,53 @@ msgstr "To {0}"
 msgid "To do"
 msgstr "To do"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "To-do list"
-msgstr "To-do list"
-
+#: src/pages/Insights.tsx
 #: src/pages/shell/chat-context.tsx
 msgid "Today"
 msgstr "Today"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Tok/S median"
+msgstr "Tok/S median"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Token / run"
+msgstr "Token / run"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Token & cost"
+msgstr "Token & cost"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/lib/insights-highlights.ts
+msgid "Token spend"
+msgstr "Token spend"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Token trend"
+msgstr "Token trend"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Token trend, lines (by {dimLabel})"
+msgstr "Token trend, lines (by {dimLabel})"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Token trend, stacked bars (by {dimLabel})"
+msgstr "Token trend, stacked bars (by {dimLabel})"
+
+#: src/components/insights/board/theme.ts
+msgid "Tokens: units the model reads and writes; covers input, output and cache"
+msgstr "Tokens: units the model reads and writes; covers input, output and cache"
+
+#: src/lib/insights-format.ts
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Too slow"
 msgstr "Too slow"
+
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Tool"
+msgstr "Tool"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Tool arguments (JSON)"
@@ -6225,10 +8188,52 @@ msgstr "Tool arguments must be a JSON object"
 msgid "Tool arguments must be JSON"
 msgstr "Tool arguments must be JSON"
 
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tools.tsx
+#: src/pages/Insights.tsx
+msgid "Tool calls"
+msgstr "Tool calls"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Tool calls / run"
+msgstr "Tool calls / run"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Tool calls ÷ all runs"
+msgstr "Tool calls ÷ all runs"
+
+#. placeholder {0}: formatInteger(summary.calls)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Tool calls by category, {0} calls in total"
+msgstr "Tool calls by category, {0} calls in total"
+
+#: src/components/insights/board/theme.ts
+msgid "Tool calls: how many times the model called a tool (deduped by call ID, excludes the dispatch shell)"
+msgstr "Tool calls: how many times the model called a tool (deduped by call ID, excludes the dispatch shell)"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Tool categories"
+msgstr "Tool categories"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Tool details, durations and rarely used tools live on the Tool usage tab"
+msgstr "Tool details, durations and rarely used tools live on the Tool usage tab"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Tool name"
 msgstr "Tool name"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "Tool ranking"
+msgstr "Tool ranking"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Tool usage"
+msgstr "Tool usage"
+
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tasks.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Tools"
 msgstr "Tools"
@@ -6236,6 +8241,62 @@ msgstr "Tools"
 #: src/pages/settings-nav.ts
 msgid "Tools and connections"
 msgstr "Tools and connections"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Tools involved"
+msgstr "Tools involved"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "tools used this period"
+msgstr "tools used this period"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Top 10 sessions by tokens"
+msgstr "Top 10 sessions by tokens"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Top 5 tools"
+msgstr "Top 5 tools"
+
+#: src/components/insights/board/StackedBars.tsx
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tokens.tsx
+#: src/components/insights/tabs/Tools.tsx
+#: src/pages/Insights.tsx
+msgid "Total"
+msgstr "Total"
+
+#. placeholder {0}: formatTokens(summary.total)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Total {0}"
+msgstr "Total {0}"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Total + unattributed bots = kernel total; “Other kernel calls” belong to attributed bots but not to any single run's session (e.g. voice assistant background, internal scheduled-task work, sub-agents)."
+msgstr "Total + unattributed bots = kernel total; “Other kernel calls” belong to attributed bots but not to any single run's session (e.g. voice assistant background, internal scheduled-task work, sub-agents)."
+
+#. placeholder {0}: formatTokens(total)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Total for current filters: {0}"
+msgstr "Total for current filters: {0}"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Total model tokens attributed to bots in the selected range (input + output + cache read/write)"
+msgstr "Total model tokens attributed to bots in the selected range (input + output + cache read/write)"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Total runs started by this bot in the selected range (including failed, cancelled and interrupted)"
+msgstr "Total runs started by this bot in the selected range (including failed, cancelled and interrupted)"
+
+#: src/components/insights/tabs/Tokens.tsx
+#: src/pages/Insights.tsx
+msgid "Total tokens"
+msgstr "Total tokens"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Total tokens this bot used this period"
+msgstr "Total tokens this bot used this period"
 
 #: src/components/composer/HoldToTalk.tsx
 msgid "Transcribing…"
@@ -6261,6 +8322,15 @@ msgstr "Transcription response is too large."
 msgid "Treg token"
 msgstr "Treg token"
 
+#: src/components/insights/board/Sparkline.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Trend"
+msgstr "Trend"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Trend split"
+msgstr "Trend split"
+
 #: src/pages/WebSearchSettings.tsx
 msgid "Tried first. Pick the international or China endpoint."
 msgstr "Tried first. Pick the international or China endpoint."
@@ -6278,13 +8348,52 @@ msgstr "Trusted sites"
 msgid "Try again"
 msgstr "Try again"
 
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Try another keyword"
+msgstr "Try another keyword"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Try another keyword, or clear the category filter"
+msgstr "Try another keyword, or clear the category filter"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Try the test again."
 msgstr "Try the test again."
 
+#: src/lib/insights-format.ts
+msgid "Tue"
+msgstr "Tue"
+
 #: src/lib/cron.ts
 msgid "Tuesday"
 msgstr "Tuesday"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Turn throughput"
+msgstr "Turn throughput"
+
+#. placeholder {0}: formatSampleSpeed(row.runSpeedN, row.runSpeedP50)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Turn throughput {0}"
+msgstr "Turn throughput {0}"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Turn throughput = output tokens ÷ run duration (completed runs only, tool wait included)"
+msgstr "Turn throughput = output tokens ÷ run duration (completed runs only, tool wait included)"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Turn throughput P50"
+msgstr "Turn throughput P50"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Turn throughput Tok/S"
+msgstr "Turn throughput Tok/S"
+
+#: src/components/insights/board/theme.ts
+msgid "Turn throughput Tok/S: output tokens ÷ run duration (including tool wait); P50 is the median"
+msgstr "Turn throughput Tok/S: output tokens ÷ run duration (including tool wait); P50 is the median"
 
 #: src/pages/shell/turn-rail.tsx
 msgid "Turns in this chat"
@@ -6298,9 +8407,39 @@ msgstr "Type without recording"
 msgid "Type your answer"
 msgstr "Type your answer"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Typical duration"
+msgstr "Typical duration"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Typical duration P50"
+msgstr "Typical duration P50"
+
+#: src/components/insights/board/theme.ts
+msgid "Typical duration P50: half of the runs are faster, half are slower (median)"
+msgstr "Typical duration P50: half of the runs are faster, half are slower (median)"
+
+#: src/pages/Insights.tsx
+msgid "Typical P50"
+msgstr "Typical P50"
+
+#: src/pages/Insights.tsx
+msgid "Typical P50 and slow tail P90; dashed line is the previous P50"
+msgstr "Typical P50 and slow tail P90; dashed line is the previous P50"
+
 #: src/pages/Shell.tsx
 msgid "Unassigned"
 msgstr "Unassigned"
+
+#: src/lib/insights-format.ts
+msgid "Unassigned bot"
+msgstr "Unassigned bot"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Unattributed bots (listed separately, not in the total)"
+msgstr "Unattributed bots (listed separately, not in the total)"
 
 #: src/components/AskCard.tsx
 msgid "Undo"
@@ -6310,6 +8449,18 @@ msgstr "Undo"
 msgid "Uninstall"
 msgstr "Uninstall"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Unknown"
+msgstr "Unknown"
+
+#: src/lib/insights-format.ts
+msgid "Unknown source"
+msgstr "Unknown source"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Unlisted"
+msgstr "Unlisted"
+
 #: src/components/call/CallCard.tsx
 msgid "Unmute"
 msgstr "Unmute"
@@ -6318,14 +8469,37 @@ msgstr "Unmute"
 msgid "Unpin"
 msgstr "Unpin"
 
+#: src/components/insights/tabs/Tokens.tsx
+#: src/lib/insights-format.ts
+msgid "Unpriced"
+msgstr "Unpriced"
+
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Unprofessional"
 msgstr "Unprofessional"
+
+#: src/lib/insights-format.ts
+msgid "Unprofessional answer"
+msgstr "Unprofessional answer"
 
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Unsaved changes"
 msgstr "Unsaved changes"
 
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Untitled run"
+msgstr "Untitled run"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Untitled session"
+msgstr "Untitled session"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Unused skills"
+msgstr "Unused skills"
+
+#: src/components/insights/tabs/Tasks.tsx
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Up"
 msgstr "Up"
@@ -6362,6 +8536,10 @@ msgstr "Update instructions?"
 msgid "Update progress"
 msgstr "Update progress"
 
+#: src/pages/Insights.tsx
+msgid "Updated"
+msgstr "Updated"
+
 #: src/pages/settings-nav.ts
 msgid "Updates"
 msgstr "Updates"
@@ -6371,11 +8549,16 @@ msgstr "Updates"
 msgid "Updating {0}’s Computer"
 msgstr "Updating {0}’s Computer"
 
+#: src/components/insights/tabs/shared.tsx
+msgid "Updating data…"
+msgstr "Updating data…"
+
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Updating Team Computer"
 msgstr "Updating Team Computer"
 
 #: src/components/ComputerMaintenanceActions.tsx
+#: src/pages/Insights.tsx
 msgid "Updating…"
 msgstr "Updating…"
 
@@ -6438,9 +8621,29 @@ msgstr "Used"
 msgid "Used {0}"
 msgstr "Used {0}"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Used ÷ installed"
+msgstr "Used ÷ installed"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Used a shared ability this period"
+msgstr "Used a shared ability this period"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Used by single chats and ordinary groups. A Bot can replace it with its own picture; shared groups never use it. It stays on this device."
 msgstr "Used by single chats and ordinary groups. A Bot can replace it with its own picture; shared groups never use it. It stays on this device."
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Used occasionally"
+msgstr "Used occasionally"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Used this period"
+msgstr "Used this period"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "User feedback"
+msgstr "User feedback"
 
 #: src/pages/BotRoleCardEditor.tsx
 msgid "User identity"
@@ -6462,6 +8665,10 @@ msgstr "Uses files that are not imported"
 msgid "Uses paths on your computer"
 msgstr "Uses paths on your computer"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Uses this period"
+msgstr "Uses this period"
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Uses this server's own {hostCredentialSource} credentials to access {selectedProviderName}."
 msgstr "Uses this server's own {hostCredentialSource} credentials to access {selectedProviderName}."
@@ -6469,6 +8676,18 @@ msgstr "Uses this server's own {hostCredentialSource} credentials to access {sel
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Vague or unspecific"
 msgstr "Vague or unspecific"
+
+#: src/lib/insights-format.ts
+msgid "Vague or unspecific answer"
+msgstr "Vague or unspecific answer"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Valid calls"
+msgstr "Valid calls"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Valid runs"
+msgstr "Valid runs"
 
 #: src/components/LoginFields.tsx
 #: src/pages/McpServersOverlay.tsx
@@ -6509,6 +8728,10 @@ msgstr "View all"
 msgid "View all ({0})"
 msgstr "View all ({0})"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "View all tools"
+msgstr "View all tools"
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "View and edit all private memory"
 msgstr "View and edit all private memory"
@@ -6516,6 +8739,12 @@ msgstr "View and edit all private memory"
 #: src/pages/LoadedContextPanel.tsx
 msgid "View assembled inputs"
 msgstr "View assembled inputs"
+
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tokens.tsx
+#: src/lib/insights-highlights.ts
+msgid "View bot"
+msgstr "View bot"
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "View organizer"
@@ -6525,6 +8754,18 @@ msgstr "View organizer"
 #: src/components/markdown-copy.tsx
 msgid "View source"
 msgstr "View source"
+
+#: src/components/insights/board/EmptyState.tsx
+msgid "View technical details"
+msgstr "View technical details"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "View this day only"
+msgstr "View this day only"
+
+#: src/lib/insights-highlights.ts
+msgid "View Token & cost"
+msgstr "View Token & cost"
 
 #: src/pages/settings-nav.ts
 #: src/pages/shell/bot-panel.tsx
@@ -6548,6 +8789,34 @@ msgstr "Voice request timed out."
 #: src/components/call/VoiceTaskCard.tsx
 msgid "Voice task"
 msgstr "Voice task"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "vs previous"
+msgstr "vs previous"
+
+#: src/lib/insights-format.ts
+msgid "vs previous —"
+msgstr "vs previous —"
+
+#. placeholder {0}: pct > 0 ? "↑" : "↓"
+#. placeholder {1}: Math.abs(pct)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "vs previous {0} {1}%"
+msgstr "vs previous {0} {1}%"
+
+#: src/lib/insights-format.ts
+msgid "vs previous {arrow} {amount}%"
+msgstr "vs previous {arrow} {amount}%"
+
+#: src/lib/insights-format.ts
+msgid "vs previous {arrow} {amount}pp"
+msgstr "vs previous {arrow} {amount}pp"
+
+#. placeholder {0}: formatDayInput(from - span)
+#. placeholder {1}: formatDayInput(from - 1)
+#: src/pages/Insights.tsx
+msgid "vs previous period: {0} to {1}"
+msgstr "vs previous period: {0} to {1}"
 
 #: src/lib/model-connection-preflight.ts
 msgid "Wait a moment and test again."
@@ -6588,6 +8857,10 @@ msgstr "Web search"
 #: src/pages/RoutineEditor.tsx
 msgid "Webhook"
 msgstr "Webhook"
+
+#: src/lib/insights-format.ts
+msgid "Wed"
+msgstr "Wed"
 
 #: src/lib/cron.ts
 msgid "Wednesday"
@@ -6647,9 +8920,17 @@ msgstr "When to run"
 msgid "When to use"
 msgstr "When to use"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Where attributed bots' tokens went"
+msgstr "Where attributed bots' tokens went"
+
 #: src/pages/HostComputerPrompt.tsx
 msgid "Where should bots run?"
 msgstr "Where should bots run?"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Where to look next"
+msgstr "Where to look next"
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Whether each Bot runs organization is set in that Bot's Daily maintenance."
@@ -6673,6 +8954,11 @@ msgstr "Working instructions"
 msgid "Working…"
 msgstr "Working…"
 
+#: src/lib/insights-format.ts
+msgid "Workshop"
+msgstr "Workshop"
+
+#: src/lib/insights-format.ts
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 msgid "Workspace"
 msgstr "Workspace"
@@ -6686,6 +8972,14 @@ msgstr "Workspace “{spaceName}” · shared by your bots"
 msgid "Workspace-shared memory"
 msgstr "Workspace-shared memory"
 
+#: src/lib/insights-highlights.ts
+msgid "Worth a look"
+msgstr "Worth a look"
+
+#: src/lib/insights-highlights.ts
+msgid "Worth a look · most failures"
+msgstr "Worth a look · most failures"
+
 #: src/pages/DailyMaintenanceSettings.tsx
 msgid "Write down memories and skills"
 msgstr "Write down memories and skills"
@@ -6698,6 +8992,7 @@ msgstr "Writing a file"
 msgid "Wrong code"
 msgstr "Wrong code"
 
+#: src/lib/insights-format.ts
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Wrong context"
 msgstr "Wrong context"
@@ -6706,6 +9001,7 @@ msgstr "Wrong context"
 msgid "Wrote"
 msgstr "Wrote"
 
+#: src/pages/Insights.tsx
 #: src/pages/shell/chat-context.tsx
 #: src/pages/shell/sidebar-roster.tsx
 msgid "Yesterday"
@@ -6766,8 +9062,29 @@ msgid "交付"
 msgstr "Deliver"
 
 #: src/components/feedback-tickets.tsx
+msgid "今天"
+msgstr "今天"
+
+#: src/components/feedback-tickets.tsx
+msgid "以后：它会这样对你，只影响你在这个 Bot 这里的体验。"
+msgstr "以后：它会这样对你，只影响你在这个 Bot 这里的体验。"
+
+#: src/components/feedback-tickets.tsx
+msgid "以后：遇到类似的事会照着这样做。"
+msgstr "以后：遇到类似的事会照着这样做。"
+
+#: src/components/feedback-tickets.tsx
+#: src/pages/shell/message-hover-actions.tsx
+msgid "以后都这么做"
+msgstr "以后都这么做"
+
+#: src/components/feedback-tickets.tsx
 msgid "你撤回了这次点踩，处理已停止。"
 msgstr "You withdrew this down vote; handling has stopped."
+
+#: src/components/feedback-tickets.tsx
+msgid "你补充的话"
+msgstr "你补充的话"
 
 #: src/components/feedback-tickets.tsx
 msgid "修复"
@@ -6797,10 +9114,14 @@ msgstr "All Bots"
 msgid "全部 Bot · 共 {0} 份"
 msgstr "全部 Bot · 共 {0} 份"
 
-#. placeholder {0}: ordered.length
+#. placeholder {0}: listState.counts.total
 #: src/components/feedback-tickets.tsx
 msgid "全部 Bot · 共 {0} 条"
 msgstr "All Bots · {0} total"
+
+#: src/components/feedback-tickets.tsx
+msgid "共 {historyTotal} 条"
+msgstr "共 {historyTotal} 条"
 
 #: src/components/workflow-tickets.tsx
 msgid "关闭"
@@ -6810,13 +9131,37 @@ msgstr "Close"
 msgid "关闭反馈记录"
 msgstr "Close feedback record"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "关闭点赞选项"
+msgstr "关闭点赞选项"
+
+#: src/components/feedback-tickets.tsx
+msgid "其中包含对已有文件的改动，恢复范围以最近一次留档为准。"
+msgstr "其中包含对已有文件的改动，恢复范围以最近一次留档为准。"
+
+#: src/components/feedback-tickets.tsx
+msgid "写入记忆"
+msgstr "写入记忆"
+
 #: src/components/SidebarFooter.tsx
 msgid "出错了，点击重试"
 msgstr "Something went wrong. Click to retry"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "删除"
-msgstr "删除"
+#: src/components/feedback-tickets.tsx
+msgid "加载更多"
+msgstr "加载更多"
+
+#: src/components/feedback-tickets.tsx
+msgid "加载更多（还有 {remaining} 条）"
+msgstr "加载更多（还有 {remaining} 条）"
+
+#: src/components/feedback-tickets.tsx
+msgid "历史记录"
+msgstr "历史记录"
+
+#: src/components/feedback-tickets.tsx
+msgid "反馈处理"
+msgstr "反馈处理"
 
 #. placeholder {0}: ticketStatusText(capsuleTicket)
 #: src/components/feedback-tickets.tsx
@@ -6841,7 +9186,12 @@ msgid "反馈记录（{total} 条）"
 msgstr "Feedback record ({total})"
 
 #: src/components/feedback-tickets.tsx
+msgid "反馈记录分类"
+msgstr "反馈记录分类"
+
+#: src/components/feedback-tickets.tsx
 #: src/pages/shell/message-feedback-panel.tsx
+#: src/pages/shell/message-hover-actions.tsx
 msgid "取消"
 msgstr "Cancel"
 
@@ -6849,18 +9199,25 @@ msgstr "Cancel"
 msgid "叫 Sky 开始对话"
 msgstr "Say “Sky” to start talking"
 
+#: src/components/feedback-tickets.tsx
+msgid "可以点「重试」再试一次，或之后重新点赞。"
+msgstr "可以点「重试」再试一次，或之后重新点赞。"
+
 #: src/components/SidebarFooter.tsx
 msgid "右键：摆放字幕或设置"
 msgstr "Right-click for captions or settings"
 
-#. placeholder {0}: bot.name
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "在下面直接记一条，或在聊天里跟 {0} 说「记一下：…」，它记下的都会出现在这里。"
-msgstr "在下面直接记一条，或在聊天里跟 {0} 说「记一下：…」，它记下的都会出现在这里。"
+#: src/components/feedback-tickets.tsx
+msgid "在任意回复下点赞，它记住了什么会显示在这里。"
+msgstr "在任意回复下点赞，它记住了什么会显示在这里。"
 
 #: src/components/feedback-tickets.tsx
 msgid "在任意回复下点踩，处理进度会显示在这里。"
 msgstr "Down-vote any reply and its progress will show up here."
+
+#: src/components/feedback-tickets.tsx
+msgid "处理中"
+msgstr "处理中"
 
 #: src/components/design-review-tickets.tsx
 #: src/components/feedback-tickets.tsx
@@ -6871,14 +9228,17 @@ msgstr "Progress log"
 msgid "处理进度"
 msgstr "Progress"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "备注"
-msgstr "备注"
+#: src/pages/shell/message-hover-actions.tsx
+msgid "它刚才哪里戳中了你"
+msgstr "它刚才哪里戳中了你"
 
-#. placeholder {0}: item.title
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "完成：{0}"
-msgstr "完成：{0}"
+#: src/pages/shell/message-hover-actions.tsx
+msgid "它刚才哪里戳中了你？比如：这种贫嘴、先给结论再解释……"
+msgstr "它刚才哪里戳中了你？比如：这种贫嘴、先给结论再解释……"
+
+#: src/components/feedback-tickets.tsx
+msgid "它知道了，没有改动任何文件。复盘时会把这类被夸的回答当作参考。"
+msgstr "它知道了，没有改动任何文件。复盘时会把这类被夸的回答当作参考。"
 
 #: src/components/design-review-tickets.tsx
 msgid "定稿制作"
@@ -6902,13 +9262,13 @@ msgstr "Modified"
 msgid "已修改，未能验证"
 msgstr "Changed, not verified"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "已删除"
-msgstr "已删除"
+#: src/components/feedback-tickets.tsx
+msgid "已写入记忆"
+msgstr "已写入记忆"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "已完成"
-msgstr "已完成"
+#: src/pages/shell/message-hover-actions.tsx
+msgid "已取消点赞"
+msgstr "已取消点赞"
 
 #: src/components/design-review-tickets.tsx
 msgid "已定稿"
@@ -6948,6 +9308,14 @@ msgid "已撤销"
 msgstr "Reverted"
 
 #: src/components/feedback-tickets.tsx
+msgid "已撤销，这条技能 / 偏好不再生效。"
+msgstr "已撤销，这条技能 / 偏好不再生效。"
+
+#: src/components/feedback-tickets.tsx
+msgid "已撤销：这条记录不再生效"
+msgstr "已撤销：这条记录不再生效"
+
+#: src/components/feedback-tickets.tsx
 msgid "已撤销修改，文件已恢复"
 msgstr "Changes reverted; files restored"
 
@@ -6959,6 +9327,14 @@ msgstr "已收起"
 msgid "已收起，记录可在「反馈记录」查看"
 msgstr "Dismissed; find it under Feedback record"
 
+#: src/components/feedback-tickets.tsx
+msgid "已移除"
+msgstr "已移除"
+
+#: src/components/feedback-tickets.tsx
+msgid "已移除这条记录"
+msgstr "已移除这条记录"
+
 #: src/components/design-review-tickets.tsx
 #: src/components/feedback-tickets.tsx
 msgid "已经催了，正在处理中"
@@ -6968,27 +9344,28 @@ msgstr "Nudged; it's being handled"
 msgid "已解决"
 msgstr "Resolved"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "待办"
-msgstr "待办"
+#: src/components/feedback-tickets.tsx
+msgid "已记录"
+msgstr "已记录"
 
-#. placeholder {0}: openItems.length
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "待办，{0} 件未完成"
-msgstr "待办，{0} 件未完成"
+#: src/components/feedback-tickets.tsx
+msgid "已记成技能"
+msgstr "已记成技能"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "待办（{shortcut}）"
-msgstr "待办（{shortcut}）"
+#. placeholder {0}: row.outcome.skillName || row.outcome.summary
+#: src/components/feedback-tickets.tsx
+msgid "已记成技能：{0}"
+msgstr "已记成技能：{0}"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "待办读取失败。"
-msgstr "待办读取失败。"
+#. placeholder {0}: record.outcome.summary
+#: src/components/feedback-tickets.tsx
+msgid "当时的记录：{0}"
+msgstr "当时的记录：{0}"
 
-#. placeholder {0}: item.title
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "恢复未完成：{0}"
-msgstr "恢复未完成：{0}"
+#: src/components/feedback-tickets.tsx
+#: src/pages/shell/message-hover-actions.tsx
+msgid "我喜欢这样"
+msgstr "我喜欢这样"
 
 #: src/components/feedback-tickets.tsx
 msgid "打开反馈记录"
@@ -7001,6 +9378,18 @@ msgstr "Open feedback record, {openCount} in progress"
 #: src/components/feedback-tickets.tsx
 msgid "打开反馈记录，共 {total} 条"
 msgstr "Open feedback record, {total} total"
+
+#: src/components/feedback-tickets.tsx
+msgid "找到 {historyTotal} 条"
+msgstr "找到 {historyTotal} 条"
+
+#: src/components/feedback-tickets.tsx
+msgid "技能名："
+msgstr "技能名："
+
+#: src/components/feedback-tickets.tsx
+msgid "换个词试试，或清空搜索"
+msgstr "换个词试试，或清空搜索"
 
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "提交中…"
@@ -7018,6 +9407,22 @@ msgstr "提交方案"
 msgid "提交者就是超级管理员，本次跳过评审，方案直接定稿。"
 msgstr "提交者就是超级管理员，本次跳过评审，方案直接定稿。"
 
+#: src/components/feedback-tickets.tsx
+msgid "搜索 Bot、原因或说明…"
+msgstr "搜索 Bot、原因或说明…"
+
+#: src/components/feedback-tickets.tsx
+msgid "搜索 Bot、意图或结果…"
+msgstr "搜索 Bot、意图或结果…"
+
+#: src/components/feedback-tickets.tsx
+msgid "搜索反馈记录"
+msgstr "搜索反馈记录"
+
+#: src/components/feedback-tickets.tsx
+msgid "搜索赞过的记录"
+msgstr "搜索赞过的记录"
+
 #: src/components/SidebarFooter.tsx
 msgid "摆放字幕…"
 msgstr "Place captions…"
@@ -7026,13 +9431,17 @@ msgstr "Place captions…"
 msgid "撤回点踩"
 msgstr "Withdraw down vote"
 
-#: src/pages/shell/todo-quick-panel.tsx
+#: src/components/feedback-tickets.tsx
 msgid "撤销"
 msgstr "撤销"
 
 #: src/components/feedback-tickets.tsx
 msgid "撤销会把改过的文件恢复成修改前的内容，确定吗？"
 msgstr "Reverting restores the changed files to their previous contents. Continue?"
+
+#: src/components/feedback-tickets.tsx
+msgid "撤销后，这条技能 / 偏好将不再生效，相关文件会恢复到记录前的内容。"
+msgstr "撤销后，这条技能 / 偏好将不再生效，相关文件会恢复到记录前的内容。"
 
 #: src/components/feedback-tickets.tsx
 msgid "撤销这次修改"
@@ -7049,6 +9458,10 @@ msgstr "Action failed"
 msgid "收起"
 msgstr "Dismiss"
 
+#: src/components/feedback-tickets.tsx
+msgid "收起处理中"
+msgstr "收起处理中"
+
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "收起更多原因"
 msgstr "Show fewer reasons"
@@ -7060,6 +9473,10 @@ msgstr "The change is done, but it could not be safely re-verified. Try the acti
 #: src/components/feedback-tickets.tsx
 msgid "改过的文件"
 msgstr "Changed files"
+
+#: src/components/feedback-tickets.tsx
+msgid "整理成技能"
+msgstr "整理成技能"
 
 #: src/components/design-review-tickets.tsx
 msgid "文字版方案"
@@ -7082,6 +9499,10 @@ msgstr "方案评审中 · {0}"
 msgid "无法根本修复"
 msgstr "Can't fix at the root"
 
+#: src/components/feedback-tickets.tsx
+msgid "昨天"
+msgstr "昨天"
+
 #: src/components/design-review-tickets.tsx
 #: src/components/feedback-tickets.tsx
 #: src/components/workflow-tickets.tsx
@@ -7096,6 +9517,18 @@ msgstr "Not resolved yet"
 msgid "更多原因"
 msgstr "More reasons"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "更多点赞选项"
+msgstr "更多点赞选项"
+
+#: src/components/feedback-tickets.tsx
+msgid "更早"
+msgstr "更早"
+
+#: src/components/feedback-tickets.tsx
+msgid "未能整理"
+msgstr "未能整理"
+
 #: src/components/feedback-tickets.tsx
 msgid "未达成一致"
 msgstr "No agreement"
@@ -7103,6 +9536,11 @@ msgstr "No agreement"
 #: src/components/feedback-tickets.tsx
 msgid "本次没有第二人复核，由它本人核对改动。"
 msgstr "No second reviewer this time; the Bot checked its own changes."
+
+#. placeholder {0}: state.active.length
+#: src/components/feedback-tickets.tsx
+msgid "查看全部 {0} 条处理中"
+msgstr "查看全部 {0} 条处理中"
 
 #: src/components/feedback-tickets.tsx
 msgid "查看反馈处理进度"
@@ -7129,12 +9567,20 @@ msgid "正在修改"
 msgstr "Applying changes"
 
 #: src/components/feedback-tickets.tsx
+msgid "正在加载…"
+msgstr "正在加载…"
+
+#: src/components/feedback-tickets.tsx
 msgid "正在加载反馈记录…"
 msgstr "Loading feedback record…"
 
 #: src/components/design-review-tickets.tsx
 msgid "正在加载设计方案评审…"
 msgstr "正在加载设计方案评审…"
+
+#: src/components/feedback-tickets.tsx
+msgid "正在后台悄悄整理，不用等在这里；完成后会有提示，也在这里更新。"
+msgstr "正在后台悄悄整理，不用等在这里；完成后会有提示，也在这里更新。"
 
 #: src/components/SidebarFooter.tsx
 msgid "正在听，点击停止"
@@ -7157,6 +9603,22 @@ msgid "正在思考，点击停止"
 msgstr "Thinking. Click to stop"
 
 #: src/components/feedback-tickets.tsx
+msgid "正在把这一点写进它对你的了解 / 它的行为习惯。"
+msgstr "正在把这一点写进它对你的了解 / 它的行为习惯。"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "正在把这次的做法整理成技能…"
+msgstr "正在把这次的做法整理成技能…"
+
+#: src/components/feedback-tickets.tsx
+msgid "正在把这次的做法整理成技能（或合并进已有技能）。"
+msgstr "正在把这次的做法整理成技能（或合并进已有技能）。"
+
+#: src/components/feedback-tickets.tsx
+msgid "正在整理…"
+msgstr "正在整理…"
+
+#: src/components/feedback-tickets.tsx
 msgid "正在整理结论"
 msgstr "Preparing the summary…"
 
@@ -7168,25 +9630,13 @@ msgstr "Investigating"
 msgid "正在讨论方案"
 msgstr "Discussing a plan"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "没保存上，再试一次"
-msgstr "没保存上，再试一次"
+#: src/components/feedback-tickets.tsx
+msgid "没有找到匹配的记录"
+msgstr "没有找到匹配的记录"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "没删掉，再试一次"
-msgstr "没删掉，再试一次"
-
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "没恢复上，再试一次"
-msgstr "没恢复上，再试一次"
-
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "没记上，再试一次"
-msgstr "没记上，再试一次"
-
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "添加待办"
-msgstr "添加待办"
+#: src/components/feedback-tickets.tsx
+msgid "没有改动任何文件"
+msgstr "没有改动任何文件"
 
 #: src/pages/settings-nav.ts
 msgid "渠道"
@@ -7200,6 +9650,18 @@ msgstr "留空使用官方地址"
 msgid "确认撤销"
 msgstr "Confirm revert"
 
+#: src/components/feedback-tickets.tsx
+msgid "确认移除"
+msgstr "确认移除"
+
+#: src/components/feedback-tickets.tsx
+msgid "移除记录"
+msgstr "移除记录"
+
+#: src/components/feedback-tickets.tsx
+msgid "移除这条记录后，就不会再出现在「赞过的」列表里。"
+msgstr "移除这条记录后，就不会再出现在「赞过的」列表里。"
+
 #: src/components/workflow-tickets.tsx
 msgid "等太久？催一下"
 msgstr "Waiting too long? Nudge"
@@ -7211,7 +9673,7 @@ msgstr "Waiting too long? Nudge"
 msgid "等待 {0} 修改方案（第 {1}/{2} 轮）"
 msgstr "等待 {0} 修改方案（第 {1}/{2} 轮）"
 
-#. placeholder {0}: selected.adminBotName
+#. placeholder {0}: ticket.adminBotName
 #: src/components/feedback-tickets.tsx
 msgid "等待 {0} 复核"
 msgstr "Waiting for {0} to review"
@@ -7242,12 +9704,28 @@ msgid "等待超管评审（{0}/{1}）"
 msgstr "等待超管评审（{0}/{1}）"
 
 #: src/components/feedback-tickets.tsx
+msgid "纯赞赏"
+msgstr "纯赞赏"
+
+#: src/components/feedback-tickets.tsx
+msgid "纯赞赏 · 已记录"
+msgstr "纯赞赏 · 已记录"
+
+#: src/components/feedback-tickets.tsx
 msgid "结论已确定，正在整理说明…"
 msgstr "Conclusion reached; writing it up…"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "记一件待办，回车保存"
-msgstr "记一件待办，回车保存"
+#: src/components/feedback-tickets.tsx
+msgid "被你点赞"
+msgstr "被你点赞"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "记下"
+msgstr "记下"
+
+#: src/components/feedback-tickets.tsx
+msgid "记下了，以后会这样对你"
+msgstr "记下了，以后会这样对你"
 
 #: src/components/SidebarFooter.tsx
 msgid "设置…"
@@ -7275,6 +9753,10 @@ msgstr "评审记录（{0}）"
 msgid "评审进度"
 msgstr "评审进度"
 
+#: src/components/feedback-tickets.tsx
+msgid "赞过的"
+msgstr "赞过的"
+
 #: src/components/design-review-tickets.tsx
 msgid "超管评审"
 msgstr "超管评审"
@@ -7284,16 +9766,20 @@ msgid "超级管理员"
 msgstr "Super admin"
 
 #: src/components/feedback-tickets.tsx
+msgid "返回记录列表"
+msgstr "返回记录列表"
+
+#: src/components/feedback-tickets.tsx
 msgid "还没有反馈记录"
 msgstr "No feedback records yet"
-
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "还没有待办"
-msgstr "还没有待办"
 
 #: src/components/design-review-tickets.tsx
 msgid "还没有设计方案评审"
 msgstr "还没有设计方案评审"
+
+#: src/components/feedback-tickets.tsx
+msgid "还没有赞过的记录"
+msgstr "还没有赞过的记录"
 
 #: src/components/design-review-tickets.tsx
 #: src/components/feedback-tickets.tsx
@@ -7305,7 +9791,7 @@ msgstr "this Bot"
 msgid "这个 Bot · 共 {0} 份"
 msgstr "这个 Bot · 共 {0} 份"
 
-#. placeholder {0}: ordered.length
+#. placeholder {0}: listState.counts.total
 #: src/components/feedback-tickets.tsx
 msgid "这个 Bot · 共 {0} 条"
 msgstr "这个 Bot · 共 {0} 条"
@@ -7319,19 +9805,31 @@ msgid "这条回复哪里不满意？"
 msgstr "What went wrong with this reply?"
 
 #: src/components/feedback-tickets.tsx
+msgid "这条技能 / 偏好不再生效，相关文件已恢复到记录前的内容。"
+msgstr "这条技能 / 偏好不再生效，相关文件已恢复到记录前的内容。"
+
+#: src/components/feedback-tickets.tsx
+msgid "这次没整理成功，可以到「反馈记录」里重试"
+msgstr "这次没整理成功，可以到「反馈记录」里重试"
+
+#: src/components/feedback-tickets.tsx
+msgid "这次没整理成功。"
+msgstr "这次没整理成功。"
+
+#: src/components/feedback-tickets.tsx
 msgid "这次没能修好。你可以再次点踩补充信息，或换一种说法再试一次。"
 msgstr "It wasn't fixed this time. Down-vote again with more detail, or rephrase and try again."
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "这次点赞想让它记住什么"
+msgstr "这次点赞想让它记住什么"
 
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "选原因或写一句说明，提交后这个 Bot 会查证处理，进度看顶栏右侧。"
 msgstr "Pick a reason or add a note; after you submit, the Bot will investigate. Track progress at the top right."
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "都做完了"
-msgstr "都做完了"
-
+#: src/components/feedback-tickets.tsx
 #: src/pages/shell/message-feedback-panel.tsx
-#: src/pages/shell/todo-quick-panel.tsx
 msgid "重试"
 msgstr "Retry"
 

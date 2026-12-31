@@ -13,6 +13,16 @@ msgstr ""
 "Language-Team: \n"
 "Plural-Forms: \n"
 
+#. placeholder {0}: formatInteger(bot.failed)
+#: src/components/insights/tabs/Tools.tsx
+msgid " · {0} failed"
+msgstr " · 失败 {0}"
+
+#. placeholder {0}: formatPercent((row?.failed ?? 0) / calls)
+#: src/components/insights/tabs/Tools.tsx
+msgid " · Failure rate {0}"
+msgstr " · 失败率 {0}"
+
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid " (paused)"
 msgstr "（已暂停）"
@@ -20,6 +30,26 @@ msgstr "（已暂停）"
 #: src/pages/shell/sidebar-roster.tsx
 msgid " (unread)"
 msgstr "（未读）"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "、"
+msgstr "、"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "· Fine-grained durations and rarely used tools live on the Tool usage tab; instrumentation failures never affect normal chats."
+msgstr "· 细粒度耗时与冷门工具在「工具使用」页；埋点失败不影响正常对话。"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "· Skill counts are parsed from kernel session records, so history can be backfilled; durations and pass/fail come from after_tool_call instrumentation and only accumulate from launch onward — earlier periods show \"—\"."
+msgstr "· 技能次数解析自内核会话记录，可回填历史；耗时与成败来自 after_tool_call 埋点，仅从上线后累计，更早区间显示「—」。"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "· Skills are counted when the model reads the skill's instructions (skills_read); any read counts as used."
+msgstr "· 模型读取技能说明（skills_read）即计一次使用。"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "“Never used” counts the selected range; “Long unused” looks at the last use across all history (over 30 days); “Used occasionally” means 1–5 calls this period."
+msgstr "「从未使用」按所选时间范围统计；「长期未用」按全历史最后一次使用时间计算（超过 30 天）；「偶尔使用」为本期 1–5 次。"
 
 #. placeholder {0}: pinned.length
 #: src/pages/model-settings/space-bots-model.tsx
@@ -77,6 +107,27 @@ msgstr "{0, plural, one {正在等待登录，验证码大约 # 分钟后过期�
 msgid "{0, plural, one {Waiting for sign-in — the link expires in about # minute.} other {Waiting for sign-in — the link expires in about # minutes.}}"
 msgstr "{0, plural, one {正在等待登录，链接大约 # 分钟后过期。} other {正在等待登录，链接大约 # 分钟后过期。}}"
 
+#. placeholder {0}: riskiest.name
+#: src/lib/insights-highlights.ts
+msgid "{0} · {failedCount} failures"
+msgstr "{0} · 失败 {failedCount} 次"
+
+#. placeholder {0}: fastest.name
+#: src/lib/insights-highlights.ts
+msgid "{0} · {fastestSpeed} Tok/S"
+msgstr "{0} · {fastestSpeed} Tok/S"
+
+#. placeholder {0}: delta.text
+#: src/lib/insights-highlights.ts
+msgid "{0} · estimated cost is under Token & cost"
+msgstr "{0} · 预计费用见「Token 与费用」"
+
+#. placeholder {0}: formatInteger(entry.toolCalls)
+#. placeholder {1}: formatInteger(entry.toolsFailed)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} ({1} failed)"
+msgstr "{0}（失败 {1}）"
+
 #. placeholder {0}: file.name
 #: src/pages/shell/use-composer-actions.ts
 msgid "{0} (max {ATTACHMENT_MAX_COUNT} attachments)"
@@ -87,6 +138,12 @@ msgstr "{0}（最多 {ATTACHMENT_MAX_COUNT} 个附件）"
 #: src/pages/shell/use-composer-actions.ts
 msgid "{0} (over {1})"
 msgstr "{0}（超过 {1}）"
+
+#. placeholder {0}: sourceLabel(row.source)
+#. placeholder {1}: formatInteger(row.metrics.runs)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} {1} runs"
+msgstr "{0} 运行 {1} 次"
 
 #. placeholder {0}: preset.n
 #: src/lib/cron.ts
@@ -99,10 +156,50 @@ msgstr "{0} {unitLabel}"
 msgid "{0} / {1} source characters loaded"
 msgstr "已载入原文 {0} / {1} 字符"
 
+#. placeholder {0}: formatInteger(tokens.sessions)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} active sessions in this range"
+msgstr "所选区间共 {0} 个活跃会话"
+
 #. placeholder {0}: provider.name
 #: src/pages/WebSearchSettings.tsx
 msgid "{0} API key"
 msgstr "{0} API Key"
+
+#. placeholder {0}: formatInteger(row.botCount)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "{0} bots"
+msgstr "{0} 个 Bot"
+
+#. placeholder {0}: formatInteger(anomalyCount)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} bots need attention (see the criteria under \"Column guide & anomaly rules\" below)"
+msgstr "{0} 个 Bot 需要关注（判定标准见下方「列说明与异常规则」）"
+
+#. placeholder {0}: formatExact(summary.calls)
+#. placeholder {0}: formatInteger(bot.calls)
+#. placeholder {0}: formatInteger(calls)
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tokens.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} calls"
+msgstr "{0} 次"
+
+#. placeholder {0}: formatInteger(row.slice.calls)
+#. placeholder {1}: speedRow ? formatSampleSpeed(speedRow.calls, speedRow.p50) : "—"
+#. placeholder {2}: formatTokens(row.slice.input)
+#. placeholder {3}: formatTokens( row.slice.cacheRead, )
+#. placeholder {4}: formatTokens(row.slice.output)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} calls · End-to-end Tok/S median {1} · Input {2} / Cache read {3} / Output {4}"
+msgstr "调用 {0} 次 · 端到端 Tok/S 中位 {1} · 输入 {2} / 缓存读 {3} / 输出 {4}"
+
+#. placeholder {0}: formatInteger(totalCalls)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} calls in this range; deduplicated by toolCallId, the dispatch shell `dispatch_action` is not counted separately."
+msgstr "所选区间共 {0} 次调用；按 toolCallId 去重，分发壳 `dispatch_action` 不单独计数。"
 
 #. placeholder {0}: characters(data.identity)
 #. placeholder {0}: characters(data.scratchpad)
@@ -110,25 +207,106 @@ msgstr "{0} API Key"
 msgid "{0} characters"
 msgstr "{0} 字符"
 
+#. placeholder {0}: formatInteger(completed)
+#. placeholder {0}: formatInteger(detail.chat.metrics.completed)
+#. placeholder {0}: formatInteger(metrics.completed)
+#. placeholder {1}: formatInteger( detail.chat.metrics.failed, )
+#. placeholder {1}: formatInteger(failed)
+#. placeholder {1}: formatInteger(metrics.failed)
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "{0} completed · {1} failed"
+msgstr "完成 {0} · 失败 {1}"
+
+#. placeholder {0}: formatInteger(row.completed)
+#. placeholder {1}: formatInteger(row.failed)
+#. placeholder {2}: formatPercent(row.successRate)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "{0} completed · {1} failed · Success rate {2}"
+msgstr "完成 {0} · 失败 {1} · 成功率 {2}"
+
 #. placeholder {0}: block.name
 #: src/pages/shell/message-cards.tsx
 msgid "{0} connection"
 msgstr "{0} 连接"
+
+#. placeholder {0}: formatInteger(connectors.length)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "{0} connectors in total"
+msgstr "共 {0} 个连接器"
+
+#. placeholder {0}: formatInteger(heatYear.active)
+#. placeholder {0}: formatInteger(heatYear.longest)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} days"
+msgstr "{0} 天"
+
+#. placeholder {0}: formatInteger(item.daysSince)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} days ago"
+msgstr "{0} 天前"
 
 #. placeholder {0}: onDemand.length
 #: src/pages/LoadedContextPanel.tsx
 msgid "{0} documents"
 msgstr "{0} 份文档"
 
+#. placeholder {0}: formatInteger(summary.durationSamples)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} duration samples"
+msgstr "{0} 个耗时样本"
+
+#. placeholder {0}: formatInteger(row.durationSamples)
+#. placeholder {1}: formatDuration(row.avgDurationMs)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} duration samples · Avg {1}"
+msgstr "耗时样本 {0} 次 · 平均 {1}"
+
 #. placeholder {0}: provider.name
 #: src/pages/WebSearchSettings.tsx
 msgid "{0} endpoint"
 msgstr "{0} 接口地址"
 
+#. placeholder {0}: formatInteger(metrics.toolFailed)
+#: src/pages/Insights.tsx
+msgid "{0} failed"
+msgstr "失败 {0}"
+
+#. placeholder {0}: formatInteger(toolSummary.failed)
+#. placeholder {1}: formatInteger(toolSummary.toolCount)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} failed · {1} tools"
+msgstr "失败 {0} 次 · {1} 个工具"
+
+#. placeholder {0}: formatInteger(row.failed)
+#. placeholder {0}: formatInteger(tool.failed)
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} failures"
+msgstr "失败 {0} 次"
+
+#. placeholder {0}: formatInteger(metrics.completed + metrics.failed)
+#: src/components/insights/tabs/Overview.tsx
+#: src/pages/Insights.tsx
+msgid "{0} finished"
+msgstr "已结束 {0} 次"
+
 #. placeholder {0}: parts.amount
 #: src/components/ArtifactFileCard.tsx
 msgid "{0} GB"
 msgstr "{0} GB"
+
+#. placeholder {0}: formatInteger(chat.feedback.up + chat.feedback.down)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "{0} in total"
+msgstr "共 {0} 条"
+
+#. placeholder {0}: formatInteger(installed)
+#. placeholder {1}: formatInteger(usedCount)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "{0} installed · {1} used this period; counted when the model reads the skill's instructions (skills_read)"
+msgstr "已安装 {0} 个 · 本期使用 {1} 个；模型读取技能说明（skills_read）即计为使用"
 
 #. placeholder {0}: bot.name
 #: src/components/call/IncomingCall.tsx
@@ -145,6 +323,11 @@ msgstr "{0} 无法正常工作"
 msgid "{0} is running"
 msgstr "{0} 正在运行"
 
+#. placeholder {0}: visible.length - 6
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} items"
+msgstr "{0} 项"
+
 #. placeholder {0}: parts.amount
 #: src/components/ArtifactFileCard.tsx
 msgid "{0} KB"
@@ -160,20 +343,232 @@ msgstr "共 {0} 条相关聊天记录"
 msgid "{0} MB"
 msgstr "{0} MB"
 
+#. placeholder {0}: Math.floor(diff / 60_000)
+#: src/lib/insights-format.ts
+msgid "{0} min ago"
+msgstr "{0} 分钟前"
+
+#. placeholder {0}: formatInteger(detail.chat.metrics.tokens.calls)
+#. placeholder {0}: formatInteger(metrics.tokens.calls)
+#. placeholder {0}: formatInteger(summary.calls)
+#: src/components/insights/tabs/Tokens.tsx
+#: src/pages/Insights.tsx
+msgid "{0} model calls"
+msgstr "模型调用 {0} 次"
+
+#. placeholder {0}: formatInteger(detail.outputSpeed.n)
+#. placeholder {1}: formatSampleSpeed(detail.runSpeed.n, detail.runSpeed.p50)
+#: src/pages/Insights.tsx
+msgid "{0} model calls · Turn throughput {1}"
+msgstr "{0} 次模型调用 · 整轮吞吐 {1}"
+
+#. placeholder {0}: formatInteger(summary.calls)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} model calls in total"
+msgstr "共 {0} 次模型调用"
+
+#. placeholder {0}: formatPercent(heatYear.totalDays > 0 ? heatYear.active / heatYear.totalDays : 0)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} of days"
+msgstr "占 {0}"
+
+#. placeholder {0}: formatPercent(summary.total > 0 ? summary.input / summary.total : null)
+#. placeholder {0}: formatPercent(summary.total > 0 ? summary.output / summary.total : null)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} of total"
+msgstr "占总量 {0}"
+
+#. placeholder {0}: ctx.day
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} only"
+msgstr "仅统计 {0}"
+
+#. placeholder {0}: ctx.day
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} only; click a column header to sort"
+msgstr "仅统计 {0}；点击列头可排序"
+
+#. placeholder {0}: formatTokens(outputSpeed.outputTokens)
+#. placeholder {1}: formatDuration(outputSpeed.decodeMs)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} output tokens over {1} of streaming"
+msgstr "{0} 输出 token / {1} 吐字耗时"
+
+#. placeholder {0}: formatExact(metrics.runs)
+#. placeholder {0}: formatInteger(chat.runSpeed.n)
+#. placeholder {0}: formatInteger(counts.runs)
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tokens.tsx
+#: src/pages/Insights.tsx
+msgid "{0} runs"
+msgstr "{0} 次运行"
+
+#. placeholder {0}: formatInteger(row.runs)
+#. placeholder {1}: row.avgPerRun === null ? "—" : formatTokens(Math.round(row.avgPerRun))
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} runs · Avg {1} / run"
+msgstr "运行 {0} 次 · 平均 {1} / 运行"
+
+#. placeholder {0}: formatInteger(row.metrics.runs)
+#. placeholder {1}: formatPercent( row.metrics.successRate, )
+#. placeholder {2}: formatSampleDuration( row.metrics.durationSamples, row.metrics.durationP50Ms, )
+#. placeholder {3}: formatInteger(row.metrics.failed)
+#: src/pages/Insights.tsx
+msgid "{0} runs · Success rate {1} · P50 {2} · Failed {3}"
+msgstr "运行 {0} 次 · 成功率 {1} · P50 {2} · 失败 {3}"
+
+#. placeholder {0}: formatInteger(entry.failed)
+#. placeholder {1}: formatPercent(entry.failed / entry.runs)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} runs ({1})"
+msgstr "{0} 次运行（{1}）"
+
+#. placeholder {0}: formatInteger(chat.firstResponseSamples)
+#. placeholder {0}: formatInteger(metrics.durationSamples)
+#. placeholder {0}: formatInteger(metrics.firstResponseSamples)
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "{0} samples"
+msgstr "{0} 个样本"
+
+#. placeholder {0}: formatInteger(visible.length)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "{0} scheduled tasks — use search to narrow down."
+msgstr "共 {0} 个定时任务，可用搜索缩小范围。"
+
 #. placeholder {0}: selection.size
 #: src/pages/Artifacts.tsx
 msgid "{0} selected"
 msgstr "已选 {0} 项"
+
+#. placeholder {0}: formatInteger(used.length)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "{0} skills used"
+msgstr "{0} 个技能被使用"
+
+#. placeholder {0}: formatInteger(chat.submissions)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "{0} submissions"
+msgstr "提交 {0} 次"
+
+#. placeholder {0}: formatPercent(row.metrics.successRate)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} success rate"
+msgstr "成功率 {0}"
 
 #. placeholder {0}: parts.amount
 #: src/components/ArtifactFileCard.tsx
 msgid "{0} TB"
 msgstr "{0} TB"
 
-#. placeholder {0}: doneItems.length
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "{0} 件事全部完成。"
-msgstr "{0} 件事全部完成。"
+#. placeholder {0}: formatSpeedNumber(value)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} Tok/S"
+msgstr "{0} Tok/S"
+
+#. placeholder {0}: formatExact(metrics.tokens.total)
+#. placeholder {0}: formatExact(row.slice.total)
+#. placeholder {0}: formatExact(summary.cacheRead)
+#: src/components/insights/tabs/Tokens.tsx
+#: src/pages/Insights.tsx
+msgid "{0} tokens"
+msgstr "{0} Token"
+
+#. placeholder {0}: formatTokens(tokens.unassigned.total)
+#. placeholder {1}: formatInteger(tokens.unassigned.calls)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} tokens · {1} calls"
+msgstr "{0} Token · {1} 次调用"
+
+#. placeholder {0}: formatInteger(rare.never.length)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} tools · 0 calls in this range"
+msgstr "{0} 个 · 所选区间 0 次"
+
+#. placeholder {0}: formatInteger(rare.seldom.length)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} tools · 1–5 calls"
+msgstr "{0} 个 · 1–5 次"
+
+#. placeholder {0}: formatInteger(summary.toolCount)
+#. placeholder {1}: formatPercent(summary.failureRate)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} tools · Failure rate {1}"
+msgstr "{0} 个工具 · 失败率 {1}"
+
+#. placeholder {0}: formatInteger(rare.stale.length)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} tools · not used for 30+ days"
+msgstr "{0} 个 · 超过 30 天未使用"
+
+#. placeholder {0}: formatInteger(tools.catalog.tools)
+#: src/components/insights/tabs/Tools.tsx
+msgid "{0} tools installed"
+msgstr "库存 {0} 个工具"
+
+#. placeholder {0}: formatInteger(chat.toolCalls)
+#. placeholder {0}: formatTokens(chat.tokensTotal)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "{0} total"
+msgstr "合计 {0}"
+
+#. placeholder {0}: formatInteger(unused.length)
+#. placeholder {1}: formatInteger(installed)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "{0} unused · {1} installed"
+msgstr "{0} 个未用 · 已安装 {1} 个"
+
+#. placeholder {0}: formatInteger(chat.feedback.up)
+#. placeholder {0}: formatInteger(feedback.up)
+#. placeholder {1}: formatInteger(chat.feedback.down)
+#. placeholder {1}: formatInteger(feedback.down)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "{0} up · {1} down"
+msgstr "赞 {0} · 踩 {1}"
+
+#. placeholder {0}: formatInteger(calls.n)
+#. placeholder {0}: formatInteger(outputSpeed.n)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0} valid calls"
+msgstr "{0} 次有效调用"
+
+#. placeholder {0}: formatInteger(outputSpeed.n)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{0} valid calls; shows after {MIN_SAMPLES}"
+msgstr "{0} 次有效调用；满 {MIN_SAMPLES} 次后显示"
+
+#. placeholder {0}: slice.label
+#. placeholder {1}: formatValue(slice.value)
+#. placeholder {2}: Math.round(share * 100)
+#: src/components/insights/board/DonutChart.tsx
+msgid "{0}: {1} ({2}%)"
+msgstr "{0}：{1}（{2}%）"
+
+#. placeholder {0}: peak.day
+#. placeholder {0}: row.label
+#. placeholder {1}: formatExact(peak.total)
+#. placeholder {1}: formatExact(row.slice.total)
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tokens.tsx
+msgid "{0}: {1} tokens"
+msgstr "{0}：{1} Token"
+
+#. placeholder {0}: Math.floor(diff / 86_400_000)
+#: src/lib/insights-format.ts
+msgid "{0}d ago"
+msgstr "{0} 天前"
+
+#. placeholder {0}: Math.floor(diff / 3_600_000)
+#: src/lib/insights-format.ts
+msgid "{0}h ago"
+msgstr "{0} 小时前"
+
+#. placeholder {0}: (ms / 60_000).toFixed(1)
+#: src/components/insights/tabs/shared.tsx
+msgid "{0}m"
+msgstr "{0}分"
 
 #: src/pages/shell/computer-view.tsx
 msgid "{botName}’s computer"
@@ -202,6 +597,10 @@ msgstr "{count}+ 个文件"
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
 msgstr "{days} 天前"
+
+#: src/components/feedback-tickets.tsx
+msgid "{displayBotName} 的回复被点踩"
+msgstr "{displayBotName} 的回复被点踩"
 
 #. placeholder {0}: ticketStatusText(capsuleTicket)
 #: src/components/feedback-tickets.tsx
@@ -251,6 +650,14 @@ msgstr "还有 {hiddenCount} 个技能 · 继续输入筛选"
 msgid "{hiddenSelectedCount, plural, one {# selected model is hidden by your search.} other {# selected models are hidden by your search.}}"
 msgstr "{hiddenSelectedCount, plural, one {你搜索时有 # 个已选模型被隐藏。} other {你搜索时有 # 个已选模型被隐藏。}}"
 
+#: src/lib/insights-format.ts
+msgid "{hours}h"
+msgstr "{hours}小时"
+
+#: src/lib/insights-format.ts
+msgid "{hours}h {minutes}m"
+msgstr "{hours}小时{minutes}分"
+
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours} 小时前"
@@ -258,6 +665,14 @@ msgstr "{hours} 小时前"
 #: src/components/markdown-copy.tsx
 msgid "{label}, empty"
 msgstr "{label}，空"
+
+#: src/lib/insights-format.ts
+msgid "{minutes}m"
+msgstr "{minutes}分"
+
+#: src/lib/insights-format.ts
+msgid "{minutes}m {seconds}s"
+msgstr "{minutes}分{seconds}秒"
 
 #: src/lib/relative-time.ts
 msgid "{minutes}m ago"
@@ -297,6 +712,16 @@ msgstr "{name} 选项"
 #: src/lib/browser-notifications.ts
 msgid "{name} stopped"
 msgstr "{name} 已停止"
+
+#. placeholder {0}: formatDayInput(ctx.from)
+#. placeholder {1}: formatDayInput(ctx.to - 1)
+#: src/components/insights/tabs/Overview.tsx
+msgid "{outsideDay} is outside the current range ({0} to {1})."
+msgstr "{outsideDay} 不在当前所选范围（{0} 至 {1}）内。"
+
+#: src/lib/insights-highlights.ts
+msgid "{perRun} tokens per run on average"
+msgstr "平均每次运行 {perRun} Token"
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -397,6 +822,10 @@ msgstr "{provider}响应超时。请重试。"
 msgid "{remaining} left"
 msgstr "剩余 {remaining}"
 
+#: src/lib/insights-highlights.ts
+msgid "{runCount} runs"
+msgstr "{runCount} 次运行"
+
 #: src/components/ArtifactFileCard.tsx
 msgid "{size} B"
 msgstr "{size} B"
@@ -404,6 +833,10 @@ msgstr "{size} B"
 #: src/pages/PluginsOverlay.tsx
 msgid "{skillCount, plural, one {# skill} other {# skills}}"
 msgstr "{skillCount, plural, one {# 个技能} other {# 个技能}}"
+
+#: src/lib/insights-highlights.ts
+msgid "{successRate} success rate · {runCount} runs"
+msgstr "成功率 {successRate} · 共 {runCount} 次运行"
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -504,15 +937,30 @@ msgstr "{0} 的操作"
 msgid "Active"
 msgstr "启用"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Active days"
+msgstr "活跃天数"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Active sessions"
+msgstr "活跃会话数"
+
 #: src/pages/shell/sidebar-header.tsx
 msgid "Activity"
 msgstr "动态"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Activity heatmap"
+msgstr "活跃热力图"
+
+#: src/components/insights/board/HeatMap.tsx
+msgid "Activity level"
+msgstr "活跃程度"
 
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
-#: src/pages/ScratchpadSection.tsx
 msgid "Add"
 msgstr "添加"
 
@@ -582,10 +1030,6 @@ msgstr "添加字段"
 msgid "Add header"
 msgstr "添加请求头"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Add item"
-msgstr "添加项目"
-
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Add MCP server"
 msgstr "添加 MCP 服务器"
@@ -614,15 +1058,12 @@ msgstr "添加到对话"
 msgid "Add to routine"
 msgstr "加入定时任务"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Add to-do"
-msgstr "新增待办"
-
 #: src/pages/RoutineEditor.tsx
 msgid "Add trigger"
 msgstr "添加触发器"
 
 #: src/components/integrations/plugin-marketplace.tsx
+#: src/lib/insights-format.ts
 #: src/pages/PluginsOverlay.tsx
 msgid "Added"
 msgstr "已添加"
@@ -658,15 +1099,30 @@ msgstr "修改后"
 msgid "All"
 msgstr "全部"
 
+#: src/components/insights/BotPicker.tsx
 #: src/components/integrations/agent-access.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/shell/agent-import.tsx
 msgid "All bots"
 msgstr "全部 Bot"
 
+#: src/components/insights/tabs/Tools.tsx
 #: src/pages/Artifacts.tsx
 msgid "All categories"
 msgstr "全部分类"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "All categories are hidden"
+msgstr "所有分类都已隐藏"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "All installed skills were used this period"
+msgstr "所有已安装技能都在本期被使用过"
+
+#: src/lib/insights-format.ts
+#: src/pages/Insights.tsx
+msgid "All sources"
+msgstr "全部来源"
 
 #: src/components/integrations/space-availability.tsx
 msgid "All spaces"
@@ -765,6 +1221,11 @@ msgstr "无法使用导入的 API 密钥。取消勾选后重试。"
 msgid "An integration tool"
 msgstr "集成工具"
 
+#. placeholder {0}: formatInteger(anomalyCount)
+#: src/components/insights/tabs/Overview.tsx
+msgid "Anomalies only ({0})"
+msgstr "仅看异常（{0}）"
+
 #: src/lib/activity-list-filters.ts
 msgid "Another agent"
 msgstr "其他 Agent"
@@ -830,6 +1291,7 @@ msgid "Appearance: {0}"
 msgstr "外观：{0}"
 
 #: src/components/AskCard.tsx
+#: src/pages/Insights.tsx
 msgid "Apply"
 msgstr "应用"
 
@@ -989,6 +1451,53 @@ msgstr "可用于"
 msgid "Avatar Studio"
 msgstr "头像工作室"
 
+#: src/components/insights/board/theme.ts
+msgid "Average duration: only counts calls with duration instrumentation"
+msgstr "平均耗时：只统计有耗时埋点的调用"
+
+#: src/components/insights/board/theme.ts
+msgid "Average tool calls per run"
+msgstr "平均每次运行工具数"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "avg —"
+msgstr "平均 —"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Avg —"
+msgstr "平均 —"
+
+#. placeholder {0}: formatDuration(row.avgDurationMs)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "avg {0}"
+msgstr "平均 {0}"
+
+#. placeholder {0}: formatTokens(Math.round(row.avgPerRun))
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Avg {0} / run"
+msgstr "平均 {0} / 运行"
+
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Avg duration"
+msgstr "平均耗时"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Avg duration per call"
+msgstr "平均每次调用耗时"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Avg tools / run"
+msgstr "平均工具 / 运行"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Avg tools per run"
+msgstr "平均每次运行工具数"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Avg turns per conversation"
+msgstr "平均每对话轮次"
+
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/integrations/skills-dialog.tsx
 #: src/pages/McpServersOverlay.tsx
@@ -996,6 +1505,10 @@ msgstr "头像工作室"
 #: src/pages/shell/panel-header.tsx
 msgid "Back"
 msgstr "返回"
+
+#: src/pages/Insights.tsx
+msgid "Back to run board"
+msgstr "返回运行看板"
 
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Background preview for {botName}"
@@ -1008,6 +1521,15 @@ msgstr "Base URL"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Base URL（可选）"
 msgstr "Base URL（可选）"
+
+#. placeholder {0}: formatInteger(outputSpeed.n)
+#: src/components/insights/tabs/Overview.tsx
+msgid "Based on {0} model calls"
+msgstr "基于 {0} 次模型调用"
+
+#: src/lib/insights-highlights.ts
+msgid "Based on {samples} completed runs"
+msgstr "基于 {samples} 次已完成运行"
 
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -1038,6 +1560,10 @@ msgstr "模糊"
 msgid "Board"
 msgstr "看板"
 
+#: src/pages/Insights.tsx
+msgid "Board tabs"
+msgstr "看板标签页"
+
 #: src/pages/shell/computer-view.tsx
 #: src/pages/shell/use-computer.tsx
 msgid "Booting live desktop…"
@@ -1047,6 +1573,7 @@ msgstr "正在启动实时桌面…"
 msgid "bot"
 msgstr "Bot"
 
+#: src/components/insights/tabs/Tokens.tsx
 #: src/lib/identity-display.ts
 #: src/pages/SettingsOverlay.tsx
 #: src/pages/Shell.tsx
@@ -1063,6 +1590,19 @@ msgstr "Bot"
 msgid "Bot"
 msgstr "Bot"
 
+#. placeholder {0}: formatInteger(row.botCount)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Bot breakdown ({0} bots)"
+msgstr "Bot 分布（共 {0} 个）"
+
+#: src/pages/Insights.tsx
+msgid "Bot details"
+msgstr "Bot 详情"
+
+#: src/components/insights/BotPicker.tsx
+msgid "Bot filter: {currentName}"
+msgstr "Bot 筛选：{currentName}"
+
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Bot folder"
 msgstr "Bot 文件夹"
@@ -1074,6 +1614,10 @@ msgstr "Bot 只看不操作"
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "Bot models"
 msgstr "Bot 模型"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Bot performance"
+msgstr "Bot 表现榜"
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "Bot private memory"
@@ -1092,6 +1636,10 @@ msgstr "Bot 屏幕预览"
 msgid "Bot settings"
 msgstr "Bot 设置"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Bot token ranking"
+msgstr "Bot 消耗榜"
+
 #. placeholder {0}: ticketLetters.length
 #: src/components/feedback-tickets.tsx
 msgid "Bot 与超级管理员的处理记录（{0}）"
@@ -1106,9 +1654,30 @@ msgstr "Bot 的模型"
 msgid "Bots"
 msgstr "机器人"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Bots covered"
+msgstr "覆盖 Bot 数"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Bots involved"
+msgstr "涉及 Bot 数"
+
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Bots using it"
+msgstr "使用 Bot"
+
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 msgid "Brain label"
 msgstr "Brain 标签"
+
+#: src/pages/Insights.tsx
+msgid "Breadcrumb"
+msgstr "面包屑"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Breakdown by source"
+msgstr "来源拆分"
 
 #: src/components/integrations/skills-dialog.tsx
 msgid "Browse"
@@ -1139,13 +1708,54 @@ msgstr "构建项目"
 msgid "Built-in"
 msgstr "内置"
 
+#: src/components/insights/board/theme.ts
+#: src/lib/insights-format.ts
+msgid "Built-in tools"
+msgstr "内置工具"
+
+#: src/lib/insights-format.ts
+msgid "Bundled"
+msgstr "系统内置"
+
 #: src/pages/Artifacts.tsx
 msgid "By bot"
 msgstr "按 Bot"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "By category"
+msgstr "按类别"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "By outcome"
+msgstr "按结果"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "By source"
+msgstr "按来源"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "By tool"
+msgstr "按工具"
+
 #: src/pages/shell/composer-usage.tsx
 msgid "Cache hit"
 msgstr "缓存命中"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Cache hit rate"
+msgstr "缓存命中率"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Cache read"
+msgstr "缓存读"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Cache read ÷ (input + cache read)"
+msgstr "缓存读 ÷（输入 + 缓存读）"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Cache read tokens"
+msgstr "缓存读 Token"
 
 #: src/pages/Shell.tsx
 msgid "Call"
@@ -1159,6 +1769,11 @@ msgstr "回拨"
 #: src/components/call/CallCard.tsx
 msgid "Call with {0}"
 msgstr "与 {0} 通话"
+
+#. placeholder {0}: formatSampleSpeed(row.speedN, row.speedP50)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Call-level Tok/S median {0}"
+msgstr "调用级 Tok/S 中位 {0}"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Called"
@@ -1175,6 +1790,23 @@ msgstr "正在呼叫你…"
 #: src/components/call/CallCard.tsx
 msgid "Calling…"
 msgstr "正在呼叫…"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "calls"
+msgstr "次调用"
+
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Calls"
+msgstr "调用次数"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Calls & share"
+msgstr "调用次数与占比"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Calls from all attributed bots"
+msgstr "含所有已归属 Bot 的调用"
 
 #. placeholder {0}: trashReceipt.recovery
 #: src/pages/Artifacts.tsx
@@ -1199,7 +1831,6 @@ msgstr "无法读取图像"
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/model-settings/space-bots-model.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/ScratchpadSection.tsx
 #: src/pages/shell/dialogs.tsx
 #: src/pages/shell/message-view.tsx
 #: src/pages/WebSearchSettings.tsx
@@ -1224,7 +1855,12 @@ msgstr "已取消"
 
 #: src/components/AskCard.tsx
 #: src/components/call/VoiceTaskCard.tsx
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/lib/insights-format.ts
 #: src/pages/ActivityList.tsx
+#: src/pages/Insights.tsx
 msgid "Cancelled"
 msgstr "已取消"
 
@@ -1260,7 +1896,16 @@ msgstr "切换目录"
 msgid "Chart failed to render: {error}"
 msgstr "图表渲染失败：{error}"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Chart type"
+msgstr "图形类型"
+
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/lib/insights-format.ts
 #: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/Insights.tsx
 #: src/pages/settings-nav.ts
 msgid "Chat"
 msgstr "聊天"
@@ -1269,6 +1914,10 @@ msgstr "聊天"
 msgid "Chat background"
 msgstr "聊天背景"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Chat bots ranking"
+msgstr "普通对话 Bot 排行"
+
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Chat Completions"
 msgstr "Chat Completions"
@@ -1276,6 +1925,14 @@ msgstr "Chat Completions"
 #: src/pages/SpaceSearch.tsx
 msgid "Chat history"
 msgstr "聊天记录"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Chat runs"
+msgstr "普通对话运行"
+
+#: src/pages/Insights.tsx
+msgid "Chat summary"
+msgstr "普通对话汇总"
 
 #: src/lib/localized-provider-hint.ts
 msgid "ChatGPT subscription"
@@ -1341,6 +1998,10 @@ msgstr "正在检查…"
 msgid "China"
 msgstr "国内版"
 
+#: src/components/insights/BotPicker.tsx
+msgid "Choose a bot"
+msgstr "选择 Bot"
+
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Choose a bot shape, color, or upload an image"
 msgstr "选择机器人形状和颜色，或上传图片"
@@ -1376,6 +2037,7 @@ msgid "Claude subscription"
 msgstr "Claude 订阅"
 
 #: src/components/AskCard.tsx
+#: src/pages/Insights.tsx
 msgid "Clear"
 msgstr "清空"
 
@@ -1403,6 +2065,26 @@ msgstr "清除密钥"
 #: src/pages/shell/dialogs.tsx
 msgid "Clearing…"
 msgstr "正在清空…"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Click a category to filter the tool ranking below"
+msgstr "按类别筛选下方工具排行"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Click a column header to sort"
+msgstr "点击列头排序"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Click a tool name to filter it on the Tool usage tab"
+msgstr "点击工具名可在「工具使用」页筛选它"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Click the legend above to show categories again"
+msgstr "点击上方图例重新显示分类"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Click to filter"
+msgstr "点击筛选"
 
 #: src/components/ErrorBoundary.tsx
 #: src/pages/KnowledgeSection.tsx
@@ -1486,6 +2168,14 @@ msgstr "代码"
 msgid "Code formatting"
 msgstr "代码格式问题"
 
+#: src/lib/insights-format.ts
+msgid "Code formatting issue"
+msgstr "代码格式问题"
+
+#: src/lib/insights-format.ts
+msgid "Code has an error"
+msgstr "代码有错误"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Code opacity"
 msgstr "代码块不透明度"
@@ -1500,6 +2190,14 @@ msgstr "验证码 {0} 分钟内有效。"
 msgid "Collapse {0}"
 msgstr "折叠 {0}"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "Collapse to the first 12"
+msgstr "收起，只看前 12 个"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Collected since instrumentation shipped"
+msgstr "自埋点上线后开始统计"
+
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Color {color}"
 msgstr "颜色 {color}"
@@ -1507,6 +2205,10 @@ msgstr "颜色 {color}"
 #: src/components/markdown-copy.tsx
 msgid "column {index}"
 msgstr "第 {index} 列"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Column guide & anomaly rules"
+msgstr "列说明与异常规则"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Comfortable"
@@ -1537,19 +2239,35 @@ msgstr "沟通"
 msgid "Compact"
 msgstr "紧凑"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Complete"
-msgstr "完成"
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Compare by model"
+msgstr "按模型对比"
 
+#: src/pages/Insights.tsx
+msgid "Compare with previous period"
+msgstr "对比上一周期"
+
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
 #: src/components/SubagentCard.tsx
 #: src/components/ToolActivityDisclosure.tsx
-#: src/pages/ScratchpadSection.tsx
+#: src/lib/insights-format.ts
+#: src/pages/Insights.tsx
 msgid "Completed"
 msgstr "已完成"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Completed {duration}"
 msgstr "已完成 {duration}"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Completed ÷ (completed + failed); cancelled and interrupted are excluded"
+msgstr "完成 ÷（完成 + 失败）；取消和中断不计入"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Completed runs only"
+msgstr "只计已完成运行"
 
 #: src/pages/settings-nav.ts
 #: src/pages/shell/message-view.tsx
@@ -1648,6 +2366,7 @@ msgid "Connect your own API key in Models or choose LivingBot credits in Billing
 msgstr "请在“模型”中连接你自己的 API 密钥，或在“账单”中选择 LivingBot 额度。"
 
 #: src/components/ComputerDeviceSettings.tsx
+#: src/components/insights/tabs/Abilities.tsx
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -1661,12 +2380,22 @@ msgstr "已连接"
 msgid "Connected {0}."
 msgstr "已连接 {0}。"
 
+#: src/components/insights/board/theme.ts
+#: src/lib/insights-format.ts
+msgid "Connected apps"
+msgstr "应用连接"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Connected apps (MCP)"
+msgstr "已连接应用（MCP）"
+
 #: src/App.tsx
 msgid "Connecting to the local service"
 msgstr "正在连接本机服务"
 
 #: src/components/call/CallCard.tsx
 #: src/components/integrations/plugin-marketplace.tsx
+#: src/pages/Insights.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
@@ -1695,6 +2424,14 @@ msgstr "连接与账号"
 
 #: src/components/integrations/plugin-marketplace.tsx
 msgid "Connector"
+msgstr "连接器"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Connector not ready; no calls in this range"
+msgstr "连接器尚未就绪；所选区间没有调用"
+
+#: src/pages/shell/composer.tsx
+msgid "Connectors"
 msgstr "连接器"
 
 #: src/pages/shell/agent-import.tsx
@@ -1732,6 +2469,7 @@ msgstr "会话用量"
 msgid "Conversation usage details"
 msgstr "查看会话用量明细"
 
+#: src/components/insights/tabs/Tasks.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Conversations"
 msgstr "会话"
@@ -1787,9 +2525,9 @@ msgstr "复制提示词"
 msgid "Copy rows"
 msgstr "复制行"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Could not add"
-msgstr "无法添加"
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Cost"
+msgstr "费用"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Could not add MCP server"
@@ -2006,10 +2744,6 @@ msgstr "无法加载运行历史记录"
 msgid "Could not load skill"
 msgstr "无法加载技能"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Could not load tasks"
-msgstr "待办加载失败"
-
 #: src/pages/PeerMessagesOverlay.tsx
 msgid "Could not load this chat."
 msgstr "无法加载此对话。"
@@ -2064,7 +2798,6 @@ msgstr "无法读取这个文件。"
 #: src/components/ComputerDeviceSettings.tsx
 #: src/lib/user-devices.ts
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/ScratchpadSection.tsx
 msgid "Could not remove"
 msgstr "无法移除"
 
@@ -2229,10 +2962,6 @@ msgstr "无法测试 MCP 服务器"
 msgid "Could not transcribe that recording."
 msgstr "无法转写这段录音。"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Could not update"
-msgstr "无法更新"
-
 #: src/pages/McpServersOverlay.tsx
 msgid "Could not update bot access"
 msgstr "无法更新 Bot 的访问权限"
@@ -2244,6 +2973,18 @@ msgstr "无法更新电脑"
 #: src/components/ComputersUnavailableHint.tsx
 msgid "Could not verify computer setup ({failureMessage}). Fix the connection, then check again."
 msgstr "无法确认电脑是否就绪（{failureMessage}）。请修复连接后再检查一次。"
+
+#: src/pages/Insights.tsx
+msgid "Couldn't find this bot — it may have been deleted or the link is no longer valid."
+msgstr "找不到这个 Bot，可能已被删除或链接已失效。"
+
+#: src/pages/Insights.tsx
+msgid "Couldn't find this scheduled task — it may have been deleted or the link is no longer valid."
+msgstr "找不到这个定时任务，可能已被删除或链接已失效。"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Couldn't load data. Try again shortly."
+msgstr "数据加载失败，请稍后重试。"
 
 #: src/pages/shell/composer.tsx
 msgid "Couldn't load outputs"
@@ -2260,6 +3001,20 @@ msgstr "无法把这张图保存到本机"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Couldn't update your timezone"
 msgstr "无法更新你的时区"
+
+#. placeholder {0}: ctx.day
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Counting {0} only"
+msgstr "仅统计 {0}"
+
+#. placeholder {0}: ctx.day
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Counting {0} only; non-routine stats follow the Bot filter, not the source filter"
+msgstr "仅统计 {0}；非定时统计跟随 Bot 筛选，不受来源筛选影响"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Coverage"
+msgstr "覆盖率"
 
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/dialogs.tsx
@@ -2335,6 +3090,10 @@ msgstr "按当前配置预览普通私聊的加载内容，不代表某次历史
 msgid "Current workspace · shared by your bots"
 msgstr "当前工作区 · 你的 Bot 共享"
 
+#: src/pages/Insights.tsx
+msgid "Custom"
+msgstr "自定义"
+
 #: src/pages/Shell.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Customize bot avatar"
@@ -2349,9 +3108,38 @@ msgstr "已自定义"
 msgid "Dai"
 msgstr "黛蓝"
 
+#: src/components/insights/board/HeatMap.tsx
+msgid "Daily {metricLabel} heatmap for the past year; arrow keys move by day or week"
+msgstr "过去一年的每日{metricLabel}热力图；方向键按天或按周移动"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Daily activity over the past year, independent of the time range above; click a day to focus it, click again to clear"
+msgstr "过去一年的每日活跃情况，不受上方时间范围影响；点击某天可聚焦，再点一次取消"
+
+#. placeholder {0}: row.alias || row.tool
+#: src/components/insights/tabs/Tools.tsx
+msgid "Daily call trend for {0}"
+msgstr "{0} 每日调用趋势"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Daily chat runs"
+msgstr "普通对话每日运行"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Daily chat runs, stacked by outcome"
+msgstr "普通对话每日运行堆叠图"
+
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Daily check, or earlier after 30 messages or a large summary. At least 6 hours between checks."
 msgstr "每天检查；累计 30 条用户消息或摘要过长时提前检查，两次检查至少间隔 6 小时。"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Daily data details"
+msgstr "每日数据明细"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Daily end-to-end Tok/S trend"
+msgstr "每日端到端 Tok/S 趋势"
 
 #: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/GlobalDailyMaintenanceSettings.tsx
@@ -2359,10 +3147,72 @@ msgstr "每天检查；累计 30 条用户消息或摘要过长时提前检查�
 msgid "Daily maintenance"
 msgstr "每日整理"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Daily output speed"
+msgstr "每日输出速度"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Daily run trend"
+msgstr "每日运行趋势"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Daily run trend stacked bar chart"
+msgstr "每日运行趋势堆叠柱状图"
+
+#: src/pages/Insights.tsx
+msgid "Daily runs"
+msgstr "每日运行趋势"
+
+#: src/pages/Insights.tsx
+msgid "Daily runs for this detail"
+msgstr "详情每日运行趋势"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Daily token spend"
+msgstr "每日 Token 消耗"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Daily tool call trend"
+msgstr "每日工具调用趋势"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Daily tool calls, stacked"
+msgstr "每日工具调用趋势堆叠图"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Daily totals for the selected metric"
+msgstr "按天统计所选指标"
+
+#. placeholder {0}: compare && previous ? "; dashed line is the same day last period; shaded area is the selected range" : "; shaded area is the selected range"
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Daily totals for the selected metric{0}"
+msgstr "按天统计所选指标{0}"
+
+#. placeholder {0}: item.label
+#: src/components/insights/board/BigStat.tsx
+msgid "Daily trend of {0}"
+msgstr "{0} 每日趋势"
+
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
 msgid "Dark"
 msgstr "深色"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Dashed line is the previous period's same-day runs"
+msgstr "虚线为上一周期同日运行数"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Dashed line is the previous period's same-day runs; faded bars are outside the selected range"
+msgstr "虚线为上一周期同日运行数；淡色柱在所选范围外"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Dashed line is the same day last period"
+msgstr "虚线为上一周期同日数据"
+
+#: src/pages/Insights.tsx
+msgid "Dashed line is the same-day run count last period"
+msgstr "虚线为上一周期同日运行数"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Data"
@@ -2371,6 +3221,10 @@ msgstr "数据"
 #: src/pages/settings-nav.ts
 msgid "Data and import"
 msgstr "数据与导入"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Date"
+msgstr "日期"
 
 #: src/lib/cron.ts
 msgid "day"
@@ -2387,6 +3241,10 @@ msgstr "天"
 #: src/components/call/IncomingCall.tsx
 msgid "Decline"
 msgstr "拒绝"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Deduplicated by toolCallId"
+msgstr "按 toolCallId 去重"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Deep thought"
@@ -2411,6 +3269,18 @@ msgstr "Hermes 默认内容"
 #: src/pages/shell/agent-import.tsx
 msgid "Default from OpenClaw"
 msgstr "OpenClaw 默认内容"
+
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/lib/insights-format.ts
+#: src/pages/Insights.tsx
+msgid "Delegation"
+msgstr "委派"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Delegations"
+msgstr "委派次数"
 
 #: src/pages/Artifacts.tsx
 #: src/pages/BotContextMenu.tsx
@@ -2504,7 +3374,6 @@ msgid "Desktop update"
 msgstr "桌面更新"
 
 #: src/pages/RoutineRunHistory.tsx
-#: src/pages/ScratchpadSection.tsx
 #: src/pages/shell/composer-error.tsx
 msgid "Details"
 msgstr "详情"
@@ -2533,6 +3402,7 @@ msgstr "听写失败。"
 msgid "Dim"
 msgstr "明暗"
 
+#: src/components/insights/tabs/Abilities.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/WebSearchSettings.tsx
 msgid "Disabled"
@@ -2568,6 +3438,7 @@ msgstr "正在断开…"
 #: src/components/AskCard.tsx
 #: src/components/ComputerUpdateProgress.tsx
 #: src/components/DesktopPermissionsBanner.tsx
+#: src/components/insights/tabs/Overview.tsx
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Dismiss"
@@ -2584,6 +3455,10 @@ msgstr "已忽略"
 #: src/pages/shell/message-cards.tsx
 msgid "Dismissed. Reconnect anytime from MCP settings."
 msgstr "已关闭，可随时在 MCP 设置中重新连接。"
+
+#: src/components/insights/board/theme.ts
+msgid "Distinct tools called in the selected period"
+msgstr "所选区间被调用的不同工具数"
 
 #: src/pages/HostComputerPrompt.tsx
 msgid "Docker"
@@ -2618,6 +3493,10 @@ msgstr "文档已更改。请重新打开以编辑最新版本。"
 #: src/pages/shell/message-view.tsx
 msgid "Done"
 msgstr "完成"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Down"
+msgstr "踩"
 
 #: src/components/markdown-copy.tsx
 #: src/pages/KnowledgeSection.tsx
@@ -2656,6 +3535,18 @@ msgstr "拖放或粘贴图片"
 #: src/pages/BotContextMenu.tsx
 msgid "Duplicate"
 msgstr "复制"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Duration collected since 12-21"
+msgstr "耗时自 12-21 起采集"
+
+#: src/pages/Insights.tsx
+msgid "Duration trend"
+msgstr "耗时趋势"
+
+#: src/pages/Insights.tsx
+msgid "Duration trend for this detail"
+msgstr "详情耗时趋势"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Each name can be used once."
@@ -2708,6 +3599,18 @@ msgstr "编辑后将从此处重新开始对话，后续消息与产物都会撤
 msgid "Edits affect your bots using this document in this workspace."
 msgstr "修改会影响你在此工作区内使用这份记忆的 Bot。"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Efficiency metric"
+msgstr "效率指标"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Efficiency trends"
+msgstr "效率趋势"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Efficiency trends: {metricLabel}"
+msgstr "效率趋势：{metricLabel}"
+
 #: src/lib/user-error.ts
 msgid "Email is not allowed to register"
 msgstr "该邮箱不允许注册"
@@ -2721,6 +3624,7 @@ msgstr "需要验证邮箱"
 msgid "Enable {0}"
 msgstr "启用 {0}"
 
+#: src/components/insights/tabs/Abilities.tsx
 #: src/pages/DailyMaintenanceSettings.tsx
 #: src/pages/GlobalDailyMaintenanceSettings.tsx
 #: src/pages/WebSearchSettings.tsx
@@ -2730,6 +3634,18 @@ msgstr "已启用"
 #: src/pages/WebSearchSettings.tsx
 msgid "Enabling installs its component automatically; the first save can take a minute."
 msgstr "启用时会自动安装对应组件，第一次保存可能需要约一分钟。"
+
+#: src/pages/Insights.tsx
+msgid "End date"
+msgstr "结束日期"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "End-to-end Tok/S median"
+msgstr "端到端 Tok/S 中位"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "End-to-end Tok/S P90"
+msgstr "端到端 Tok/S P90"
 
 #: src/pages/WebSearchSettings.tsx
 msgid "Endpoint"
@@ -2789,6 +3705,24 @@ msgstr "Esc 关闭"
 msgid "Estimated context / window"
 msgstr "估算上下文 / 窗口"
 
+#. placeholder {0}: formatCost(metrics.tokens)
+#. placeholder {1}: formatInteger(metrics.tokens.calls)
+#: src/components/insights/tabs/Overview.tsx
+msgid "Estimated cost {0} · {1} model calls"
+msgstr "预计费用 {0} · 模型调用 {1} 次"
+
+#: src/lib/insights-highlights.ts
+msgid "Estimated cost is under Token & cost"
+msgstr "预计费用见「Token 与费用」"
+
+#: src/components/insights/board/theme.ts
+msgid "Estimated cost: computed from the unit prices configured on the model; shows Unpriced when none is set"
+msgstr "预计费用：按模型配置的单价估算，未配置单价时显示「未计价」"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Estimated from model unit prices, counting model calls in the selected range only."
+msgstr "按模型单价估算，仅统计所选范围内的模型调用。"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Even a run with nothing to report posts a short reply."
 msgstr "即使没有可汇报的内容，也会回一句说明，而不是报错。"
@@ -2842,6 +3776,10 @@ msgstr "每小时"
 msgid "Every hour at :{0}"
 msgstr "每小时{0}分"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "Every installed tool was used in this period"
+msgstr "所有已安装工具都在本期被使用过"
+
 #: src/lib/cron.ts
 msgid "Every Monday"
 msgstr "每周一"
@@ -2863,6 +3801,10 @@ msgstr "组装后的完整记忆块"
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Execution model"
 msgstr "执行模型"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Executor breakdown"
+msgstr "执行器分布"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Executor token"
@@ -2894,6 +3836,10 @@ msgstr "已过期"
 msgid "Export this week's list from the CRM and drop it in the shared folder"
 msgstr "从 CRM 导出本周名单并放到共享文件夹"
 
+#: src/lib/insights-format.ts
+msgid "Extension pack"
+msgstr "扩展包"
+
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Extra high"
 msgstr "极高"
@@ -2903,16 +3849,32 @@ msgstr "极高"
 msgid "Extra high"
 msgstr "极高"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Faded bars are outside the selected range and only show the trend; click a bar inside the range to focus that day"
+msgstr "淡色柱在所选范围外，仅作走势参考；点击范围内的柱可聚焦当天"
+
 #: src/components/CloudAgentCard.tsx
 msgid "failed"
 msgstr "失败"
 
 #: src/components/call/VoiceTaskCard.tsx
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tools.tsx
 #: src/components/SubagentCard.tsx
+#: src/lib/insights-format.ts
 #: src/pages/ActivityList.tsx
+#: src/pages/Insights.tsx
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Failed"
 msgstr "失败"
+
+#. placeholder {0}: formatInteger(row?.failed ?? 0)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Failed {0}"
+msgstr "失败 {0}"
 
 #: src/pages/shell/use-composer-actions.ts
 msgid "Failed to send message"
@@ -2922,6 +3884,11 @@ msgstr "发送消息失败"
 msgid "Failed to stop"
 msgstr "停止失败"
 
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Failed top 5"
+msgstr "失败 Top5"
+
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
 msgid "Failed."
@@ -2930,6 +3897,38 @@ msgstr "失败。"
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Failure handling"
 msgstr "失败处理"
+
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Failure rate"
+msgstr "失败率"
+
+#. placeholder {0}: formatPercent(row.failureRate)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "failure rate {0}"
+msgstr "失败率 {0}"
+
+#. placeholder {0}: formatPercent(summary.failureRate)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Failure rate {0}"
+msgstr "失败率 {0}"
+
+#: src/components/insights/board/theme.ts
+msgid "Failure rate = failed calls ÷ total tool calls"
+msgstr "失败率 = 失败调用 ÷ 工具调用总数"
+
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Failures"
+msgstr "失败次数"
+
+#: src/components/insights/board/theme.ts
+msgid "Failures: runs or tool calls that ended in failure"
+msgstr "失败：以失败结束的运行或工具调用"
+
+#: src/lib/insights-highlights.ts
+msgid "Fastest bot · median turn throughput"
+msgstr "最快 Bot · 轮次吞吐中位"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Fields that mark a change"
@@ -2966,9 +3965,22 @@ msgstr "文件或文件夹，每行一个"
 msgid "Filter bots"
 msgstr "筛选 Bot"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Filtered · click to clear"
+msgstr "已筛选 · 点击取消"
+
+#. placeholder {0}: toolCategoryLabel(category)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Filtered by “{0}” below; click again to clear"
+msgstr "已按「{0}」筛选排行，再点一次取消"
+
 #: src/pages/shell/shell-sidebar.tsx
 msgid "Filters"
 msgstr "筛选器"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Filters every tab by source"
+msgstr "所有标签页都会按来源筛选"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Finance"
@@ -3007,6 +4019,36 @@ msgstr "已完成"
 msgid "Finished."
 msgstr "已完成。"
 
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "First response P50"
+msgstr "首响 P50"
+
+#: src/components/insights/board/theme.ts
+msgid "First response: time from run start until the model outputs its first token; P50 is the median"
+msgstr "首响：从运行开始到模型输出首个 token 的时间；P50 即中位数"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Flagged as anomalies: 5+ runs with a success rate under 90%; P90 duration more than 2× the table's median P50; or P50 duration more than 30% slower than the previous period."
+msgstr "异常判定：运行 ≥5 次且成功率低于 90%；P90 耗时超过表内 P50 中位数的 2 倍；或 P50 耗时比上一周期慢 30% 以上。"
+
+#: src/lib/insights-format.ts
+msgid "Flat"
+msgstr "持平"
+
+#: src/lib/insights-format.ts
+msgid "flat vs previous"
+msgstr "较上期持平"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Flat vs previous"
+msgstr "较上期持平"
+
+#: src/pages/Insights.tsx
+msgid "Focused {day}"
+msgstr "聚焦 {day}"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Followed by the bots in this group unless a Bot has its own picture. Stays on this device."
 msgstr "分组内没有单独设置图片的 Bot 会跟随这张图。仅保存在本机。"
@@ -3019,9 +4061,17 @@ msgstr "正在跟随全局默认"
 msgid "Forgets earlier context"
 msgstr "忘记之前说过的话"
 
+#: src/lib/insights-format.ts
+msgid "Forgot what was said before"
+msgstr "忘记之前说过的话"
+
 #: src/pages/model-settings/model-picker.tsx
 msgid "Free"
 msgstr "免费"
+
+#: src/lib/insights-format.ts
+msgid "Fri"
+msgstr "周五"
 
 #: src/lib/cron.ts
 msgid "Friday"
@@ -3052,6 +4102,10 @@ msgstr "完整原文归档"
 #: src/pages/shell/panel-bar.tsx
 msgid "Full screen"
 msgstr "全屏"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Full year total"
+msgstr "全年合计"
 
 #: src/pages/WindowChrome.tsx
 msgid "Fullscreen"
@@ -3095,6 +4149,10 @@ msgstr "群聊"
 msgid "Group settings"
 msgstr "群组设置"
 
+#: src/lib/insights-format.ts
+msgid "Guardian"
+msgstr "守护"
+
 #: src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "挂断"
@@ -3130,6 +4188,10 @@ msgstr "请求头"
 msgid "Hear a sample"
 msgstr "试听"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Heatmap metric"
+msgstr "热力图指标"
+
 #: src/pages/shell/message-hover-actions.tsx
 msgid "Helpful"
 msgstr "有帮助"
@@ -3146,10 +4208,6 @@ msgstr "隐藏"
 msgid "Hide from view"
 msgstr "仅在界面隐藏"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Hide new to-do"
-msgstr "收起新增待办"
-
 #: src/pages/shell/chat-header.tsx
 msgid "Hide panel"
 msgstr "收起面板"
@@ -3157,6 +4215,10 @@ msgstr "收起面板"
 #: src/components/I18nBootstrap.tsx
 msgid "Hide password"
 msgstr "隐藏密码"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Hide per-tool calls"
+msgstr "收起各工具调用"
 
 #: src/components/call/VoiceChatCard.tsx
 msgid "Hide transcript"
@@ -3179,6 +4241,15 @@ msgstr "高"
 #: src/lib/model-catalog.ts
 msgid "High"
 msgstr "高"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Historical model calls have no paired output-token and duration records, so nothing is back-filled; turn-level Tok/S is still available on the Tasks & efficiency tab."
+msgstr "历史模型调用没有输出 token 与耗时的配对记录，不做估算回填；轮次级 Tok/S 仍可在「任务与效率」查看。"
+
+#. placeholder {0}: formatPercent(hitRate)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Hit rate {0}"
+msgstr "命中率 {0}"
 
 #: src/components/composer/HoldToTalk.tsx
 msgid "Hold to talk"
@@ -3299,9 +4370,17 @@ msgstr "沿用默认"
 msgid "Inherited"
 msgstr "继承"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Input"
+msgstr "输入"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Input opacity"
 msgstr "输入框不透明度"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Input tokens"
+msgstr "输入 Token"
 
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Inputs"
@@ -3310,6 +4389,17 @@ msgstr "输入"
 #: src/components/SidebarFooter.tsx
 msgid "Install update"
 msgstr "安装更新"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Installed shared abilities"
+msgstr "已安装共享能力"
+
+#. placeholder {0}: formatInteger(catalog.tools)
+#. placeholder {1}: formatInteger( catalog.connectors, )
+#. placeholder {2}: formatInteger(catalog.skills)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Installed: {0} tools · {1} connectors · {2} skills (skills are counted on the Shared abilities tab)"
+msgstr "库存：工具 {0} · 连接器 {1} · 技能 {2}（技能在「共享能力」页统计）"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Installing dependencies"
@@ -3371,6 +4461,14 @@ msgstr "界面"
 msgid "International"
 msgstr "国际版"
 
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/lib/insights-format.ts
+#: src/pages/Insights.tsx
+msgid "Interrupted"
+msgstr "中断"
+
 #: src/pages/RoutineEditor.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "Interval"
@@ -3387,6 +4485,18 @@ msgstr "间隔单位"
 #: src/lib/user-error.ts
 msgid "Invalid code"
 msgstr "验证码无效"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Invalid date filter. Pick the date again."
+msgstr "日期筛选无效，请重新选择日期。"
+
+#: src/lib/insights-format.ts
+msgid "Invalid date format. Pick the dates again."
+msgstr "日期格式无效，请重新选择日期。"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Invalid time range: the start date can't be after the end date, and the range can be at most 366 days."
+msgstr "时间范围无效：开始日期不能晚于结束日期，且最长 366 天。"
 
 #: src/components/SidebarFooter.tsx
 msgid "Invite friends"
@@ -3412,6 +4522,7 @@ msgstr "跳到最新"
 msgid "Jump to replied message: {excerpt}"
 msgstr "跳转到回复的消息：{excerpt}"
 
+#: src/lib/insights-format.ts
 #: src/lib/relative-time.ts
 msgid "just now"
 msgstr "刚刚"
@@ -3432,6 +4543,10 @@ msgstr "继续输入筛选，或按 Esc 清空"
 msgid "key"
 msgstr "密钥"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Key takeaways"
+msgstr "要点速览"
+
 #: src/pages/settings-nav.ts
 msgid "Keyboard shortcuts"
 msgstr "键盘快捷键"
@@ -3448,6 +4563,23 @@ msgstr "语言"
 msgid "Language and region"
 msgstr "语言与地区"
 
+#. placeholder {0}: relativeTime(row.lastAt, now)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "last {0}"
+msgstr "最近 {0}"
+
+#: src/pages/Insights.tsx
+msgid "Last 3 days"
+msgstr "近 3 天"
+
+#: src/pages/Insights.tsx
+msgid "Last 30 days"
+msgstr "近 30 天"
+
+#: src/pages/Insights.tsx
+msgid "Last 7 days"
+msgstr "近 7 天"
+
 #. placeholder {0}: new Date(state.checkedAt).toLocaleString()
 #: src/pages/RoutineEditor.tsx
 msgid "Last check {0}: changed"
@@ -3457,6 +4589,15 @@ msgstr "上次检查 {0}：有变化"
 #: src/pages/RoutineEditor.tsx
 msgid "Last check {0}: no changes"
 msgstr "上次检查 {0}：无变化"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Last used"
+msgstr "最近使用"
+
+#. placeholder {0}: relativeTime(row.lastAt, ctx.now)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Last used {0}"
+msgstr "最近使用 {0}"
 
 #: src/components/DesktopUpdates.tsx
 msgid "Later"
@@ -3486,6 +4627,14 @@ msgstr "本次输出（含推理）"
 msgid "Leave blank to keep the saved key"
 msgstr "留空则保留已保存的密钥"
 
+#: src/components/insights/board/Segmented.tsx
+msgid "Legend"
+msgstr "图例"
+
+#: src/components/insights/board/HeatMap.tsx
+msgid "Less active"
+msgstr "少"
+
 #: src/components/ComputerDeviceSettings.tsx
 msgid "Let bots use this computer"
 msgstr "允许 Bot 使用这台电脑"
@@ -3498,6 +4647,10 @@ msgstr "浅色"
 #: src/pages/RoutineEditor.tsx
 msgid "Linear issue"
 msgstr "Linear 工单"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Lines"
+msgstr "折线"
 
 #: src/pages/Artifacts.tsx
 msgid "List view"
@@ -3516,9 +4669,23 @@ msgstr "正在聆听…"
 msgid "Listing files"
 msgstr "列出文件"
 
+#. placeholder {0}: formatClock(now)
+#: src/pages/Insights.tsx
+msgid "Live · updated at {0}"
+msgstr "实时 · 更新于 {0}"
+
+#: src/components/insights/board/theme.ts
+#: src/lib/insights-format.ts
+msgid "LivingBot actions"
+msgstr "LivingBot 动作"
+
 #: src/pages/LoadedContextPanel.tsx
-msgid "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md and TOOLS.md are not automatically included just because they exist. External messaging channels use different loading rules."
-msgstr "LivingBot 还会加入内置行为与安全规则、可用工具、技能及环境信息。近期消息、附件、群聊背景和检索结果随任务及模型上下文容量变化。README.md、TOOLS.md 等工作文件不会仅因存在就自动载入。外部消息渠道采用不同的加载规则。"
+#~ msgid "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md and TOOLS.md are not automatically included just because they exist. External messaging channels use different loading rules."
+#~ msgstr "LivingBot 还会加入内置行为与安全规则、可用工具、技能及环境信息。近期消息、附件、群聊背景和检索结果随任务及模型上下文容量变化。README.md、TOOLS.md 等工作文件不会仅因存在就自动载入。外部消息渠道采用不同的加载规则。"
+
+#: src/pages/LoadedContextPanel.tsx
+msgid "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md are not automatically included just because they exist. External messaging channels use different loading rules."
+msgstr "LivingBot 还会加入内置行为与安全规则、可用工具、技能及环境信息。近期消息、附件、群聊背景和检索结果随任务及模型上下文容量变化。README.md 等工作文件不会仅因存在就自动载入。外部消息渠道采用不同的加载规则。"
 
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 msgid "livingbot-shared and IDs starting with bot- are reserved for LivingBot."
@@ -3545,6 +4712,10 @@ msgstr "正在加载动态…"
 msgid "Loading context…"
 msgstr "正在读取加载内容…"
 
+#: src/pages/Insights.tsx
+msgid "Loading details…"
+msgstr "正在加载详情…"
+
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Loading files…"
 msgstr "正在读取文件…"
@@ -3568,9 +4739,9 @@ msgstr "正在加载插件…"
 msgid "Loading preview…"
 msgstr "正在加载预览…"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Loading tasks…"
-msgstr "正在加载待办…"
+#: src/components/insights/board/EmptyState.tsx
+msgid "Loading run data…"
+msgstr "正在加载运行数据…"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Loading voice providers…"
@@ -3600,9 +4771,21 @@ msgstr "本地访问权限允许 Bot 无需询问就执行命令。请勿在共�
 msgid "Local computer access requires the latest desktop app."
 msgstr "访问本机电脑需要最新版桌面应用。"
 
+#: src/components/insights/tabs/shared.tsx
+msgid "Local service isn't connected. Try again shortly."
+msgstr "本机服务未连接，请稍后重试。"
+
 #: src/components/SidebarFooter.tsx
 msgid "Log out"
 msgstr "退出登录"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Long unused"
+msgstr "长期未用"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Longest streak"
+msgstr "最长连续"
 
 #: src/pages/shell/agent-import.tsx
 msgid "Looks like it contains a key"
@@ -3618,9 +4801,17 @@ msgstr "低"
 msgid "Low"
 msgstr "低"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Low success rate"
+msgstr "成功率偏低"
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Main model"
 msgstr "主模型"
+
+#: src/pages/Insights.tsx
+msgid "Make sure LivingBot is running; if it just started, click Retry connection."
+msgstr "请确认 LivingBot 已经启动；如果刚刚启动，点「重试连接」。"
 
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
@@ -3639,6 +4830,10 @@ msgstr "管理 MCP 服务器"
 #: src/pages/shell/bot-panel.tsx
 msgid "Manage the bots it creates"
 msgstr "管理它创建的机器人"
+
+#: src/lib/insights-format.ts
+msgid "Managed"
+msgstr "托管"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Manual"
@@ -3694,6 +4889,18 @@ msgstr "MCP 服务器"
 #: src/pages/shell/agent-import.tsx
 msgid "MCP servers"
 msgstr "MCP 服务器"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Median"
+msgstr "中位"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Median Tok/S"
+msgstr "中位 Tok/S"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Median turn throughput = output tokens ÷ run duration (completed runs only, including tool wait)"
+msgstr "轮次吞吐中位 = 运行输出 token ÷ 运行耗时（只计已完成运行，含工具等待）"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Medium"
@@ -3808,6 +5015,10 @@ msgstr "已发给 {peer}"
 msgid "Messaging"
 msgstr "消息"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Metric"
+msgstr "统计指标"
+
 #: src/lib/call-session.ts
 #: src/lib/dictation.ts
 #: src/lib/wake-listener.ts
@@ -3848,6 +5059,7 @@ msgstr "分钟"
 msgid "Missed call"
 msgstr "未接来电"
 
+#: src/lib/insights-format.ts
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Misunderstood my question"
 msgstr "误解了我的问题"
@@ -3856,6 +5068,7 @@ msgstr "误解了我的问题"
 msgid "Mode"
 msgstr "模式"
 
+#: src/components/insights/tabs/Tokens.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
 #: src/pages/RoutineEditor.tsx
@@ -3872,6 +5085,14 @@ msgstr "模型“{modelId}”未列出。"
 msgid "Model and thinking"
 msgstr "模型与思考"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Model calls"
+msgstr "模型调用次数"
+
+#: src/components/insights/board/theme.ts
+msgid "Model calls: one per request to the model (including tool turns)"
+msgstr "模型调用：每向模型发起一次请求计一次（含工具轮次）"
+
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Model id"
 msgstr "模型 ID"
@@ -3880,6 +5101,14 @@ msgstr "模型 ID"
 #: src/pages/model-settings/role-model-picker.tsx
 msgid "Model options"
 msgstr "模型选项"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Model ranking"
+msgstr "模型榜"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Model usage"
+msgstr "模型用量"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/settings-nav.ts
@@ -3894,6 +5123,10 @@ msgstr "来自服务器的模型"
 #: src/lib/model-connection-preflight.ts
 msgid "Models list OK. {modelCount, plural, one {# model} other {# models}} available. Chat was not tested."
 msgstr "模型列表正常。{modelCount, plural, one {# 个模型} other {# 个模型}}可用。未测试聊天。"
+
+#: src/lib/insights-format.ts
+msgid "Mon"
+msgstr "周一"
 
 #: src/lib/cron.ts
 msgid "Monday"
@@ -3910,6 +5143,10 @@ msgstr "每月"
 msgid "More"
 msgstr "更多"
 
+#: src/components/insights/board/HeatMap.tsx
+msgid "More active"
+msgstr "多"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "More apps"
 msgstr "更多应用"
@@ -3917,6 +5154,14 @@ msgstr "更多应用"
 #: src/components/ComputerMaintenanceActions.tsx
 msgid "More computer actions"
 msgstr "更多电脑操作"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Most called tools"
+msgstr "调用最多的工具"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Most used"
+msgstr "最常用"
 
 #: src/pages/ModelRoleSettings.tsx
 msgid "Move down"
@@ -4003,6 +5248,11 @@ msgstr "需要：{names}"
 msgid "Never ask"
 msgstr "从不询问"
 
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Never used"
+msgstr "从未使用"
+
 #: src/pages/shell/chat-context.tsx
 msgid "New"
 msgstr "新消息"
@@ -4034,9 +5284,13 @@ msgstr "新建分组"
 msgid "New skill"
 msgstr "新建技能"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "New to-do"
-msgstr "新待办"
+#: src/lib/insights-format.ts
+msgid "new vs previous"
+msgstr "较上期新增"
+
+#: src/components/insights/board/HeatMap.tsx
+msgid "No activity data yet"
+msgstr "暂无活跃数据"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "No apps match your search."
@@ -4054,6 +5308,18 @@ msgstr "无认证"
 msgid "No authentication"
 msgstr "无认证"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "No bot breakdown data"
+msgstr "暂无 Bot 分布数据"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "No bot runs in this range"
+msgstr "所选区间没有 Bot 运行"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No bot token spend in this range"
+msgstr "所选区间没有 Bot 消耗 Token"
+
 #: src/components/integrations/agent-access.tsx
 msgid "No bots"
 msgstr "没有 Bot"
@@ -4062,21 +5328,99 @@ msgstr "没有 Bot"
 msgid "No bots match"
 msgstr "没有匹配的 Bot"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "No bots match the anomaly filters"
+msgstr "没有符合异常筛选的 Bot"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "No calls in this range (never used, or not in this period)"
+msgstr "所选区间没有调用（从未使用或本期未用）"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "No calls with a first-token timestamp yet"
+msgstr "尚无带首字时间戳的调用"
+
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "No changes; model was not called"
 msgstr "记忆未变化，本次未调用模型"
+
+#: src/pages/Insights.tsx
+msgid "No chat or delegation runs in this range"
+msgstr "所选区间没有普通对话或委派运行"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "No chat runs in this range"
+msgstr "所选区间没有普通对话运行"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "No connected apps configured"
+msgstr "未配置任何已连接应用"
+
+#: src/pages/shell/composer.tsx
+msgid "No connectors"
+msgstr "没有连接器"
 
 #: src/pages/DailyMaintenanceSettings.tsx
 msgid "No daily maintenance for this Bot yet."
 msgstr "这个 Bot 还没有每日整理任务。"
 
+#: src/components/insights/board/TrendChart.tsx
+msgid "No data"
+msgstr "无数据"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "No data for this metric in this range"
+msgstr "所选区间没有该指标数据"
+
+#: src/components/insights/board/LineChart.tsx
+#: src/components/insights/board/StackedBars.tsx
+#: src/components/insights/board/TrendChart.tsx
+msgid "No data in this range"
+msgstr "所选区间没有数据"
+
+#: src/components/insights/board/BarList.tsx
+#: src/components/insights/board/DonutChart.tsx
+msgid "No data yet"
+msgstr "暂无数据"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "No delegations in this range"
+msgstr "所选区间没有委派运行"
+
+#: src/pages/Insights.tsx
+msgid "No duration data in this range"
+msgstr "所选区间没有耗时数据"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "No duration samples yet"
+msgstr "暂无耗时埋点样本"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "No earlier versions"
 msgstr "没有更早的版本"
 
+#: src/components/insights/tabs/Tasks.tsx
+#: src/lib/insights-highlights.ts
+#: src/pages/Insights.tsx
+msgid "No failed runs in this range"
+msgstr "所选区间没有失败的运行"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "No feedback in this range"
+msgstr "所选区间暂无反馈记录"
+
 #: src/pages/shell/bot-files-panel.tsx
 msgid "No files yet."
 msgstr "还没有文件"
+
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "No finished runs in this range"
+msgstr "所选区间没有已结束的运行"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "No long-unused tools"
+msgstr "没有长期未用的工具"
 
 #: src/components/AskCard.tsx
 msgid "No longer active"
@@ -4085,6 +5429,10 @@ msgstr "已停用"
 #: src/pages/PluginsOverlay.tsx
 msgid "No managed app catalog is configured on this deployment."
 msgstr "此部署未配置托管应用目录。"
+
+#: src/components/insights/BotPicker.tsx
+msgid "No matching bots"
+msgstr "没有匹配的 Bot"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
@@ -4097,6 +5445,10 @@ msgstr "没有匹配的模型"
 msgid "No matching outputs"
 msgstr "没有匹配的产出"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "No matching scheduled tasks"
+msgstr "没有匹配的定时任务"
+
 #: src/pages/shell/composer-slash-picker.tsx
 msgid "No matching skills"
 msgstr "没有匹配的技能"
@@ -4104,6 +5456,14 @@ msgstr "没有匹配的技能"
 #: src/pages/shell/composer.tsx
 msgid "No matching sources"
 msgstr "没有匹配的资料"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "No matching tools"
+msgstr "没有匹配的工具"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "No matching unused skills"
+msgstr "没有匹配的未用技能"
 
 #: src/pages/GroupPanel.tsx
 msgid "No members yet"
@@ -4129,9 +5489,18 @@ msgstr "还没有与 {peerBotName} 的消息。"
 msgid "No model catalog is available."
 msgstr "没有可用的模型目录。"
 
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No model usage in this range"
+msgstr "所选区间没有模型用量"
+
 #: src/lib/model-connection-preflight.ts
 msgid "No models listed."
 msgstr "未列出模型。"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "No occasionally used tools"
+msgstr "没有偶尔使用的工具"
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "No open work is currently included."
@@ -4158,6 +5527,10 @@ msgstr "这种文件无法预览，下载后用其他应用打开。"
 msgid "No provider is enabled yet, so web search stays off until one is turned on."
 msgstr "还没有启用任何服务商；启用一家之前，联网搜索保持关闭。"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "No records that day"
+msgstr "当天没有记录"
+
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "No remote MCP servers found"
 msgstr "没有找到远程 MCP 服务器"
@@ -4181,6 +5554,11 @@ msgstr "暂无定时任务"
 msgid "No rows"
 msgstr "无行"
 
+#: src/components/insights/tabs/Overview.tsx
+#: src/pages/Insights.tsx
+msgid "No runs in this range"
+msgstr "所选区间没有运行"
+
 #: src/pages/ActivityList.tsx
 msgid "No runs match these filters."
 msgstr "没有符合筛选的运行记录。"
@@ -4189,17 +5567,70 @@ msgstr "没有符合筛选的运行记录。"
 msgid "No runs yet"
 msgstr "还没有运行记录"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "No scheduled task runs in this range"
+msgstr "所选区间没有定时任务运行"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No session token data in this range"
+msgstr "所选区间没有会话 Token 数据"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "No skill reads in this range"
+msgstr "所选区间没有技能读取"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "No skills yet"
 msgstr "暂无技能"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "No to-dos yet"
-msgstr "暂无待办"
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No spend in this range"
+msgstr "所选区间没有消耗"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No token spend from attributed bots in this range"
+msgstr "所选区间没有已归属 Bot 的 Token 消耗"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No token usage in this range"
+msgstr "所选区间没有 Token 消耗"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "No tool calls in this range"
+msgstr "所选区间没有工具调用"
 
 #: src/pages/RoutineEditor.tsx
 msgid "No trigger"
 msgstr "无触发器"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No unit price configured for this model; tokens only this period"
+msgstr "模型未配置单价，本期只统计 Token"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No unit prices configured for the models, so this period only counts tokens; the amount will appear here once prices are set."
+msgstr "模型未配置单价，本期只统计 Token；配好单价后这里会自动显示金额。"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "No usable call-level speed samples in this range"
+msgstr "所选区间没有可用的调用级速度样本"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "No usable calls"
+msgstr "无可用调用"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Non-routine runs"
+msgstr "非定时任务"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Non-routine stats follow the Bot filter, not the source filter"
+msgstr "非定时统计跟随 Bot 筛选，不受来源筛选影响"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Non-routine type"
+msgstr "非定时类型"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Non-time conditions"
@@ -4226,6 +5657,12 @@ msgstr "未添加：{0}"
 msgid "Not checked yet"
 msgstr "尚未检查"
 
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tokens.tsx
+#: src/lib/insights-format.ts
+msgid "Not enough samples"
+msgstr "样本不足"
+
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Not filled in"
 msgstr "未填写"
@@ -4242,6 +5679,10 @@ msgstr "未导入"
 msgid "Not in LivingBot's catalog"
 msgstr "不在 LivingBot 目录中"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Not in the currently installed skills list; excluded from coverage"
+msgstr "不在当前已安装技能列表中，不计入覆盖率"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Not in the plugin catalog"
 msgstr "不在插件目录中"
@@ -4249,6 +5690,10 @@ msgstr "不在插件目录中"
 #: src/pages/shell/message-cards.tsx
 msgid "Not now"
 msgstr "暂不"
+
+#: src/pages/shell/composer.tsx
+msgid "Not on a schedule"
+msgstr "不按时间运行"
 
 #: src/pages/shell/composer-usage.tsx
 msgid "Not reported"
@@ -4258,6 +5703,10 @@ msgstr "未提供"
 #: src/pages/shell/import-status.ts
 msgid "Not supported in LivingBot"
 msgstr "LivingBot 不支持"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Not used at all this period"
+msgstr "本期完全没有使用"
 
 #: src/pages/shell/agent-import.tsx
 msgid "Not used by LivingBot"
@@ -4336,6 +5785,11 @@ msgstr "一次性"
 #: src/pages/WebSearchSettings.tsx
 msgid "Only {0}"
 msgstr "仅使用 {0}"
+
+#. placeholder {0}: formatInteger(delegation.runs)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Only {0} delegations so far — the sample is too small, so the breakdown below is for reference and will update as data builds up."
+msgstr "当前仅有 {0} 次委派，样本不足，以下分布仅供参考，随数据积累会自动更新。"
 
 #: src/pages/Artifacts.tsx
 msgid "Only a file on this Mac can show its folder."
@@ -4462,27 +5916,90 @@ msgstr "整理机器人设置"
 msgid "Original message unavailable"
 msgstr "原消息不可用"
 
+#: src/components/insights/tabs/Tools.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/settings-nav.ts
 msgid "Other"
 msgstr "其他"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Other categories"
+msgstr "其余分类"
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "Other inputs depend on the conversation"
 msgstr "随对话变化的其他内容"
+
+#: src/lib/insights-format.ts
+msgid "Other kernel calls"
+msgstr "其他内核调用"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Other model…"
 msgstr "其他模型…"
 
+#: src/lib/insights-format.ts
+msgid "Other reason"
+msgstr "其他原因"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Output"
+msgstr "输出"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tokens.tsx
+#: src/pages/Insights.tsx
+msgid "Output speed"
+msgstr "输出速度"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Output speed (no first-token wait)"
+msgstr "输出速度（不含首字等待）"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Output speed & call throughput"
+msgstr "输出速度与调用吞吐"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Output speed = total output tokens ÷ streaming time (call duration minus time to first token), the same definition as the harness readout; end-to-end Tok/S includes the first-token wait"
+msgstr "输出速度 = 输出 token 总量 ÷ 吐字耗时（调用耗时减去首字等待），与 harness 输入框读数同口径；端到端 Tok/S 则包含首字等待"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Output speed = total output tokens ÷ total streaming time (call duration minus time to first token)"
+msgstr "输出速度 = 输出 token 总量 ÷ 吐字总耗时（调用耗时减去首字等待）"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Output speed Tok/S = total output tokens ÷ total streaming time (each call's duration minus time to first token), the same definition as the harness readout; first-token wait and tool time are included in neither, longer generations weigh more"
+msgstr "输出速度 Tok/S = 输出 token 总量 ÷ 吐字总耗时（单次调用耗时减去首字等待），与 harness 输入框下的读数同口径；首字等待与工具执行都不计入，长生成按 token 数加权"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Output tokens"
+msgstr "输出 Token"
+
 #: src/pages/shell/composer.tsx
 msgid "Outputs"
 msgstr "产出"
 
+#: src/pages/Insights.tsx
+msgid "Overlay the previous period of equal length on metrics and charts for comparison"
+msgstr "在指标和图表里叠加与所选区间等长的上一周期做对比"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Overview"
+msgstr "总览"
+
 #: src/lib/identity-display.ts
 msgid "Owner"
 msgstr "所有者"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "P50 median duration: half of the runs are faster than this"
+msgstr "典型耗时 P50：一半运行的耗时比它短"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "P90 Tok/S"
+msgstr "P90 Tok/S"
 
 #: src/pages/RoutineEditor.tsx
 msgid "PagerDuty incident"
@@ -4512,6 +6029,10 @@ msgstr "密码不能超过 {MAX_PASSWORD_LENGTH} 个字符"
 msgid "Password sign-in is turned off on this server"
 msgstr "此服务器已关闭密码登录"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Past year at a glance"
+msgstr "近一年概览"
+
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste a replacement key"
@@ -4540,6 +6061,11 @@ msgstr "请粘贴你的 API 密钥，然后重新测试。"
 #: src/pages/shell/import-status.ts
 msgid "Paused"
 msgstr "已暂停"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Peak day"
+msgstr "峰值日"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Permissions"
@@ -4574,6 +6100,10 @@ msgstr "请从目录中选择模型。"
 #: src/lib/model-connection-preflight.ts
 msgid "Pick a model from the list or enter a model id served by this endpoint."
 msgstr "请从列表中选择模型，或输入此端点提供的模型 ID。"
+
+#: src/lib/insights-format.ts
+msgid "Pick a start and end date."
+msgstr "请选择开始和结束日期。"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Pick a tool to check"
@@ -4620,6 +6150,11 @@ msgstr "插件 GitHub URL"
 msgid "Plugins"
 msgstr "插件"
 
+#. placeholder {0}: formatInteger(output.n)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Pooled · {0} calls"
+msgstr "区间汇总 · {0} 次调用"
+
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Shell.tsx
 msgid "Porcelain"
@@ -4658,6 +6193,18 @@ msgstr "预览 {0}"
 #: src/pages/LoadedContextPanel.tsx
 msgid "Preview for the current private-chat settings"
 msgstr "当前私聊配置预览"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Previous median"
+msgstr "上期中位"
+
+#: src/pages/Insights.tsx
+msgid "Previous P50"
+msgstr "上期 P50"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Previous period"
+msgstr "上一周期"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Private"
@@ -4707,6 +6254,10 @@ msgstr "提供方"
 msgid "Pull request"
 msgstr "拉取请求"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Queue wait P50"
+msgstr "排队等待 P50"
+
 #: src/pages/ActivityList.tsx
 #: src/pages/shell/pending-queue.tsx
 msgid "Queued"
@@ -4715,6 +6266,14 @@ msgstr "排队中"
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Ran"
 msgstr "运行"
+
+#: src/lib/insights-format.ts
+msgid "Range can be at most 366 days."
+msgstr "时间范围最长 366 天。"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Rarely used tools"
+msgstr "冷门工具专区"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Read"
@@ -4751,6 +6310,10 @@ msgstr "只读取"
 #: src/pages/ActivityList.tsx
 msgid "Recent"
 msgstr "最近"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Recent feedback"
+msgstr "最近反馈"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Recommended"
@@ -4839,6 +6402,7 @@ msgstr "重定向 URI"
 
 #: src/App.tsx
 #: src/components/ErrorBoundary.tsx
+#: src/pages/Insights.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Refresh"
@@ -4856,7 +6420,12 @@ msgstr "刷新加载内容"
 msgid "Refresh view"
 msgstr "刷新画面"
 
+#: src/pages/Insights.tsx
+msgid "Refreshes automatically every 30 seconds; you can also click Refresh on the right"
+msgstr "每 30 秒自动刷新一次；也可点右侧「刷新」"
+
 #: src/components/teach/TeachComputerOverlay.tsx
+#: src/pages/Insights.tsx
 msgid "Refreshing…"
 msgstr "正在刷新…"
 
@@ -4881,7 +6450,6 @@ msgstr "重新加载"
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/ModelRoleSettings.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/ScratchpadSection.tsx
 msgid "Remove"
 msgstr "移除"
 
@@ -4941,10 +6509,6 @@ msgstr "移除技能"
 msgid "Remove webhook"
 msgstr "移除 Webhook"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Removed, but list refresh failed"
-msgstr "已移除，但列表刷新失败"
-
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Removing…"
@@ -4954,9 +6518,9 @@ msgstr "正在移除…"
 msgid "Rename section"
 msgstr "重命名分组"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Reopen"
-msgstr "重新打开"
+#: src/lib/insights-format.ts
+msgid "Repeated mistakes"
+msgstr "重复犯错"
 
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Repeats mistakes"
@@ -5024,6 +6588,10 @@ msgstr "重置电脑"
 msgid "Reset computer?"
 msgstr "重置电脑？"
 
+#: src/pages/Insights.tsx
+msgid "Reset filters"
+msgstr "重置筛选"
+
 #: src/components/ComputerMaintenanceActions.tsx
 msgid "Resetting…"
 msgstr "正在重置…"
@@ -5066,6 +6634,11 @@ msgstr "已恢复"
 msgid "Restoring your workspace"
 msgstr "正在恢复工作区"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Retries"
+msgstr "重试次数"
+
+#: src/components/insights/board/EmptyState.tsx
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/integrations/skills-dialog.tsx
 #: src/components/MarkdownDocumentView.tsx
@@ -5074,11 +6647,14 @@ msgstr "正在恢复工作区"
 #: src/pages/MemoryOrganizationSettings.tsx
 #: src/pages/ModelRoleSettings.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/ScratchpadSection.tsx
 #: src/pages/shell/message-hover-actions.tsx
 #: src/pages/shell/pending-message.tsx
 msgid "Retry"
 msgstr "重试"
+
+#: src/pages/Insights.tsx
+msgid "Retry connection"
+msgstr "重试连接"
 
 #: src/App.tsx
 #: src/pages/PeerMessagesOverlay.tsx
@@ -5151,9 +6727,21 @@ msgstr "规则"
 msgid "Run at"
 msgstr "运行时间"
 
+#: src/pages/Insights.tsx
+msgid "Run board"
+msgstr "运行看板"
+
 #: src/pages/RoutineRunHistory.tsx
 msgid "Run history"
 msgstr "运行记录"
+
+#: src/pages/Insights.tsx
+msgid "Run list"
+msgstr "运行列表"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Run source breakdown: {sourceBreakdown}"
+msgstr "运行来源构成：{sourceBreakdown}"
 
 #: src/pages/shell/use-routine-editor.ts
 msgid "Run time must be in the future."
@@ -5164,7 +6752,9 @@ msgid "running"
 msgstr "运行中"
 
 #: src/components/call/VoiceTaskCard.tsx
+#: src/components/insights/board/theme.ts
 #: src/components/SubagentCard.tsx
+#: src/lib/insights-format.ts
 #: src/pages/ActivityList.tsx
 #: src/pages/RoutineEditor.tsx
 msgid "Running"
@@ -5182,13 +6772,44 @@ msgstr "运行测试"
 msgid "Running…"
 msgstr "正在运行…"
 
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+msgid "runs"
+msgstr "次运行"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Runs"
+msgstr "运行次数"
+
+#: src/pages/Insights.tsx
+msgid "Runs for this bot"
+msgstr "该 Bot 的运行"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Runs marked as failed"
+msgstr "标记为失败的运行"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Runs that called tools"
+msgstr "有工具调用的运行占比"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Runs when this bot receives a verified message from this provider."
 msgstr "这个 Bot 收到该提供方发来的已验证消息时会运行。"
 
+#: src/components/insights/board/theme.ts
+msgid "Runs: one chat reply or one scheduled task execution counts as one run"
+msgstr "运行：一次对话回复或一次定时任务执行计为一次运行"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Sales & CRM"
 msgstr "销售与 CRM"
+
+#: src/lib/insights-format.ts
+msgid "Sat"
+msgstr "周六"
 
 #: src/lib/cron.ts
 msgid "Saturday"
@@ -5244,10 +6865,6 @@ msgstr "已保存"
 msgid "Saved {0} characters"
 msgstr "减少 {0} 字符"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "Saved, but list refresh failed"
-msgstr "已保存，但列表刷新失败"
-
 #: src/pages/model-settings/use-model-settings.ts
 msgid "Saved."
 msgstr "已保存。"
@@ -5278,6 +6895,21 @@ msgstr "正在保存…"
 msgid "Say yes or no, or answer in a sentence."
 msgstr "回答是或否，或一句话说明。"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Scheduled task / Bot"
+msgstr "定时任务 / 所属 Bot"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Scheduled task ranking"
+msgstr "定时任务榜"
+
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Overview.tsx
+#: src/lib/insights-format.ts
+#: src/pages/Insights.tsx
+msgid "Scheduled tasks"
+msgstr "定时任务"
+
 #: src/pages/McpServersOverlay.tsx
 msgid "Scopes (optional)"
 msgstr "范围（可选）"
@@ -5307,6 +6939,14 @@ msgstr "搜索应用"
 msgid "Search artifacts"
 msgstr "搜索产物"
 
+#: src/components/insights/BotPicker.tsx
+msgid "Search bot name"
+msgstr "搜索 Bot 名称"
+
+#: src/components/insights/BotPicker.tsx
+msgid "Search bots"
+msgstr "搜索 Bot"
+
 #: src/pages/shell/command-palette.tsx
 msgid "Search bots, actions, and settings"
 msgstr "搜索 Bot、操作和设置"
@@ -5326,6 +6966,10 @@ msgstr "搜索 integrations.sh"
 msgid "Search models"
 msgstr "搜索模型"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "Search never-used tools"
+msgstr "搜索从未使用的工具"
+
 #: src/pages/WebSearchSettings.tsx
 msgid "Search providers"
 msgstr "搜索服务商"
@@ -5334,9 +6978,37 @@ msgstr "搜索服务商"
 msgid "Search runs"
 msgstr "搜索运行记录"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Search scheduled tasks"
+msgstr "搜索定时任务"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Search scheduled tasks or bots"
+msgstr "搜索定时任务或 Bot"
+
 #: src/components/integrations/skills-dialog.tsx
 msgid "Search skills"
 msgstr "搜索技能"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Search tool name / alias"
+msgstr "搜索工具名 / 别名"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Search tools"
+msgstr "搜索工具"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Search unused skills"
+msgstr "搜索未用技能"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Search unused skills by name or source"
+msgstr "按名称或来源搜索未用技能"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Search unused tools"
+msgstr "搜索未用工具"
 
 #. placeholder {0}: filters.query.trim()
 #: src/pages/ActivityList.tsx
@@ -5451,6 +7123,18 @@ msgstr "服务器名称"
 msgid "Server URL"
 msgstr "服务器 URL"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Session attribution depends on the kernel's mapping between sessions and runs."
+msgstr "会话归属依赖内核会话与运行的对应关系。"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Sessions not tied to a single run"
+msgstr "不属于单次运行的会话"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Sessions with token spend"
+msgstr "有 Token 消耗的会话"
+
 #: src/components/InheritanceBadge.tsx
 msgid "Set here"
 msgstr "已在此设置"
@@ -5476,9 +7160,17 @@ msgstr "设置完成"
 msgid "Setup help"
 msgstr "设置帮助"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "Share of runs with tool use"
+msgstr "有工具运行的占比"
+
 #: src/pages/shell/bot-panel.tsx
 msgid "Shared"
 msgstr "共享"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Shared abilities"
+msgstr "共享能力"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Shared by your bots in this workspace. Summaries load automatically; other notes are read on demand."
@@ -5496,6 +7188,29 @@ msgstr "共享规则"
 msgid "Show all"
 msgstr "显示全部"
 
+#. placeholder {0}: formatInteger(items.length)
+#. placeholder {0}: formatInteger(neverMatched.length)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Show all {0}"
+msgstr "展开全部 {0} 个"
+
+#. placeholder {0}: formatInteger(filteredUnused.length)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Show all {0} (grouped by source)"
+msgstr "展开全部 {0} 个（按来源分组）"
+
+#. placeholder {0}: formatInteger(filtered.length)
+#: src/components/insights/tabs/Overview.tsx
+msgid "Show all {0} bots"
+msgstr "展开全部 {0} 个 Bot"
+
+#. placeholder {0}: formatInteger(row.tools.length)
+#. placeholder {0}: formatInteger(visibleTools.length)
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Show all {0} tools"
+msgstr "展开全部 {0} 个工具"
+
 #: src/pages/shell/chat-header.tsx
 msgid "Show all messages"
 msgstr "显示全部消息"
@@ -5503,6 +7218,10 @@ msgstr "显示全部消息"
 #: src/pages/shell/sidebar-header.tsx
 msgid "Show bots"
 msgstr "显示 Bot"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Show fewer (top 5)"
+msgstr "收起（只看前 5 个）"
 
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Show in Finder"
@@ -5512,7 +7231,8 @@ msgstr "在访达中显示"
 msgid "Show in folder"
 msgstr "在文件夹中显示"
 
-#: src/pages/ScratchpadSection.tsx
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Show less"
 msgstr "收起"
@@ -5541,6 +7261,15 @@ msgstr "显示思考与执行过程"
 #: src/components/call/VoiceChatCard.tsx
 msgid "Show transcript"
 msgstr "显示文字记录"
+
+#. placeholder {0}: formatInteger(detail.runs.length)
+#: src/pages/Insights.tsx
+msgid "Showing the latest {0}"
+msgstr "显示最近 {0} 条"
+
+#: src/pages/Insights.tsx
+msgid "Showing the latest 20 only; narrow the time range or change the source filter."
+msgstr "仅显示最近 20 条；可缩小时间范围或切换来源筛选。"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Sidebar density"
@@ -5617,14 +7346,31 @@ msgstr "技能 {0}"
 msgid "Skill {position}"
 msgstr "技能 {position}"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Skill reads + connector calls"
+msgstr "技能读取 + 连接器调用"
+
+#: src/components/insights/board/theme.ts
+#: src/components/insights/tabs/Abilities.tsx
 #: src/components/integrations/plugin-marketplace.tsx
 #: src/components/integrations/skills-dialog.tsx
 #: src/components/SidebarFooter.tsx
+#: src/lib/insights-format.ts
 #: src/pages/Shell.tsx
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/composer-slash-picker.tsx
 msgid "Skills"
 msgstr "技能"
+
+#. placeholder {0}: formatInteger(summary.installed.skills)
+#. placeholder {0}: formatInteger(summary.used.skills)
+#. placeholder {1}: formatInteger( summary.installed.connectors, )
+#. placeholder {1}: formatInteger( summary.used.connectors, )
+#. placeholder {2}: formatInteger(summary.installed.tools)
+#. placeholder {2}: formatInteger(summary.used.tools)
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Skills {0} · Connectors {1} · Tools {2}"
+msgstr "技能 {0} · 连接器 {1} · 工具 {2}"
 
 #: src/pages/shell/agent-import.tsx
 msgid "Skills join the library all your bots share."
@@ -5658,6 +7404,40 @@ msgstr "未启用 Slack"
 #: src/components/composer/HoldToTalk.tsx
 msgid "Slide up to lock"
 msgstr "上滑锁定"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Slow"
+msgstr "偏慢"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Slow duration P90"
+msgstr "偏慢耗时 P90"
+
+#: src/components/insights/board/theme.ts
+msgid "Slow duration P90: 90% of the runs are faster; shows occasional slow tasks"
+msgstr "偏慢耗时 P90：90% 的运行在这段时间内完成，可看出偶发的长任务"
+
+#: src/pages/Insights.tsx
+msgid "Slow P90"
+msgstr "偏慢 P90"
+
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Slow tail P90"
+msgstr "偏慢耗时 P90"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Slower than last period"
+msgstr "较上期变慢"
+
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Slowest top 5"
+msgstr "最慢 Top5"
+
+#: src/lib/insights-highlights.ts
+msgid "Slowest: {slowestName} · {slowestSpeed} Tok/S ({rankedCount} bots with enough samples)"
+msgstr "最慢：{slowestName} · {slowestSpeed} Tok/S（{rankedCount} 个 Bot 样本充足）"
 
 #: src/pages/Artifacts.tsx
 msgid "Some files could not be deleted. Try again."
@@ -5702,6 +7482,14 @@ msgstr "按 {column} 排序"
 msgid "Sort cleared"
 msgstr "已清除排序"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Sort scheduled tasks"
+msgstr "定时任务排序"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Sort tools"
+msgstr "工具排序"
+
 #: src/components/markdown-copy.tsx
 msgid "Sorted by {column}, ascending"
 msgstr "按 {column} 排序，升序"
@@ -5709,6 +7497,23 @@ msgstr "按 {column} 排序，升序"
 #: src/components/markdown-copy.tsx
 msgid "Sorted by {column}, descending"
 msgstr "按 {column} 排序，降序"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Sorted by calls"
+msgstr "按调用次数排序"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Sorted by tokens"
+msgstr "按 Token 排序"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Sorted by tokens descending; models without unit prices show tokens only"
+msgstr "按 Token 降序；未配置单价的模型只显示 Token"
+
+#: src/components/insights/tabs/Tokens.tsx
+#: src/pages/Insights.tsx
+msgid "Source"
+msgstr "来源"
 
 #: src/lib/identity-display.ts
 msgid "Space"
@@ -5726,6 +7531,23 @@ msgstr "正在说话"
 msgid "Speech model"
 msgstr "语音模型"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Speed · output speed"
+msgstr "速度 · 模型输出速度"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Spend · total tokens"
+msgstr "消耗 · Token 总量"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Split by"
+msgstr "拆分维度"
+
+#. placeholder {0}: compare && previousTotals ? " · dashed line is the same-day total last period" : ""
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Split by {dimLabel} · Metric: {metricLabel}{0}"
+msgstr "按{dimLabel}拆分 · 指标：{metricLabel}{0}"
+
 #: src/pages/Artifacts.tsx
 msgid "Spreadsheet"
 msgstr "表格"
@@ -5734,9 +7556,42 @@ msgstr "表格"
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO 暂时不可用，请重试。"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Stack by"
+msgstr "堆叠方式"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Stacked bars"
+msgstr "堆叠柱"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Stacked by day; click a bar to focus that day"
+msgstr "按天堆叠；点击柱子可聚焦当天"
+
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Stacked by outcome"
+msgstr "按结果堆叠"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Stacked by the four tool categories; faded bars sit outside the selected range and are for context only"
+msgstr "按四类工具堆叠；淡色柱在所选范围外，仅作走势参考"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Stacked: top 5 tools + Other; faded bars sit outside the selected range and are for context only"
+msgstr "Top 5 工具 + 其他堆叠；淡色柱在所选范围外，仅作走势参考"
+
 #: src/pages/shell/computer-overlay.tsx
 msgid "Start"
 msgstr "启动"
+
+#: src/pages/Insights.tsx
+msgid "Start date"
+msgstr "开始日期"
+
+#: src/lib/insights-format.ts
+msgid "Start date can't be after end date."
+msgstr "开始日期不能晚于结束日期。"
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Start recording"
@@ -5780,7 +7635,7 @@ msgstr "停止示范"
 
 #: src/pages/shell/composer.tsx
 msgid "Stop this turn, including any Bot handoff in progress"
-msgstr ""
+msgstr "停止本轮，包括正在进行的 Bot 交接"
 
 #: src/pages/shell/use-composer-actions.ts
 msgid "Stopped this conversation and cancelled {count} pending messages."
@@ -5807,6 +7662,10 @@ msgstr "流式回复"
 msgid "subagent"
 msgstr "子 Agent"
 
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Submissions ÷ conversations"
+msgstr "提交次数 ÷ 对话数"
+
 #: src/pages/model-settings/connection-controls.tsx
 msgid "Submit"
 msgstr "提交"
@@ -5814,6 +7673,32 @@ msgstr "提交"
 #: src/pages/PluginsOverlay.tsx
 msgid "Submit a plugin"
 msgstr "提交插件"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Success rate"
+msgstr "成功率"
+
+#. placeholder {0}: formatPercent(chat.successRate)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Success rate {0}"
+msgstr "成功率 {0}"
+
+#. placeholder {0}: formatPercent(row.successRate)
+#. placeholder {1}: row.firstResponseSamples > 0 ? formatSampleDuration(row.firstResponseSamples, row.firstResponseP50Ms) : "—"
+#. placeholder {2}: formatTokens(row.tokensTotal)
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Success rate {0} · First response {1} · Token {2}"
+msgstr "成功率 {0} · 首响 {1} · Token {2}"
+
+#: src/components/insights/board/theme.ts
+msgid "Success rate = completed ÷ finished runs (excludes running and cancelled)"
+msgstr "成功率 = 完成 ÷ 已结束运行（不含运行中与已取消）"
+
+#: src/lib/insights-format.ts
+msgid "Sun"
+msgstr "周日"
 
 #: src/lib/cron.ts
 msgid "Sunday"
@@ -5835,6 +7720,16 @@ msgstr "支持思考"
 msgid "Switch"
 msgstr "切换"
 
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Switch to last 30 days"
+msgstr "改为近 30 天"
+
+#: src/pages/shell/composer.tsx
+msgid "Switched off"
+msgstr "已停用"
+
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "Switching…"
 msgstr "正在切换…"
@@ -5853,6 +7748,10 @@ msgstr "表格"
 #: src/pages/shell/computer-overlay.tsx
 msgid "Take control"
 msgstr "接管控制权"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Tasks & efficiency"
+msgstr "任务与效率"
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -5961,6 +7860,10 @@ msgstr "上一个任务还没有结果，继续之前先确认它的状态。"
 msgid "The provider is rate-limiting requests."
 msgstr "提供方正在限制请求频率。"
 
+#: src/pages/Insights.tsx
+msgid "The run board needs a connection to the local service"
+msgstr "运行看板需要连接本机服务后使用"
+
 #: src/lib/computer-screen.ts
 msgid "The screen connection closed."
 msgstr "屏幕连接已关闭。"
@@ -6023,6 +7926,10 @@ msgstr "无法读取此备份。"
 msgid "This bot"
 msgstr "此 Bot"
 
+#: src/pages/Insights.tsx
+msgid "This bot had no scheduled task runs in this range"
+msgstr "该 Bot 在所选区间没有定时任务运行"
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "This bot only"
 msgstr "仅此 Bot"
@@ -6030,6 +7937,10 @@ msgstr "仅此 Bot"
 #: src/pages/shell/computer-view.tsx
 msgid "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
 msgstr "此 Bot 运行在这台电脑上，而不是 Linux 桌面。Shell 和文件使用你的主目录。"
+
+#: src/pages/Insights.tsx
+msgid "This bot's non-scheduled runs in this period"
+msgstr "该 Bot 在本期的非定时运行"
 
 #: src/lib/dictation.ts
 msgid "This browser can't detect when you stop talking. Use Chrome, the desktop app, or hold-to-talk in the composer."
@@ -6162,6 +8073,10 @@ msgstr "此图示暂时无法显示。"
 msgid "This workspace's own settings"
 msgstr "这个工作区自己的一份"
 
+#: src/lib/insights-format.ts
+msgid "Thu"
+msgstr "周四"
+
 #: src/lib/cron.ts
 msgid "Thursday"
 msgstr "周四"
@@ -6180,6 +8095,14 @@ msgstr "整理工作区"
 msgid "Time of day"
 msgstr "时间"
 
+#: src/pages/Insights.tsx
+msgid "Time range"
+msgstr "时间范围"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Time to first token median"
+msgstr "首字等待中位"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Timezone"
 msgstr "时区"
@@ -6187,6 +8110,10 @@ msgstr "时区"
 #: src/pages/shell/agent-import.tsx
 msgid "Timing may differ"
 msgstr "运行时间可能不同"
+
+#: src/pages/Insights.tsx
+msgid "to"
+msgstr "至"
 
 #: src/pages/ActivityList.tsx
 msgid "To"
@@ -6201,17 +8128,53 @@ msgstr "到 {0}"
 msgid "To do"
 msgstr "待办"
 
-#: src/pages/ScratchpadSection.tsx
-msgid "To-do list"
-msgstr "待办"
-
+#: src/pages/Insights.tsx
 #: src/pages/shell/chat-context.tsx
 msgid "Today"
 msgstr "今天"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Tok/S median"
+msgstr "Tok/S 中位"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Token / run"
+msgstr "Token / 运行"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Token & cost"
+msgstr "Token 与费用"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/lib/insights-highlights.ts
+msgid "Token spend"
+msgstr "Token 消耗"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Token trend"
+msgstr "Token 趋势"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Token trend, lines (by {dimLabel})"
+msgstr "Token 趋势折线图（按{dimLabel}）"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Token trend, stacked bars (by {dimLabel})"
+msgstr "Token 趋势堆叠柱状图（按{dimLabel}）"
+
+#: src/components/insights/board/theme.ts
+msgid "Tokens: units the model reads and writes; covers input, output and cache"
+msgstr "Token：模型读写的最小单位计数，含输入、输出与缓存"
+
+#: src/lib/insights-format.ts
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Too slow"
 msgstr "速度太慢"
+
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Tool"
+msgstr "工具"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Tool arguments (JSON)"
@@ -6225,10 +8188,52 @@ msgstr "工具参数必须是 JSON 对象"
 msgid "Tool arguments must be JSON"
 msgstr "工具参数必须是 JSON"
 
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tools.tsx
+#: src/pages/Insights.tsx
+msgid "Tool calls"
+msgstr "工具调用次数"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Tool calls / run"
+msgstr "工具调用 / 运行"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Tool calls ÷ all runs"
+msgstr "工具调用 ÷ 全部运行"
+
+#. placeholder {0}: formatInteger(summary.calls)
+#: src/components/insights/tabs/Tools.tsx
+msgid "Tool calls by category, {0} calls in total"
+msgstr "工具调用类别构成，共 {0} 次调用"
+
+#: src/components/insights/board/theme.ts
+msgid "Tool calls: how many times the model called a tool (deduped by call ID, excludes the dispatch shell)"
+msgstr "工具调用：模型调用工具的次数（按调用 ID 去重，不含分发壳）"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Tool categories"
+msgstr "工具类别构成"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Tool details, durations and rarely used tools live on the Tool usage tab"
+msgstr "工具明细、耗时与冷门工具在「工具使用」页"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Tool name"
 msgstr "工具名称"
 
+#: src/components/insights/tabs/Tools.tsx
+msgid "Tool ranking"
+msgstr "工具排行榜"
+
+#: src/components/insights/tabs/shared.tsx
+msgid "Tool usage"
+msgstr "工具使用"
+
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tasks.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Tools"
 msgstr "工具"
@@ -6236,6 +8241,62 @@ msgstr "工具"
 #: src/pages/settings-nav.ts
 msgid "Tools and connections"
 msgstr "工具与连接"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Tools involved"
+msgstr "涉及工具数"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "tools used this period"
+msgstr "本期用到的工具"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Top 10 sessions by tokens"
+msgstr "会话 Token 榜 Top 10"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Top 5 tools"
+msgstr "工具 Top5"
+
+#: src/components/insights/board/StackedBars.tsx
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tokens.tsx
+#: src/components/insights/tabs/Tools.tsx
+#: src/pages/Insights.tsx
+msgid "Total"
+msgstr "合计"
+
+#. placeholder {0}: formatTokens(summary.total)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Total {0}"
+msgstr "合计 {0}"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Total + unattributed bots = kernel total; “Other kernel calls” belong to attributed bots but not to any single run's session (e.g. voice assistant background, internal scheduled-task work, sub-agents)."
+msgstr "合计 + 未归属 Bot = 内核总量；「其他内核调用」属于已归属 Bot 但不属于任何一次运行的会话（如语音助手后台、定时任务内部、子代理等）。"
+
+#. placeholder {0}: formatTokens(total)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Total for current filters: {0}"
+msgstr "当前筛选合计：{0}"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Total model tokens attributed to bots in the selected range (input + output + cache read/write)"
+msgstr "所选区间归属到 Bot 的模型 Token 总量（输入 + 输出 + 缓存读/写）"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Total runs started by this bot in the selected range (including failed, cancelled and interrupted)"
+msgstr "所选区间该 Bot 发起的全部运行次数（含失败、取消与中断）"
+
+#: src/components/insights/tabs/Tokens.tsx
+#: src/pages/Insights.tsx
+msgid "Total tokens"
+msgstr "Token 总量"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Total tokens this bot used this period"
+msgstr "该 Bot 本期使用的 Token 总量"
 
 #: src/components/composer/HoldToTalk.tsx
 msgid "Transcribing…"
@@ -6261,6 +8322,15 @@ msgstr "转写结果过大。"
 msgid "Treg token"
 msgstr "Treg token"
 
+#: src/components/insights/board/Sparkline.tsx
+#: src/components/insights/tabs/Tools.tsx
+msgid "Trend"
+msgstr "趋势"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Trend split"
+msgstr "趋势拆分"
+
 #: src/pages/WebSearchSettings.tsx
 msgid "Tried first. Pick the international or China endpoint."
 msgstr "自动模式下最先尝试。可选择国际版或国内版接口。"
@@ -6278,13 +8348,52 @@ msgstr "受信任的网站"
 msgid "Try again"
 msgstr "重试"
 
+#: src/components/insights/tabs/Abilities.tsx
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Try another keyword"
+msgstr "换个关键词试试"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Try another keyword, or clear the category filter"
+msgstr "换个关键词，或清除类别筛选再试试"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Try the test again."
 msgstr "请重试测试。"
 
+#: src/lib/insights-format.ts
+msgid "Tue"
+msgstr "周二"
+
 #: src/lib/cron.ts
 msgid "Tuesday"
 msgstr "周二"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Turn throughput"
+msgstr "整轮吞吐"
+
+#. placeholder {0}: formatSampleSpeed(row.runSpeedN, row.runSpeedP50)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Turn throughput {0}"
+msgstr "轮次吞吐 {0}"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Turn throughput = output tokens ÷ run duration (completed runs only, tool wait included)"
+msgstr "轮次吞吐 = 运行输出 token ÷ 运行耗时（只计已完成运行，含工具等待）"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Turn throughput P50"
+msgstr "轮次吞吐 P50"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Turn throughput Tok/S"
+msgstr "轮次吞吐 Tok/S"
+
+#: src/components/insights/board/theme.ts
+msgid "Turn throughput Tok/S: output tokens ÷ run duration (including tool wait); P50 is the median"
+msgstr "轮次吞吐 Tok/S：运行输出 token ÷ 运行耗时（含工具等待）；P50 即中位数"
 
 #: src/pages/shell/turn-rail.tsx
 msgid "Turns in this chat"
@@ -6298,9 +8407,39 @@ msgstr "直接输入，不录制"
 msgid "Type your answer"
 msgstr "输入你的回答"
 
+#: src/components/insights/tabs/Overview.tsx
+msgid "Typical duration"
+msgstr "典型耗时"
+
+#: src/components/insights/tabs/Overview.tsx
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Typical duration P50"
+msgstr "典型耗时 P50"
+
+#: src/components/insights/board/theme.ts
+msgid "Typical duration P50: half of the runs are faster, half are slower (median)"
+msgstr "典型耗时 P50：一半运行比它快、一半比它慢（中位数）"
+
+#: src/pages/Insights.tsx
+msgid "Typical P50"
+msgstr "典型 P50"
+
+#: src/pages/Insights.tsx
+msgid "Typical P50 and slow tail P90; dashed line is the previous P50"
+msgstr "典型 P50 与偏慢 P90；虚线为上期 P50"
+
 #: src/pages/Shell.tsx
 msgid "Unassigned"
 msgstr "未分配"
+
+#: src/lib/insights-format.ts
+msgid "Unassigned bot"
+msgstr "未归属 Bot"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Unattributed bots (listed separately, not in the total)"
+msgstr "未归属 Bot（单列，不计入合计）"
 
 #: src/components/AskCard.tsx
 msgid "Undo"
@@ -6310,6 +8449,18 @@ msgstr "撤销"
 msgid "Uninstall"
 msgstr "卸载"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Unknown"
+msgstr "未知"
+
+#: src/lib/insights-format.ts
+msgid "Unknown source"
+msgstr "未知来源"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Unlisted"
+msgstr "未上榜"
+
 #: src/components/call/CallCard.tsx
 msgid "Unmute"
 msgstr "取消静音"
@@ -6318,14 +8469,37 @@ msgstr "取消静音"
 msgid "Unpin"
 msgstr "取消置顶"
 
+#: src/components/insights/tabs/Tokens.tsx
+#: src/lib/insights-format.ts
+msgid "Unpriced"
+msgstr "未计价"
+
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Unprofessional"
+msgstr "回答不专业"
+
+#: src/lib/insights-format.ts
+msgid "Unprofessional answer"
 msgstr "回答不专业"
 
 #: src/pages/BotRoleCardEditor.tsx
 msgid "Unsaved changes"
 msgstr "有未保存的修改"
 
+#: src/components/insights/tabs/Tasks.tsx
+#: src/pages/Insights.tsx
+msgid "Untitled run"
+msgstr "未命名运行"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Untitled session"
+msgstr "未命名会话"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Unused skills"
+msgstr "未用技能"
+
+#: src/components/insights/tabs/Tasks.tsx
 #: src/pages/shell/bot-files-panel.tsx
 msgid "Up"
 msgstr "上一级"
@@ -6362,6 +8536,10 @@ msgstr "更新指令？"
 msgid "Update progress"
 msgstr "更新进度"
 
+#: src/pages/Insights.tsx
+msgid "Updated"
+msgstr "已更新"
+
 #: src/pages/settings-nav.ts
 msgid "Updates"
 msgstr "更新"
@@ -6371,11 +8549,16 @@ msgstr "更新"
 msgid "Updating {0}’s Computer"
 msgstr "正在更新 {0} 的电脑"
 
+#: src/components/insights/tabs/shared.tsx
+msgid "Updating data…"
+msgstr "正在更新数据…"
+
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Updating Team Computer"
 msgstr "正在更新团队电脑"
 
 #: src/components/ComputerMaintenanceActions.tsx
+#: src/pages/Insights.tsx
 msgid "Updating…"
 msgstr "正在更新…"
 
@@ -6438,9 +8621,29 @@ msgstr "操作"
 msgid "Used {0}"
 msgstr "已用 {0}"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Used ÷ installed"
+msgstr "已用 ÷ 已安装"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Used a shared ability this period"
+msgstr "本期使用过共享能力"
+
 #: src/components/ChatBackgroundSettings.tsx
 msgid "Used by single chats and ordinary groups. A Bot can replace it with its own picture; shared groups never use it. It stays on this device."
 msgstr "用于单聊和普通群聊。Bot 可以换成自己的图片；共享群不会使用它。该设置仅保存在本机。"
+
+#: src/components/insights/tabs/Tools.tsx
+msgid "Used occasionally"
+msgstr "偶尔使用"
+
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Used this period"
+msgstr "本期使用"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "User feedback"
+msgstr "用户反馈"
 
 #: src/pages/BotRoleCardEditor.tsx
 msgid "User identity"
@@ -6462,6 +8665,10 @@ msgstr "使用未导入的文件"
 msgid "Uses paths on your computer"
 msgstr "使用你电脑上的路径"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "Uses this period"
+msgstr "本期使用次数"
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Uses this server's own {hostCredentialSource} credentials to access {selectedProviderName}."
 msgstr "使用此服务器自己的 {hostCredentialSource} 凭据访问 {selectedProviderName}。"
@@ -6469,6 +8676,18 @@ msgstr "使用此服务器自己的 {hostCredentialSource} 凭据访问 {selecte
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Vague or unspecific"
 msgstr "回答模糊、不具体"
+
+#: src/lib/insights-format.ts
+msgid "Vague or unspecific answer"
+msgstr "回答含糊不具体"
+
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Valid calls"
+msgstr "有效调用数"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "Valid runs"
+msgstr "有效运行"
 
 #: src/components/LoginFields.tsx
 #: src/pages/McpServersOverlay.tsx
@@ -6509,6 +8728,10 @@ msgstr "查看全部"
 msgid "View all ({0})"
 msgstr "查看全部({0})"
 
+#: src/components/insights/tabs/Abilities.tsx
+msgid "View all tools"
+msgstr "查看全部工具"
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "View and edit all private memory"
 msgstr "查看与编辑全部私有记忆"
@@ -6516,6 +8739,12 @@ msgstr "查看与编辑全部私有记忆"
 #: src/pages/LoadedContextPanel.tsx
 msgid "View assembled inputs"
 msgstr "查看实际拼装内容"
+
+#: src/components/insights/tabs/Tasks.tsx
+#: src/components/insights/tabs/Tokens.tsx
+#: src/lib/insights-highlights.ts
+msgid "View bot"
+msgstr "查看 Bot"
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "View organizer"
@@ -6525,6 +8754,18 @@ msgstr "查看整理机器人"
 #: src/components/markdown-copy.tsx
 msgid "View source"
 msgstr "查看源代码"
+
+#: src/components/insights/board/EmptyState.tsx
+msgid "View technical details"
+msgstr "查看技术详情"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "View this day only"
+msgstr "仅看这一天"
+
+#: src/lib/insights-highlights.ts
+msgid "View Token & cost"
+msgstr "查看 Token 与费用"
 
 #: src/pages/settings-nav.ts
 #: src/pages/shell/bot-panel.tsx
@@ -6548,6 +8789,34 @@ msgstr "语音请求超时。"
 #: src/components/call/VoiceTaskCard.tsx
 msgid "Voice task"
 msgstr "语音任务"
+
+#: src/components/insights/tabs/Tasks.tsx
+msgid "vs previous"
+msgstr "较上期"
+
+#: src/lib/insights-format.ts
+msgid "vs previous —"
+msgstr "较上期 —"
+
+#. placeholder {0}: pct > 0 ? "↑" : "↓"
+#. placeholder {1}: Math.abs(pct)
+#: src/components/insights/tabs/Tokens.tsx
+msgid "vs previous {0} {1}%"
+msgstr "较上期 {0} {1}%"
+
+#: src/lib/insights-format.ts
+msgid "vs previous {arrow} {amount}%"
+msgstr "较上期 {arrow} {amount}%"
+
+#: src/lib/insights-format.ts
+msgid "vs previous {arrow} {amount}pp"
+msgstr "较上期 {arrow} {amount}pp"
+
+#. placeholder {0}: formatDayInput(from - span)
+#. placeholder {1}: formatDayInput(from - 1)
+#: src/pages/Insights.tsx
+msgid "vs previous period: {0} to {1}"
+msgstr "对比上一周期：{0} 至 {1}"
 
 #: src/lib/model-connection-preflight.ts
 msgid "Wait a moment and test again."
@@ -6588,6 +8857,10 @@ msgstr "联网搜索"
 #: src/pages/RoutineEditor.tsx
 msgid "Webhook"
 msgstr "Webhook"
+
+#: src/lib/insights-format.ts
+msgid "Wed"
+msgstr "周三"
 
 #: src/lib/cron.ts
 msgid "Wednesday"
@@ -6647,9 +8920,17 @@ msgstr "何时运行"
 msgid "When to use"
 msgstr "何时使用"
 
+#: src/components/insights/tabs/Tokens.tsx
+msgid "Where attributed bots' tokens went"
+msgstr "已归属 Bot 的 Token 去向"
+
 #: src/pages/HostComputerPrompt.tsx
 msgid "Where should bots run?"
 msgstr "Bot 应在哪里运行？"
+
+#: src/components/insights/tabs/Overview.tsx
+msgid "Where to look next"
+msgstr "接下来看哪里"
 
 #: src/pages/MemoryOrganizationSettings.tsx
 msgid "Whether each Bot runs organization is set in that Bot's Daily maintenance."
@@ -6673,6 +8954,11 @@ msgstr "工作指令"
 msgid "Working…"
 msgstr "处理中…"
 
+#: src/lib/insights-format.ts
+msgid "Workshop"
+msgstr "工坊"
+
+#: src/lib/insights-format.ts
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 msgid "Workspace"
 msgstr "工作区"
@@ -6686,6 +8972,14 @@ msgstr "工作区「{spaceName}」· 你的 Bot 共享"
 msgid "Workspace-shared memory"
 msgstr "工作区共享记忆"
 
+#: src/lib/insights-highlights.ts
+msgid "Worth a look"
+msgstr "值得关注"
+
+#: src/lib/insights-highlights.ts
+msgid "Worth a look · most failures"
+msgstr "值得关注 · 失败最多"
+
 #: src/pages/DailyMaintenanceSettings.tsx
 msgid "Write down memories and skills"
 msgstr "写下记忆和技能"
@@ -6698,6 +8992,7 @@ msgstr "写入文件"
 msgid "Wrong code"
 msgstr "代码有错误"
 
+#: src/lib/insights-format.ts
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "Wrong context"
 msgstr "上下文理解错误"
@@ -6706,6 +9001,7 @@ msgstr "上下文理解错误"
 msgid "Wrote"
 msgstr "写入"
 
+#: src/pages/Insights.tsx
 #: src/pages/shell/chat-context.tsx
 #: src/pages/shell/sidebar-roster.tsx
 msgid "Yesterday"
@@ -6766,8 +9062,29 @@ msgid "交付"
 msgstr "交付"
 
 #: src/components/feedback-tickets.tsx
+msgid "今天"
+msgstr "今天"
+
+#: src/components/feedback-tickets.tsx
+msgid "以后：它会这样对你，只影响你在这个 Bot 这里的体验。"
+msgstr "以后：它会这样对你，只影响你在这个 Bot 这里的体验。"
+
+#: src/components/feedback-tickets.tsx
+msgid "以后：遇到类似的事会照着这样做。"
+msgstr "以后：遇到类似的事会照着这样做。"
+
+#: src/components/feedback-tickets.tsx
+#: src/pages/shell/message-hover-actions.tsx
+msgid "以后都这么做"
+msgstr "以后都这么做"
+
+#: src/components/feedback-tickets.tsx
 msgid "你撤回了这次点踩，处理已停止。"
 msgstr "你撤回了这次点踩，处理已停止。"
+
+#: src/components/feedback-tickets.tsx
+msgid "你补充的话"
+msgstr "你补充的话"
 
 #: src/components/feedback-tickets.tsx
 msgid "修复"
@@ -6797,10 +9114,14 @@ msgstr "全部 Bot"
 msgid "全部 Bot · 共 {0} 份"
 msgstr "全部 Bot · 共 {0} 份"
 
-#. placeholder {0}: ordered.length
+#. placeholder {0}: listState.counts.total
 #: src/components/feedback-tickets.tsx
 msgid "全部 Bot · 共 {0} 条"
 msgstr "全部 Bot · 共 {0} 条"
+
+#: src/components/feedback-tickets.tsx
+msgid "共 {historyTotal} 条"
+msgstr "共 {historyTotal} 条"
 
 #: src/components/workflow-tickets.tsx
 msgid "关闭"
@@ -6810,13 +9131,37 @@ msgstr "关闭"
 msgid "关闭反馈记录"
 msgstr "关闭反馈记录"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "关闭点赞选项"
+msgstr "关闭点赞选项"
+
+#: src/components/feedback-tickets.tsx
+msgid "其中包含对已有文件的改动，恢复范围以最近一次留档为准。"
+msgstr "其中包含对已有文件的改动，恢复范围以最近一次留档为准。"
+
+#: src/components/feedback-tickets.tsx
+msgid "写入记忆"
+msgstr "写入记忆"
+
 #: src/components/SidebarFooter.tsx
 msgid "出错了，点击重试"
 msgstr "出错了，点击重试"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "删除"
-msgstr "删除"
+#: src/components/feedback-tickets.tsx
+msgid "加载更多"
+msgstr "加载更多"
+
+#: src/components/feedback-tickets.tsx
+msgid "加载更多（还有 {remaining} 条）"
+msgstr "加载更多（还有 {remaining} 条）"
+
+#: src/components/feedback-tickets.tsx
+msgid "历史记录"
+msgstr "历史记录"
+
+#: src/components/feedback-tickets.tsx
+msgid "反馈处理"
+msgstr "反馈处理"
 
 #. placeholder {0}: ticketStatusText(capsuleTicket)
 #: src/components/feedback-tickets.tsx
@@ -6841,7 +9186,12 @@ msgid "反馈记录（{total} 条）"
 msgstr "反馈记录（{total} 条）"
 
 #: src/components/feedback-tickets.tsx
+msgid "反馈记录分类"
+msgstr "反馈记录分类"
+
+#: src/components/feedback-tickets.tsx
 #: src/pages/shell/message-feedback-panel.tsx
+#: src/pages/shell/message-hover-actions.tsx
 msgid "取消"
 msgstr "取消"
 
@@ -6849,18 +9199,25 @@ msgstr "取消"
 msgid "叫 Sky 开始对话"
 msgstr "叫 Sky 开始对话"
 
+#: src/components/feedback-tickets.tsx
+msgid "可以点「重试」再试一次，或之后重新点赞。"
+msgstr "可以点「重试」再试一次，或之后重新点赞。"
+
 #: src/components/SidebarFooter.tsx
 msgid "右键：摆放字幕或设置"
 msgstr "右键：摆放字幕或设置"
 
-#. placeholder {0}: bot.name
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "在下面直接记一条，或在聊天里跟 {0} 说「记一下：…」，它记下的都会出现在这里。"
-msgstr "在下面直接记一条，或在聊天里跟 {0} 说「记一下：…」，它记下的都会出现在这里。"
+#: src/components/feedback-tickets.tsx
+msgid "在任意回复下点赞，它记住了什么会显示在这里。"
+msgstr "在任意回复下点赞，它记住了什么会显示在这里。"
 
 #: src/components/feedback-tickets.tsx
 msgid "在任意回复下点踩，处理进度会显示在这里。"
 msgstr "在任意回复下点踩，处理进度会显示在这里。"
+
+#: src/components/feedback-tickets.tsx
+msgid "处理中"
+msgstr "处理中"
 
 #: src/components/design-review-tickets.tsx
 #: src/components/feedback-tickets.tsx
@@ -6871,14 +9228,17 @@ msgstr "处理过程"
 msgid "处理进度"
 msgstr "处理进度"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "备注"
-msgstr "备注"
+#: src/pages/shell/message-hover-actions.tsx
+msgid "它刚才哪里戳中了你"
+msgstr "它刚才哪里戳中了你"
 
-#. placeholder {0}: item.title
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "完成：{0}"
-msgstr "完成：{0}"
+#: src/pages/shell/message-hover-actions.tsx
+msgid "它刚才哪里戳中了你？比如：这种贫嘴、先给结论再解释……"
+msgstr "它刚才哪里戳中了你？比如：这种贫嘴、先给结论再解释……"
+
+#: src/components/feedback-tickets.tsx
+msgid "它知道了，没有改动任何文件。复盘时会把这类被夸的回答当作参考。"
+msgstr "它知道了，没有改动任何文件。复盘时会把这类被夸的回答当作参考。"
 
 #: src/components/design-review-tickets.tsx
 msgid "定稿制作"
@@ -6902,13 +9262,13 @@ msgstr "已修改"
 msgid "已修改，未能验证"
 msgstr "已修改，未能验证"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "已删除"
-msgstr "已删除"
+#: src/components/feedback-tickets.tsx
+msgid "已写入记忆"
+msgstr "已写入记忆"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "已完成"
-msgstr "已完成"
+#: src/pages/shell/message-hover-actions.tsx
+msgid "已取消点赞"
+msgstr "已取消点赞"
 
 #: src/components/design-review-tickets.tsx
 msgid "已定稿"
@@ -6948,6 +9308,14 @@ msgid "已撤销"
 msgstr "已撤销"
 
 #: src/components/feedback-tickets.tsx
+msgid "已撤销，这条技能 / 偏好不再生效。"
+msgstr "已撤销，这条技能 / 偏好不再生效。"
+
+#: src/components/feedback-tickets.tsx
+msgid "已撤销：这条记录不再生效"
+msgstr "已撤销：这条记录不再生效"
+
+#: src/components/feedback-tickets.tsx
 msgid "已撤销修改，文件已恢复"
 msgstr "已撤销修改，文件已恢复"
 
@@ -6959,6 +9327,14 @@ msgstr "已收起"
 msgid "已收起，记录可在「反馈记录」查看"
 msgstr "已收起，记录可在「反馈记录」查看"
 
+#: src/components/feedback-tickets.tsx
+msgid "已移除"
+msgstr "已移除"
+
+#: src/components/feedback-tickets.tsx
+msgid "已移除这条记录"
+msgstr "已移除这条记录"
+
 #: src/components/design-review-tickets.tsx
 #: src/components/feedback-tickets.tsx
 msgid "已经催了，正在处理中"
@@ -6968,27 +9344,28 @@ msgstr "已经催了，正在处理中"
 msgid "已解决"
 msgstr "已解决"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "待办"
-msgstr "待办"
+#: src/components/feedback-tickets.tsx
+msgid "已记录"
+msgstr "已记录"
 
-#. placeholder {0}: openItems.length
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "待办，{0} 件未完成"
-msgstr "待办，{0} 件未完成"
+#: src/components/feedback-tickets.tsx
+msgid "已记成技能"
+msgstr "已记成技能"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "待办（{shortcut}）"
-msgstr "待办（{shortcut}）"
+#. placeholder {0}: row.outcome.skillName || row.outcome.summary
+#: src/components/feedback-tickets.tsx
+msgid "已记成技能：{0}"
+msgstr "已记成技能：{0}"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "待办读取失败。"
-msgstr "待办读取失败。"
+#. placeholder {0}: record.outcome.summary
+#: src/components/feedback-tickets.tsx
+msgid "当时的记录：{0}"
+msgstr "当时的记录：{0}"
 
-#. placeholder {0}: item.title
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "恢复未完成：{0}"
-msgstr "恢复未完成：{0}"
+#: src/components/feedback-tickets.tsx
+#: src/pages/shell/message-hover-actions.tsx
+msgid "我喜欢这样"
+msgstr "我喜欢这样"
 
 #: src/components/feedback-tickets.tsx
 msgid "打开反馈记录"
@@ -7001,6 +9378,18 @@ msgstr "打开反馈记录，{openCount} 条处理中"
 #: src/components/feedback-tickets.tsx
 msgid "打开反馈记录，共 {total} 条"
 msgstr "打开反馈记录，共 {total} 条"
+
+#: src/components/feedback-tickets.tsx
+msgid "找到 {historyTotal} 条"
+msgstr "找到 {historyTotal} 条"
+
+#: src/components/feedback-tickets.tsx
+msgid "技能名："
+msgstr "技能名："
+
+#: src/components/feedback-tickets.tsx
+msgid "换个词试试，或清空搜索"
+msgstr "换个词试试，或清空搜索"
 
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "提交中…"
@@ -7018,6 +9407,22 @@ msgstr "提交方案"
 msgid "提交者就是超级管理员，本次跳过评审，方案直接定稿。"
 msgstr "提交者就是超级管理员，本次跳过评审，方案直接定稿。"
 
+#: src/components/feedback-tickets.tsx
+msgid "搜索 Bot、原因或说明…"
+msgstr "搜索 Bot、原因或说明…"
+
+#: src/components/feedback-tickets.tsx
+msgid "搜索 Bot、意图或结果…"
+msgstr "搜索 Bot、意图或结果…"
+
+#: src/components/feedback-tickets.tsx
+msgid "搜索反馈记录"
+msgstr "搜索反馈记录"
+
+#: src/components/feedback-tickets.tsx
+msgid "搜索赞过的记录"
+msgstr "搜索赞过的记录"
+
 #: src/components/SidebarFooter.tsx
 msgid "摆放字幕…"
 msgstr "摆放字幕…"
@@ -7026,13 +9431,17 @@ msgstr "摆放字幕…"
 msgid "撤回点踩"
 msgstr "撤回点踩"
 
-#: src/pages/shell/todo-quick-panel.tsx
+#: src/components/feedback-tickets.tsx
 msgid "撤销"
 msgstr "撤销"
 
 #: src/components/feedback-tickets.tsx
 msgid "撤销会把改过的文件恢复成修改前的内容，确定吗？"
 msgstr "撤销会把改过的文件恢复成修改前的内容，确定吗？"
+
+#: src/components/feedback-tickets.tsx
+msgid "撤销后，这条技能 / 偏好将不再生效，相关文件会恢复到记录前的内容。"
+msgstr "撤销后，这条技能 / 偏好将不再生效，相关文件会恢复到记录前的内容。"
 
 #: src/components/feedback-tickets.tsx
 msgid "撤销这次修改"
@@ -7049,6 +9458,10 @@ msgstr "操作失败"
 msgid "收起"
 msgstr "收起"
 
+#: src/components/feedback-tickets.tsx
+msgid "收起处理中"
+msgstr "收起处理中"
+
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "收起更多原因"
 msgstr "收起更多原因"
@@ -7060,6 +9473,10 @@ msgstr "改动已经完成，但没法安全地重新跑一遍验证。建议你
 #: src/components/feedback-tickets.tsx
 msgid "改过的文件"
 msgstr "改过的文件"
+
+#: src/components/feedback-tickets.tsx
+msgid "整理成技能"
+msgstr "整理成技能"
 
 #: src/components/design-review-tickets.tsx
 msgid "文字版方案"
@@ -7082,6 +9499,10 @@ msgstr "方案评审中 · {0}"
 msgid "无法根本修复"
 msgstr "无法根本修复"
 
+#: src/components/feedback-tickets.tsx
+msgid "昨天"
+msgstr "昨天"
+
 #: src/components/design-review-tickets.tsx
 #: src/components/feedback-tickets.tsx
 #: src/components/workflow-tickets.tsx
@@ -7096,6 +9517,18 @@ msgstr "暂未解决"
 msgid "更多原因"
 msgstr "更多原因"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "更多点赞选项"
+msgstr "更多点赞选项"
+
+#: src/components/feedback-tickets.tsx
+msgid "更早"
+msgstr "更早"
+
+#: src/components/feedback-tickets.tsx
+msgid "未能整理"
+msgstr "未能整理"
+
 #: src/components/feedback-tickets.tsx
 msgid "未达成一致"
 msgstr "未达成一致"
@@ -7103,6 +9536,11 @@ msgstr "未达成一致"
 #: src/components/feedback-tickets.tsx
 msgid "本次没有第二人复核，由它本人核对改动。"
 msgstr "本次没有第二人复核，由它本人核对改动。"
+
+#. placeholder {0}: state.active.length
+#: src/components/feedback-tickets.tsx
+msgid "查看全部 {0} 条处理中"
+msgstr "查看全部 {0} 条处理中"
 
 #: src/components/feedback-tickets.tsx
 msgid "查看反馈处理进度"
@@ -7129,12 +9567,20 @@ msgid "正在修改"
 msgstr "正在修改"
 
 #: src/components/feedback-tickets.tsx
+msgid "正在加载…"
+msgstr "正在加载…"
+
+#: src/components/feedback-tickets.tsx
 msgid "正在加载反馈记录…"
 msgstr "正在加载反馈记录…"
 
 #: src/components/design-review-tickets.tsx
 msgid "正在加载设计方案评审…"
 msgstr "正在加载设计方案评审…"
+
+#: src/components/feedback-tickets.tsx
+msgid "正在后台悄悄整理，不用等在这里；完成后会有提示，也在这里更新。"
+msgstr "正在后台悄悄整理，不用等在这里；完成后会有提示，也在这里更新。"
 
 #: src/components/SidebarFooter.tsx
 msgid "正在听，点击停止"
@@ -7157,6 +9603,22 @@ msgid "正在思考，点击停止"
 msgstr "正在思考，点击停止"
 
 #: src/components/feedback-tickets.tsx
+msgid "正在把这一点写进它对你的了解 / 它的行为习惯。"
+msgstr "正在把这一点写进它对你的了解 / 它的行为习惯。"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "正在把这次的做法整理成技能…"
+msgstr "正在把这次的做法整理成技能…"
+
+#: src/components/feedback-tickets.tsx
+msgid "正在把这次的做法整理成技能（或合并进已有技能）。"
+msgstr "正在把这次的做法整理成技能（或合并进已有技能）。"
+
+#: src/components/feedback-tickets.tsx
+msgid "正在整理…"
+msgstr "正在整理…"
+
+#: src/components/feedback-tickets.tsx
 msgid "正在整理结论"
 msgstr "正在整理结论"
 
@@ -7168,25 +9630,13 @@ msgstr "正在查证"
 msgid "正在讨论方案"
 msgstr "正在讨论方案"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "没保存上，再试一次"
-msgstr "没保存上，再试一次"
+#: src/components/feedback-tickets.tsx
+msgid "没有找到匹配的记录"
+msgstr "没有找到匹配的记录"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "没删掉，再试一次"
-msgstr "没删掉，再试一次"
-
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "没恢复上，再试一次"
-msgstr "没恢复上，再试一次"
-
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "没记上，再试一次"
-msgstr "没记上，再试一次"
-
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "添加待办"
-msgstr "添加待办"
+#: src/components/feedback-tickets.tsx
+msgid "没有改动任何文件"
+msgstr "没有改动任何文件"
 
 #: src/pages/settings-nav.ts
 msgid "渠道"
@@ -7200,6 +9650,18 @@ msgstr "留空使用官方地址"
 msgid "确认撤销"
 msgstr "确认撤销"
 
+#: src/components/feedback-tickets.tsx
+msgid "确认移除"
+msgstr "确认移除"
+
+#: src/components/feedback-tickets.tsx
+msgid "移除记录"
+msgstr "移除记录"
+
+#: src/components/feedback-tickets.tsx
+msgid "移除这条记录后，就不会再出现在「赞过的」列表里。"
+msgstr "移除这条记录后，就不会再出现在「赞过的」列表里。"
+
 #: src/components/workflow-tickets.tsx
 msgid "等太久？催一下"
 msgstr "等太久？催一下"
@@ -7211,7 +9673,7 @@ msgstr "等太久？催一下"
 msgid "等待 {0} 修改方案（第 {1}/{2} 轮）"
 msgstr "等待 {0} 修改方案（第 {1}/{2} 轮）"
 
-#. placeholder {0}: selected.adminBotName
+#. placeholder {0}: ticket.adminBotName
 #: src/components/feedback-tickets.tsx
 msgid "等待 {0} 复核"
 msgstr "等待 {0} 复核"
@@ -7242,12 +9704,28 @@ msgid "等待超管评审（{0}/{1}）"
 msgstr "等待超管评审（{0}/{1}）"
 
 #: src/components/feedback-tickets.tsx
+msgid "纯赞赏"
+msgstr "纯赞赏"
+
+#: src/components/feedback-tickets.tsx
+msgid "纯赞赏 · 已记录"
+msgstr "纯赞赏 · 已记录"
+
+#: src/components/feedback-tickets.tsx
 msgid "结论已确定，正在整理说明…"
 msgstr "结论已确定，正在整理说明…"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "记一件待办，回车保存"
-msgstr "记一件待办，回车保存"
+#: src/components/feedback-tickets.tsx
+msgid "被你点赞"
+msgstr "被你点赞"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "记下"
+msgstr "记下"
+
+#: src/components/feedback-tickets.tsx
+msgid "记下了，以后会这样对你"
+msgstr "记下了，以后会这样对你"
 
 #: src/components/SidebarFooter.tsx
 msgid "设置…"
@@ -7275,6 +9753,10 @@ msgstr "评审记录（{0}）"
 msgid "评审进度"
 msgstr "评审进度"
 
+#: src/components/feedback-tickets.tsx
+msgid "赞过的"
+msgstr "赞过的"
+
 #: src/components/design-review-tickets.tsx
 msgid "超管评审"
 msgstr "超管评审"
@@ -7284,16 +9766,20 @@ msgid "超级管理员"
 msgstr "超级管理员"
 
 #: src/components/feedback-tickets.tsx
+msgid "返回记录列表"
+msgstr "返回记录列表"
+
+#: src/components/feedback-tickets.tsx
 msgid "还没有反馈记录"
 msgstr "还没有反馈记录"
-
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "还没有待办"
-msgstr "还没有待办"
 
 #: src/components/design-review-tickets.tsx
 msgid "还没有设计方案评审"
 msgstr "还没有设计方案评审"
+
+#: src/components/feedback-tickets.tsx
+msgid "还没有赞过的记录"
+msgstr "还没有赞过的记录"
 
 #: src/components/design-review-tickets.tsx
 #: src/components/feedback-tickets.tsx
@@ -7303,12 +9789,12 @@ msgstr "这个 Bot"
 #. placeholder {0}: ordered.length
 #: src/components/design-review-tickets.tsx
 msgid "这个 Bot · 共 {0} 份"
-msgstr ""
+msgstr "这个 Bot · 共 {0} 份"
 
-#. placeholder {0}: ordered.length
+#. placeholder {0}: listState.counts.total
 #: src/components/feedback-tickets.tsx
 msgid "这个 Bot · 共 {0} 条"
-msgstr ""
+msgstr "这个 Bot · 共 {0} 条"
 
 #: src/components/feedback-tickets.tsx
 msgid "这件事需要平台层面处理，这个 Bot 自己改不了。可以把这条结论转给管理员，等平台修复后再试。"
@@ -7319,19 +9805,31 @@ msgid "这条回复哪里不满意？"
 msgstr "这条回复哪里不满意？"
 
 #: src/components/feedback-tickets.tsx
+msgid "这条技能 / 偏好不再生效，相关文件已恢复到记录前的内容。"
+msgstr "这条技能 / 偏好不再生效，相关文件已恢复到记录前的内容。"
+
+#: src/components/feedback-tickets.tsx
+msgid "这次没整理成功，可以到「反馈记录」里重试"
+msgstr "这次没整理成功，可以到「反馈记录」里重试"
+
+#: src/components/feedback-tickets.tsx
+msgid "这次没整理成功。"
+msgstr "这次没整理成功。"
+
+#: src/components/feedback-tickets.tsx
 msgid "这次没能修好。你可以再次点踩补充信息，或换一种说法再试一次。"
 msgstr "这次没能修好。你可以再次点踩补充信息，或换一种说法再试一次。"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "这次点赞想让它记住什么"
+msgstr "这次点赞想让它记住什么"
 
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "选原因或写一句说明，提交后这个 Bot 会查证处理，进度看顶栏右侧。"
 msgstr "选原因或写一句说明，提交后这个 Bot 会查证处理，进度看顶栏右侧。"
 
-#: src/pages/shell/todo-quick-panel.tsx
-msgid "都做完了"
-msgstr "都做完了"
-
+#: src/components/feedback-tickets.tsx
 #: src/pages/shell/message-feedback-panel.tsx
-#: src/pages/shell/todo-quick-panel.tsx
 msgid "重试"
 msgstr "重试"
 
