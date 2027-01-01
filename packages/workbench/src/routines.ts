@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
+import { isChinaWorkdayCron, nextChinaWorkdayRun } from "../../core/src/china-workdays.ts";
 import type { RuntimeObservation } from "../../kernel-runtime/src/contracts.ts";
 import { routineExecutionId, routineSchedule } from "../../kernel-runtime/src/routines.ts";
 import type { NativeRoutine, RoutineEdit, RoutineOutcome, RoutineProvider, RoutineSchedule } from "../../kernel-runtime/src/routines.ts";
-import type { Bot, Conversation, Run, Task } from "./contracts.ts";
+import type { Bot, Conversation, Message, Run, Task } from "./contracts.ts";
 import {
   BOT_HEALTH_CRON,
   BOT_HEALTH_KIND,
@@ -178,7 +179,20 @@ export class Routines {
       const occurrenceId = routineExecutionId(input.jobId, current.runningAt);
       const existing = this.store.get<Task>("tasks", id);
       const run = this.store.get<Run>("runs", input.runId);
-      if (run && (run.taskId !== id || run.sessionKey !== input.sessionKey)) throw new Error("Scheduled run identity is already owned");
+      // A kernel frame that reached this session before its schedule binding was adopted
+      // as a continuation placeholder; the scheduled occurrence now owns that same native
+      // run, so the placeholder yields its messages and run instead of failing the binding.
+      const placeholder = run && run.taskId !== id && run.sessionKey === input.sessionKey
+        ? this.store.get<Task>("tasks", run.taskId)
+        : undefined;
+      const yielding = placeholder?.continuation &&
+        ["queued", "running", "waiting", "interrupted"].includes(placeholder.status)
+        ? placeholder
+        : undefined;
+      if (run && (run.taskId !== id || run.sessionKey !== input.sessionKey) && !yielding) {
+        throw new Error("Scheduled run identity is already owned");
+      }
+      if (yielding && existing) throw new Error("Scheduled run identity is already owned");
       if (existing) {
         if (existing.botId !== routine.botId || existing.conversationId !== routine.conversationId ||
           existing.routine?.sessionId !== input.sessionId || existing.routine.jobId !== input.jobId ||
@@ -205,11 +219,24 @@ export class Routines {
       const task: Task = {
         id, botId: routine.botId, conversationId: routine.conversationId,
         reportConversationId: routine.conversationId, title: current.name, status: "running",
-        turnSeq: this.store.nextTurnSeq(routine.conversationId),
-        createdAt: now, updatedAt: now,
+        turnSeq: yielding?.turnSeq ?? this.store.nextTurnSeq(routine.conversationId),
+        createdAt: yielding?.createdAt ?? now, updatedAt: now,
         routine: { id: routine.id, jobId: input.jobId, sessionId: input.sessionId, occurrenceId, runId: input.runId },
         ...(dailyReview ? { dailyReview } : {}),
       };
+      if (yielding && run) {
+        for (const message of this.store.find<Message>("messages", "taskId", yielding.id)) {
+          this.store.put("messages", { ...message, taskId: id });
+        }
+        this.store.remove("tasks", yielding.id, { reason: "scheduled-takeover" });
+        this.store.put("tasks", task);
+        this.store.put<Run>("runs", {
+          ...run, taskId: id, generation,
+          state: run.state === "interrupted" ? "running" : run.state,
+          kernelExit: undefined,
+        });
+        return task;
+      }
       this.store.put("tasks", task);
       this.store.put<Run>("runs", {
         id: input.runId, taskId: id, sessionKey: input.sessionKey, generation,
@@ -260,23 +287,53 @@ export class Routines {
       ...(input.builtinKind ? { idleOnly: true } : {}),
     };
   }
-  private accept(routine: Routine, native: NativeRoutine): Routine {
+  private accept(routine: Routine, native: NativeRoutine, enabled?: boolean): Routine {
     if (this.detached) throw new Error("The application closed before confirming the schedule");
     const expected = this.definition(routine);
     if ((!routine.nativeOrigin && native.declarationKey !== expected.declarationKey) || native.agentId !== expected.agentId ||
       native.sessionKey !== expected.sessionKey || routine.nativeId && native.id !== routine.nativeId) {
       throw new Error("Native schedule ownership changed");
     }
+    const chinaWorkday = this.isChinaWorkdaySchedule(native.schedule);
     const { idleOnly: _previousIdleOnly, ...rest } = routine;
     const next: Routine = {
       ...rest, name: native.name, message: native.message, schedule: native.schedule,
       ...(native.idleOnly === true ? { idleOnly: true } : {}),
-      nativeId: native.id, revision: native.revision, enabled: native.enabled, state: "ready",
+      nativeId: native.id, revision: native.revision,
+      // A "China workdays" schedule is armed one occurrence at a time; right after a run the
+      // kernel briefly reports it disabled. The product's own on/off choice stays authoritative.
+      enabled: chinaWorkday ? (enabled ?? routine.enabled) : native.enabled,
+      state: "ready",
       nextRunAt: native.nextRunAt, lastRunAt: native.lastRunAt, runningAt: native.runningAt,
       disabledReason: native.disabledReason, error: undefined,
     };
     if (JSON.stringify(next) === JSON.stringify(routine)) return routine;
     return this.store.put<Routine>("routines", { ...next, updatedAt: Date.now() });
+  }
+  private isChinaWorkdaySchedule(schedule: Routine["schedule"]): boolean {
+    return schedule.kind === "cron" && isChinaWorkdayCron(schedule.expr);
+  }
+  /**
+   * "China workdays" schedules run as a chain of one-shot occurrences. When the kernel has
+   * fired the armed one, or when the statutory calendar moved the next workday, arm the next.
+   */
+  private async armChinaWorkday(routine: Routine, native: NativeRoutine): Promise<NativeRoutine> {
+    if (!routine.enabled || native.runningAt !== undefined || native.id !== routine.nativeId) return native;
+    if (!this.isChinaWorkdaySchedule(native.schedule) || routine.schedule.kind !== "cron") return native;
+    if (!isChinaWorkdayCron(routine.schedule.expr)) return native;
+    const rearm = () =>
+      this.provider.update(native.id, native.revision, {
+        name: native.name, message: native.message, schedule: routine.schedule, enabled: true,
+        ...(routine.idleOnly === true ? { idleOnly: true } : {}),
+      });
+    if (native.pendingRearm === true || !native.enabled) return rearm();
+    if (native.armedAt !== undefined && native.armedAt > Date.now()) {
+      const expected = nextChinaWorkdayRun(routine.schedule.expr, routine.schedule.tz).getTime();
+      return expected === native.armedAt ? native : rearm();
+    }
+    // Enabled and due, the kernel owns the overdue occurrence; enabled with no occurrence at
+    // all has nothing left to fire, so arm the next one.
+    return native.nextRunAt === undefined && native.runningAt === undefined ? rearm() : native;
   }
   private async install(routine: Routine): Promise<Routine> {
     try {
@@ -296,7 +353,22 @@ export class Routines {
     this.store.engineSessionKey(routine.conversationId, routine.botId, { allowArchived: !enabled });
     const work = (async () => {
       const native = await this.provider.get(routine.nativeId!);
-      this.accept(this.get(id), native);
+      const accepted = this.accept(this.get(id), native);
+      if (this.isChinaWorkdaySchedule(native.schedule)) {
+        if (accepted.enabled === enabled) {
+          if (!enabled) this.stopIntent(id);
+          return accepted;
+        }
+        if (native.revision !== revision) throw new Error("The schedule changed; review it before trying again");
+        if (!enabled) this.stopIntent(id);
+        const next = enabled
+          ? await this.provider.update(native.id, revision, {
+              name: native.name, message: native.message, schedule: routine.schedule, enabled: true,
+              ...(routine.idleOnly === true ? { idleOnly: true } : {}),
+            })
+          : await this.provider.setEnabled(native.id, revision, false);
+        return this.accept(this.get(id), next, enabled);
+      }
       if (native.enabled === enabled) {
         if (!enabled) this.stopIntent(id);
         return this.get(id);
@@ -325,7 +397,11 @@ export class Routines {
       if (native.runningAt !== undefined) throw new Error("请先暂停正在执行的安排");
       if (changes.schedule.kind === "at" && Date.parse(changes.schedule.at) <= Date.now() &&
         JSON.stringify(changes.schedule) !== JSON.stringify(native.schedule)) throw new Error("Choose a future date");
-      return this.accept(this.get(id), await this.provider.update(routine.nativeId!, revision, changes));
+      const edit: RoutineEdit = this.isChinaWorkdaySchedule(routine.schedule) &&
+        !(changes.schedule.kind === "cron" && isChinaWorkdayCron(changes.schedule.expr))
+        ? { ...changes, clearWorkday: true }
+        : changes;
+      return this.accept(this.get(id), await this.provider.update(routine.nativeId!, revision, edit));
     })().finally(() => this.changing.delete(id));
     this.changing.set(id, work);
     return work;
@@ -606,6 +682,17 @@ export class Routines {
       .map((routine) => routine.nativeId ? this.refresh(routine.id) :
         this.create(routine).then(() => undefined)));
   }
+  /** Re-checks enabled "China workdays" schedules after the statutory holiday calendar changed. */
+  async rescheduleWorkdays(): Promise<void> {
+    for (const routine of this.list()) {
+      if (routine.state === "removed" || !routine.nativeId || !this.isChinaWorkdaySchedule(routine.schedule)) continue;
+      try {
+        await this.refresh(routine.id);
+      } catch (error) {
+        if (!this.detached) this.store.put("routines", { ...this.get(routine.id), error: String(error), updatedAt: Date.now() });
+      }
+    }
+  }
 
   private reachable(routine: Routine): boolean {
     return this.store.get<Conversation>("conversations", routine.conversationId)?.botIds.includes(routine.botId) === true;
@@ -661,7 +748,9 @@ export class Routines {
             name: native.name, message: native.message, schedule: native.schedule,
             ...(builtin ? { builtinKind: builtin.kind } : {}),
             nativeId: native.id, nativeOrigin: true,
-            state: "ready", enabled: native.enabled, createdAt: now, updatedAt: now,
+            // A "China workdays" job the kernel has just fired is re-armed by this pass.
+            state: "ready", enabled: native.enabled || native.pendingRearm === true,
+            createdAt: now, updatedAt: now,
           }, native);
         }
         const known = new Set(jobs.map((job) => job.id));
@@ -711,11 +800,17 @@ export class Routines {
   private async readNative(id: string): Promise<void> {
     const routine = this.get(id);
     if (!routine.nativeId || routine.state === "removed") return;
-    const native = await this.provider.get(routine.nativeId);
+    let native = await this.provider.get(routine.nativeId);
     if (this.detached) return;
     const latest = this.get(id);
     if (latest.state === "removed") return;
     if (latest.revision !== routine.revision || latest.enabled !== routine.enabled) {
+      this.refreshAgain.add(id);
+      return;
+    }
+    native = await this.armChinaWorkday(latest, native);
+    if (this.detached) return;
+    if (this.get(id).revision !== routine.revision) {
       this.refreshAgain.add(id);
       return;
     }

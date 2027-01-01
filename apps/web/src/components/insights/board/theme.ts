@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { InsightsToolCategory } from "../../../../../../packages/workbench/src/contracts";
 
 export type BoardTheme = "dark" | "light";
@@ -49,32 +50,39 @@ export function seriesColor(index: number): string {
 
 export type MetaEntry<K extends string> = { key: K; label: string; color: string };
 
-export const OUTCOME_META: MetaEntry<
+/** Outcome legend/stack metadata; labels are resolved at render time so the locale switch applies. */
+export function outcomeMeta(): MetaEntry<
   "completed" | "failed" | "cancelled" | "interrupted" | "active"
->[] = [
-  { key: "completed", label: "完成", color: "var(--board-success)" },
-  { key: "failed", label: "失败", color: "var(--board-danger)" },
-  { key: "cancelled", label: "已取消", color: "var(--board-cancel)" },
-  { key: "interrupted", label: "中断", color: "var(--board-warn)" },
-  { key: "active", label: "运行中", color: "var(--board-info)" },
-];
+>[] {
+  return [
+    { key: "completed", label: t`Completed`, color: "var(--board-success)" },
+    { key: "failed", label: t`Failed`, color: "var(--board-danger)" },
+    { key: "cancelled", label: t`Cancelled`, color: "var(--board-cancel)" },
+    { key: "interrupted", label: t`Interrupted`, color: "var(--board-warn)" },
+    { key: "active", label: t`Running`, color: "var(--board-info)" },
+  ];
+}
 
-export const SOURCE_META: MetaEntry<"chat" | "routine" | "delegation">[] = [
-  { key: "chat", label: "普通对话", color: "var(--board-series-1)" },
-  { key: "routine", label: "定时任务", color: "var(--board-series-2)" },
-  { key: "delegation", label: "委派", color: "var(--board-series-4)" },
-];
+export function sourceMeta(): MetaEntry<"chat" | "routine" | "delegation">[] {
+  return [
+    { key: "chat", label: t`Chat`, color: "var(--board-series-1)" },
+    { key: "routine", label: t`Scheduled tasks`, color: "var(--board-series-2)" },
+    { key: "delegation", label: t`Delegation`, color: "var(--board-series-4)" },
+  ];
+}
 
-export const TOOL_CATEGORY_META: MetaEntry<InsightsToolCategory>[] = [
-  { key: "builtin", label: "内置工具", color: "var(--board-series-1)" },
-  { key: "connector", label: "应用连接", color: "var(--board-series-2)" },
-  { key: "skill", label: "技能", color: "var(--board-series-4)" },
-  { key: "action", label: "LivingBot 动作", color: "var(--board-series-5)" },
-];
+export function toolCategoryMeta(): MetaEntry<InsightsToolCategory>[] {
+  return [
+    { key: "builtin", label: t`Built-in tools`, color: "var(--board-series-1)" },
+    { key: "connector", label: t`Connected apps`, color: "var(--board-series-2)" },
+    { key: "skill", label: t`Skills`, color: "var(--board-series-4)" },
+    { key: "action", label: t`LivingBot actions`, color: "var(--board-series-5)" },
+  ];
+}
 
 export function toolCategoryColor(category: InsightsToolCategory): string {
   return (
-    TOOL_CATEGORY_META.find((entry) => entry.key === category)?.color ?? "var(--board-series-3)"
+    toolCategoryMeta().find((entry) => entry.key === category)?.color ?? "var(--board-series-3)"
   );
 }
 
@@ -89,4 +97,46 @@ export function deltaColor(tone: "good" | "bad" | "neutral"): string {
   if (tone === "good") return "var(--board-success)";
   if (tone === "bad") return "var(--board-danger)";
   return "var(--board-axis-text)";
+}
+
+/**
+ * Plain-language definitions keyed by stat key, shown as the native title on
+ * KPI labels so every P50 / P90 / Tok/S / 首响 on the board explains itself.
+ */
+export function termHint(key: string): string | undefined {
+  switch (key) {
+    case "runs":
+      return t`Runs: one chat reply or one scheduled task execution counts as one run`;
+    case "success":
+      return t`Success rate = completed ÷ finished runs (excludes running and cancelled)`;
+    case "p50":
+      return t`Typical duration P50: half of the runs are faster, half are slower (median)`;
+    case "p90":
+      return t`Slow duration P90: 90% of the runs are faster; shows occasional slow tasks`;
+    case "firstResponse":
+      return t`First response: time from run start until the model outputs its first token; P50 is the median`;
+    case "runSpeed":
+    case "speed":
+      return t`Turn throughput Tok/S: output tokens ÷ run duration (including tool wait); P50 is the median`;
+    case "tokens":
+      return t`Tokens: units the model reads and writes; covers input, output and cache`;
+    case "tools":
+      return t`Tool calls: how many times the model called a tool (deduped by call ID, excludes the dispatch shell)`;
+    case "calls":
+      return t`Model calls: one per request to the model (including tool turns)`;
+    case "failed":
+      return t`Failures: runs or tool calls that ended in failure`;
+    case "cost":
+      return t`Estimated cost: computed from the unit prices configured on the model; shows Unpriced when none is set`;
+    case "avgPerRun":
+      return t`Average tool calls per run`;
+    case "toolCount":
+      return t`Distinct tools called in the selected period`;
+    case "failureRate":
+      return t`Failure rate = failed calls ÷ total tool calls`;
+    case "duration":
+      return t`Average duration: only counts calls with duration instrumentation`;
+    default:
+      return undefined;
+  }
 }

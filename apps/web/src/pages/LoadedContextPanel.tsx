@@ -247,9 +247,9 @@ export function LoadedContextPanel({
               <Trans>
                 LivingBot also adds built-in behavior and safety rules, available tools, skills and
                 environment information. Recent messages, attachments, group context and retrieved
-                content depend on the task and model window. Working files such as README.md and
-                TOOLS.md are not automatically included just because they exist. External messaging
-                channels use different loading rules.
+                content depend on the task and model window. Working files such as README.md are not
+                automatically included just because they exist. External messaging channels use
+                different loading rules.
               </Trans>
             </p>
           </Content>

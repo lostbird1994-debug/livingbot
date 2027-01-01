@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import { ChevronDown, ChevronRight, ChevronUp, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type {
@@ -16,11 +17,11 @@ import { Badge, BoardCard, BoardNotes, EmptyState, StatStrip } from "../board";
 import type { TabContext } from "./shared";
 import { insightsParams, MetricCell, TabState, useInsightsData } from "./shared";
 
-const STATE_META: Record<InsightsAbilityConnectorRow["state"], { label: string; color: string }> = {
-  connected: { label: "已连接", color: "var(--board-success)" },
-  configured: { label: "已启用", color: "var(--board-info)" },
-  disabled: { label: "已停用", color: "var(--board-cancel)" },
-  unknown: { label: "未知", color: "var(--board-warn)" },
+const STATE_COLOR: Record<InsightsAbilityConnectorRow["state"], string> = {
+  connected: "var(--board-success)",
+  configured: "var(--board-info)",
+  disabled: "var(--board-cancel)",
+  unknown: "var(--board-warn)",
 };
 
 export function AbilitiesTab({ ctx }: { ctx: TabContext }) {
@@ -43,53 +44,56 @@ function AbilitiesContent({
   abilities: InsightsAbilitiesResponse;
   ctx: TabContext;
 }) {
+  const { t } = useLingui();
   const summary = abilities.summary;
+  const installedSub = t`Skills ${formatInteger(summary.installed.skills)} · Connectors ${formatInteger(
+    summary.installed.connectors,
+  )} · Tools ${formatInteger(summary.installed.tools)}`;
+  const usedSub = t`Skills ${formatInteger(summary.used.skills)} · Connectors ${formatInteger(
+    summary.used.connectors,
+  )} · Tools ${formatInteger(summary.used.tools)}`;
   const stats: StatItem[] = [
     {
       key: "installed",
-      label: "已安装共享能力",
+      label: t`Installed shared abilities`,
       value: formatInteger(summary.installed.total),
-      sub: `技能 ${formatInteger(summary.installed.skills)} · 连接 ${formatInteger(
-        summary.installed.connectors,
-      )} · 工具 ${formatInteger(summary.installed.tools)}`,
+      sub: installedSub,
     },
     {
       key: "used",
-      label: "本期被使用数",
+      label: t`Used this period`,
       value: formatInteger(summary.used.total),
-      sub: `技能 ${formatInteger(summary.used.skills)} · 连接 ${formatInteger(
-        summary.used.connectors,
-      )} · 工具 ${formatInteger(summary.used.tools)}`,
+      sub: usedSub,
     },
     {
       key: "coverage",
-      label: "覆盖率",
+      label: t`Coverage`,
       value: formatPercent(summary.coverage),
-      sub: "被使用 ÷ 已安装",
+      sub: t`Used ÷ installed`,
     },
     {
       key: "zeroUsed",
-      label: "零使用数",
+      label: t`Never used`,
       value: formatInteger(summary.zeroUsed),
-      sub: "本期一次都没用到",
+      sub: t`Not used at all this period`,
     },
     {
       key: "uses",
-      label: "本期使用次数",
+      label: t`Uses this period`,
       value: formatInteger(summary.uses),
-      sub: "技能读取 + 连接调用",
+      sub: t`Skill reads + connector calls`,
     },
     {
       key: "bots",
-      label: "覆盖 Bot 数",
+      label: t`Bots covered`,
       value: formatInteger(summary.bots),
-      sub: "本期使用过共享能力",
+      sub: t`Used a shared ability this period`,
     },
   ];
   const { used, unused, installed, usedCount } = abilities.skills;
   return (
     <div className="space-y-4">
-      <StatStrip items={stats} />
+      <StatStrip items={stats} deltaTitle={ctx.compareLabel} />
       <ConnectorsSection connectors={abilities.connectors} ctx={ctx} />
       <SkillsSection
         used={used}
@@ -98,14 +102,17 @@ function AbilitiesContent({
         usedCount={usedCount}
         now={ctx.now}
       />
-      <BoardCard title="工具" subtitle="工具明细、耗时与冷门工具都在「工具使用」页">
+      <BoardCard
+        title={t`Tools`}
+        subtitle={t`Tool details, durations and rarely used tools live on the Tool usage tab`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline gap-2 text-xs">
               <span className="font-medium tabular-nums">
                 {formatInteger(abilities.tools.used)} / {formatInteger(abilities.tools.installed)}
               </span>
-              <span className="text-muted-foreground">个工具本期被使用</span>
+              <span className="text-muted-foreground">{t`tools used this period`}</span>
             </div>
             <span
               className="mt-1.5 block h-1.5 max-w-md overflow-hidden rounded-full"
@@ -133,7 +140,7 @@ function AbilitiesContent({
             onClick={() => ctx.openTab("tools")}
             className="board-focusable inline-flex h-8 items-center gap-1 rounded-lg border border-border px-3 text-xs hover:bg-[var(--board-hover)]"
           >
-            查看全部工具
+            {t`View all tools`}
             <ChevronRight className="size-3.5" aria-hidden />
           </button>
         </div>
@@ -150,19 +157,20 @@ function ConnectorsSection({
   connectors: InsightsAbilityConnectorRow[];
   ctx: TabContext;
 }) {
+  const { t } = useLingui();
   if (!connectors.length) {
     return (
-      <BoardCard title="应用连接（MCP）">
-        <EmptyState title="没有配置应用连接" compact />
+      <BoardCard title={t`Connected apps (MCP)`}>
+        <EmptyState title={t`No connected apps configured`} compact />
       </BoardCard>
     );
   }
   return (
     <div className="space-y-3">
       <div className="flex items-baseline justify-between gap-2 px-1">
-        <h2 className="text-sm font-medium">应用连接（MCP）</h2>
+        <h2 className="text-sm font-medium">{t`Connected apps (MCP)`}</h2>
         <span className="text-[11px] text-muted-foreground">
-          共 {formatInteger(connectors.length)} 个连接
+          {t`${formatInteger(connectors.length)} connectors in total`}
         </span>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
@@ -175,16 +183,25 @@ function ConnectorsSection({
 }
 
 function ConnectorCard({ row, ctx }: { row: InsightsAbilityConnectorRow; ctx: TabContext }) {
+  const { t } = useLingui();
   const [expanded, setExpanded] = useState(false);
-  const state = STATE_META[row.state];
+  const stateColor = STATE_COLOR[row.state];
+  const stateLabel =
+    row.state === "connected"
+      ? t`Connected`
+      : row.state === "configured"
+        ? t`Enabled`
+        : row.state === "disabled"
+          ? t`Disabled`
+          : t`Unknown`;
   return (
     <article className="board-card min-w-0 p-4 md:p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium">
             <span className="truncate">{row.name}</span>
-            <Badge color={state.color} title={row.reason}>
-              {state.label}
+            <Badge color={stateColor} title={row.reason}>
+              {stateLabel}
             </Badge>
           </h3>
           {row.reason ? (
@@ -192,13 +209,13 @@ function ConnectorCard({ row, ctx }: { row: InsightsAbilityConnectorRow; ctx: Ta
           ) : null}
         </div>
         <span className="text-[11px] text-muted-foreground">
-          最近使用 {relativeTime(row.lastAt, ctx.now)}
+          {t`Last used ${relativeTime(row.lastAt, ctx.now)}`}
         </span>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs sm:grid-cols-4">
-        <MetricCell label="调用次数" value={formatInteger(row.calls)} />
+        <MetricCell label={t`Calls`} value={formatInteger(row.calls)} />
         <MetricCell
-          label="失败率"
+          label={t`Failure rate`}
           value={
             <span className={row.failed > 0 ? "text-destructive" : undefined}>
               {formatPercent(row.failureRate)}
@@ -206,25 +223,25 @@ function ConnectorCard({ row, ctx }: { row: InsightsAbilityConnectorRow; ctx: Ta
           }
         />
         <MetricCell
-          label="平均耗时"
+          label={t`Avg duration`}
           value={
             row.durationSamples > 0 && row.avgDurationMs !== null
               ? formatDuration(row.avgDurationMs)
               : "—"
           }
         />
-        <MetricCell label="使用 Bot" value={formatInteger(row.botCount)} />
+        <MetricCell label={t`Bots using it`} value={formatInteger(row.botCount)} />
       </div>
       {row.calls === 0 ? (
         <p className="mt-3 text-[11px] text-muted-foreground">
           {row.connected
-            ? "所选区间没有调用记录（从未使用或不在本期）"
-            : "连接未就绪，所选区间没有调用记录"}
+            ? t`No calls in this range (never used, or not in this period)`
+            : t`Connector not ready; no calls in this range`}
         </p>
       ) : null}
       {row.topTools.length > 0 && !expanded ? (
         <div className="mt-3">
-          <div className="mb-1 text-[11px] text-muted-foreground">被调用最多的工具</div>
+          <div className="mb-1 text-[11px] text-muted-foreground">{t`Most called tools`}</div>
           <ul className="space-y-1.5">
             {row.topTools.slice(0, 3).map((tool) => (
               <li key={tool.tool} className="text-xs">
@@ -235,8 +252,8 @@ function ConnectorCard({ row, ctx }: { row: InsightsAbilityConnectorRow; ctx: Ta
                 >
                   <span className="truncate">{tool.alias || tool.tool}</span>
                   <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                    {formatInteger(tool.calls)} 次
-                    {tool.failed > 0 ? ` · 失败 ${formatInteger(tool.failed)}` : ""}
+                    {t`${formatInteger(tool.calls)} calls`}
+                    {tool.failed > 0 ? ` · ${t`${formatInteger(tool.failed)} failures`}` : ""}
                     {tool.avgDurationMs !== null ? ` · ${formatDuration(tool.avgDurationMs)}` : ""}
                   </span>
                 </button>
@@ -258,18 +275,22 @@ function ConnectorCard({ row, ctx }: { row: InsightsAbilityConnectorRow; ctx: Ta
             ) : (
               <ChevronDown className="size-3.5" aria-hidden />
             )}
-            {expanded ? "收起逐工具调用" : `展开全部 ${formatInteger(row.tools.length)} 个工具`}
-            <span className="text-faint-foreground">（点击工具可跳到工具页筛选）</span>
+            {expanded
+              ? t`Hide per-tool calls`
+              : t`Show all ${formatInteger(row.tools.length)} tools`}
           </button>
           {expanded ? (
             <div className="mt-2 max-h-64 overflow-y-auto board-scroll rounded-lg border border-border">
+              <p className="px-2 pt-1.5 text-[11px] text-muted-foreground">
+                {t`Click a tool name to filter it on the Tool usage tab`}
+              </p>
               <table className="w-full text-[11px]">
                 <thead>
                   <tr className="border-b border-border text-left text-muted-foreground">
-                    <th className="px-2 py-1.5 font-normal">工具</th>
-                    <th className="px-2 py-1.5 text-right font-normal">调用</th>
-                    <th className="px-2 py-1.5 text-right font-normal">失败</th>
-                    <th className="px-2 py-1.5 text-right font-normal">平均耗时</th>
+                    <th className="px-2 py-1.5 font-normal">{t`Tool`}</th>
+                    <th className="px-2 py-1.5 text-right font-normal">{t`Calls`}</th>
+                    <th className="px-2 py-1.5 text-right font-normal">{t`Failed`}</th>
+                    <th className="px-2 py-1.5 text-right font-normal">{t`Avg duration`}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -285,7 +306,7 @@ function ConnectorCard({ row, ctx }: { row: InsightsAbilityConnectorRow; ctx: Ta
                           className="board-focusable block max-w-full truncate text-left hover:underline"
                         >
                           <span className="font-medium">{tool.alias || tool.tool}</span>
-                          <span className="block truncate text-faint-foreground">{tool.tool}</span>
+                          <span className="block truncate text-muted-foreground">{tool.tool}</span>
                         </button>
                       </td>
                       <td className="px-2 py-1.5 text-right tabular-nums">
@@ -326,10 +347,12 @@ function SkillsSection({
   usedCount: number;
   now: number;
 }) {
+  const { t, i18n } = useLingui();
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState(false);
   const keyword = search.trim().toLowerCase();
   const maxCalls = Math.max(1, ...used.map((row) => row.calls));
+  const collator = i18n.locale || "en";
 
   const filteredUnused = useMemo(() => {
     if (!keyword) return unused;
@@ -339,7 +362,7 @@ function SkillsSection({
         item.name.toLowerCase().includes(keyword) ||
         skillSourceLabel(item.source).toLowerCase().includes(keyword),
     );
-  }, [unused, keyword]);
+  }, [unused, keyword, collator]);
 
   const groups = useMemo(() => {
     const map = new Map<string, typeof unused>();
@@ -353,42 +376,40 @@ function SkillsSection({
       .map(([label, items]) => ({
         label,
         items: [...items].sort((a, b) =>
-          (a.alias || a.name).localeCompare(b.alias || b.name, "zh-CN"),
+          (a.alias || a.name).localeCompare(b.alias || b.name, collator),
         ),
       }))
       .sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label));
-  }, [filteredUnused]);
+  }, [filteredUnused, collator]);
 
   const preview = filteredUnused.slice(0, 10);
 
   return (
     <BoardCard
-      title="技能"
-      subtitle={`已安装 ${formatInteger(installed)} 个 · 本期使用 ${formatInteger(
-        usedCount,
-      )} 个；技能按模型读取技能说明（skills_read）计次`}
+      title={t`Skills`}
+      subtitle={t`${formatInteger(installed)} installed · ${formatInteger(usedCount)} used this period; counted when the model reads the skill's instructions (skills_read)`}
     >
       <div className="grid gap-5 lg:grid-cols-[1.15fr_1fr]">
         <div className="min-w-0">
           <div className="mb-2 flex items-baseline justify-between gap-2">
-            <h3 className="text-xs font-medium">使用榜</h3>
+            <h3 className="text-xs font-medium">{t`Most used`}</h3>
             <span className="text-[11px] text-muted-foreground">
-              {formatInteger(used.length)} 个技能被使用
+              {t`${formatInteger(used.length)} skills used`}
             </span>
           </div>
           {used.length === 0 ? (
-            <EmptyState title="所选区间没有技能读取记录" compact />
+            <EmptyState title={t`No skill reads in this range`} compact />
           ) : (
             <ul className="divide-y divide-border/60">
               {used.map((row) => {
                 const width = row.calls > 0 ? row.calls / maxCalls : 0;
                 const meta = [
-                  `Bot ${formatInteger(row.botCount)} 个`,
-                  `最近 ${relativeTime(row.lastAt, now)}`,
+                  t`${formatInteger(row.botCount)} bots`,
+                  t`last ${relativeTime(row.lastAt, now)}`,
                   row.durationSamples > 0 && row.avgDurationMs !== null
-                    ? `平均耗时 ${formatDuration(row.avgDurationMs)}`
-                    : "平均耗时 —",
-                  row.failed > 0 ? `失败率 ${formatPercent(row.failureRate)}` : "",
+                    ? t`avg ${formatDuration(row.avgDurationMs)}`
+                    : t`avg —`,
+                  row.failed > 0 ? t`failure rate ${formatPercent(row.failureRate)}` : "",
                 ].filter(Boolean);
                 return (
                   <li key={row.name} className="py-2.5 first:pt-0 last:pb-0">
@@ -401,13 +422,13 @@ function SkillsSection({
                         {!row.installed ? (
                           <Badge
                             color="var(--board-warn)"
-                            title="不在当前已安装技能清单中，不计入覆盖率"
+                            title={t`Not in the currently installed skills list; excluded from coverage`}
                           >
-                            未登记
+                            {t`Unlisted`}
                           </Badge>
                         ) : null}
                       </span>
-                      <span className="shrink-0 tabular-nums">{formatInteger(row.calls)} 次</span>
+                      <span className="shrink-0 tabular-nums">{t`${formatInteger(row.calls)} calls`}</span>
                     </div>
                     {row.alias && row.alias !== row.name ? (
                       <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
@@ -437,9 +458,9 @@ function SkillsSection({
 
         <div className="min-w-0">
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="text-xs font-medium">未使用技能</h3>
+            <h3 className="text-xs font-medium">{t`Unused skills`}</h3>
             <span className="text-[11px] text-muted-foreground">
-              未用 {formatInteger(unused.length)} 个 · 已安装 {formatInteger(installed)} 个
+              {t`${formatInteger(unused.length)} unused · ${formatInteger(installed)} installed`}
             </span>
           </div>
           <label className="relative mb-2 block">
@@ -451,22 +472,22 @@ function SkillsSection({
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="搜索未使用技能名称或来源"
-              aria-label="搜索未使用技能"
+              placeholder={t`Search unused skills by name or source`}
+              aria-label={t`Search unused skills`}
               className="board-input w-full pl-7 text-xs"
             />
           </label>
           {unused.length === 0 ? (
-            <EmptyState title="所有已安装技能都在本期被使用过" compact />
+            <EmptyState title={t`All installed skills were used this period`} compact />
           ) : filteredUnused.length === 0 ? (
-            <EmptyState title="没有匹配的未使用技能" hint="换个关键词试试" compact />
+            <EmptyState title={t`No matching unused skills`} hint={t`Try another keyword`} compact />
           ) : expanded || keyword ? (
             <div className="board-scroll max-h-80 space-y-3 overflow-y-auto pr-1">
               {groups.map((group) => (
                 <div key={group.label}>
                   <div className="mb-1 flex items-baseline justify-between text-[11px] text-muted-foreground">
                     <span>{group.label}</span>
-                    <span className="tabular-nums">{formatInteger(group.items.length)} 个</span>
+                    <span className="tabular-nums">{formatInteger(group.items.length)}</span>
                   </div>
                   <div className="flex flex-wrap gap-1">
                     {group.items.map((item) => (
@@ -504,19 +525,22 @@ function SkillsSection({
               className="board-focusable mt-2 w-full rounded-lg border border-border py-1.5 text-[11px] text-muted-foreground hover:bg-[var(--board-hover)] hover:text-foreground"
             >
               {expanded
-                ? "收起"
-                : `展开全部 ${formatInteger(filteredUnused.length)} 个（按来源分组）`}
+                ? t`Show less`
+                : t`Show all ${formatInteger(filteredUnused.length)} (grouped by source)`}
             </button>
           ) : null}
         </div>
       </div>
       <div className="mt-4 space-y-1 text-[11px] leading-relaxed text-muted-foreground">
-        <p>· 技能按模型读取技能说明（skills_read）计次，技能被读取即认为被使用。</p>
         <p>
-          · 技能次数来自内核会话记录解析，历史可回填；耗时与精确成败来自 after_tool_call
-          埋点，上线后才开始累积，之前显示「—」。
+          {t`· Skills are counted when the model reads the skill's instructions (skills_read); any read counts as used.`}
         </p>
-        <p>· 细粒度耗时与冷门工具明细在「工具使用」页；埋点失败不会影响正常对话。</p>
+        <p>
+          {t`· Skill counts are parsed from kernel session records, so history can be backfilled; durations and pass/fail come from after_tool_call instrumentation and only accumulate from launch onward — earlier periods show "—".`}
+        </p>
+        <p>
+          {t`· Fine-grained durations and rarely used tools live on the Tool usage tab; instrumentation failures never affect normal chats.`}
+        </p>
       </div>
     </BoardCard>
   );

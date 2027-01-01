@@ -13,7 +13,7 @@ export type WorkspaceFile = { path: string; bytes: number; kind: "file" | "link"
 export const workspaceInstructions = `# LivingBot workspace
 
 Keep work on this local computer.
-OpenClaw's root AGENTS.md, SOUL.md, USER.md, IDENTITY.md, TOOLS.md and MEMORY.md
+OpenClaw's root AGENTS.md, SOUL.md, USER.md, IDENTITY.md and MEMORY.md
 are native identity and memory files; preserve their supported locations.
 Use livingbot_conversations to recall permitted conversation sources; never
 infer access to another Bot's private conversations.

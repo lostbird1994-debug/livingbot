@@ -53,12 +53,14 @@ describe("thread event reduction", () => {
   it("keeps a user message's context sources and bot mentions across live updates", () => {
     const sources = [{ id: "src_1", title: "融弘华创财务数据库", kind: "local_dir" }];
     const mentions = [{ id: "bot-2", name: "林知" }];
+    const refs = [{ kind: "routine" as const, id: "r1", name: "月度非经常性损益统计" }];
     const initial = snapshot([
       {
         ...message("question", [{ kind: "text", text: "问" }], 0),
         role: "user",
         contextSources: sources,
         botMentions: mentions,
+        mentionRefs: refs,
       },
     ]);
     // The live journal record carries only the words; the chips on the bubble must survive it.
@@ -78,6 +80,7 @@ describe("thread event reduction", () => {
     );
     expect(updated?.messages[0]?.contextSources).toEqual(sources);
     expect(updated?.messages[0]?.botMentions).toEqual(mentions);
+    expect(updated?.messages[0]?.mentionRefs).toEqual(refs);
     // A payload that does carry them wins over the previous copy.
     const refreshed = reduceThreadSnapshot(
       updated,

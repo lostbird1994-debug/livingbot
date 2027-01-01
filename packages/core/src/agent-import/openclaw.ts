@@ -9,8 +9,8 @@ export const OPENCLAW_INSTRUCTION_FILES = [
   ["AGENTS.md", "working"],
 ] as const;
 export const OPENCLAW_MEMORY_FILES = ["MEMORY.md", "USER.md"] as const;
-/** Runtime rituals with no LivingBot equivalent. */
-export const OPENCLAW_RUNTIME_FILES = ["TOOLS.md", "HEARTBEAT.md", "BOOTSTRAP.md", "BOOT.md"];
+/** OpenClaw's own first-run ritual; LivingBot configures identity through its own flow. */
+export const OPENCLAW_RUNTIME_FILES = ["BOOTSTRAP.md"];
 const DAILY_MEMORY = /^memory\/[^/]+\.md$/;
 
 export function isOpenClawDailyMemory(path: string): boolean {
@@ -126,8 +126,8 @@ function identityValue(raw: string): string {
 }
 
 /** Section headings and files that only mean something to OpenClaw's own runtime. */
-const RUNTIME_HEADING = /^#{1,6}\s+(?:\W+\s*)?(first run|session startup|heartbeats?\b.*)$/i;
-const RUNTIME_FILE = /\b(BOOTSTRAP\.md|HEARTBEAT\.md|BOOT\.md|memory\/YYYY-MM-DD\.md)\b/g;
+const RUNTIME_HEADING = /^#{1,6}\s+(?:\W+\s*)?(first run|session startup)$/i;
+const RUNTIME_FILE = /\b(BOOTSTRAP\.md|memory\/YYYY-MM-DD\.md)\b/g;
 
 /** Only flagged, never rewritten: whether the text still makes sense is the user's call. */
 export function openClawRuntimeMentions(content: string): string[] {

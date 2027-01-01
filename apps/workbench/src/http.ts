@@ -1,3 +1,4 @@
+import { Worker } from "node:worker_threads";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -5,6 +6,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import type { Duplex } from "node:stream";
+import { pickBotActivity } from "../../../packages/contracts/src/bot-activity.ts";
 import {
   type BotTemplate,
   botTemplate,
@@ -50,14 +52,19 @@ import type {
   ContextShare,
   Conversation,
   FeedbackReasonCode,
+  Goal,
+  GoalTask,
   GroupAssignment,
   Interaction,
   Message,
+  MentionRef,
   PeerLetter,
   ProductEvent,
+  ReadState,
   RemoteGroupRecord,
   ResultNotification,
   Run,
+  ScratchpadActivity,
   ScratchpadItem,
   SharedGroupFile,
   StoredFeedback,
@@ -65,8 +72,12 @@ import type {
   Task,
 } from "../../../packages/workbench/src/contracts.ts";
 import {
+  DEFAULT_SCRATCHPAD_QUADRANT,
   FEEDBACK_NOTE_MAX_LENGTH,
   FEEDBACK_REASON_CODES,
+  SCRATCHPAD_QUADRANTS,
+  UPVOTE_INTENTS,
+  type ScratchpadQuadrant,
 } from "../../../packages/workbench/src/contracts.ts";
 import { dailyReviewGuidance } from "../../../packages/workbench/src/daily-review.ts";
 import {
@@ -107,15 +118,20 @@ import {
   spaceRulesSection,
 } from "../../../packages/workbench/src/shared-rules.ts";
 import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
+import { Upvotes, upvoteGuidance } from "../../../packages/workbench/src/upvotes.ts";
 import { recordToolUsage } from "../../../packages/workbench/src/tool-usage.ts";
 import { WarehouseFail } from "../../../packages/workbench/src/warehouse/index.ts";
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
 import { createBoardHttp } from "./board-http.ts";
+import { createGoalsHttp, goalTurnGuidance } from "./goals-http.ts";
+import { appendGoalSystemLine } from "../../../packages/workbench/src/goals/runtime.ts";
+import { transitionGoal, transitionTask } from "../../../packages/workbench/src/goals/machine.ts";
 import { BotChannels, CHANNEL_IDS } from "./bot-channels.ts";
 import { BotRemoval } from "./bot-removal.ts";
 import { localCalls } from "./calls.ts";
 import { ChannelOwners } from "./channel-owners.ts";
 import { FileFence } from "./file-fence.ts";
+import { checkWidgetPreview, inlineLocalWidgetImages, isRestrictedGroupWidgetSession } from "./widget-preview.ts";
 import {
   dayBounds,
   insightsAbilities,
@@ -137,7 +153,7 @@ import type { RemoteGroups } from "./remote-groups.ts";
 import { RemoteGroupError } from "./remote-groups.ts";
 import type { RemoteStatus } from "./remote-server.ts";
 import { openTailscaleApp } from "./remote-server.ts";
-import { describeRunActivity } from "./run-activity.ts";
+import { describeRunActivity, type RunActivityUsage } from "./run-activity.ts";
 import {
   openSkydive,
   type SkydiveControlAction,
@@ -248,6 +264,68 @@ function mentionedBotRefs(
 }
 
 /**
+ * Non-Bot things the composer named with @ (routines, connectors, files, outputs, everyone),
+ * snapshotted with the display name the sender picked so the bubble marks them after a rename.
+ */
+function mentionedRefs(store: WorkbenchStore, mentions: unknown): MentionRef[] {
+  if (!Array.isArray(mentions) || !mentions.length) return [];
+  const routineIds = new Set<string>();
+  for (const entry of mentions) {
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as { kind?: unknown; id?: unknown };
+    if (record.kind === "routine" && typeof record.id === "string") routineIds.add(record.id);
+  }
+  const routineName = (id: string) => {
+    if (!routineIds.has(id)) return undefined;
+    return store.get<{ name?: string }>("routines", id)?.name?.trim() || undefined;
+  };
+  const seen = new Set<string>();
+  const refs: MentionRef[] = [];
+  for (const entry of mentions) {
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as {
+      kind?: unknown;
+      id?: unknown;
+      name?: unknown;
+      fileKind?: unknown;
+      mimeType?: unknown;
+    };
+    const kind = record.kind;
+    if (
+      kind !== "routine" &&
+      kind !== "connector" &&
+      kind !== "file" &&
+      kind !== "artifact" &&
+      kind !== "everyone"
+    )
+      continue;
+    const id = typeof record.id === "string" ? record.id.trim() : "";
+    const rawName = typeof record.name === "string" ? record.name.trim() : "";
+    const name =
+      rawName ||
+      (kind === "routine" ? (routineName(id) ?? "") : "") ||
+      (kind === "file" || kind === "artifact" ? id : "") ||
+      (kind === "everyone" ? "everyone" : "");
+    if (!name) continue;
+    const key = `${kind}\u0000${id || name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    refs.push({
+      kind,
+      ...(id ? { id } : {}),
+      name,
+      ...(kind === "file" && (record.fileKind === "file" || record.fileKind === "dir")
+        ? { fileKind: record.fileKind }
+        : {}),
+      ...(kind === "artifact" && typeof record.mimeType === "string" && record.mimeType
+        ? { mimeType: record.mimeType }
+        : {}),
+    });
+  }
+  return refs;
+}
+
+/**
  * Names selected in the composer become `[Bot: name](bot:<id>)` tokens so the Bot keeps the
  * exact peer (not just its current name) while the transcript still reads as @name.
  */
@@ -287,6 +365,82 @@ function inputSeq(store: WorkbenchStore, conversationId: string, messageId: stri
   );
 }
 
+/** One line per read/write rule shared by every Bot; the one-ledger rule is product-wide. */
+const TODO_RULE =
+  "记待办：用户交代了之后还要办的事（赴约、寄件、订票、查通知、回复某人），或你的定时任务从外部发现、需要用户处理的事，一律用 livingbot_scratchpad 记成待办。这是给用户看的唯一账本——别在文件、脚本或看板里另立一份给用户看的「待办/待处理」清单，汇报里的待办也只从这份清单读。一条一件事，时间、对象、金额等关键信息写进 notes；从外部同步的填上 source（来源，如值守任务名）和 sourceRef（来源那一头的编号，同一个 sourceRef 重复 add 只会更新原条目）。告诉用户什么时候要办、多重要的信息能判断四象限时，顺手填 quadrant：urgent-important（紧急重要）、important-not-urgent（重要不紧急）、urgent-not-important（紧急不重要）、not-urgent-not-important（不重要不紧急，拿不准或没信号就不填，默认归这一组）；用户交代过优先级或后来改口时，update 里改 quadrant。这一轮就能办好的事、任务的临时步骤不要记；办完的用 complete；用户自己勾选完成或删除的，不要再催、不要再当未完成来报，关联了外部来源的顺手在来源那边关掉。";
+
+function scratchpadQuadrant(value: unknown): ScratchpadQuadrant | undefined {
+  return typeof value === "string" &&
+    (SCRATCHPAD_QUADRANTS as readonly string[]).includes(value)
+    ? (value as ScratchpadQuadrant)
+    : undefined;
+}
+
+/** What the Bot should see for each quadrant, so its own list reads like the UI's groups. */
+const SCRATCHPAD_QUADRANT_LABELS: Record<ScratchpadQuadrant, string> = {
+  "urgent-important": "紧急重要",
+  "important-not-urgent": "重要不紧急",
+  "urgent-not-important": "紧急不重要",
+  "not-urgent-not-important": "不重要不紧急",
+};
+
+/** Activity is attributed to the side that acted: the UI is the user, the tool is the Bot. */
+function recordTodoActivity(
+  store: WorkbenchStore,
+  actor: ScratchpadActivity["actor"],
+  item: Pick<ScratchpadItem, "id" | "botId" | "title" | "sourceRef">,
+  action: ScratchpadActivity["action"],
+): void {
+  store.appendScratchpadActivity({
+    id: randomUUID(),
+    botId: item.botId,
+    itemId: item.id,
+    title: item.title,
+    action,
+    actor,
+    at: new Date().toISOString(),
+    ...(item.sourceRef ? { sourceRef: item.sourceRef } : {}),
+  });
+}
+
+function todoStatusAction(
+  before: ScratchpadItem | undefined,
+  after: ScratchpadItem,
+): ScratchpadActivity["action"] {
+  if (after.status === "done" && before?.status !== "done") return "completed";
+  if (before?.status === "done" && after.status !== "done") return "reopened";
+  return "updated";
+}
+
+/**
+ * The user's own changes since this Bot was last told about them. Delivered once per Bot and
+ * then consumed, so the Bot learns when the user ticks, reopens, adds or deletes a to-do.
+ */
+function consumeTodoChanges(store: WorkbenchStore, botId: string): string {
+  const activities = store.listScratchpadActivity(botId);
+  if (!activities.length) return "";
+  const cursor = store.scratchpadCursor(botId);
+  const start = cursor ? activities.findIndex((entry) => entry.id === cursor) + 1 : 0;
+  const fresh = activities.slice(start);
+  if (!fresh.length) return "";
+  store.setScratchpadCursor(botId, fresh[fresh.length - 1]!.id);
+  const mine = fresh.filter((entry) => entry.actor === "user").slice(-30);
+  if (!mine.length) return "";
+  const lines = mine.map((entry) => {
+    const ref = entry.sourceRef ? `（来源编号 ${entry.sourceRef}）` : "";
+    if (entry.action === "completed") return `- 已完成（用户勾选）：${entry.title}${ref}`;
+    if (entry.action === "reopened") return `- 重新打开：${entry.title}${ref}`;
+    if (entry.action === "removed") return `- 已删除：${entry.title}${ref}`;
+    if (entry.action === "added") return `- 用户自己新增：${entry.title}`;
+    return `- 用户改了内容：${entry.title}${ref}`;
+  });
+  return [
+    "用户刚动过的待办（自上次以来）：",
+    ...lines,
+    "勾选完成或删除的，说明这件事用户已经办完或不用管了：不再催、不再列进待处理汇报；带来源编号的按编号到来源那边关掉对应事项。用户新增或重开的，纳入你的跟进。",
+  ].join("\n");
+}
+
 type ApiOptions = {
   service: WorkbenchService;
   token: string;
@@ -314,6 +468,8 @@ type ApiOptions = {
   qwenAudio?: QwenAudioApi;
   /** Voice-call background tasks mirrored into the Bot's chat (qwen-audio-tasks.ts). */
   voiceTasks?: VoiceTaskBridge;
+  /** Always-on local wake word listener shared by every Bot and MiniSkydive (voice-wake.ts). */
+  voiceWake?: VoiceWakeApi;
   /** Host side of remote collaboration: shared groups, invites, guest files. */
   remoteGroups?: RemoteGroups;
   /** Member side of remote collaboration: joined remote groups and offline outbox. */
@@ -326,6 +482,15 @@ type ApiOptions = {
   warehouse?: WarehouseBundle;
   /** Session dashboard proxy: the local kernel gateway origin for widget documents. */
   board?: { kernelOrigin: string };
+};
+
+export type VoiceWakeApi = {
+  configure(input: {
+    bots: readonly { id: string; name: string; aliases?: readonly string[] }[];
+    paused?: boolean;
+  }): { state: string; words: string[]; error?: string };
+  snapshot(): { state: string; words: string[]; error?: string };
+  subscribe(listener: (event: { type: "wake"; word: string }) => void): () => void;
 };
 
 /** Minimal surface of the voice task bridge the HTTP layer needs. */
@@ -416,7 +581,7 @@ async function withConnectionReadiness(
   if (!abilities || !items.some((item) => item.hasTokens)) return items;
   try {
     const ready = new Map(
-      (await abilities.listShared()).map((ability) => {
+      abilities.listSharedCached().map((ability) => {
         const native = ability.configuration?.native as { nativeName?: string } | undefined;
         const access = ability.configuration?.sharedAccess as { ready?: boolean } | undefined;
         return [native?.nativeName ?? ability.name, access?.ready === true] as const;
@@ -714,6 +879,42 @@ export function createWorkbenchApi(options: ApiOptions) {
   });
   const approvalSettings = new OpenClawApprovalSettings(options.service.kernel);
   const store = options.service.store;
+  // Per-library worker: both task tabs read the last complete aggregate immediately.
+  // A timer on this thread would still block chat while SQLite and zstd run.
+  let usageWorker: Worker | undefined;
+  let usageIdle: ReturnType<typeof setTimeout> | undefined;
+  async function stopUsageWorker() {
+    clearTimeout(usageIdle);
+    const worker = usageWorker;
+    usageWorker = undefined;
+    if (worker) await worker.terminate();
+  }
+  let usageByRun = new Map<string, RunActivityUsage>();
+  function boardUsage() {
+    if (!options.kernelConfigPath) return usageByRun;
+    if (!usageWorker) {
+      const worker = new Worker(new URL("./run-usage-worker.ts", import.meta.url), {
+        workerData: dirname(options.kernelConfigPath),
+      });
+      usageWorker = worker;
+      worker.on("message", (usage: Map<string, RunActivityUsage>) => {
+        if (usageWorker !== worker) return;
+        usageByRun = usage;
+        store.recordEvent("runs.changed", "runs", {});
+      });
+      worker.on("error", (error) => console.error("Task usage refresh:", error.message));
+      worker.on("exit", () => {
+        if (usageWorker === worker) usageWorker = undefined;
+      });
+      worker.unref();
+    }
+    clearTimeout(usageIdle);
+    usageIdle = setTimeout(() => void stopUsageWorker(), 60_000);
+    usageIdle.unref();
+    usageWorker.postMessage("refresh");
+    return usageByRun;
+  }
+
   /** Group and Bot overrides saved in preferences; read fresh so every sync sees the latest. */
   const layeredOverrides = () => {
     const prefs = readPreferences(store);
@@ -809,6 +1010,7 @@ export function createWorkbenchApi(options: ApiOptions) {
     store: options.service.store,
   });
   const feedbackTickets = new FeedbackTickets(options.service, options.botWorkspaces);
+  const upvotes = new Upvotes(options.service, options.botWorkspaces);
   const designReviews = new DesignReviews(options.service);
   const connectionCredentials = options.connections
     ? new ConnectionCredentials(
@@ -853,6 +1055,53 @@ export function createWorkbenchApi(options: ApiOptions) {
         fail: (status, message, code) => new HttpFailure(status, message, code),
       })
     : undefined;
+  const goalsHttp = createGoalsHttp({
+    service: options.service,
+    store,
+    token: options.token,
+    ...(options.nativeToolToken ? { nativeToolToken: options.nativeToolToken } : {}),
+    authenticate,
+    input: (request) => body(request),
+    send: json,
+    fail: (status, message, code) => new HttpFailure(status, message, code),
+    ...(options.kernelConfigPath
+      ? {
+          kernelConfigPath: options.kernelConfigPath,
+          kernelStateRoot: join(dirname(options.kernelConfigPath), "kernel-state"),
+          tokenCacheFile: join(dirname(options.kernelConfigPath), "insights-kernel-cache.json"),
+        }
+      : {}),
+    // Recruiting a Bot creates its record synchronously so the card can name it; the workspace
+    // and kernel registration follow best-effort, the same way a hand-made Bot comes online.
+    createBot: (input) => {
+      const id = randomUUID();
+      const agentId = `bot-${id.replaceAll("-", "").toLowerCase()}`;
+      const spaceId =
+        input.spaceId && store.listSpaces().some((space) => space.id === input.spaceId)
+          ? input.spaceId
+          : "local";
+      const created = store.createBot({
+        id,
+        agentId,
+        name: input.name,
+        description: input.description,
+        identity: input.identity,
+        spaceId,
+      });
+      void (async () => {
+        if (!options.agentRegistration || !options.botWorkspaces) return;
+        const workspace = await options.botWorkspaces.initialize(agentId);
+        await options.agentRegistration.ensure({ agentId, workspace, identity: { name: input.name } });
+        if (input.identity)
+          await options.service.kernel.request("agents.files.set", {
+            agentId,
+            name: "SOUL.md",
+            content: input.identity,
+          });
+      })().catch(() => undefined);
+      return { id: created.id };
+    },
+  });
   const fileFence = new FileFence({
     store: options.service.store,
     ...(options.botWorkspaces ? { botWorkspaces: options.botWorkspaces } : {}),
@@ -870,6 +1119,48 @@ export function createWorkbenchApi(options: ApiOptions) {
     if (!store.get<Bot>("bots", id)) throw new HttpFailure(404, "Bot not found");
     // Fence new submissions before waiting for native schedules or active runs.
     const bot = store.get<Bot>("bots", id)!;
+    // Goals this Bot belongs to: a supervisor leaving pauses the goal, an executor leaving
+    // hands its unfinished tasks back to the supervisor instead of leaving them stuck.
+    for (const memberOf of store
+      .list<Conversation>("conversations", -1)
+      .filter((entry) => entry.goalId && entry.botIds.includes(id))) {
+      const goal = store.get<Goal>("goals", memberOf.goalId!);
+      if (!goal) continue;
+      if (store.isSuperAdmin(id)) {
+        const paused = transitionGoal(goal, { type: "pause", at: Date.now() });
+        if (!paused.ok) continue;
+        store.saveGoal(paused.goal);
+        for (const task of store.goalTasks(goal.id)) {
+          const next = transitionTask(task, { type: "pause", at: Date.now() });
+          if (next.ok) store.saveGoalTask(next.value);
+        }
+        appendGoalSystemLine(store, goal.conversationId, `archive-supervisor:${goal.id}`, "超级管理员已归档，目标暂停。");
+        store.recordEvent("goals.changed", goal.id, { goalId: goal.id, conversationId: goal.conversationId });
+      } else {
+        for (const task of store.goalTasks(goal.id)) {
+          if (task.assigneeBotId !== id || task.status === "done" || task.status === "cancelled") continue;
+          store.saveGoalTask({
+            ...task,
+            status: "open",
+            assigneeBotId: undefined,
+            assignReason: undefined,
+            activePlanId: undefined,
+            approvedBudgetCny: undefined,
+            dueAt: undefined,
+            suspendedOn: undefined,
+            resumeTo: undefined,
+            updatedAt: Date.now(),
+          });
+          appendGoalSystemLine(
+            store,
+            goal.conversationId,
+            `archive-executor:${task.id}:${Date.now()}`,
+            `执行 Bot 已归档，任务「${task.title}」回到待分配。`,
+          );
+          store.recordEvent("goals.changed", goal.id, { goalId: goal.id, conversationId: goal.conversationId });
+        }
+      }
+    }
     store.updateBot(id, { archivedAt: bot.archivedAt ?? Date.now() });
     // An archived Bot must not keep receiving messages on chat channels.
     await botChannels.disconnect(id).catch(() => undefined);
@@ -1077,7 +1368,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     const url = new URL(request.url ?? "/", `http://${host}`);
-    const method = request.method;
+    const method = request.method ?? "";
     // Real-time voice calls: the qwen-audio-agent Gateway's own page and API,
     // reached under one same-origin prefix so its Origin check accepts us.
     if (
@@ -1150,6 +1441,7 @@ export function createWorkbenchApi(options: ApiOptions) {
     }
     if (warehouseHttp && (await warehouseHttp(url, request, response, method))) return;
     if (boardHttp && (await boardHttp(url, request, response, method))) return;
+    if (goalsHttp && (await goalsHttp(url, request, response, method))) return;
     if (method === "POST" && url.pathname === "/api/kernel/bot-health") {
       if (!options.nativeToolToken || !health) throw new HttpFailure(404, "Bot 体检不可用");
       authenticate(request, options.nativeToolToken);
@@ -1306,6 +1598,17 @@ export function createWorkbenchApi(options: ApiOptions) {
         });
         return;
       }
+      // An up-vote tidy-up run carries its guide and this record's material the same way.
+      const upvoteGuide = upvoteGuidance(store, runId, options.botWorkspaces);
+      if (upvoteGuide) {
+        json(response, 200, {
+          context: [rules, spaceRules, userProfile, upvoteGuide, sharedScene]
+            .filter(Boolean)
+            .join("\n\n"),
+          placement: "append",
+        });
+        return;
+      }
       // A dashboard design review run (designer revision, super admin review, resumed builder).
       const designGuide = designReviewGuidance(store, runId);
       if (designGuide) {
@@ -1365,17 +1668,24 @@ export function createWorkbenchApi(options: ApiOptions) {
       const conversation = privateSession
         ? store.get<Conversation>("conversations", privateSession[1]!)
         : undefined;
+      let todoChanges = "";
       if (bot && conversation?.kind === "private" && conversation.botIds.includes(bot.id)) {
         // The scratchpad tool has always existed, but nothing told the model when to reach for
-        // it, so it only wrote when explicitly asked. Say when a to-do is worth recording.
-        sections.push(
-          "记待办：用户交代了之后还要办的事（赴约、寄件、订票、查通知、回复某人），这一轮办不完或不在这一轮办的，主动用 livingbot_scratchpad 记成待办——一条一件事，时间、对象、金额等关键信息写进 notes；用户说「帮我记一下」更要马上记。这一轮就能办好的事不要记；已经办完的用 complete 标完成。记完在回复里一句话说清记了哪几条，用户点顶栏的待办按钮就能看到。",
-        );
+        // it, so it only wrote when explicitly asked. Say when a to-do is worth recording, and
+        // make the list the one ledger every user-facing "pending" answer reads from.
+        sections.push(TODO_RULE);
         const todos = store
           .listScratchpad(bot.id)
-          .map((item) => `- ${item.title}${item.notes ? `：${item.notes}` : ""}`)
+          .map((item) => {
+            const quadrant = item.quadrant ?? DEFAULT_SCRATCHPAD_QUADRANT;
+            const label = SCRATCHPAD_QUADRANT_LABELS[quadrant];
+            return `- [${label}] ${item.title}${item.notes ? `：${item.notes}` : ""}`;
+          })
           .join("\n");
         if (todos) sections.push(`当前待办（仅供本 Bot 的私聊使用；完成后更新状态）：\n${todos}`);
+        // The user's own ticks, edits and deletions ride at the end of the turn: in a long
+        // conversation system context is read as background, and this is the news of the turn.
+        todoChanges = consumeTodoChanges(store, bot.id);
       }
       const context = sections.filter(Boolean).join("\n\n");
       // A local Office file is named at the end of the turn, where the request still has the
@@ -1404,7 +1714,12 @@ export function createWorkbenchApi(options: ApiOptions) {
           : "";
       // A turn whose message @-mentions another Bot: name each one and how to write to it.
       const peers = peerMentionsGuidance(store, runId);
-      const append = [contextSources, office, imports, peers].filter(Boolean).join("\n");
+      // A goal-mode turn carries its project material: confirmed brief, approved plan, task,
+      // todos, recent decisions and the roster the supervisor may assign from.
+      const goalScene = goalTurnGuidance(store, runId);
+      const append = [todoChanges, contextSources, office, imports, peers, goalScene]
+        .filter(Boolean)
+        .join("\n");
       json(response, 200, { context, ...(append ? { append } : {}) });
       return;
     }
@@ -1419,7 +1734,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         throw new HttpFailure(400, "Invalid figure");
       if (format !== "svg" && format !== "html") throw new HttpFailure(400, "Invalid format");
       const id = randomUUID();
-      store.put<{ id: string }>("figures", {
+      store.put("figures", {
         id,
         title,
         code,
@@ -1428,6 +1743,22 @@ export function createWorkbenchApi(options: ApiOptions) {
         createdAt: Date.now(),
       });
       json(response, 201, { id });
+      return;
+    }
+    if (url.pathname === "/api/kernel/widget-preview-check" && method === "POST") {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Widget preview check is unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request, 4 * 1024 * 1024);
+      let html = string(input.html, "html");
+      if (!html.trim() || html.length > 2_000_000) throw new HttpFailure(400, "Invalid widget source");
+      const sessionKey = typeof input.sessionKey === "string" ? input.sessionKey : "";
+      if (!isRestrictedGroupWidgetSession(sessionKey)) html = await inlineLocalWidgetImages(html);
+      const title = typeof input.title === "string" ? input.title.slice(0, 200) : "";
+      try {
+        json(response, 200, await checkWidgetPreview({ html, title }));
+      } catch {
+        throw new HttpFailure(503, "Widget preview check is unavailable");
+      }
       return;
     }
     if (url.pathname === "/api/kernel/scratchpad" && method === "POST") {
@@ -1450,42 +1781,77 @@ export function createWorkbenchApi(options: ApiOptions) {
         json(response, 200, { items: store.listScratchpad(bot.id) });
         return;
       }
+      const source = typeof input.source === "string" ? input.source.trim().slice(0, 80) : "";
+      const sourceRef =
+        typeof input.sourceRef === "string" ? input.sourceRef.trim().slice(0, 200) : "";
       if (operation === "add") {
         const title = string(input.title, "title").trim();
         if (!title || title.length > 240) throw new HttpFailure(400, "Invalid title");
+        const notes = typeof input.notes === "string" ? input.notes.slice(0, 2000) : "";
+        const quadrant = scratchpadQuadrant(input.quadrant);
+        // The same external item recorded twice updates the one entry instead of stacking copies.
+        const existing = sourceRef
+          ? store.listScratchpad(bot.id, true).find((entry) => entry.sourceRef === sourceRef)
+          : undefined;
+        if (existing) {
+          const item = store.updateScratchpad(bot.id, existing.id, {
+            title,
+            notes,
+            ...(source ? { source } : {}),
+            ...(quadrant ? { quadrant } : {}),
+          });
+          recordTodoActivity(store, "bot", item, "updated");
+          store.recordEvent("scratchpad.changed", bot.id, { botId: bot.id });
+          json(response, 200, { item, deduped: true });
+          return;
+        }
         const now = new Date().toISOString();
         const item = store.saveScratchpad({
           id: randomUUID(),
           botId: bot.id,
           title,
           status: "open",
-          notes: typeof input.notes === "string" ? input.notes.slice(0, 2000) : "",
+          notes,
           createdAt: now,
           updatedAt: now,
+          ...(quadrant ? { quadrant } : {}),
+          ...(source ? { source } : {}),
+          ...(sourceRef ? { sourceRef } : {}),
         });
+        recordTodoActivity(store, "bot", item, "added");
         store.recordEvent("scratchpad.changed", bot.id, { botId: bot.id });
         json(response, 200, { item });
         return;
       }
       const itemId = string(input.itemId, "itemId");
       if (operation === "update" || operation === "complete") {
-        const changes =
+        const before = store.get<ScratchpadItem>("scratchpad", itemId);
+        const quadrant = scratchpadQuadrant(input.quadrant);
+        const changes: Partial<
+          Pick<ScratchpadItem, "title" | "status" | "notes" | "quadrant" | "source" | "sourceRef">
+        > =
           operation === "complete"
-            ? { status: "done" as const }
+            ? { status: "done" }
             : {
                 ...(typeof input.title === "string" ? { title: input.title.slice(0, 240) } : {}),
                 ...(typeof input.notes === "string" ? { notes: input.notes.slice(0, 2000) } : {}),
                 ...(input.status === "open" || input.status === "parked" || input.status === "done"
                   ? { status: input.status }
                   : {}),
+                ...(quadrant ? { quadrant } : {}),
+                ...(source ? { source } : {}),
+                ...(sourceRef ? { sourceRef } : {}),
               };
         const item = store.updateScratchpad(bot.id, itemId, changes);
+        recordTodoActivity(store, "bot", item, todoStatusAction(before, item));
         store.recordEvent("scratchpad.changed", bot.id, { botId: bot.id });
         json(response, 200, { item });
         return;
       }
       if (operation === "remove") {
+        const before = store.get<ScratchpadItem>("scratchpad", itemId);
         store.removeScratchpad(bot.id, itemId);
+        if (before) recordTodoActivity(store, "bot", before, "removed");
         store.recordEvent("scratchpad.changed", bot.id, { botId: bot.id });
         json(response, 200, { ok: true });
         return;
@@ -1811,6 +2177,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         ...(input.mediaType !== undefined
           ? { mediaType: string(input.mediaType, "mediaType") }
           : {}),
+        ...(input.note !== undefined ? { note: string(input.note, "note") } : {}),
       });
       json(response, 200, {
         id: artifact.id,
@@ -1985,7 +2352,100 @@ export function createWorkbenchApi(options: ApiOptions) {
       }
       throw new HttpFailure(404, "Unknown feedback ticket action");
     }
+    if (method === "POST" && url.pathname.startsWith("/api/kernel/upvotes/")) {
+      if (!options.nativeToolToken) throw new HttpFailure(404, "Native tools are unavailable");
+      authenticate(request, options.nativeToolToken);
+      const input = await body(request);
+      const authority = {
+        agentId: string(input.agentId, "agentId"),
+        sessionKey: string(input.sessionKey, "sessionKey"),
+        runId: string(input.runId, "runId"),
+        toolCallId: typeof input.toolCallId === "string" ? input.toolCallId : "",
+      };
+      const action = url.pathname.slice("/api/kernel/upvotes/".length);
+      try {
+        if (action === "write") {
+          const receipt = await upvotes.writeOwnFile({
+            ...authority,
+            path: string(input.path, "path"),
+            content: typeof input.content === "string" ? input.content : "",
+            ...(typeof input.expectedDigest === "string" || input.expectedDigest === null
+              ? { expectedDigest: input.expectedDigest as string | null }
+              : {}),
+          });
+          json(response, 200, receipt);
+          return;
+        }
+        if (action === "finish") {
+          const receipt = await upvotes.finish({
+            ...authority,
+            result: string(input.result, "result"),
+            ...(typeof input.kind === "string" ? { kind: input.kind } : {}),
+            summary: typeof input.summary === "string" ? input.summary : "",
+            ...(typeof input.skillName === "string" ? { skillName: input.skillName } : {}),
+          });
+          json(response, 200, receipt);
+          return;
+        }
+      } catch (error) {
+        throw new HttpFailure(400, error instanceof Error ? error.message : String(error));
+      }
+      throw new HttpFailure(404, "Unknown upvote action");
+    }
+    if (method === "GET" && url.pathname === "/api/upvotes") {
+      json(
+        response,
+        200,
+        upvotes.listPage({
+          q: url.searchParams.get("q") ?? undefined,
+          cursor: url.searchParams.get("cursor") ?? undefined,
+          limit: url.searchParams.get("limit")
+            ? Number(url.searchParams.get("limit"))
+            : undefined,
+        }),
+      );
+      return;
+    }
+    const upvoteAction = /^\/api\/upvotes\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
+    if (upvoteAction) {
+      const recordId = decodeURIComponent(upvoteAction[1]!);
+      const action = upvoteAction[2] ?? "";
+      if (method === "GET" && !action) {
+        json(response, 200, { record: upvotes.detail(recordId) });
+        return;
+      }
+      if (method === "POST" && action === "withdraw") {
+        json(response, 200, await upvotes.withdraw(recordId));
+        return;
+      }
+      if (method === "POST" && action === "retry") {
+        json(response, 200, { record: await upvotes.retry(recordId) });
+        return;
+      }
+    }
     if (method === "GET" && url.pathname === "/api/feedback-tickets") {
+      const status = url.searchParams.get("status");
+      const q = url.searchParams.get("q");
+      const cursor = url.searchParams.get("cursor");
+      const limit = url.searchParams.get("limit");
+      if (status || q !== null || cursor || limit) {
+        json(
+          response,
+          200,
+          feedbackTickets.listPage({
+            ...(status === "active" || status === "closed" || status === "all"
+              ? { status }
+              : {}),
+            ...(url.searchParams.get("botId")
+              ? { botId: url.searchParams.get("botId") ?? undefined }
+              : {}),
+            ...(q !== null ? { q } : {}),
+            ...(cursor ? { cursor } : {}),
+            ...(limit ? { limit: Number(limit) } : {}),
+          }),
+        );
+        return;
+      }
       json(response, 200, feedbackTickets.ticketsWithLetters());
       return;
     }
@@ -2049,6 +2509,10 @@ export function createWorkbenchApi(options: ApiOptions) {
     if (feedbackTicketAction) {
       const ticketId = decodeURIComponent(feedbackTicketAction[1]!);
       const action = feedbackTicketAction[2] ?? "";
+      if (method === "GET" && !action) {
+        json(response, 200, { ticket: feedbackTickets.detail(ticketId) });
+        return;
+      }
       if (method === "POST" && action === "resend") {
         json(response, 200, await feedbackTickets.resend(ticketId));
         return;
@@ -2843,7 +3307,10 @@ export function createWorkbenchApi(options: ApiOptions) {
     if (url.pathname === "/api/routines" && (method === "GET" || method === "POST")) {
       if (!options.service.routines) throw new HttpFailure(503, "Scheduling is unavailable");
       if (method === "GET") {
-        await options.service.routines.discover();
+        // Native schedules can only be discovered from a running kernel; while it boots
+        // the list still answers from the saved local rows instead of failing the shell.
+        if (options.service.kernel.phase === "ready")
+          await options.service.routines.discover().catch(() => undefined);
         json(response, 200, { routines: options.service.routines.list() });
         return;
       }
@@ -2860,6 +3327,60 @@ export function createWorkbenchApi(options: ApiOptions) {
           schedule: routineSchedule(input.schedule),
         }),
       );
+      return;
+    }
+    if (method === "POST" && url.pathname === "/api/routines/bulk-access") {
+      if (!options.service.routines) throw new HttpFailure(503, "Scheduling is unavailable");
+      const input = await body(request);
+      if (typeof input.enabled !== "boolean") throw new HttpFailure(400, "Expected enabled state");
+      const enabled = input.enabled;
+      const requested = Array.isArray(input.ids)
+        ? input.ids.filter((value): value is string => typeof value === "string")
+        : [];
+      const managedAudit = systemSettings.read().routineId;
+      const routines = options.service.routines;
+      const changed: string[] = [];
+      const skipped: Array<{ id: string; reason: string }> = [];
+      const failed: Array<{ id: string; reason: string }> = [];
+      const applyOne = async (id: string) => {
+        if (id === "idle-review") {
+          idleReview.save({ enabled });
+          changed.push(id);
+          return;
+        }
+        if (id === managedAudit) {
+          skipped.push({ id, reason: "审计指令不可修改" });
+          return;
+        }
+        let routine: ReturnType<typeof routines.get>;
+        try {
+          routine = routines.get(id);
+        } catch {
+          skipped.push({ id, reason: "找不到这个定时任务" });
+          return;
+        }
+        if (routine.state !== "ready" || !routine.nativeId || !routine.revision) {
+          skipped.push({ id, reason: "这个定时任务还没准备好" });
+          return;
+        }
+        try {
+          await routines.refresh(id);
+          const latest = routines.get(id);
+          if (!latest.revision) {
+            skipped.push({ id, reason: "这个定时任务还没准备好" });
+            return;
+          }
+          await routines.setEnabled(id, enabled, latest.revision);
+          changed.push(id);
+        } catch (cause) {
+          failed.push({ id, reason: cause instanceof Error ? cause.message : String(cause) });
+        }
+      };
+      // Bounded fan-out: a full list can hold dozens of routines and each toggle is a gateway round trip.
+      for (let offset = 0; offset < requested.length; offset += 4) {
+        await Promise.all(requested.slice(offset, offset + 4).map((id) => applyOne(id)));
+      }
+      json(response, 200, { changed, skipped, failed });
       return;
     }
     const routine = /^\/api\/routines\/([^/]+)\/(access|history|refresh|update|run|remove)$/.exec(
@@ -3314,6 +3835,63 @@ export function createWorkbenchApi(options: ApiOptions) {
       json(response, 200, { ok: true });
       return;
     }
+    // Local wake word listener: the page publishes which Bots want wake words (and whether
+    // listening is paused during calls/playback), and subscribes here to hear a hit.
+    if (method === "POST" && url.pathname === "/api/voice/wake/config") {
+      if (!options.voiceWake) throw new HttpFailure(503, "语音唤醒服务不可用");
+      const input = await body(request);
+      const bots = Array.isArray(input.bots) ? input.bots : [];
+      json(
+        response,
+        200,
+        options.voiceWake.configure({
+          bots: bots
+            .filter((bot): bot is Record<string, unknown> => Boolean(bot) && typeof bot === "object")
+            .map((bot) => ({
+              id: typeof bot.id === "string" ? bot.id : "",
+              name: typeof bot.name === "string" ? bot.name : "",
+              aliases: Array.isArray(bot.aliases)
+                ? bot.aliases.filter((alias): alias is string => typeof alias === "string")
+                : [],
+            }))
+            .filter((bot) => bot.name.trim()),
+          paused: input.paused === true,
+        }),
+      );
+      return;
+    }
+    if (method === "GET" && url.pathname === "/api/voice/wake/status") {
+      if (!options.voiceWake) throw new HttpFailure(503, "语音唤醒服务不可用");
+      json(response, 200, options.voiceWake.snapshot());
+      return;
+    }
+    if (method === "GET" && url.pathname === "/api/voice/wake/events") {
+      if (!options.voiceWake) throw new HttpFailure(503, "语音唤醒服务不可用");
+      response.writeHead(200, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-cache",
+        "x-accel-buffering": "no",
+      });
+      streams.add(response);
+      const unsubscribe = options.voiceWake.subscribe((event) => {
+        if (response.destroyed || response.writableEnded) return;
+        if (!response.write(`data: ${JSON.stringify(event)}\n\n`)) {
+          detach();
+          response.end();
+        }
+      });
+      const heartbeat = setInterval(() => {
+        if (!response.destroyed && !response.writableEnded) response.write(": heartbeat\n\n");
+      }, 15_000);
+      const detach = () => {
+        clearInterval(heartbeat);
+        unsubscribe();
+        streams.delete(response);
+      };
+      response.on("close", detach);
+      response.on("error", detach);
+      return;
+    }
     if (method === "POST" && notification) {
       json(response, 200, store.readNotification(decodeURIComponent(notification[1])));
       return;
@@ -3386,6 +3964,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         // reader no longer stands behind. A down vote's open ticket stops with it.
         store.remove("feedback", id);
         feedbackTickets.withdraw(messageId);
+        upvotes.withdrawForMessage(messageId);
         json(response, 200, { ok: true });
         return;
       }
@@ -3397,6 +3976,10 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (note.length > FEEDBACK_NOTE_MAX_LENGTH)
         throw new HttpFailure(400, "Feedback note too long");
       const down = sentiment === "down";
+      const intentInput = typeof input.intent === "string" ? input.intent.trim() : "";
+      if (intentInput && !(UPVOTE_INTENTS as readonly string[]).includes(intentInput))
+        throw new HttpFailure(400, "Unknown upvote intent");
+      const intent = sentiment === "up" ? intentInput || "praise" : "";
       const existing = store.get<StoredFeedback>("feedback", id);
       const now = Date.now();
       // One verdict per message: a change of mind replaces it instead of stacking rows, and an
@@ -3407,14 +3990,17 @@ export function createWorkbenchApi(options: ApiOptions) {
         messageId,
         sentiment,
         reasons: down ? reasons : [],
-        ...(down && note ? { note } : {}),
+        ...((down || (intent === "preference" && note)) && note ? { note } : {}),
+        ...(sentiment === "up" ? { intent: intent as StoredFeedback["intent"] } : {}),
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
       };
       store.put("feedback", saved);
       // A down vote opens (or updates) its one feedback ticket; the hidden internal flow takes over.
-      // Changing the verdict to an up vote withdraws an open ticket the same way a cancel does.
+      // A plain up vote just leaves a record; "method"/"preference" start a hidden tidy-up turn.
+      // Changing the verdict away from up cancels a still-running tidy-up.
       if (down) {
+        upvotes.withdrawForMessage(messageId);
         void feedbackTickets.feedbackDown(saved).catch((error: unknown) => {
           store.recordEvent("operation.failed", id, {
             stage: "feedback-ticket",
@@ -3423,6 +4009,12 @@ export function createWorkbenchApi(options: ApiOptions) {
         });
       } else {
         feedbackTickets.withdraw(messageId);
+        void upvotes.upvote(saved).catch((error: unknown) => {
+          store.recordEvent("operation.failed", id, {
+            stage: "upvote",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        });
       }
       json(response, 200, { ok: true });
       return;
@@ -3444,8 +4036,8 @@ export function createWorkbenchApi(options: ApiOptions) {
             conversation.helperFor === undefined &&
             conversation.peerInboxFor === undefined &&
             conversation.feedbackTicketFor === undefined &&
+            conversation.upvoteFor === undefined &&
             conversation.designReviewFor === undefined &&
-            conversation.warehouseExploreFor === undefined &&
             (!spaceId || (conversation.spaceId ?? "local") === spaceId) &&
             (!conversationFilter || conversation.id === conversationFilter),
         );
@@ -4399,8 +4991,6 @@ export function createWorkbenchApi(options: ApiOptions) {
         "AGENTS.md",
         "USER.md",
         "MEMORY.md",
-        "TOOLS.md",
-        "HEARTBEAT.md",
         "BOOTSTRAP.md",
       ];
       if (input.scope !== "bot") throw new HttpFailure(400, "当前不支持编辑共享上下文文档");
@@ -4555,6 +5145,22 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     if (method === "GET" && url.pathname === "/api/snapshot") {
+      if (url.searchParams.get("shell") === "1") {
+        // The initial thread has its own scoped read. Never project every transcript here.
+        json(response, 200, {
+          bots: store.list<Bot>("bots", -1),
+          conversations: store.list<Conversation>("conversations", -1).filter((chat) =>
+            !chat.feedbackTicketFor && !chat.upvoteFor && !chat.designReviewFor &&
+            !chat.helperFor && !chat.peerInboxFor),
+          tasks: store.activeTasks(),
+          interactions: [],
+          readState: store.list("readState", -1),
+          ...store.latestConversationState(true),
+          kernel: { phase: options.service.kernel.phase },
+          cursor: store.cursor(),
+        });
+        return;
+      }
       if (url.searchParams.get("head") === "1") {
         json(response, 200, { cursor: store.cursor() });
         return;
@@ -4666,9 +5272,19 @@ export function createWorkbenchApi(options: ApiOptions) {
         const focusBounds = dayRaw ? dayBounds(dayRaw) : null;
         if (dayRaw && (!focusBounds || focusBounds.from < from || focusBounds.to > to))
           throw new HttpFailure(400, "Invalid insights day");
+        const trendRaw = url.searchParams.get("trendFrom");
+        const trendFrom = trendRaw !== null ? Number(trendRaw) : null;
+        const trend =
+          trendFrom !== null &&
+          Number.isFinite(trendFrom) &&
+          trendFrom > 0 &&
+          trendFrom < from &&
+          to - trendFrom <= 366 * 24 * 60 * 60_000
+            ? periodOf(trendFrom, to)
+            : null;
         const range = periodOf(from, to);
         const world = loadInsightsWorld(store, kernelStateRoot, {
-          from: range.previousFrom,
+          from: trend ? Math.min(range.previousFrom, trend.previousFrom) : range.previousFrom,
           to: range.to,
           tokenCacheFile,
           kernelConfigPath: options.kernelConfigPath,
@@ -4682,6 +5298,7 @@ export function createWorkbenchApi(options: ApiOptions) {
             botId: cleanText("botId"),
             source: sourceOf(),
             day: focusBounds ? focusBounds.day : null,
+            trendFrom: trend ? trendFrom : null,
           }),
         );
         return;
@@ -4780,9 +5397,19 @@ export function createWorkbenchApi(options: ApiOptions) {
           splitRaw !== "bot"
         )
           throw new HttpFailure(400, "Invalid insights split");
+        const trendRaw = url.searchParams.get("trendFrom");
+        const trendFrom = trendRaw !== null ? Number(trendRaw) : null;
+        const trend =
+          trendFrom !== null &&
+          Number.isFinite(trendFrom) &&
+          trendFrom > 0 &&
+          trendFrom < from &&
+          to - trendFrom <= 366 * 24 * 60 * 60_000
+            ? periodOf(trendFrom, to)
+            : null;
         const range = periodOf(from, to);
         const world = loadInsightsWorld(store, kernelStateRoot, {
-          from: range.previousFrom,
+          from: trend ? Math.min(range.previousFrom, trend.previousFrom) : range.previousFrom,
           to: range.to,
           tokenCacheFile,
           kernelConfigPath: options.kernelConfigPath,
@@ -4796,15 +5423,26 @@ export function createWorkbenchApi(options: ApiOptions) {
             botId: cleanText("botId"),
             source: sourceOf(),
             split: splitRaw as "model" | "source" | "bot" | null,
+            trendFrom: trend ? trendFrom : null,
           }),
         );
         return;
       }
       if (url.pathname === "/api/insights/tools") {
         const { from, to } = rangeOf();
+        const trendRaw = url.searchParams.get("trendFrom");
+        const trendFrom = trendRaw !== null ? Number(trendRaw) : null;
+        const trend =
+          trendFrom !== null &&
+          Number.isFinite(trendFrom) &&
+          trendFrom > 0 &&
+          trendFrom < from &&
+          to - trendFrom <= 366 * 24 * 60 * 60_000
+            ? periodOf(trendFrom, to)
+            : null;
         const range = periodOf(from, to);
         const world = loadInsightsWorld(store, kernelStateRoot, {
-          from: range.previousFrom,
+          from: trend ? Math.min(range.previousFrom, trend.previousFrom) : range.previousFrom,
           to: range.to,
           tokenCacheFile,
           kernelConfigPath: options.kernelConfigPath,
@@ -4817,6 +5455,7 @@ export function createWorkbenchApi(options: ApiOptions) {
             to,
             botId: cleanText("botId"),
             source: sourceOf(),
+            trendFrom: trend ? trendFrom : null,
           }),
         );
         return;
@@ -4843,7 +5482,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (!options.service.routines) throw new HttpFailure(503, "Scheduling is unavailable");
       // Built-in routines (daily review, health check, memory/workspace organization) are
       // adopted from the kernel on the first listing, so discover before reading them.
-      await options.service.routines.discover();
+      if (options.service.kernel.phase === "ready") await options.service.routines.discover();
       const bots = store.list<Bot>("bots", -1);
       json(response, 200, {
         routines: buildRoutineOverview({
@@ -4852,12 +5491,7 @@ export function createWorkbenchApi(options: ApiOptions) {
           idleReviewStatus: idleReview.status(),
           bots,
           managedRoutineId: systemSettings.read().routineId,
-          kernelStateRoot: options.kernelConfigPath
-            ? join(dirname(options.kernelConfigPath), "kernel-state")
-            : undefined,
-          cacheFile: options.kernelConfigPath
-            ? join(dirname(options.kernelConfigPath), "insights-kernel-cache.json")
-            : undefined,
+          usageByRun: boardUsage(),
         }),
       });
       return;
@@ -4867,18 +5501,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       const limit = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), 1000) : 200;
       const { runs, tasks } = store.runsPage(limit);
       const bots = store.list<Bot>("bots", -1);
-      const activity = describeRunActivity({
-        store,
-        runs,
-        tasks,
-        bots,
-        kernelStateRoot: options.kernelConfigPath
-          ? join(dirname(options.kernelConfigPath), "kernel-state")
-          : undefined,
-        cacheFile: options.kernelConfigPath
-          ? join(dirname(options.kernelConfigPath), "insights-kernel-cache.json")
-          : undefined,
-      });
+      const activity = describeRunActivity({ store, runs, tasks, bots, usageByRun: boardUsage() });
       json(response, 200, {
         bots,
         conversations: store.list<Conversation>("conversations", -1),
@@ -4889,18 +5512,151 @@ export function createWorkbenchApi(options: ApiOptions) {
       });
       return;
     }
+    if (method === "GET" && url.pathname === "/api/roster") {
+      // The sidebar's refresh path: spaces, their Bots and groups, and only the live facts a
+      // row shows (status, unread, preview, last reply). It never reads unrelated snapshot
+      // slices such as interactions, notifications, file batches, feedback or peer letters.
+      const selectedSpaceId = url.searchParams.get("spaceId") ?? "local";
+      const conversations = store.list<Conversation>("conversations", -1);
+      const hidden = (conversation: Conversation) =>
+        conversation.feedbackTicketFor !== undefined ||
+        conversation.upvoteFor !== undefined ||
+        conversation.designReviewFor !== undefined ||
+        conversation.helperFor !== undefined ||
+        conversation.peerInboxFor !== undefined;
+      const visible = conversations.filter((conversation) => !hidden(conversation));
+      // The home private conversation of each Bot: the row previews it and starts its chat there.
+      const threads = new Map<string, string>();
+      for (const conversation of visible) {
+        if (conversation.kind !== "private") continue;
+        for (const botId of conversation.botIds) {
+          const key = `${conversation.spaceId ?? "local"}:${botId}`;
+          if (!threads.has(key) || conversation.main === true) threads.set(key, conversation.id);
+        }
+      }
+      const allBots = store.list<Bot>("bots", -1);
+      const allSections = store
+        .list<BotSection>("botSections", -1)
+        .filter((section) => section.position >= 0);
+      // What each busy Bot is doing, so the sidebar can say it instead of a bare "Working…".
+      const activeTaskRows = store.activeTasks();
+      const conversationsById = new Map(conversations.map((entry) => [entry.id, entry]));
+      const activityOf = (botId: string) =>
+        pickBotActivity(activeTaskRows, botId, (id) => conversationsById.get(id));
+      const spaces = store.listSpaces().map((space) => {
+        const bots = allBots.filter((bot) => (bot.spaceId ?? "local") === space.id);
+        const groups = visible.filter(
+          (conversation) =>
+            conversation.kind === "group" && (conversation.spaceId ?? "local") === space.id,
+        );
+        const selected = space.id === selectedSpaceId;
+        return {
+          id: space.id,
+          name: space.name,
+          isDefault: space.id === "local",
+          hasContent: bots.length > 0 || groups.length > 0,
+          canRename: space.id !== "local",
+          canDelete: space.id !== "local",
+          botCount: bots.length,
+          bots: bots.map((bot) => {
+            const threadId = threads.get(`${space.id}:${bot.id}`);
+            const activity = activityOf(bot.id);
+            return {
+              id: bot.id,
+              spaceId: bot.spaceId ?? "local",
+              agentId: bot.agentId,
+              name: bot.name,
+              ...(activity ? { activity } : {}),
+              ...(bot.kind !== undefined ? { kind: bot.kind } : {}),
+              ...(bot.personaId !== undefined ? { personaId: bot.personaId } : {}),
+              // Only the selected space builds full Bot records; other rows read list fields.
+              ...(selected ? { description: bot.description, identity: bot.identity } : {}),
+              color: bot.color,
+              ...(bot.avatarSet !== undefined ? { avatarSet: bot.avatarSet } : {}),
+              ...(bot.pinned !== undefined ? { pinned: bot.pinned } : {}),
+              ...(bot.position !== undefined ? { position: bot.position } : {}),
+              ...(bot.sectionId !== undefined ? { sectionId: bot.sectionId } : {}),
+              ...(bot.archivedAt !== undefined ? { archivedAt: bot.archivedAt } : {}),
+              ...(bot.spawnKey !== undefined ? { spawnKey: bot.spawnKey } : {}),
+              ...(bot.notifyOnFinish !== undefined ? { notifyOnFinish: bot.notifyOnFinish } : {}),
+              ...(bot.autoSpeak !== undefined ? { autoSpeak: bot.autoSpeak } : {}),
+              ...(bot.voiceId !== undefined ? { voiceId: bot.voiceId } : {}),
+              ...(bot.createdAt !== undefined ? { createdAt: bot.createdAt } : {}),
+              ...(threadId !== undefined ? { threadId } : {}),
+            };
+          }),
+          groups: groups.map((group) => ({
+            id: group.id,
+            ...(group.spaceId !== undefined ? { spaceId: group.spaceId } : {}),
+            kind: group.kind,
+            title: group.title,
+            botIds: group.botIds,
+            createdAt: group.createdAt,
+            ...(group.updatedAt !== undefined ? { updatedAt: group.updatedAt } : {}),
+            ...(group.archivedAt !== undefined ? { archivedAt: group.archivedAt } : {}),
+            ...(group.pinned !== undefined ? { pinned: group.pinned } : {}),
+            ...(group.sectionId !== undefined ? { sectionId: group.sectionId } : {}),
+            ...(group.sharedGroupId !== undefined ? { sharedGroupId: group.sharedGroupId } : {}),
+          })),
+          botSections: allSections
+            .filter((section) => (section.spaceId ?? "local") === space.id)
+            .sort((left, right) => left.position - right.position),
+        };
+      });
+      const wanted = new Set<string>();
+      for (const space of spaces) {
+        for (const bot of space.bots) if (bot.threadId !== undefined) wanted.add(bot.threadId);
+        for (const group of space.groups) wanted.add(group.id);
+      }
+      const latest = store.latestConversationState();
+      const pick = <T>(record: Record<string, T>): Record<string, T> =>
+        Object.fromEntries(Object.entries(record).filter(([id]) => wanted.has(id)));
+      json(response, 200, {
+        spaces,
+        // Work in hidden conversations still counts: a Bot running a ticket is not idle.
+        tasks: store.activeTasks().map((task) => ({
+          botId: task.botId,
+          status: task.status,
+          ...(task.stopRequestedAt !== undefined ? { stopRequestedAt: task.stopRequestedAt } : {}),
+        })),
+        readState: store
+          .list<ReadState>("readState", -1)
+          .filter((row) => wanted.has(row.conversationId))
+          .map(({ conversationId, lastReadSeq, unread }) => ({
+            conversationId,
+            lastReadSeq,
+            unread,
+          })),
+        lastMessageSeq: pick(latest.lastMessageSeq),
+        lastMessages: Object.fromEntries(
+          Object.entries(pick(latest.lastMessages)).map(([id, row]) => [
+            id,
+            // The row keeps 160 characters; cap the raw line so a long reply stays small.
+            { ...row, text: row.text.length > 2000 ? row.text.slice(0, 2000) : row.text },
+          ]),
+        ),
+        lastReplyAt: pick(latest.lastReplyAt),
+      });
+      return;
+    }
     if (url.pathname === "/api/spaces") {
       if (method === "GET") {
         const spaces = store.listSpaces().map((space) => {
           const bots = store
             .list<Bot>("bots", -1)
             .filter((bot) => (bot.spaceId ?? "local") === space.id);
-          const groups = store
-            .list<Conversation>("conversations", -1)
-            .filter(
-              (conversation) =>
-                conversation.kind === "group" && (conversation.spaceId ?? "local") === space.id,
-            );
+          // Hidden execution conversations (feedback tickets, design reviews)
+          // are not chat groups; listing them here leaks them into the sidebar of other spaces.
+          const groups = store.list<Conversation>("conversations", -1).filter(
+            (conversation) =>
+              conversation.kind === "group" &&
+              (conversation.spaceId ?? "local") === space.id &&
+              conversation.feedbackTicketFor === undefined &&
+              conversation.upvoteFor === undefined &&
+              conversation.designReviewFor === undefined &&
+              conversation.helperFor === undefined &&
+              conversation.peerInboxFor === undefined,
+          );
           return {
             ...space,
             isDefault: space.id === "local",
@@ -4959,6 +5715,15 @@ export function createWorkbenchApi(options: ApiOptions) {
       );
       return;
     }
+    if (url.pathname === "/api/scratchpad/clear-done" && method === "POST") {
+      const input = await body(request);
+      const botId = string(input.botId, "botId");
+      if (!store.get<Bot>("bots", botId)) throw new HttpFailure(404, "Bot not found");
+      const cleared = store.clearScratchpadDone(botId);
+      if (cleared) store.recordEvent("scratchpad.changed", botId, { botId });
+      json(response, 200, { ok: true, cleared });
+      return;
+    }
     if (url.pathname === "/api/scratchpad" && method === "POST") {
       const input = await body(request);
       const title = string(input.title, "title").trim();
@@ -4966,6 +5731,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       const status = input.status ?? "open";
       if (!["open", "parked", "done"].includes(String(status)))
         throw new HttpFailure(400, "Invalid to-do status");
+      if (input.quadrant !== undefined && !scratchpadQuadrant(input.quadrant))
+        throw new HttpFailure(400, "Invalid to-do quadrant");
       const now = new Date().toISOString();
       const item: ScratchpadItem = {
         id: randomUUID(),
@@ -4975,8 +5742,10 @@ export function createWorkbenchApi(options: ApiOptions) {
         notes: typeof input.notes === "string" ? input.notes.trim().slice(0, 4000) : "",
         createdAt: now,
         updatedAt: now,
+        quadrant: scratchpadQuadrant(input.quadrant) ?? DEFAULT_SCRATCHPAD_QUADRANT,
       };
       const saved = store.saveScratchpad(item);
+      recordTodoActivity(store, "user", saved, "added");
       store.recordEvent("scratchpad.changed", item.botId, { botId: item.botId });
       json(response, 201, saved);
       return;
@@ -4987,7 +5756,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       const itemId = decodeURIComponent(scratchpad[1]!);
       const current = store.get<ScratchpadItem>("scratchpad", itemId);
       if (!current || current.removedAt) throw new HttpFailure(404, "To-do not found");
-      const changes: Partial<Pick<ScratchpadItem, "title" | "status" | "notes">> = {};
+      const changes: Partial<Pick<ScratchpadItem, "title" | "status" | "notes" | "quadrant">> = {};
       if (input.title !== undefined) {
         const title = string(input.title, "title").trim();
         if (!title || title.length > 200) throw new HttpFailure(400, "Invalid to-do title");
@@ -5003,7 +5772,13 @@ export function createWorkbenchApi(options: ApiOptions) {
           throw new HttpFailure(400, "Invalid to-do notes");
         changes.notes = input.notes.trim();
       }
+      if (input.quadrant !== undefined) {
+        const quadrant = scratchpadQuadrant(input.quadrant);
+        if (!quadrant) throw new HttpFailure(400, "Invalid to-do quadrant");
+        changes.quadrant = quadrant;
+      }
       const updated = store.updateScratchpad(current.botId, itemId, changes);
+      recordTodoActivity(store, "user", updated, todoStatusAction(current, updated));
       store.recordEvent("scratchpad.changed", current.botId, { botId: current.botId });
       json(response, 200, updated);
       return;
@@ -5013,8 +5788,81 @@ export function createWorkbenchApi(options: ApiOptions) {
       const current = store.get<ScratchpadItem>("scratchpad", itemId);
       if (!current || current.removedAt) throw new HttpFailure(404, "To-do not found");
       store.removeScratchpad(current.botId, itemId);
+      recordTodoActivity(store, "user", current, "removed");
       store.recordEvent("scratchpad.changed", current.botId, { botId: current.botId });
       json(response, 200, { ok: true });
+      return;
+    }
+    // An automated watcher (a routine's script, a connector) pushes what it sees into the one
+    // ledger. Items stay keyed by that side's own id; a tick or delete the user made is reported
+    // back so the watcher closes its side instead of listing it again.
+    if (url.pathname === "/api/scratchpad/sync" && method === "POST") {
+      const input = await body(request);
+      const botId = string(input.botId, "botId");
+      if (!store.get<Bot>("bots", botId)) throw new HttpFailure(404, "Bot not found");
+      const source = string(input.source, "source").trim().slice(0, 80);
+      if (!source) throw new HttpFailure(400, "source is required");
+      const openInputs = Array.isArray(input.open) ? input.open : [];
+      const doneInputs = Array.isArray(input.done) ? input.done : [];
+      if (openInputs.length > 500 || doneInputs.length > 500)
+        throw new HttpFailure(400, "Too many to-dos in one sync");
+      const all = store
+        .list<ScratchpadItem>("scratchpad", -1)
+        .filter((item) => item.botId === botId);
+      const active = (item: ScratchpadItem) => !item.removedAt && item.status !== "done";
+      const byRef = new Map<string, ScratchpadItem>();
+      for (const item of all) {
+        if (!item.sourceRef) continue;
+        const previous = byRef.get(item.sourceRef);
+        if (!previous || (!active(previous) && active(item))) byRef.set(item.sourceRef, item);
+      }
+      const statusOf = (item: ScratchpadItem) =>
+        item.removedAt ? "removed" : item.status;
+      const results: Array<{ sourceRef: string; id?: string; status: string }> = [];
+      for (const raw of openInputs) {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+        const entry = raw as Record<string, unknown>;
+        const sourceRef =
+          typeof entry.sourceRef === "string" ? entry.sourceRef.trim().slice(0, 200) : "";
+        if (!sourceRef) continue;
+        const existing = byRef.get(sourceRef);
+        if (existing) {
+          // A finished or removed entry stays finished: the watcher must not resurrect what
+          // the user already ticked off or deleted.
+          results.push({ sourceRef, id: existing.id, status: statusOf(existing) });
+          continue;
+        }
+        const title = typeof entry.title === "string" ? entry.title.trim().slice(0, 200) : "";
+        if (!title) throw new HttpFailure(400, "Invalid to-do title");
+        const notes = typeof entry.notes === "string" ? entry.notes.trim().slice(0, 4000) : "";
+        const now = new Date().toISOString();
+        const item = store.saveScratchpad({
+          id: randomUUID(),
+          botId,
+          title,
+          status: "open",
+          notes,
+          createdAt: now,
+          updatedAt: now,
+          quadrant: scratchpadQuadrant(entry.quadrant) ?? DEFAULT_SCRATCHPAD_QUADRANT,
+          source,
+          sourceRef,
+        });
+        recordTodoActivity(store, "bot", item, "added");
+        store.recordEvent("scratchpad.changed", botId, { botId });
+        byRef.set(sourceRef, item);
+        results.push({ sourceRef, id: item.id, status: "open" });
+      }
+      for (const raw of doneInputs) {
+        const sourceRef = typeof raw === "string" ? raw.trim().slice(0, 200) : "";
+        if (!sourceRef) continue;
+        const existing = byRef.get(sourceRef);
+        if (!existing || !active(existing) || existing.source !== source) continue;
+        const item = store.updateScratchpad(botId, existing.id, { status: "done" });
+        recordTodoActivity(store, "bot", item, "completed");
+        store.recordEvent("scratchpad.changed", botId, { botId });
+      }
+      json(response, 200, { items: results });
       return;
     }
     if (url.pathname === "/api/bot-channels" && method === "GET") {
@@ -5121,6 +5969,10 @@ export function createWorkbenchApi(options: ApiOptions) {
     }
     if (url.pathname === "/api/model-settings" && (method === "GET" || method === "POST")) {
       if (!options.modelSettings) throw new HttpFailure(503, "Model settings are unavailable");
+      // Model settings live in the kernel config; before the kernel is ready the shell
+      // shows local data and reads these once the kernel reports ready.
+      if (options.service.kernel.phase !== "ready")
+        throw new HttpFailure(503, "本机内核还在启动，请稍候");
       if (method === "POST" && store.hasUnfinishedWork())
         throw new HttpFailure(409, "请等待当前工作结束后切换模型");
       let settingsResult: unknown;
@@ -5235,6 +6087,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       const id = decodeURIComponent(clearConversation[1]!);
       const conversation = store.get<Conversation>("conversations", id);
       if (!conversation) throw new HttpFailure(404, "Unknown conversation");
+      if (conversation.goalId) throw new HttpFailure(409, "项目群会话不可清空");
       if (
         store
           .list<Task>("tasks")
@@ -5378,6 +6231,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         return;
       }
       if (conversation?.kind !== "group") throw new HttpFailure(404, "Group not found");
+      if (conversation.goalId && method === "DELETE") throw new HttpFailure(409, "项目群会话不可删除");
       if (method === "DELETE") {
         // 删除群聊不做保留：先停掉还在跑的任务，再把群聊连同历史记录一起销毁。
         await Promise.all(
@@ -5462,25 +6316,28 @@ export function createWorkbenchApi(options: ApiOptions) {
         });
       }
       const current = store.get<Conversation>("conversations", id) ?? conversation;
-      json(
-        response,
-        200,
-        store.put("conversations", {
-          ...current,
-          ...(typeof input.title === "string" ? { title: input.title.trim() } : {}),
-          ...(members ? { botIds: members } : {}),
-          ...(typeof input.pinned === "boolean" ? { pinned: input.pinned } : {}),
-          ...(input.sectionId !== undefined
-            ? { sectionId: typeof input.sectionId === "string" ? input.sectionId : undefined }
+      const updated = store.put<Conversation>("conversations", {
+        ...current,
+        ...(typeof input.title === "string" ? { title: input.title.trim() } : {}),
+        ...(members ? { botIds: members } : {}),
+        ...(typeof input.pinned === "boolean" ? { pinned: input.pinned } : {}),
+        ...(input.sectionId !== undefined
+          ? { sectionId: typeof input.sectionId === "string" ? input.sectionId : undefined }
+          : {}),
+        ...(archive
+          ? { archivedAt: Date.now() }
+          : input.archived === false
+            ? { archivedAt: undefined }
             : {}),
-          ...(archive
-            ? { archivedAt: Date.now() }
-            : input.archived === false
-              ? { archivedAt: undefined }
-              : {}),
-          updatedAt: Date.now(),
-        }),
-      );
+        updatedAt: Date.now(),
+      });
+      // A project group's name is the goal's name: keep both rows in step.
+      if (updated.goalId && typeof input.title === "string") {
+        const goal = store.get<Goal>("goals", updated.goalId);
+        if (goal && goal.title !== updated.title)
+          store.saveGoal({ ...goal, title: updated.title, updatedAt: Date.now() });
+      }
+      json(response, 200, updated);
       return;
     }
     const privateConversation = /^\/api\/bots\/([^/]+)\/private-conversation$/.exec(url.pathname);
@@ -5680,12 +6537,24 @@ export function createWorkbenchApi(options: ApiOptions) {
     ) {
       if (!options.service.abilities)
         throw new HttpFailure(503, "Capability management is unavailable");
+      if (method === "GET" && url.searchParams.get("methods") === "1") {
+        const abilities = options.service.abilities;
+        json(response, 200, options.service.kernel.phase === "ready"
+          ? await abilities.listSharedMethods()
+          : abilities.listSharedCached().filter((item) => item.kind === "method"));
+        return;
+      }
+      // `?cached=1` returns the inventory saved by the last full read without asking the
+      // kernel for tools.catalog, whose scan stalls the kernel main thread for seconds.
+      const cached = method === "GET" && url.searchParams.get("cached") === "1";
       json(
         response,
         200,
-        await (method === "GET"
-          ? options.service.abilities.listShared()
-          : options.service.abilities.refreshShared()),
+        cached
+          ? options.service.abilities.listSharedCached()
+          : await (method === "GET"
+              ? options.service.abilities.listShared()
+              : options.service.abilities.refreshShared()),
       );
       return;
     }
@@ -5770,7 +6639,12 @@ export function createWorkbenchApi(options: ApiOptions) {
         },
       );
       if (typeof document.html !== "string") throw new HttpFailure(502, "Preview is unavailable");
-      json(response, 200, { html: document.html });
+      const conversation = store.get<Conversation>("conversations", message.conversationId);
+      const restrictedGroup = Boolean(conversation?.sharedGroupId) || isRestrictedGroupWidgetSession(block.sessionKey);
+      const html = restrictedGroup
+        ? document.html
+        : await inlineLocalWidgetImages(document.html);
+      json(response, 200, { html });
       return;
     }
     const messages = /^\/api\/conversations\/([^/]+)\/messages$/.exec(url.pathname);
@@ -5920,6 +6794,10 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     if (method === "POST" && url.pathname === "/api/submissions") {
+      // Turn execution belongs to the kernel; before it is ready nothing is written, so the
+      // composer keeps (or restores) the draft and a retry is the first durable submission.
+      if (options.service.kernel.phase !== "ready")
+        throw new HttpFailure(503, "本机内核还在启动，消息已保留为草稿，稍后重试即可");
       const input = await body(request);
       if (
         input.voicePlayback !== undefined &&
@@ -5962,6 +6840,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         : [];
       const contextSources = contextSourceRefs(options.warehouse?.service, contextSourceIds);
       const botMentions = mentionedBotRefs(store, input.mentions);
+      const mentionRefs = mentionedRefs(store, input.mentions);
       const outcome = await options.service.submitFromUser({
         submissionId,
         ...(input.replyToMessageId !== undefined
@@ -5981,6 +6860,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         ...(contextSourceIds.length ? { contextSourceIds } : {}),
         ...(contextSources.length ? { contextSources } : {}),
         ...(botMentions.length ? { botMentions } : {}),
+        ...(mentionRefs.length ? { mentionRefs } : {}),
         ...(input.reportConversationId !== undefined
           ? { reportConversationId: string(input.reportConversationId, "reportConversationId") }
           : {}),
@@ -6001,6 +6881,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     if (method === "POST" && url.pathname === "/api/group-submissions") {
+      if (options.service.kernel.phase !== "ready")
+        throw new HttpFailure(503, "本机内核还在启动，消息已保留为草稿，稍后重试即可");
       const input = await body(request);
       if (
         input.queueMode !== undefined &&
@@ -6083,6 +6965,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         contextSourceIds.length ? contextSourceIds : requestedSourceIds,
       );
       const botMentions = mentionedBotRefs(store, input.mentions);
+      const mentionRefs = mentionedRefs(store, input.mentions);
       const outcome = await options.service.submitGroupFromUser({
         submissionId,
         ...(input.replyToMessageId !== undefined
@@ -6099,6 +6982,7 @@ export function createWorkbenchApi(options: ApiOptions) {
         ...(contextSourceIds.length ? { contextSourceIds } : {}),
         ...(contextSources.length ? { contextSources } : {}),
         ...(botMentions.length ? { botMentions } : {}),
+        ...(mentionRefs.length ? { mentionRefs } : {}),
         ...queueDraft(input),
       });
       if (outcome.queued) {
@@ -6206,6 +7090,7 @@ export function createWorkbenchApi(options: ApiOptions) {
     throw new HttpFailure(404, "Unknown endpoint");
   }
 
+  let goalsScheduler: NodeJS.Timeout | undefined;
   return {
     server,
     /** Real-time voice calls through the qwen-audio-agent Gateway. */
@@ -6247,9 +7132,33 @@ export function createWorkbenchApi(options: ApiOptions) {
         });
       });
       idleReview.start();
+      // Goal sweep: raise due wakeups and refresh budget notices once a minute. The initial
+      // pass runs on listen so overdue items are caught after an app restart.
+      try {
+        goalsHttp.engine.sweep();
+      } catch (error) {
+        store.recordEvent("operation.failed", "goals", {
+          stage: "sweep",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+      goalsScheduler = setInterval(() => {
+        try {
+          goalsHttp.engine.sweep();
+        } catch (error) {
+          store.recordEvent("operation.failed", "goals", {
+            stage: "sweep",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }, 60_000);
+      goalsScheduler.unref?.();
       return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     },
     async close(): Promise<void> {
+      await stopUsageWorker();
+      if (goalsScheduler) clearInterval(goalsScheduler);
+      goalsScheduler = undefined;
       idleReview.stop();
       options.service.store.off("event", invalidateTranscripts);
       for (const stream of streams) stream.end();

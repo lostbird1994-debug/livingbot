@@ -93,11 +93,16 @@ for (const name of ["kernel-runtime", "workbench"]) {
 // Native model settings reuse the same defaults and header validation as web.
 await mkdir(join(runtime, "packages/contracts/src"), { recursive: true });
 for (const name of [
+  "bot-activity.ts",
+  "bot-templates.ts",
+  "bot-template-skills.ts",
+  "companion-personas.ts",
   "events.ts",
   "memory-skill-guidance.ts",
   "model-defaults.ts",
   "model-headers.ts",
   "shared-rules.ts",
+  "user-profile.ts",
   "widget-code.ts",
 ]) {
   await cp(
@@ -115,7 +120,7 @@ for (const name of ["voice-secret.ts"]) {
 }
 // Written the same way in both products; each of these files import nothing of their own.
 await mkdir(join(runtime, "packages/core/src"), { recursive: true });
-for (const name of ["turn-title.ts", "local-file-reference.ts"]) {
+for (const name of ["group-mentions.ts", "turn-title.ts", "local-file-reference.ts", "china-workdays.ts"]) {
   await cp(join(root, "packages/core/src", name), join(runtime, "packages/core/src", name));
 }
 await cp(
@@ -207,7 +212,7 @@ await cp(join(root, "apps/web/dist"), join(resources, "web"), {
   filter: (path) => !path.endsWith(".map"),
 });
 await cp(join(root, "apps/workbench-desktop/src/main.cjs"), join(resources, "app/main.cjs"));
-// The shell's own files, including the voice panel's local page and both preload bridges.
+// The shell's own files, including both preload bridges.
 for (const name of [
   "preload.cjs",
   "renderer-diagnostics.cjs",
@@ -215,11 +220,8 @@ for (const name of [
   "notice-preload.cjs",
   "office-preview.cjs",
   "system-speech.cjs",
-  "voice-mode.cjs",
-  "voice-preload.cjs",
-  "voice.html",
-  "voice.css",
-  "voice.js",
+  "backend-ready.cjs",
+  "startup-timing.cjs",
 ]) {
   await cp(join(root, "apps/workbench-desktop/src", name), join(resources, "app", name));
 }

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useStickyState } from "../../../lib/insights-sticky";
 
 export function BoardCard({
   title,
@@ -44,6 +45,37 @@ export function BoardNotes({ notes }: { notes: string[] }) {
   );
 }
 
+/**
+ * A <details> block whose open state survives tab switches. Disclosure widgets
+ * are a memorised choice ("I opened the definitions"), so they persist for the
+ * browser session like card-level toggles do.
+ */
+export function StickyDetails({
+  storageKey,
+  summary,
+  children,
+  className = "",
+}: {
+  storageKey: string;
+  summary: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  const [open, setOpen] = useStickyState<boolean>(storageKey, false);
+  return (
+    <details
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className={`board-section ${className}`}
+    >
+      <summary className="cursor-pointer text-[13px] leading-5 font-semibold tracking-tight">
+        {summary}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 export function Badge({
   children,
   color,
@@ -56,7 +88,7 @@ export function Badge({
   return (
     <span
       title={title}
-      className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] leading-3 whitespace-nowrap"
+      className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] leading-4 whitespace-nowrap"
       style={{
         background: color ? `color-mix(in srgb, ${color} 18%, transparent)` : "var(--board-track)",
         color: color ?? "var(--muted-foreground)",

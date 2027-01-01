@@ -178,7 +178,7 @@ describe("shortcutGuide", () => {
     expect(keys).toContain("⌘ F");
     expect(keys).toContain("⌘ ⇧ T");
     expect(keys).toContain("Ctrl ⇧ Tab");
-    expect(keys).toContain("⌥ Space");
+    expect(keys).not.toContain("⌥ Space");
 
     const browser = shortcutGuide({ desktop: false, apple: false });
     const browserKeys = browser.flatMap((group) => group.rows.map((row) => row.keys));

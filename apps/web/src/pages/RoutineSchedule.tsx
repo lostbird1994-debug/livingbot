@@ -19,7 +19,13 @@ const UNITS: CronUnit[] = ["minutes", "hours", "days"];
 // Every half hour, so "8:30 before work" is pickable without the Advanced cron field.
 const TIMES = Array.from({ length: 48 }, (_, i) => formatClock(Math.floor(i / 2), (i % 2) * 30));
 
-const TIMED: CronFreq[] = ["Every day", "Weekdays", "Every week", "Every month"];
+const TIMED: CronFreq[] = [
+  "Every day",
+  "Weekdays",
+  "ChinaWorkdays",
+  "Every week",
+  "Every month",
+];
 
 function cronFreqLabel(freq: CronFreq): string {
   switch (freq) {
@@ -29,6 +35,8 @@ function cronFreqLabel(freq: CronFreq): string {
       return t`Every day`;
     case "Weekdays":
       return t`Weekdays`;
+    case "ChinaWorkdays":
+      return t`China workdays`;
     case "Every week":
       return t`Every week`;
     case "Every month":

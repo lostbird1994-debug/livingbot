@@ -269,7 +269,7 @@ function ContextSourcePickerPanel({
         role="listbox"
         aria-label="资料仓库来源"
         aria-multiselectable="true"
-        className="max-h-64 overflow-y-auto p-1.5"
+        className="rk-thin-scroll max-h-64 overflow-y-auto p-1.5"
       >
         {error ? (
           <p role="alert" className="px-2.5 py-3 text-[12.5px] text-destructive">

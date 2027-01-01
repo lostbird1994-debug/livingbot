@@ -10,7 +10,7 @@ import type {
   RoutineOverviewSchedule,
   RunUsage,
 } from "../../../packages/contracts/src/runs.ts";
-import { describeRunActivity, type RunActivityMeta } from "./run-activity.ts";
+import { describeRunActivity, type RunActivityMeta, type RunActivityUsage } from "./run-activity.ts";
 
 const TERMINAL_TASK = new Set<Task["status"]>(["completed", "failed", "cancelled"]);
 
@@ -102,8 +102,7 @@ export function buildRoutineOverview(input: {
   idleReviewStatus: IdleReviewStatus;
   bots: Bot[];
   managedRoutineId?: string;
-  kernelStateRoot?: string;
-  cacheFile?: string;
+  usageByRun?: ReadonlyMap<string, RunActivityUsage>;
 }): RoutineOverviewEntry[] {
   const { store, routines, bots, idleReviewStatus } = input;
   const botById = new Map(bots.map((bot) => [bot.id, bot]));
@@ -141,8 +140,7 @@ export function buildRoutineOverview(input: {
     runs: activityRuns,
     tasks: [...activityTasks.values()],
     bots,
-    kernelStateRoot: input.kernelStateRoot,
-    cacheFile: input.cacheFile,
+    usageByRun: input.usageByRun,
   });
   const metaOfTask = (task: Task | undefined): RunActivityMeta | undefined => {
     if (!task) return undefined;

@@ -311,7 +311,7 @@ export function ShellSidePanel({
           {section === "todos" && active ? (
             <div className="rk-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-[17px] pt-4">
               <Suspense fallback={null}>
-                <ScratchpadSection key={active.id} botId={active.id} active={panel === "todos"} />
+                <ScratchpadSection key={active.id} bot={active} active={panel === "todos"} />
               </Suspense>
             </div>
           ) : null}

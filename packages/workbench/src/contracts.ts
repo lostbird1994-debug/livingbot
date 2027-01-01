@@ -40,6 +40,21 @@ export type BotSection = {
   spaceId?: string;
 };
 
+export type ScratchpadQuadrant =
+  | "urgent-important"
+  | "important-not-urgent"
+  | "urgent-not-important"
+  | "not-urgent-not-important";
+
+/** Mirrors SCRATCHPAD_QUADRANTS in `@livingbot/contracts`; the order is the display order. */
+export const SCRATCHPAD_QUADRANTS: readonly ScratchpadQuadrant[] = [
+  "urgent-important",
+  "important-not-urgent",
+  "urgent-not-important",
+  "not-urgent-not-important",
+];
+export const DEFAULT_SCRATCHPAD_QUADRANT: ScratchpadQuadrant = "not-urgent-not-important";
+
 export type ScratchpadItem = {
   id: string;
   botId: string;
@@ -48,7 +63,35 @@ export type ScratchpadItem = {
   notes: string;
   createdAt: string;
   updatedAt: string;
+  /** Eisenhower quadrant; absent on items recorded before quadrants existed. */
+  quadrant?: ScratchpadQuadrant;
+  /** Where the item came from, for example the name of the routine that raised it. */
+  source?: string;
+  /** The external side's own identifier for this item; also the key that keeps repeats from duplicating it. */
+  sourceRef?: string;
   removedAt?: string;
+  /** Project to-do: visible only inside the goal's project group and goal page, never in the global board. */
+  goalId?: string;
+  goalTaskId?: string;
+};
+
+/** One recorded change to a to-do, attributed to the side that made it. */
+export type ScratchpadActivity = {
+  id: string;
+  botId: string;
+  itemId: string;
+  title: string;
+  action: "added" | "completed" | "reopened" | "updated" | "removed";
+  actor: "user" | "bot";
+  at: string;
+  sourceRef?: string;
+};
+
+/** How far a Bot has been told about changes to its to-dos. */
+export type ScratchpadCursor = {
+  botId: string;
+  lastActivityId: string;
+  updatedAt: string;
 };
 
 export type Conversation = {
@@ -76,14 +119,16 @@ export type Conversation = {
   peerInboxFor?: string;
   /** Hidden conversation for one down-vote feedback ticket; never shown in navigation. */
   feedbackTicketFor?: string;
+  /** Hidden conversation for one up-vote tidy-up job; never shown in navigation. */
+  upvoteFor?: string;
   /** Hidden conversation for one dashboard design review ticket; never shown in navigation. */
   designReviewFor?: string;
-  /** Hidden conversation where one warehouse source's deep explore runs; never shown in navigation. */
-  warehouseExploreFor?: string;
   /** 资料仓库来源 ids the user pinned in this private conversation's composer as its context. */
   contextSourceIds?: string[];
   /** Per-conversation web search switch. Absent means the default (on once a provider is configured). */
   webSearch?: boolean;
+  /** Project group: 1:1 with `Goal.conversationId`; listed under the sidebar's projects section. */
+  goalId?: string;
 };
 
 export type PeerLetterType = "question" | "handoff";
@@ -174,8 +219,14 @@ export type Task = {
   idleReview?: { reviewId: string };
   /** Marks a turn that belongs to a down-vote feedback ticket and which side it plays. */
   feedbackTicket?: { ticketId: string; role: "owner" | "reviewer" };
+  /** Marks a hidden turn that tidies up one up-vote record (skill or preference). */
+  upvote?: { recordId: string };
   /** Marks a turn that belongs to a dashboard design review: designer, reviewer, or the resumed builder. */
   designReview?: { ticketId: string; role: "owner" | "reviewer" | "builder" };
+  /** Marks a native turn the kernel started on its own, with no submission or delegation behind it. */
+  continuation?: { source: "kernel"; reason?: string };
+  /** Marks a turn that belongs to a goal: its supervisor (CEO) or the executor on one task. */
+  goal?: { goalId: string; goalTaskId?: string; role: "supervisor" | "executor" };
   processes?: TaskProcess[];
 };
 
@@ -297,6 +348,17 @@ export type ContextSourceRef = {
   kind?: string;
 };
 
+/** A non-Bot object the composer picked with @ (a routine, connector, file, output…). */
+export type MentionRef = {
+  kind: "routine" | "connector" | "file" | "artifact" | "everyone";
+  id?: string;
+  name: string;
+  /** Workspace file chips: whether the referenced path is a file or a folder. */
+  fileKind?: "file" | "dir";
+  /** Output (产出) chips: MIME type used to pick the file-type icon. */
+  mimeType?: string;
+};
+
 export type Message = {
   id: string;
   conversationId: string;
@@ -311,6 +373,8 @@ export type Message = {
   contextSources?: ContextSourceRef[];
   /** Bots this user message named with @, so its bubble can draw them as mentions. */
   botMentions?: { id: string; name: string }[];
+  /** Non-Bot references it named with @, so its bubble can mark them as pills. */
+  mentionRefs?: MentionRef[];
   final: boolean;
   /** Native whole-reply silence; execution evidence remains stored. */
   silent?: boolean;
@@ -338,7 +402,12 @@ export type Message = {
   seq?: number;
   /** Structured diagram delivered with a feedback-ticket result (rendered by the client). */
   feedbackCard?: FeedbackOutcomeCard;
+  /** Goal card message row: the card kind and the record id it points at. */
+  cardType?: GoalCardType;
+  cardId?: string;
 };
+
+export type GoalCardType = "brief" | "plan" | "action" | "acceptance" | "recruitment" | "escalation" | "budget" | "report" | "draft" | "opened";
 
 export type MessageAuthor = {
   kind: "owner" | "member" | "bot" | "system";
@@ -471,6 +540,8 @@ export type GroupInput = {
   contextSources?: ContextSourceRef[];
   /** Bots the composer named with @ on this message. */
   botMentions?: { id: string; name: string }[];
+  /** Non-Bot references the composer named with @ on this message. */
+  mentionRefs?: MentionRef[];
   queueMode?: "followup" | "steer";
 };
 
@@ -514,6 +585,8 @@ export type QueuedMessage = {
   contextSources?: ContextSourceRef[];
   /** Bots this message named with @, kept for the delivered bubble's mention styling. */
   botMentions?: { id: string; name: string }[];
+  /** Non-Bot references it named with @, kept for the delivered bubble's pills. */
+  mentionRefs?: MentionRef[];
   attachments?: QueuedAttachment[];
   imageHandling?: "confirm" | "file";
   /** Raw composer draft and bindings, restored when the reader takes the message back. */
@@ -639,6 +712,10 @@ export type FeedbackReasonCode = (typeof FEEDBACK_REASON_CODES)[number];
 /** Mirrors `FEEDBACK_NOTE_MAX_LENGTH` in `@livingbot/contracts`. */
 export const FEEDBACK_NOTE_MAX_LENGTH = 2000;
 
+/** What the reader meant by an up vote: plain praise, a reusable method, or a personal taste. */
+export const UPVOTE_INTENTS = ["praise", "method", "preference"] as const;
+export type UpvoteIntent = (typeof UPVOTE_INTENTS)[number];
+
 /** One reader's quality verdict on a bot reply, kept beside the transcript, not in it. */
 export type StoredFeedback = {
   id: string;
@@ -647,8 +724,76 @@ export type StoredFeedback = {
   sentiment: "up" | "down";
   reasons: FeedbackReasonCode[];
   note?: string;
+  /** Up votes only: what the reader asked to remember; absent means plain praise. */
+  intent?: UpvoteIntent;
   createdAt: number;
   updatedAt: number;
+};
+
+// ---- Up-vote records (点赞记录) ----
+
+export type UpvoteStatus = "pending" | "processing" | "done" | "failed" | "withdrawn" | "removed";
+
+export type UpvoteOutcome = {
+  kind: "skill" | "memory";
+  /** One plain-language line for the reader (no paths, file names or internal terms). */
+  summary: string;
+  skillName?: string;
+  /** Workspace-relative files changed through the dedicated write entry. */
+  files: string[];
+  /** Snapshot ids of those changes (the record's change ids). */
+  snapshotIds: string[];
+};
+
+/** A reader's up vote on one bot reply, plus what the Bot tidied up from it. */
+export type UpvoteRecord = {
+  id: string;
+  messageId: string;
+  conversationId: string;
+  botId: string;
+  botName: string;
+  /** Snapshot of the up-voted reply text (for the list row and the tidy-up job). */
+  messageText: string;
+  intent: UpvoteIntent;
+  note?: string;
+  status: UpvoteStatus;
+  outcome?: UpvoteOutcome;
+  /** Plain-language reason the tidy-up could not finish. */
+  failure?: string;
+  internalConversationId?: string;
+  /** Files the Bot changed through the dedicated write entry, with the pre-change snapshot. */
+  changes: FeedbackTicketChange[];
+  createdAt: number;
+  updatedAt: number;
+  completedAt?: number;
+  withdrawnAt?: number;
+};
+
+/** One row in the up-vote list (no file contents; details load on demand). */
+export type UpvoteListRow = {
+  id: string;
+  messageId: string;
+  conversationId: string;
+  botId: string;
+  botName: string;
+  botColor?: string;
+  messageExcerpt: string;
+  intent: UpvoteIntent;
+  note?: string;
+  status: UpvoteStatus;
+  outcome?: {
+    kind: "skill" | "memory";
+    summary: string;
+    skillName?: string;
+    files: string[];
+  };
+  failure?: string;
+  /** True when the record changed files that can still be restored. */
+  canUndo?: boolean;
+  createdAt: number;
+  updatedAt: number;
+  completedAt?: number;
+  withdrawnAt?: number;
 };
 
 // ---- Down-vote feedback tickets (点踩反馈处理单) ----
@@ -1006,6 +1151,9 @@ export type InsightsPoint = {
   /** Run-level throughput (output tokens ÷ run duration) on this day. */
   runSpeedP50: number | null;
   runSpeedN: number;
+  /** Generation-phase speed (Σ output tokens ÷ Σ decode time) on this day; null without usable calls. */
+  outputSpeed: number | null;
+  outputSpeedN: number;
   sources: Record<"chat" | "routine" | "delegation", InsightsOutcomeCounts>;
 };
 
@@ -1021,6 +1169,20 @@ export type InsightsOutcomeCounts = {
 /** A median/P90 speed sample; n < 3 is shown as insufficient. */
 export type InsightsSpeed = { p50: number | null; p90: number | null; n: number };
 
+/**
+ * Generation-phase speed (decode only), the same definition as the harness
+ * readout: total output tokens ÷ total time spent streaming them. Each call's
+ * streaming time is its duration minus its time to first byte, so first-token
+ * wait and tool execution are excluded; pooled (token-weighted), not averaged.
+ */
+export type InsightsOutputSpeed = {
+  speed: number | null;
+  outputTokens: number;
+  decodeMs: number;
+  /** Calls with a first-byte timestamp and positive decode time. */
+  n: number;
+};
+
 export type InsightsBreakdownRow = {
   kind: "bot" | "routine";
   id: string;
@@ -1030,6 +1192,8 @@ export type InsightsBreakdownRow = {
   routineId?: string;
   type: "chat" | "routine";
   metrics: InsightsMetrics;
+  /** Run-level throughput (output tokens ÷ run duration) for this row's completed runs. */
+  runSpeed: InsightsSpeed;
   /** Same row over the previous period, for change columns. */
   previous?: { runs: number; failed: number; durationP50Ms: number | null };
 };
@@ -1084,7 +1248,7 @@ export type InsightsSummary = {
   range: { from: number; to: number; previousFrom: number; previousTo: number };
   filters: { botId: string | null; source: InsightsSource };
   options: {
-    bots: { id: string; name: string }[];
+    bots: { id: string; name: string; color: string }[];
     routines: { id: string; name: string; botId: string }[];
   };
   metrics: InsightsMetrics;
@@ -1102,6 +1266,8 @@ export type InsightsSummary = {
   toolSummary: { calls: number; failed: number; toolCount: number; runsWithTools: number };
   /** Run-level throughput across completed runs: output tokens ÷ run duration. */
   runSpeed: InsightsSpeed;
+  /** Generation-phase output speed (decode only), pooled across model calls in the range. */
+  outputSpeed: InsightsOutputSpeed;
   /** Non-routine breakdown for the tasks tab; respects the Bot filter but not the source filter. */
   nonRoutine: {
     chat: {
@@ -1169,6 +1335,8 @@ export type InsightsDetail = {
   runs: InsightsRunRow[];
   aux: InsightsAux;
   runSpeed: InsightsSpeed;
+  /** Generation-phase output speed (decode only), pooled across this target's model calls. */
+  outputSpeed: InsightsOutputSpeed;
   /** Kernel usage that maps to no current Bot; totals above exclude it. */
   unassignedTokens: InsightsTokenSummary;
 };
@@ -1277,6 +1445,8 @@ export type InsightsTokensResponse = {
       hasData: boolean;
     };
     runs: InsightsSpeed;
+    /** Generation-phase speed (decode only), pooled across the range's valid calls. */
+    output: InsightsOutputSpeed;
     series: { day: string; p50: number | null; p90: number | null; n: number }[];
     previousSeries: { day: string; p50: number | null; p90: number | null; n: number }[];
     byModel: {
@@ -1650,4 +1820,405 @@ export type RemoteCachedMessage = {
   outboxId?: string;
   /** Local-only hint from the host about this message (e.g. an unmatched @ target). */
   notice?: string;
+};
+
+/* ============================================================
+   目标模式（Goal Mode）
+   ============================================================ */
+
+export type GoalStatus = "aligning" | "active" | "paused" | "achieved" | "aborted" | "superseded";
+
+export type GoalMetricDirection = "gte" | "lte" | "eq" | "range";
+
+/** One measurable line of an alignment brief, and the only source of truth for how it is measured. */
+export type GoalMetric = {
+  id: string;
+  name: string;
+  unit: string;
+  direction: GoalMetricDirection;
+  /** Single number, or `[low, high]` when direction is `range`. */
+  target: number | [number, number];
+  /** Read-only measurement recipe (whitelisted command + which column to read). */
+  measure: string;
+  currentValue?: number;
+  measuredAt?: number;
+};
+
+/** User-set rules that can only tighten what the supervisor may proxy. Defaults are all empty. */
+export type GoalHardRules = {
+  requireUserFor: GoalActionKind[];
+  requireUserPaths: string[];
+};
+
+/** The alignment brief: the goal's birth certificate, confirmed by the user on its card. */
+export type GoalBrief = {
+  id: string;
+  goalId: string;
+  version: number;
+  status: "pending_user" | "confirmed" | "withdrawn";
+  summary: string;
+  kind: "outcome" | "maintain";
+  metrics: GoalMetric[];
+  constraints: string[];
+  acceptance: string;
+  inspection?: { cadenceMinutes: number };
+  note?: string;
+  decisionId?: string;
+  confirmedAt?: number;
+  createdAt: number;
+};
+
+/**
+ * 实施方案草案：CEO 在目标首页的常驻对话里对齐目标后给出的实施方案（含预算估算与步骤）。
+ * 用户在卡片上点「确认并开项目」之前只是草稿，不会创建目标，也不会开项目群。
+ */
+export type GoalDraft = {
+  id: string;
+  /** 常驻 CEO 对话的会话 id。 */
+  conversationId: string;
+  status: "pending_user" | "confirmed" | "withdrawn";
+  /** 项目名（确认后就是项目群标题）。 */
+  title: string;
+  /** 用户的原话。 */
+  intent: string;
+  summary: string;
+  kind: "outcome" | "maintain";
+  metrics: GoalMetric[];
+  constraints: string[];
+  acceptance: string;
+  /** 实施方案的步骤（每条一句话）。 */
+  steps: string[];
+  /** 预算估算分项与合计。 */
+  budget: {
+    items: { label: string; amountCny: number }[];
+    totalCny: number;
+    note?: string;
+  };
+  note?: string;
+  createdAt: number;
+  updatedAt: number;
+  confirmedAt?: number;
+  confirmedGoalId?: string;
+  confirmedConversationId?: string;
+};
+
+export type Goal = {
+  id: string;
+  /** Project group name: drafted by the supervisor, renameable by the user. */
+  title: string;
+  /** The user's original sentence, kept verbatim. */
+  intent: string;
+  /** 1:1 with `Conversation.goalId`. */
+  conversationId: string;
+  status: GoalStatus;
+  brief?: GoalBrief;
+  /** 0 until a brief is confirmed; a new goal from a scope change starts at v1 again. */
+  briefVersion: number;
+  interviewRounds: number;
+  pausedAt?: number;
+  hardRules: GoalHardRules;
+  supersedesId?: string;
+  createdAt: number;
+  updatedAt: number;
+  closedAt?: number;
+  closeReason?: string;
+};
+
+export type GoalTaskStatus =
+  | "open"
+  | "assigned"
+  | "plan_pending"
+  | "authorized"
+  | "submitted"
+  | "rework"
+  | "blocked"
+  | "done"
+  | "cancelled";
+
+export type GoalTaskSuspension = "budget" | "approval" | "recruit" | "escalated" | "paused" | "unpriced";
+
+export type GoalTask = {
+  id: string;
+  goalId: string;
+  title: string;
+  brief: string;
+  assigneeBotId?: string;
+  assignReason?: string;
+  status: GoalTaskStatus;
+  suspendedOn?: GoalTaskSuspension;
+  resumeTo?: GoalTaskStatus;
+  activePlanId?: string;
+  /** The only storage of the task's hard cap: approved amount, or edited on approval, plus top-ups. */
+  approvedBudgetCny?: number;
+  reworkCount: number;
+  /** Set on authorization: approval time + plan duration; shifted by pause time on resume. */
+  dueAt?: number;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type GoalActionKind =
+  | "delete"
+  | "move"
+  | "update"
+  | "install"
+  | "uninstall"
+  | "system"
+  | "network"
+  | "other";
+
+export type PlannedActionRisk = "read" | "reversible" | "irreversible" | "system";
+
+/**
+ * One checklist item of an approved plan. Matching happens at call time against the tool,
+ * the action kind and canonical target paths — never a precomputed parameter hash.
+ */
+export type PlannedAction = {
+  id: string;
+  tool: string;
+  kind: GoalActionKind;
+  /** Human-readable target (path, app, setting). */
+  target: string;
+  /** Absolute paths after realpath; a call target inside one of these is covered. */
+  canonicalTargets: string[];
+  risk: PlannedActionRisk;
+  budgetCny?: number;
+};
+
+export type GoalPlanStatus =
+  | "draft"
+  | "pending_superadmin"
+  | "pending_user"
+  | "revision_requested"
+  | "approved"
+  | "rejected"
+  | "withdrawn"
+  | "superseded";
+
+export type GoalPlan = {
+  id: string;
+  goalId: string;
+  taskId: string;
+  authorBotId: string;
+  version: number;
+  what: { steps: string[]; touches: string[] };
+  actions: PlannedAction[];
+  risk: { reversible: boolean; backups: string[]; rollback: string };
+  objective: {
+    metricId: string;
+    statement: string;
+    target: number | [number, number];
+    measure: string;
+    howToProve: string;
+  };
+  budget: {
+    quotedCny: number;
+    basis: string;
+    /** Structured run estimate; reserved amounts are derived from it. */
+    estimatedRuns: number;
+  };
+  durationDays: number;
+  checkpoints: string[];
+  stopAndAsk: string[];
+  status: GoalPlanStatus;
+  superadminReview?: {
+    recommendation: "approve" | "revise" | "reject";
+    note: string;
+    preferenceNote?: string;
+    reviewedAt: number;
+  };
+  decisionId?: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type GoalActionRoute = "auto" | "superadmin_proxy" | "user";
+export type GoalActionState = "pending" | "approved" | "rejected" | "executed" | "failed";
+
+/** Record of every write-ish tool call, whether proxied, waiting on the user, or blocked. */
+export type GoalAction = {
+  id: string;
+  goalId: string;
+  taskId: string;
+  botId: string;
+  planId?: string;
+  checklistItemId?: string;
+  kind: GoalActionKind;
+  risk: "reversible" | "irreversible" | "system";
+  summary: string;
+  tool?: string;
+  targets: string[];
+  canonicalTargets: string[];
+  /** Computed by the guard at call time: hash(tool + normalized params + canonical targets). */
+  callDigest: string;
+  budgetImpactCny?: number;
+  inApprovedPlan: boolean;
+  route: GoalActionRoute;
+  state: GoalActionState;
+  decidedBy?: "superadmin" | "user";
+  decidedAt?: number;
+  note?: string;
+  createdAt: number;
+};
+
+/** One-time ticket minted when the user approves an action card; consumed by one matching call. */
+export type GoalActionTicket = {
+  id: string;
+  actionId: string;
+  goalId: string;
+  taskId: string;
+  checklistItemId?: string;
+  digest: string;
+  usedAt?: number;
+  expiresAt: number;
+  createdAt: number;
+};
+
+/** Pre-authorization hold taken before a run starts; settled or released when it ends. */
+export type GoalReservation = {
+  id: string;
+  goalId: string;
+  taskId?: string;
+  runId?: string;
+  role: "supervisor" | "executor";
+  amountCny: number;
+  createdAt: number;
+  settledAt?: number;
+  releasedAt?: number;
+};
+
+export type GoalEvidence = {
+  id: string;
+  goalId: string;
+  taskId: string;
+  submittedBy: string;
+  kind: "metric" | "file" | "command" | "screenshot" | "log";
+  metricId?: string;
+  value?: number;
+  summary: string;
+  method: string;
+  rawOutputPath?: string;
+  rawOutputDigest?: string;
+  rawOutputExcerpt: string;
+  path?: string;
+  reproducible: boolean;
+  at: number;
+};
+
+export type GoalAcceptance = {
+  id: string;
+  goalId: string;
+  taskId: string;
+  evidenceIds: string[];
+  /** The evidence row the supervisor produced by re-measuring independently. */
+  recheckEvidenceId: string;
+  recheckBy: string;
+  pass: boolean;
+  recheckAt: number;
+  result: "pass" | "fail";
+  note?: string;
+  reworkRequest?: string;
+  at: number;
+};
+
+export type GoalRecruitment = {
+  id: string;
+  goalId: string;
+  requestedBy: string;
+  need: string;
+  whyExistingUnsuitable: string;
+  triedExistingAlternatives: string;
+  proposedBot: {
+    name: string;
+    role: string;
+    description: string;
+    identity: string;
+    skills: string[];
+    budgetCny: number;
+  };
+  status: "pending_user" | "approved" | "rejected" | "created" | "cancelled";
+  decisionId?: string;
+  createdBotId?: string;
+  createdAt: number;
+};
+
+export type GoalLedgerEntry = {
+  id: string;
+  /** Goal-, executor- or supervisor-attributed runs; absent for system spend. */
+  goalId?: string;
+  scope: "goal" | "system";
+  taskId?: string;
+  runId?: string;
+  role: "supervisor" | "executor";
+  tokens?: number;
+  calls?: number;
+  amountCny: number;
+  /** Whether the model used by this run has a configured price (free local models are priced). */
+  priced: boolean;
+  unpriced: boolean;
+  settledAt?: number;
+  recomputedAt?: number;
+  at: number;
+};
+
+export type GoalDecisionSubject =
+  | "brief"
+  | "plan"
+  | "action"
+  | "recruit"
+  | "budget"
+  | "escalation"
+  | "goal"
+  | "hardRule";
+
+export type GoalDecisionAction =
+  | "confirm"
+  | "approve"
+  | "reject"
+  | "revise"
+  | "continue"
+  | "reassign"
+  | "abort"
+  | "pause"
+  | "resume"
+  | "terminate"
+  | "rename"
+  | "overrideAcceptance"
+  | "changeScope";
+
+export type GoalDecision = {
+  id: string;
+  goalId: string;
+  subject: GoalDecisionSubject;
+  subjectId: string;
+  action: GoalDecisionAction;
+  note?: string;
+  snapshot: {
+    actionKinds?: string[];
+    risks?: string[];
+    targets?: string[];
+    amountCny?: number;
+  };
+  at: number;
+};
+
+/** Model-summarized user taste. Used only for hints and labels; never read by the policy. */
+export type ApprovalPreference = {
+  id: string;
+  text: string;
+  scope: "delete" | "move" | "update" | "budget" | "plan" | "general";
+  evidenceDecisionIds: string[];
+  status: "active" | "hidden" | "deleted";
+  createdAt: number;
+  updatedAt: number;
+};
+
+/** Project-group report card written by the backend when a task or goal wraps up. */
+export type GoalReport = {
+  id: string;
+  goalId: string;
+  taskId?: string;
+  title: string;
+  lines: string[];
+  at: number;
 };

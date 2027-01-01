@@ -616,6 +616,13 @@ export function reduceThreadSnapshot(
         : known?.botMentions !== undefined
           ? { botMentions: known.botMentions }
           : {}),
+      ...(Array.isArray(event.payload.mentionRefs)
+        ? {
+            mentionRefs: event.payload.mentionRefs as NonNullable<ThreadMessage["mentionRefs"]>,
+          }
+        : known?.mentionRefs !== undefined
+          ? { mentionRefs: known.mentionRefs }
+          : {}),
       routine: typeof event.payload.routine === "boolean" ? event.payload.routine : known?.routine,
       taskResult: TaskResultSchema.safeParse(event.payload.taskResult).data ?? known?.taskResult,
       blocks,
@@ -654,6 +661,9 @@ export function reduceThreadSnapshot(
       ...(known?.feedback !== undefined ? { feedback: known.feedback } : {}),
       ...(known?.feedbackReasons !== undefined ? { feedbackReasons: known.feedbackReasons } : {}),
       ...(known?.feedbackNote !== undefined ? { feedbackNote: known.feedbackNote } : {}),
+      ...(known?.feedbackIntent !== undefined
+        ? { feedbackIntent: known.feedbackIntent }
+        : {}),
       ...(known?.feedbackCard !== undefined ? { feedbackCard: known.feedbackCard } : {}),
       createdAt: known?.createdAt ?? event.createdAt,
     };

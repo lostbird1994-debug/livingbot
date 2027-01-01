@@ -3,6 +3,7 @@ import { ENGLISH_CRON_LABELS, formatCron } from "@livingbot/core";
 import { describe, expect, it } from "vitest";
 import {
   formatClock,
+  formatClockSeconds,
   formatDuration,
   formatElapsed,
   formatMoment,
@@ -14,6 +15,7 @@ import {
   runBoardStatus,
   runDayKey,
   runDayLabel,
+  runDurationText,
   runElapsedMs,
   runEndClock,
   runTimeHint,
@@ -132,6 +134,12 @@ describe("formatters", () => {
     expect(formatClock("not-a-date")).toBe("");
   });
 
+  it("formats local clock times with seconds for the refresh stamp", () => {
+    expect(formatClockSeconds(new Date(2026, 2, 15, 9, 7, 4).getTime())).toBe("09:07:04");
+    expect(formatClockSeconds(null)).toBe("");
+    expect(formatClockSeconds(Number.NaN)).toBe("");
+  });
+
   it("formats moments relative to today", () => {
     const now = new Date(2026, 2, 15, 12, 0);
     expect(formatMoment(new Date(2026, 2, 15, 9, 30).getTime(), now)).toBe("今天 09:30");
@@ -156,6 +164,28 @@ describe("runEndClock", () => {
   it("falls back to the start time while a run is still going", () => {
     expect(runEndClock(run({ status: "running", completedAt: null }))).toBe("10:00");
     expect(runEndClock(run({ status: "queued", startedAt: null, completedAt: null }))).toBe("");
+  });
+});
+
+describe("runDurationText", () => {
+  it("summarises how long a finished run took", () => {
+    expect(runDurationText(run())).toBe("2m00s");
+    expect(
+      runDurationText(
+        run({
+          status: "failed",
+          startedAt: iso(2026, 2, 15, 10, 0),
+          completedAt: new Date(2026, 2, 15, 10, 0, 38).toISOString(),
+        }),
+      ),
+    ).toBe("38s");
+  });
+
+  it("stays empty while the run is active or its bounds are missing", () => {
+    expect(runDurationText(run({ status: "running", completedAt: null }))).toBe("");
+    expect(runDurationText(run({ completedAt: null }))).toBe("");
+    expect(runDurationText(run({ startedAt: null, completedAt: null }))).toBe("");
+    expect(runDurationText(run({ completedAt: iso(2026, 2, 15, 9, 59) }))).toBe("");
   });
 });
 

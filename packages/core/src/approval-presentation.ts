@@ -61,6 +61,7 @@ const ZH_CRON_LABELS: CronLabels = {
   cron: "自定义 Cron",
   everyDay: "每天",
   weekdays: "工作日",
+  chinaWorkdays: "中国法定工作日",
   weekends: "周末",
   everyMonday: "每周一",
   monthly: "每月",

@@ -83,6 +83,7 @@ test("peer-letter wording names the peer as another Bot and keeps envelopes out 
   assert.match(request, /移交/);
   assert.match(request, /主题：合同条款/);
   assert.match(request, /不是用户/);
+  assert.match(request, /livingbot_deliver_file/);
   const group = peerLetterRequestMessage({
     fromBotName: "销售", type: "question", subject: "", body: "原文", source: "group-mention", excerpt: "请 @法务 确认",
   });

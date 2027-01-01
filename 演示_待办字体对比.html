@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>待办字体大小对比</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #eef0ef;
+    --card: #ffffff;
+    --ink: #1c1c1e;
+    --ink-2: #6b7280;
+    --ink-3: #9aa0a6;
+    --line: rgba(28, 28, 30, 0.08);
+    --line-2: rgba(28, 28, 30, 0.14);
+    --accent: rgba(28, 28, 30, 0.045);
+    --primary: #2c5a8c;
+    --primary-soft: rgba(44, 90, 140, 0.12);
+    --toast-bg: #1c1c1e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 36px 28px 48px;
+  }
+  .page { max-width: 1240px; margin: 0 auto; }
+  .page-head { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: flex-end; justify-content: space-between; margin-bottom: 26px; }
+  h1 { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; margin: 0 0 6px; }
+  .lead { font-size: 13px; line-height: 1.6; color: var(--ink-2); margin: 0; max-width: 620px; }
+  .legend { font-size: 12px; color: var(--ink-2); line-height: 1.7; }
+  .legend b { color: var(--ink); font-weight: 600; }
+  .variants { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; align-items: start; }
+  @media (max-width: 1100px) { .variants { grid-template-columns: 1fr; } .variant { max-width: 420px; margin: 0 auto; width: 100%; } }
+
+  .variant-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 4px 10px; gap: 10px; }
+  .variant-name { font-size: 13.5px; font-weight: 650; }
+  .variant-size { font-size: 11.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .variant-note { margin: 10px 4px 0; font-size: 12px; line-height: 1.6; color: var(--ink-2); }
+
+  .popover {
+    width: 100%;
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    border-radius: 16px;
+    box-shadow: 0 0 0 1px rgba(28, 28, 30, 0.09), 0 20px 44px -16px rgba(15, 23, 42, 0.22), 0 5px 14px -8px rgba(15, 23, 42, 0.1);
+    padding-bottom: 6px;
+    overflow: hidden;
+  }
+
+  /* type scale, overridden per variant */
+  .popover { font-size: var(--item); }
+  .v-current { --title: 14px; --item: 13.5px; --note: 12.5px; --sub: 13.5px; --aux: 12px; --tiny: 11px; }
+  .v-one     { --title: 13px; --item: 12.5px; --note: 12px;   --sub: 12.5px; --aux: 11.5px; --tiny: 10.5px; }
+  .v-two     { --title: 12.5px; --item: 11.5px; --note: 11px; --sub: 11.5px; --aux: 11px; --tiny: 10px; }
+
+  .head { display: flex; align-items: center; gap: 8px; padding: 14px 14px 10px; }
+  .mark { width: 26px; height: 26px; border-radius: 8px; flex: none; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); }
+  .mark svg { width: 15px; height: 15px; }
+  .title { font-size: var(--title); font-weight: 600; letter-spacing: 0.01em; }
+  .scope { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--aux); color: var(--ink-2); padding: 2px 9px 2px 3px; border-radius: 999px; background: var(--accent); }
+  .scope-avatar { width: 17px; height: 17px; border-radius: 50%; background: radial-gradient(circle at 32% 28%, #f4b7a2, #a45a44); flex: none; display: grid; place-items: center; color: #fff; font-size: 9px; font-weight: 600; }
+  .scope b { font-weight: 600; }
+  .keys { margin-left: auto; }
+  .kbd { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 10.5px; line-height: 1; padding: 3px 5px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--accent); color: var(--ink-2); }
+
+  .add { margin: 2px 12px 8px; height: 38px; padding: 0 11px; display: flex; align-items: center; gap: 8px; border-radius: 11px; background: var(--accent); border: 1px solid transparent; }
+  .add span.ph { flex: 1; font-size: var(--item); color: var(--ink-3); }
+  .add .enter { font-size: var(--aux); color: var(--ink-3); }
+
+  .items { list-style: none; margin: 0; padding: 0 8px; }
+  .row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 8px; border-radius: 11px; }
+  .row.has-note { cursor: pointer; }
+  .row.expanded { background: var(--accent); }
+  .check { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid rgba(28, 28, 30, 0.32); margin: 0; }
+  .check.checked { background: var(--primary); border-color: var(--primary); display: grid; place-items: center; color: #fff; }
+  .check.checked svg { width: 12px; height: 12px; }
+  .body { min-width: 0; flex: 1; }
+  .item-title { font-size: var(--item); line-height: 1.5; overflow-wrap: anywhere; }
+  .date { margin-top: 2px; font-size: var(--aux); line-height: 1.45; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .notes { margin-top: 6px; padding: 7px 10px; border-radius: 9px; background: var(--accent); color: var(--ink-2); font-size: var(--note); line-height: 1.55; overflow-wrap: anywhere; }
+  .chev { flex: none; color: var(--ink-3); display: grid; place-items: center; padding-top: 2px; }
+  .chev svg { width: 12px; height: 12px; transform: rotate(90deg); }
+  .row:not(.expanded) .chev svg { transform: none; }
+  .row.done .item-title { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-3); }
+
+  .done-group { margin: 4px 8px 0; padding-top: 4px; border-top: 1px solid var(--line); }
+  .done-toggle { width: 100%; display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--aux); padding: 7px 4px; border-radius: 8px; }
+  .done-toggle .count { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .done-toggle .clear { margin-left: auto; font-size: var(--tiny); color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 8px; background: transparent; }
+
+  .alldone { margin: 8px 8px 4px; padding: 12px 10px 11px; border-radius: 12px; background: var(--accent); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; }
+  .alldone-mark { width: 34px; height: 34px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; margin-bottom: 6px; }
+  .alldone-mark svg { width: 16px; height: 16px; }
+  .alldone-title { font-size: var(--sub); font-weight: 600; }
+  .alldone-sub { font-size: var(--aux); color: var(--ink-3); }
+
+  .pick-note { display: flex; gap: 8px; align-items: center; margin: 0 4px 16px; font-size: 12.5px; color: var(--ink-2); }
+  .pick-note .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--primary); flex: none; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>待办字体大小对比</h1>
+      <p class="lead">同一份内容、同一套布局，只改字号。新增了「日期」小字和「点这一条展开备注」的样子也一起放进来看一眼。选好哪个说一声，我再改代码。</p>
+    </div>
+    <div class="legend">
+      <b>现状</b>：标题 14 / 条目 13.5 / 备注 12.5 / 提示 13.5<br />
+      <b>方案 A · 整体收一档</b>：标题 13 / 条目 12.5 / 备注 12 / 提示 12.5<br />
+      <b>方案 B · 整体收两档</b>：标题 12.5 / 条目 11.5 / 备注 11 / 提示 11.5
+    </div>
+  </div>
+
+  <div class="variants">
+    <!-- 现状 -->
+    <div class="variant">
+      <div class="variant-head">
+        <span class="variant-name">现状（现在线上）</span>
+        <span class="variant-size">14 / 13.5 / 12.5</span>
+      </div>
+      <div class="popover v-current">
+        <div class="head">
+          <span class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 10h8M8 14h5"/></svg>
+          </span>
+          <span class="title">待办</span>
+          <span class="scope"><span class="scope-avatar">C</span><b>Captain | 飞书经理</b></span>
+          <span class="keys"><span class="kbd">⌘⇧T</span></span>
+        </div>
+        <div class="add">
+          <span style="color:var(--ink-3)">＋</span>
+          <span class="ph">记一件待办，回车保存</span>
+          <span class="enter">↵</span>
+        </div>
+        <ul class="items">
+          <li class="row has-note expanded">
+            <span class="check" aria-hidden="true"></span>
+            <div class="body">
+              <div class="item-title">给飞书群发一条发布通知</div>
+              <div class="date">今天</div>
+              <div class="notes">明天 10:00 前发出，附上更新说明和回滚步骤</div>
+            </div>
+            <span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 6l6 6-6 6"/></svg></span>
+          </li>
+          <li class="row has-note">
+            <span class="check" aria-hidden="true"></span>
+            <div class="body">
+              <div class="item-title">确认周报数据</div>
+              <div class="date">12-30</div>
+            </div>
+            <span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 6l6 6-6 6"/></svg></span>
+          </li>
+          <li class="row">
+            <span class="check" aria-hidden="true"></span>
+            <div class="body">
+              <div class="item-title">给物业回电话</div>
+              <div class="date">12-28</div>
+            </div>
+          </li>
+        </ul>
+        <div class="done-group">
+          <div class="done-toggle">
+            <span>›</span><span>已完成</span><span class="count">16</span>
+            <span class="clear">清空已完成</span>
+          </div>
+        </div>
+        <div class="alldone">
+          <span class="alldone-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+          <span class="alldone-title">都做完了</span>
+          <span class="alldone-sub">16 件事全部完成。</span>
+        </div>
+      </div>
+      <p class="variant-note">现在的字偏大，列表里同屏能看到的条数少。</p>
+    </div>
+
+    <!-- 方案 A -->
+    <div class="variant">
+      <div class="variant-head">
+        <span class="variant-name">方案 A · 整体收一档</span>
+        <span class="variant-size">13 / 12.5 / 12</span>
+      </div>
+      <div class="popover v-one">
+        <div class="head">
+          <span class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 10h8M8 14h5"/></svg>
+          </span>
+          <span class="title">待办</span>
+          <span class="scope"><span class="scope-avatar">C</span><b>Captain | 飞书经理</b></span>
+          <span class="keys"><span class="kbd">⌘⇧T</span></span>
+        </div>
+        <div class="add">
+          <span style="color:var(--ink-3)">＋</span>
+          <span class="ph">记一件待办，回车保存</span>
+          <span class="enter">↵</span>
+        </div>
+        <ul class="items">
+          <li class="row has-note expanded">
+            <span class="check" aria-hidden="true"></span>
+            <div class="body">
+              <div class="item-title">给飞书群发一条发布通知</div>
+              <div class="date">今天</div>
+              <div class="notes">明天 10:00 前发出，附上更新说明和回滚步骤</div>
+            </div>
+            <span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 6l6 6-6 6"/></svg></span>
+          </li>
+          <li class="row has-note">
+            <span class="check" aria-hidden="true"></span>
+            <div class="body">
+              <div class="item-title">确认周报数据</div>
+              <div class="date">12-30</div>
+            </div>
+            <span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 6l6 6-6 6"/></svg></span>
+          </li>
+          <li class="row">
+            <span class="check" aria-hidden="true"></span>
+            <div class="body">
+              <div class="item-title">给物业回电话</div>
+              <div class="date">12-28</div>
+            </div>
+          </li>
+        </ul>
+        <div class="done-group">
+          <div class="done-toggle">
+            <span>›</span><span>已完成</span><span class="count">16</span>
+            <span class="clear">清空已完成</span>
+          </div>
+        </div>
+        <div class="alldone">
+          <span class="alldone-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+          <span class="alldone-title">都做完了</span>
+          <span class="alldone-sub">16 件事全部完成。</span>
+        </div>
+      </div>
+      <p class="variant-note"><b style="color:var(--ink)">推荐</b>：小一档，视觉上还是原来的样子，但一屏能多放一条。</p>
+    </div>
+
+    <!-- 方案 B -->
+    <div class="variant">
+      <div class="variant-head">
+        <span class="variant-name">方案 B · 整体收两档</span>
+        <span class="variant-size">12.5 / 11.5 / 11</span>
+      </div>
+      <div class="popover v-two">
+        <div class="head">
+          <span class="mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 10h8M8 14h5"/></svg>
+          </span>
+          <span class="title">待办</span>
+          <span class="scope"><span class="scope-avatar">C</span><b>Captain | 飞书经理</b></span>
+          <span class="keys"><span class="kbd">⌘⇧T</span></span>
+        </div>
+        <div class="add">
+          <span style="color:var(--ink-3)">＋</span>
+          <span class="ph">记一件待办，回车保存</span>
+          <span class="enter">↵</span>
+        </div>
+        <ul class="items">
+          <li class="row has-note expanded">
+            <span class="check" aria-hidden="true"></span>
+            <div class="body">
+              <div class="item-title">给飞书群发一条发布通知</div>
+              <div class="date">今天</div>
+              <div class="notes">明天 10:00 前发出，附上更新说明和回滚步骤</div>
+            </div>
+            <span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 6l6 6-6 6"/></svg></span>
+          </li>
+          <li class="row has-note">
+            <span class="check" aria-hidden="true"></span>
+            <div class="body">
+              <div class="item-title">确认周报数据</div>
+              <div class="date">12-30</div>
+            </div>
+            <span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 6l6 6-6 6"/></svg></span>
+          </li>
+          <li class="row">
+            <span class="check" aria-hidden="true"></span>
+            <div class="body">
+              <div class="item-title">给物业回电话</div>
+              <div class="date">12-28</div>
+            </div>
+          </li>
+        </ul>
+        <div class="done-group">
+          <div class="done-toggle">
+            <span>›</span><span>已完成</span><span class="count">16</span>
+            <span class="clear">清空已完成</span>
+          </div>
+        </div>
+        <div class="alldone">
+          <span class="alldone-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+          <span class="alldone-title">都做完了</span>
+          <span class="alldone-sub">16 件事全部完成。</span>
+        </div>
+      </div>
+      <p class="variant-note">更紧凑，但长标题换行会更频繁，可能显得偏密。</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

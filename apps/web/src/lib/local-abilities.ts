@@ -55,6 +55,8 @@ export function createLocalAbilitiesClient(request: LocalAbilityRequest) {
       post<{ botId: string; taskId: string }>(`/api/abilities/${encodeURIComponent(id)}/configure`),
     startAddition: () => post<{ botId: string; taskId: string }>("/api/abilities/addition"),
     listShared: () => request<Ability[]>("/api/abilities"),
+    /** Saved inventory for display only; never triggers a kernel catalog scan. */
+    listSharedCached: () => request<Ability[]>("/api/abilities?cached=1"),
     refreshShared: () => post<Ability[]>("/api/abilities/refresh"),
     setSharedEnabled: (id: string, enabled: boolean) =>
       post<Ability[]>(`/api/abilities/${encodeURIComponent(id)}/access`, { enabled }),
@@ -130,8 +132,13 @@ export async function localAbilitiesRpc(
 ): Promise<unknown> {
   const path = procedure.replace(/^\//, "").replaceAll("/", ".");
   const client = createLocalAbilitiesClient(request);
-  if (path === "agentSkills.list") {
-    return (await client.listShared())
+  if (path === "agentSkills.list" || path === "agentSkills.methods") {
+    // The composer and the skill page only need names to display. Reading the saved
+    // inventory keeps app startup from scanning the whole kernel tool catalog.
+    const inventory = path === "agentSkills.methods"
+      ? await request<Ability[]>("/api/abilities?methods=1")
+      : await client.listSharedCached();
+    return inventory
       .filter((item) => item.kind === "method")
       .map(
         (item): AgentSkillCatalogEntry => ({
@@ -186,7 +193,7 @@ export async function localAbilitiesRpc(
   }
   if (path === "abilities.list") {
     const botId = (input as { botId?: string } | undefined)?.botId;
-    return botId ? client.refresh(botId) : client.listShared();
+    return botId ? client.refresh(botId) : client.listSharedCached();
   }
   if (path === "abilities.access") {
     const body = input as { botId?: string; id?: string; enabled?: boolean } | undefined;

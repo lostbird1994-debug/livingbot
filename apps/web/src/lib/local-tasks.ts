@@ -8,6 +8,12 @@ type NativeRoutine = { id: string; revision?: string; enabled: boolean };
 
 export type RoutineRunNowResult = { started: boolean; deferred: boolean };
 
+export type RoutineBulkResult = {
+  changed: string[];
+  skipped: Array<{ id: string; reason: string }>;
+  failed: Array<{ id: string; reason: string }>;
+};
+
 /**
  * The task board's local endpoints: the routine overview plus in-place controls
  * (toggle, run now, retry a failed run). Each call resolves the current connection.
@@ -35,6 +41,9 @@ export function createLocalTaskBoardClient(request: LocalAbilityRequest) {
         enabled,
       });
     },
+    /** Pauses or resumes a batch in one request; the server refreshes each routine before writing. */
+    setRoutinesEnabled: (ids: string[], enabled: boolean) =>
+      post<RoutineBulkResult>("/api/routines/bulk-access", { ids, enabled }),
     runRoutineNow: async (id: string): Promise<RoutineRunNowResult> => {
       const native = await refreshed(id);
       const result = await post<{ runId?: string | null; deferred?: boolean }>(

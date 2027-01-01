@@ -113,10 +113,7 @@ const READ_MARKDOWN = new Set([
   "IDENTITY.md",
   "MEMORY.md",
   "USER.md",
-  "TOOLS.md",
-  "HEARTBEAT.md",
   "BOOTSTRAP.md",
-  "BOOT.md",
   "HERMES.md",
   ".hermes.md",
 ]);

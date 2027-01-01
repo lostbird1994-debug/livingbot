@@ -15,7 +15,6 @@ import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { takeInitialBootstrap } from "../../lib/bootstrap";
 import { localTimezone } from "../../lib/local-timezone";
-import { localConnected } from "../../lib/local-workbench";
 import { markOnce } from "../../lib/performance";
 import type { ChatTarget } from "../../lib/query";
 import { lastChatKey, queryClient, seedOnLeave, spaceSeedKey } from "../../lib/query";
@@ -365,14 +364,13 @@ export function useSpaceBootstrap({
         });
       });
     let refreshTimer: number | undefined;
-    const local = localConnected();
     let seenApplied = botsRefreshApplied.current;
     let lastAppliedAt = Date.now();
     const refreshVisibleBots = () => {
       if (document.visibilityState !== "visible" && !callsEnabledRef.current) return;
-      // The local service pushes events; a focus refresh that arrives moments after the
-      // last one only re-downloads the whole snapshot for nothing.
-      if (local && Date.now() - lastAppliedAt < 15_000) return;
+      // A focus refresh that arrives moments after the last one only re-downloads the
+      // whole snapshot for nothing.
+      if (Date.now() - lastAppliedAt < 15_000) return;
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(
         () =>
@@ -384,26 +382,19 @@ export function useSpaceBootstrap({
     };
     window.addEventListener("focus", refreshVisibleBots);
     document.addEventListener("visibilitychange", refreshVisibleBots);
-    // Poll skips while a refresh is in flight; focus/visibility and event-driven
-    // callers still bump botsRefreshEpoch so only the latest response applies.
-    // A local service pushes events, so its poll is only a slow safety net for a
+    // The local service pushes events, so this poll is only a slow safety net for a
     // missed event (a finished turn must not keep the Bot "working"): it runs while
     // the page is visible and skips when something refreshed the roster in the last
-    // half minute. A remote server has no push, so its poll stays the main source.
-    const poll = local
-      ? window.setInterval(() => {
-          if (botsRefreshApplied.current !== seenApplied) {
-            seenApplied = botsRefreshApplied.current;
-            lastAppliedAt = Date.now();
-          }
-          if (botsRefreshInFlight.current > 0) return;
-          if (Date.now() - lastAppliedAt < 20_000) return;
-          refreshVisibleBots();
-        }, 15_000)
-      : window.setInterval(() => {
-          if (botsRefreshInFlight.current > 0) return;
-          refreshVisibleBots();
-        }, 3_000);
+    // half minute.
+    const poll = window.setInterval(() => {
+      if (botsRefreshApplied.current !== seenApplied) {
+        seenApplied = botsRefreshApplied.current;
+        lastAppliedAt = Date.now();
+      }
+      if (botsRefreshInFlight.current > 0) return;
+      if (Date.now() - lastAppliedAt < 20_000) return;
+      refreshVisibleBots();
+    }, 15_000);
     return () => {
       cancelled = true;
       window.clearTimeout(refreshTimer);

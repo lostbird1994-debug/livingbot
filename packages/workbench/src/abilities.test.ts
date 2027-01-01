@@ -349,3 +349,44 @@ test("shared tool inventory reports recent use and counts one call once", async 
     store.close();
   }
 });
+
+test("saved shared inventory is served without asking the kernel for its tool catalog", async () => {
+  const store = new WorkbenchStore(":memory:");
+  try {
+    store.createBot({ name: "First", agentId: "first" });
+    let globalReads = 0;
+    const provider: CapabilityProvider = {
+      read: async () => [],
+      setEnabled: async () => {},
+      readGlobal: async () => {
+        globalReads += 1;
+        return [
+          {
+            id: "skill:shared:documents", name: "文档处理", description: "处理文档",
+            kind: "method", source: "builtin", enabled: true, ready: true, manageable: true,
+            nativeName: "documents", nativeKind: "skill",
+          } satisfies KernelCapability,
+        ];
+      },
+    };
+    const abilities = new Abilities(store, provider);
+    assert.deepEqual(abilities.listSharedCached(), []);
+    const fresh = await abilities.listShared();
+    const cached = abilities.listSharedCached();
+    assert.equal(globalReads, 1);
+    assert.deepEqual(cached, fresh);
+    // Per-Bot inventory rows never leak into the shared list.
+    store.put<Ability>("abilities", {
+      id: "native:skill:documents:first", name: "文档处理", description: "",
+      kind: "method", source: "builtin", version: "native", permissions: [],
+      botIds: ["first"], state: "enabled",
+    });
+    assert.equal(abilities.listSharedCached().some((item) => item.id === "native:skill:documents:first"), false);
+    provider.readSharedMethods = async () => [];
+    assert.deepEqual(await abilities.listSharedMethods(), []);
+    assert.deepEqual(abilities.listSharedCached(), []);
+    assert.equal(globalReads, 1);
+  } finally {
+    store.close();
+  }
+});

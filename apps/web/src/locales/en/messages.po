@@ -297,6 +297,11 @@ msgstr "{0} finished"
 msgid "{0} GB"
 msgstr "{0} GB"
 
+#. placeholder {0}: Math.floor(minutes / 60)
+#: src/lib/roster-status.ts
+msgid "{0} h"
+msgstr "{0} h"
+
 #. placeholder {0}: formatInteger(chat.feedback.up + chat.feedback.down)
 #: src/components/insights/tabs/Tasks.tsx
 msgid "{0} in total"
@@ -665,6 +670,10 @@ msgstr "{hours}h ago"
 #: src/components/markdown-copy.tsx
 msgid "{label}, empty"
 msgstr "{label}, empty"
+
+#: src/lib/roster-status.ts
+msgid "{minutes} min"
+msgstr "{minutes} min"
 
 #: src/lib/insights-format.ts
 msgid "{minutes}m"
@@ -1717,6 +1726,22 @@ msgstr "Built-in tools"
 msgid "Bundled"
 msgstr "Bundled"
 
+#: src/lib/roster-status.ts
+msgid "Busy elsewhere: {title}"
+msgstr "Busy elsewhere: {title}"
+
+#: src/lib/roster-status.ts
+msgid "Busy in a group chat…"
+msgstr "Busy in a group chat…"
+
+#: src/lib/roster-status.ts
+msgid "Busy in another chat…"
+msgstr "Busy in another chat…"
+
+#: src/lib/roster-status.ts
+msgid "Busy on a subtask elsewhere…"
+msgstr "Busy on a subtask elsewhere…"
+
 #: src/pages/Artifacts.tsx
 msgid "By bot"
 msgstr "By bot"
@@ -1997,6 +2022,12 @@ msgstr "Checking…"
 #: src/pages/WebSearchSettings.tsx
 msgid "China"
 msgstr "China"
+
+#: src/lib/cron.ts
+#: src/pages/RoutineEditor.tsx
+#: src/pages/RoutineSchedule.tsx
+msgid "China workdays"
+msgstr "China workdays"
 
 #: src/components/insights/BotPicker.tsx
 msgid "Choose a bot"
@@ -4145,6 +4176,10 @@ msgstr "Group"
 msgid "Group chat"
 msgstr "Group chat"
 
+#: src/lib/roster-status.ts
+msgid "Group chat · {title}"
+msgstr "Group chat · {title}"
+
 #: src/pages/GroupPanel.tsx
 msgid "Group settings"
 msgstr "Group settings"
@@ -4152,6 +4187,10 @@ msgstr "Group settings"
 #: src/lib/insights-format.ts
 msgid "Guardian"
 msgstr "Guardian"
+
+#: src/lib/roster-status.ts
+msgid "Handling an internal task…"
+msgstr "Handling an internal task…"
 
 #: src/components/call/CallCard.tsx
 msgid "Hang up"
@@ -4457,6 +4496,10 @@ msgstr "Integrations"
 msgid "Interface"
 msgstr "Interface"
 
+#: src/lib/roster-status.ts
+msgid "Internal task · {title}"
+msgstr "Internal task · {title}"
+
 #: src/pages/WebSearchSettings.tsx
 msgid "International"
 msgstr "International"
@@ -4678,10 +4721,6 @@ msgstr "Live · updated at {0}"
 #: src/lib/insights-format.ts
 msgid "LivingBot actions"
 msgstr "LivingBot actions"
-
-#: src/pages/LoadedContextPanel.tsx
-#~ msgid "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md and TOOLS.md are not automatically included just because they exist. External messaging channels use different loading rules."
-#~ msgstr "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md and TOOLS.md are not automatically included just because they exist. External messaging channels use different loading rules."
 
 #: src/pages/LoadedContextPanel.tsx
 msgid "LivingBot also adds built-in behavior and safety rules, available tools, skills and environment information. Recent messages, attachments, group context and retrieved content depend on the task and model window. Working files such as README.md are not automatically included just because they exist. External messaging channels use different loading rules."
@@ -5021,7 +5060,6 @@ msgstr "Metric"
 
 #: src/lib/call-session.ts
 #: src/lib/dictation.ts
-#: src/lib/wake-listener.ts
 msgid "Microphone failed"
 msgstr "Microphone failed"
 
@@ -5927,6 +5965,10 @@ msgstr "Other"
 msgid "Other categories"
 msgstr "Other categories"
 
+#: src/lib/roster-status.ts
+msgid "Other chat · {title}"
+msgstr "Other chat · {title}"
+
 #: src/pages/LoadedContextPanel.tsx
 msgid "Other inputs depend on the conversation"
 msgstr "Other inputs depend on the conversation"
@@ -6760,6 +6802,10 @@ msgstr "running"
 msgid "Running"
 msgstr "Running"
 
+#: src/lib/roster-status.ts
+msgid "Running a scheduled task…"
+msgstr "Running a scheduled task…"
+
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Running a script"
 msgstr "Running a script"
@@ -6894,6 +6940,10 @@ msgstr "Saving…"
 #: src/lib/call-session.ts
 msgid "Say yes or no, or answer in a sentence."
 msgstr "Say yes or no, or answer in a sentence."
+
+#: src/lib/roster-status.ts
+msgid "Scheduled task · {title}"
+msgstr "Scheduled task · {title}"
 
 #: src/components/insights/tabs/Tasks.tsx
 msgid "Scheduled task / Bot"
@@ -7674,6 +7724,10 @@ msgstr "Submit"
 msgid "Submit a plugin"
 msgstr "Submit a plugin"
 
+#: src/lib/roster-status.ts
+msgid "Subtask · {title}"
+msgstr "Subtask · {title}"
+
 #: src/components/insights/tabs/Overview.tsx
 #: src/components/insights/tabs/Tasks.tsx
 #: src/pages/Insights.tsx
@@ -7832,10 +7886,6 @@ msgstr "The items run about ten minutes apart, starting at this time."
 msgid "The local engine connection lacks required permissions."
 msgstr "The local engine connection lacks required permissions."
 
-#: src/lib/wake-listener.ts
-msgid "The microphone was disconnected."
-msgstr "The microphone was disconnected."
-
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
 msgid "The model hit its output limit before finishing its reply."
@@ -7945,10 +7995,6 @@ msgstr "This bot's non-scheduled runs in this period"
 #: src/lib/dictation.ts
 msgid "This browser can't detect when you stop talking. Use Chrome, the desktop app, or hold-to-talk in the composer."
 msgstr "This browser can't detect when you stop talking. Use Chrome, the desktop app, or hold-to-talk in the composer."
-
-#: src/lib/wake-listener.ts
-msgid "This browser cannot listen in the background."
-msgstr "This browser cannot listen in the background."
 
 #: src/lib/dictation.ts
 msgid "This browser has no on-device dictation. Connect a voice provider with transcription, or use Chrome / the desktop app."
@@ -8944,9 +8990,21 @@ msgstr "Which provider answers"
 msgid "Won't do"
 msgstr "Won't do"
 
+#: src/lib/roster-status.ts
+msgid "Working in a group chat…"
+msgstr "Working in a group chat…"
+
+#: src/lib/roster-status.ts
+msgid "Working in another chat…"
+msgstr "Working in another chat…"
+
 #: src/pages/shell/agent-import.tsx
 msgid "Working instructions"
 msgstr "Working instructions"
+
+#: src/lib/roster-status.ts
+msgid "Working on a subtask…"
+msgstr "Working on a subtask…"
 
 #: src/components/ToolActivityDisclosure.tsx
 #: src/lib/roster-status.ts
@@ -9072,11 +9130,6 @@ msgstr "以后：它会这样对你，只影响你在这个 Bot 这里的体验�
 #: src/components/feedback-tickets.tsx
 msgid "以后：遇到类似的事会照着这样做。"
 msgstr "以后：遇到类似的事会照着这样做。"
-
-#: src/components/feedback-tickets.tsx
-#: src/pages/shell/message-hover-actions.tsx
-msgid "以后都这么做"
-msgstr "以后都这么做"
 
 #: src/components/feedback-tickets.tsx
 msgid "你撤回了这次点踩，处理已停止。"
@@ -9228,6 +9281,15 @@ msgstr "Progress log"
 msgid "处理进度"
 msgstr "Progress"
 
+#: src/components/feedback-tickets.tsx
+#: src/pages/shell/message-hover-actions.tsx
+msgid "存成技能"
+msgstr "存成技能"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "它会总结这条回复里做对的做法，写成一个以后遇到类似情况可以照着做的技能；已有类似技能时会合并进去。整理在后台进行，完成后可在「反馈记录 → 赞过的」查看或撤销。"
+msgstr "它会总结这条回复里做对的做法，写成一个以后遇到类似情况可以照着做的技能；已有类似技能时会合并进去。整理在后台进行，完成后可在「反馈记录 → 赞过的」查看或撤销。"
+
 #: src/pages/shell/message-hover-actions.tsx
 msgid "它刚才哪里戳中了你"
 msgstr "它刚才哪里戳中了你"
@@ -9363,11 +9425,6 @@ msgid "当时的记录：{0}"
 msgstr "当时的记录：{0}"
 
 #: src/components/feedback-tickets.tsx
-#: src/pages/shell/message-hover-actions.tsx
-msgid "我喜欢这样"
-msgstr "我喜欢这样"
-
-#: src/components/feedback-tickets.tsx
 msgid "打开反馈记录"
 msgstr "Open feedback record"
 
@@ -9386,6 +9443,14 @@ msgstr "找到 {historyTotal} 条"
 #: src/components/feedback-tickets.tsx
 msgid "技能名："
 msgstr "技能名："
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "把这条回复存成技能？"
+msgstr "把这条回复存成技能？"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "把这次的做法整理成技能，以后遇到类似的事照着做"
+msgstr "把这次的做法整理成技能，以后遇到类似的事照着做"
 
 #: src/components/feedback-tickets.tsx
 msgid "换个词试试，或清空搜索"
@@ -9727,6 +9792,15 @@ msgstr "记下"
 msgid "记下了，以后会这样对你"
 msgstr "记下了，以后会这样对你"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "记住我喜欢你这样，只影响它以后对我的方式，不会写成技能"
+msgstr "记住我喜欢你这样，只影响它以后对我的方式，不会写成技能"
+
+#: src/components/feedback-tickets.tsx
+#: src/pages/shell/message-hover-actions.tsx
+msgid "记成偏好"
+msgstr "记成偏好"
+
 #: src/components/SidebarFooter.tsx
 msgid "设置…"
 msgstr "Settings…"
@@ -9823,6 +9897,10 @@ msgstr "It wasn't fixed this time. Down-vote again with more detail, or rephrase
 #: src/pages/shell/message-hover-actions.tsx
 msgid "这次点赞想让它记住什么"
 msgstr "这次点赞想让它记住什么"
+
+#: src/pages/shell/message-hover-actions.tsx
+msgid "这次点赞想让它记住什么？"
+msgstr "这次点赞想让它记住什么？"
 
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "选原因或写一句说明，提交后这个 Bot 会查证处理，进度看顶栏右侧。"

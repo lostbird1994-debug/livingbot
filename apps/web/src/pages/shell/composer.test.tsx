@@ -79,6 +79,18 @@ const summarize: AgentSkillCatalogEntry = {
   onDemand: false,
 };
 
+// Animated avatars contain decorative SVG lettering (e.g. sleep symbols), not draft text.
+function draftText(node: Element | null | undefined): string | undefined {
+  if (!node) return undefined;
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  let text = "";
+  while (walker.nextNode()) {
+    if (!walker.currentNode.parentElement?.closest('svg[aria-hidden="true"]'))
+      text += walker.currentNode.textContent;
+  }
+  return text;
+}
+
 function renderComposer(
   onSend: ComponentProps<typeof Composer>["onSend"],
   overrides: Partial<ComponentProps<typeof Composer>> = {},
@@ -612,9 +624,9 @@ describe("Composer", () => {
     type(textarea, `${textarea.value}now`);
     const field = container?.querySelector('[data-testid="composer-field"]');
     const card = field?.querySelector('[data-testid="mention-chip"]');
-    expect(card?.textContent).toBe("@Bob");
+    expect(draftText(card)).toBe("@Bob");
     expect((card as HTMLElement | null)?.style.color).toBe("rgb(51, 102, 255)");
-    expect(card?.closest("[inert]")?.textContent).toBe("ask @Bob now");
+    expect(draftText(card?.closest("[inert]"))).toBe("ask @Bob now");
     expect(container?.querySelector('[aria-label="Remove mention Bob"]')).toBeNull();
     expect(textarea.className).toContain("text-transparent");
 
@@ -958,7 +970,7 @@ describe("Composer", () => {
       });
       pressEnter(textarea);
 
-      expect(container?.querySelector('[data-testid="mention-chip"]')?.textContent).toBe("@Bob");
+      expect(draftText(container?.querySelector('[data-testid="mention-chip"]'))).toBe("@Bob");
       expect(container?.querySelector('[data-testid="mention-picker"]')).toBeNull();
     },
   );
@@ -974,7 +986,7 @@ describe("Composer", () => {
     rerenderComposer({ mentionTargets: [alice] });
     pressEnter(textarea);
 
-    expect(container?.querySelector('[data-testid="mention-chip"]')?.textContent).toBe("@Alice");
+    expect(draftText(container?.querySelector('[data-testid="mention-chip"]'))).toBe("@Alice");
   });
 
   it("draws an idle Send button with the primary disabled tokens", () => {
@@ -1049,7 +1061,7 @@ describe("Composer", () => {
     const textarea = renderComposer(onSend);
     const mentionChips = () =>
       [...(container?.querySelectorAll("[data-testid='mention-chip']") ?? [])].map(
-        (chip) => chip.textContent,
+        (chip) => draftText(chip),
       );
     type(textarea, "@Bo");
     pressEnter(textarea);

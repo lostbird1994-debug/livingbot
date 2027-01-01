@@ -1,5 +1,7 @@
 export * from "./BarList";
+export * from "./BigStat";
 export * from "./Card";
+export * from "./DonutChart";
 export * from "./EmptyState";
 export * from "./HeatMap";
 export * from "./LineChart";
@@ -8,4 +10,5 @@ export * from "./Sparkline";
 export * from "./StackedBars";
 export * from "./StatStrip";
 export * from "./Tooltip";
+export * from "./TrendChart";
 export * from "./theme";

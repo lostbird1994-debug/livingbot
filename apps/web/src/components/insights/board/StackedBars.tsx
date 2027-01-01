@@ -1,7 +1,9 @@
+import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { formatAxisNumber, niceMax, tickIndexes } from "./scale";
 import { ChartTooltip, TooltipRow, TooltipTitle } from "./Tooltip";
+import { useElementWidth } from "./useElementWidth";
 
 export type StackedBucket = { key: string; label: string };
 export type StackedSeries = { key: string; label: string; color: string };
@@ -22,7 +24,8 @@ export function StackedBars({
   height = 220,
   selectedKey = null,
   onSelect,
-  emptyText = "所选区间没有数据",
+  dimmed,
+  emptyText,
 }: {
   buckets: StackedBucket[];
   series: StackedSeries[];
@@ -35,9 +38,14 @@ export function StackedBars({
   height?: number;
   selectedKey?: string | null;
   onSelect?: (key: string) => void;
+  /** Padded context days outside the selected range read faded and do not filter on click. */
+  dimmed?: (key: string) => boolean;
   emptyText?: string;
 }) {
+  const { t } = useLingui();
   const [active, setActive] = useState<number | null>(null);
+  const [wrapRef, width] = useElementWidth<HTMLDivElement>(760);
+  const isDimmed = (key: string) => Boolean(dimmed?.(key));
   const totals = buckets.map((bucket) => {
     const row = values[bucket.key] ?? {};
     return series.reduce((sum, entry) => sum + (row[entry.key] ?? 0), 0);
@@ -47,11 +55,10 @@ export function StackedBars({
   if (!buckets.length || !hasData) {
     return (
       <div className="flex h-44 items-center justify-center text-sm text-muted-foreground">
-        {emptyText}
+        {emptyText ?? t`No data in this range`}
       </div>
     );
   }
-  const width = 760;
   const pad = { left: 46, right: 10, top: 12, bottom: 26 };
   const innerW = width - pad.left - pad.right;
   const innerH = height - pad.top - pad.bottom;
@@ -66,7 +73,7 @@ export function StackedBars({
   const anchor = activeIndex !== null ? (pad.left + slot * (activeIndex + 0.5)) / width : 0;
 
   return (
-    <div className="relative">
+    <div ref={wrapRef} className="relative">
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="block h-auto w-full"
@@ -114,7 +121,8 @@ export function StackedBars({
               ) : null}
               <g
                 className="board-bar-group"
-                style={{ animationDelay: `${Math.min(index, 36) * 14}ms` }}
+                opacity={isDimmed(bucket.key) ? 0.32 : 1}
+                style={{ animationDelay: `${Math.min(index, 10) * 10}ms` }}
               >
                 {series.map((entry) => {
                   const value = values[bucket.key]?.[entry.key] ?? 0;
@@ -169,6 +177,7 @@ export function StackedBars({
               textAnchor="middle"
               fontSize={10}
               fill="var(--board-axis-text)"
+              opacity={isDimmed(bucket.key) ? 0.55 : 1}
             >
               {bucket.label}
             </text>
@@ -189,16 +198,20 @@ export function StackedBars({
               fill="transparent"
               role="button"
               tabIndex={0}
+              aria-disabled={isDimmed(bucket.key) ? true : undefined}
               aria-label={label || `${bucket.label}：${formatValue(totals[index] ?? 0)}`}
+              style={{ cursor: isDimmed(bucket.key) ? "default" : undefined }}
               onMouseEnter={() => setActive(index)}
               onMouseLeave={() => setActive((current) => (current === index ? null : current))}
               onFocus={() => setActive(index)}
               onBlur={() => setActive((current) => (current === index ? null : current))}
-              onClick={() => onSelect?.(bucket.key)}
+              onClick={() => {
+                if (!isDimmed(bucket.key)) onSelect?.(bucket.key);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
-                  onSelect?.(bucket.key);
+                  if (!isDimmed(bucket.key)) onSelect?.(bucket.key);
                 }
               }}
             />
@@ -220,7 +233,7 @@ export function StackedBars({
                   value={formatValue(values[activeBucket.key]?.[entry.key] ?? 0)}
                 />
               ))}
-              <TooltipRow label="合计" value={formatValue(totals[activeIndex ?? 0] ?? 0)} />
+              <TooltipRow label={t`Total`} value={formatValue(totals[activeIndex ?? 0] ?? 0)} />
             </>
           )
         ) : null}

@@ -53,12 +53,13 @@ import {
 } from "./local-embeddings.ts";
 import { chatDigestText, createQwenAudio } from "./qwen-audio.ts";
 import { createVoiceTaskBridge } from "./qwen-audio-tasks.ts";
+import { loadChinaHolidayCache, startChinaHolidayRefresh } from "./china-holidays.ts";
 import { RemoteClient } from "./remote-client.ts";
 import { DEFAULT_REMOTE_PORT, loadDeviceIdentity, RemoteGroups } from "./remote-groups.ts";
 import type { RemoteServerHandle, RemoteStatus } from "./remote-server.ts";
 import { probeTailscale, readRemoteConfig, startRemoteServer } from "./remote-server.ts";
 import { createSkydiveTaskBridge } from "./skydive-tasks.ts";
-import { SkydiveWakeWatcher } from "./skydive-wake.ts";
+import { VoiceWakeService } from "./voice-wake.ts";
 import { SystemSettings } from "./system-settings.ts";
 import { localVoice } from "./voice.ts";
 import { WarehouseOrganizer } from "./warehouse-organizer.ts";
@@ -171,6 +172,13 @@ export async function launchWorkbench(options: {
   localEmbeddings?: boolean;
   /** Start the Tailscale-bound remote listener and member sync loop (default true). */
   remote?: boolean;
+  /**
+   * Called once the local API is listening and authenticated, before the kernel starts.
+   * The desktop shell uses it to show the window while the kernel is still booting.
+   */
+  onUiReady?: (service: { origin: string; token: string }) => void;
+  startupSignal?: AbortSignal;
+  onStartupMark?: (event: string) => void;
 }) {
   if (!isAbsolute(options.nodeExecutable) || !isAbsolute(options.kernelEntry)) {
     throw new Error("Node and kernel entry paths must be absolute");
@@ -192,6 +200,8 @@ export async function launchWorkbench(options: {
   }
   const paths = runtimePaths(options.root);
   await preparePaths(paths, options.protectedRoots);
+  // China workday routines use the last fetched statutory holiday calendar when one is cached.
+  await loadChinaHolidayCache(paths.root);
   const store = new WorkbenchStore(join(paths.root, "workbench.sqlite"));
   let existingConfig: Record<string, unknown> | undefined;
   try {
@@ -627,12 +637,14 @@ export async function launchWorkbench(options: {
       if (!remoteServer && !remoteClosed) scheduleRemoteRetry();
     }
   };
+  const voiceWake = new VoiceWakeService({ dataRoot: paths.root });
   const api = createWorkbenchApi({
     service,
     token: clientToken,
     nativeToolToken,
     webRoot: options.webRoot,
     voiceTasks: taskMirror,
+    voiceWake,
     connections: new OpenClawConnections(kernel),
     authorizations,
     modelSettings: new OpenClawModelSettings(kernel),
@@ -668,13 +680,15 @@ export async function launchWorkbench(options: {
   });
   // Declared outside the block so the failure path can stop a warmed child too.
   let warmed: Awaited<ReturnType<typeof warmLocalEmbeddings>> | undefined;
-  let wakeWatcher: SkydiveWakeWatcher | undefined;
   let previewWarmup: ReturnType<typeof setInterval> | undefined;
+  let stopChinaHolidays: (() => void) | undefined;
+  const cancelStartup = () => { void kernel.stop().catch((error) => log(String(error))); };
   try {
+    options.startupSignal?.throwIfAborted();
     const url = await api.listen(options.port);
+    options.onStartupMark?.("api-listening");
     // Voice wake keeps listening while LivingBot is open, even before MiniSkydive is opened.
-    wakeWatcher = new SkydiveWakeWatcher();
-    wakeWatcher.start();
+    voiceWake.start();
     // Local companions (the desktop voice entry) discover this instance through one file.
     await writeFile(
       join(paths.root, "workbench-endpoint.json"),
@@ -686,12 +700,25 @@ export async function launchWorkbench(options: {
       })}\n`,
       { mode: 0o600 },
     );
+    await service.memories!.reconcileForgetOutcomes();
+    await forgetting.assertNoUnfinishedOperations();
+    options.startupSignal?.throwIfAborted();
+    options.onUiReady?.({ origin: url, token: clientToken });
+    if (options.onStartupMark) {
+      const accepted = (event: { type: string; data: unknown }) => {
+        if (event.type !== "submissions.changed" || (event.data as { state: string }).state !== "accepted") return;
+        store.off("event", accepted);
+        options.onStartupMark?.("first-submission-accepted");
+      };
+      store.on("event", accepted);
+    }
     // Fill the sidebar preview cache in small slices while the kernel starts, so the
     // window's first snapshot is served from cache instead of blocking on every transcript.
     previewWarmup = setInterval(() => {
       try {
         if (store.warmPreviews(12) && previewWarmup) {
           clearInterval(previewWarmup);
+          store.recordEvent("previews.ready", "sidebar", {});
           previewWarmup = undefined;
         }
       } catch (error) {
@@ -813,9 +840,22 @@ export async function launchWorkbench(options: {
       mode: 0o600,
       flag: existingConfig ? "w" : "wx",
     });
-    await service.memories!.reconcileForgetOutcomes();
-    await forgetting.assertNoUnfinishedOperations();
-    await kernel.start();
+    options.startupSignal?.throwIfAborted();
+    options.startupSignal?.addEventListener("abort", cancelStartup, { once: true });
+    try {
+      await kernel.start();
+    } finally {
+      options.startupSignal?.removeEventListener("abort", cancelStartup);
+    }
+    options.startupSignal?.throwIfAborted();
+    options.onStartupMark?.("kernel-subscribed");
+    stopChinaHolidays = startChinaHolidayRefresh(
+      paths.root,
+      async () => {
+        await service.routines?.rescheduleWorkdays();
+      },
+      log,
+    );
     await new SystemSettings(service, workspaces, agentRegistration).ensureSystemAgent();
     // Bots created before channel identity existed (or renamed while the kernel was down)
     // get their display name mirrored into the kernel agent entry here.
@@ -854,7 +894,8 @@ export async function launchWorkbench(options: {
         remoteClosed = true;
         // The listener child keeps the event loop alive; stop it first so quitting LivingBot
         // also releases the microphone and never leaves an orphan behind.
-        wakeWatcher?.stop();
+        voiceWake.stop();
+        stopChinaHolidays?.();
         if (previewWarmup) clearInterval(previewWarmup);
         if (remoteRetry) clearTimeout(remoteRetry);
         taskMirror.stop();
@@ -873,7 +914,8 @@ export async function launchWorkbench(options: {
       },
     };
   } catch (error) {
-    wakeWatcher?.stop();
+    voiceWake.stop();
+    stopChinaHolidays?.();
     if (previewWarmup) clearInterval(previewWarmup);
     await api.close().catch(() => {});
     await kernel.stop().catch(() => {});

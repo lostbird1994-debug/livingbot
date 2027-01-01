@@ -27,6 +27,18 @@ test("every module combination the tool accepts returns its own section", async 
   }
 });
 
+test("every guide combination allows local images in private widgets and keeps group documents closed", async () => {
+  const mods = ["art", "chart", "diagram", "interactive", "mockup"];
+  for (let mask = 0; mask < 1 << mods.length; mask += 1) {
+    const modules = mods.filter((_, i) => mask & (1 << i));
+    const text = await visualGuidelines(modules);
+    assert.match(text, /private widgets may reference local images directly/, modules.join(","));
+    assert.match(text, /Feishu and shared-group documents never resolve local paths/, modules.join(","));
+    assert.match(text, /Network image URLs remain blocked/, modules.join(","));
+    assert.doesNotMatch(text, /Read or download the image, then inline it as base64/, modules.join(","));
+  }
+});
+
 test("native diagram guidance works offline without private guide resources", async () => {
   let tool;
   registerVisualGuidelines({

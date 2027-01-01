@@ -40,8 +40,6 @@ describe("OpenClaw workspace", () => {
     { path: "workspace/MEMORY.md", content: "Project Alpha ships in May.\n" },
     { path: "workspace/memory/2026-01-03.md", content: "Talked about the garden.\n" },
     { path: "workspace/memory/2026-01-02.md", content: "Planned the week.\n" },
-    { path: "workspace/TOOLS.md", content: "Local tool notes.\n" },
-    { path: "workspace/HEARTBEAT.md", content: "Check the inbox.\n" },
     { path: "workspace/skills/weekly-review/SKILL.md", content: skill("weekly-review", "Run it") },
     {
       path: "workspace/skills/home/garden/watering/SKILL.md",
@@ -79,9 +77,7 @@ describe("OpenClaw workspace", () => {
       frontmatter: { version: 2 },
     });
     expect(result.skipped).toEqual([
-      { path: "HEARTBEAT.md", reason: "runtime" },
       { path: "IDENTITY.md: Emoji", reason: "runtime" },
-      { path: "TOOLS.md", reason: "runtime" },
       { path: "skills/broken/SKILL.md", reason: "invalid_skill" },
     ]);
   });

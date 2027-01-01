@@ -263,6 +263,72 @@ test("native deliveries require the live task, refuse links and leave immutable 
   }
 });
 
+test("a file delivered while answering a peer letter also reaches the owner's private chat", async () => {
+  const f = await fixture();
+  try {
+    const inbox = f.store.peerInboxConversation(f.bot.id);
+    const started = f.store.beginSubmission({
+      submissionId: "peer-letter:owner-copy", botId: f.bot.id, conversationId: inbox.id,
+      message: "【伙伴来信】请整理绩效素材", hiddenInput: true,
+      peerLetterId: "letter:fixture", peerReply: "request", rootRequestId: "task:fixture",
+    });
+    f.store.acceptSubmission(started.submission.id, "peer-owner-run", 1);
+    const run = f.store.get<Run>("runs", "peer-owner-run")!;
+    f.store.put("runs", { ...run, state: "running" });
+    const authority = { agentId: f.bot.agentId, sessionKey: run.sessionKey, runId: run.id };
+    await f.workspaces.write(f.bot.agentId, "projects", "perf/facts.txt", "synthetic worksheet");
+    await f.workspaces.write(f.bot.agentId, "projects", "perf/summary.txt", "synthetic appendix");
+
+    const first = await f.files.deliver({
+      ...authority, toolCallId: "peer-owner-1", relativePath: "projects/perf/facts.txt",
+      mediaType: "text/plain", note: "Captain 来信要的 12 月绩效素材，请查收",
+    });
+    const inInbox = f.store.messages(inbox.id)
+      .filter((message) => message.blocks.some((block) => block.kind === "file" && block.artifactId === first.id));
+    assert.equal(inInbox.length, 1);
+
+    const owner = f.store.messages(f.conversation.id)
+      .filter((message) => message.blocks.some((block) => block.kind === "file" && block.artifactId === first.id));
+    assert.equal(owner.length, 1);
+    const card = owner[0]!;
+    assert.equal(card.id, `owner-files:${started.task.id}`);
+    assert.equal(card.role, "assistant");
+    assert.equal(card.botId, f.bot.id);
+    assert.equal(card.final, true);
+    // The turn belongs to the hidden inbox; its task and turn number would misplace the card.
+    assert.equal(card.taskId, undefined);
+    assert.equal(card.runId, undefined);
+    assert.equal(card.turnSeq, undefined);
+    assert.deepEqual(card.blocks.map((block) => block.kind), ["text", "file"]);
+    assert.equal(card.blocks[0]!.kind === "text" && card.blocks[0]!.text, "Captain 来信要的 12 月绩效素材，请查收");
+
+    const second = await f.files.deliver({
+      ...authority, toolCallId: "peer-owner-2", relativePath: "projects/perf/summary.txt", mediaType: "text/plain",
+    });
+    const merged = f.store.get<Message>("messages", card.id)!;
+    assert.deepEqual(
+      merged.blocks.flatMap((block) => (block.kind === "file" ? [block.artifactId] : [])),
+      [first.id, second.id],
+    );
+    assert.equal(merged.blocks.filter((block) => block.kind === "text").length, 1);
+
+    // A delivery in an ordinary chat never writes this owner copy.
+    const plain = f.store.beginSubmission({
+      submissionId: "plain-owner-task", botId: f.bot.id, conversationId: f.conversation.id, message: "Deliver here",
+    });
+    f.store.acceptSubmission(plain.submission.id, "plain-owner-run", 1);
+    const plainRun = f.store.get<Run>("runs", "plain-owner-run")!;
+    f.store.put("runs", { ...plainRun, state: "running" });
+    await f.files.deliver({
+      agentId: f.bot.agentId, sessionKey: plainRun.sessionKey, runId: plainRun.id,
+      toolCallId: "plain-owner-1", relativePath: "projects/perf/facts.txt", mediaType: "text/plain",
+    });
+    assert.equal(f.store.get("messages", `owner-files:${plain.task.id}`), undefined);
+  } finally {
+    f.store.close();
+  }
+});
+
 test("file inventory is paginated per Bot, exposes no host path and survives reopening", async () => {
   const f = await fixture();
   try {

@@ -99,6 +99,20 @@ export function PendingMessage({
     const name = botId ? peerBot?.(botId)?.name?.trim() : undefined;
     return botId && name ? [{ id: botId, name }] : [];
   });
+  const mentionRefs = (send.request.mentions ?? []).flatMap((entry) => {
+    if (typeof entry === "string" || entry.kind === "bot" || entry.kind === "group") return [];
+    const name = entry.name?.trim();
+    if (!name) return [];
+    return [
+      {
+        kind: entry.kind,
+        ...(entry.id ? { id: entry.id } : {}),
+        name,
+        ...(entry.fileKind ? { fileKind: entry.fileKind } : {}),
+        ...(entry.mimeType ? { mimeType: entry.mimeType } : {}),
+      },
+    ];
+  });
   const hasBubble = Boolean(send.text);
   const hasBody = hasBubble || pictures.length > 0 || others.length > 0;
   return (
@@ -152,6 +166,7 @@ export function PendingMessage({
                 <UserMessageText
                   text={send.text}
                   mentions={botMentions}
+                  mentionRefs={mentionRefs}
                   resolveBot={peerBot}
                   onOpenBot={onOpenBot}
                 />

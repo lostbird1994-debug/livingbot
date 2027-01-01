@@ -1,3 +1,5 @@
+import { useLingui } from "@lingui/react/macro";
+
 export function Sparkline({
   values,
   width = 88,
@@ -11,6 +13,7 @@ export function Sparkline({
   color?: string;
   ariaLabel?: string;
 }) {
+  const { t } = useLingui();
   if (!values.length) return null;
   const max = Math.max(1, ...values);
   const step = values.length > 1 ? width / (values.length - 1) : 0;
@@ -28,7 +31,7 @@ export function Sparkline({
       width={width}
       height={height}
       role="img"
-      aria-label={ariaLabel ?? "趋势"}
+      aria-label={ariaLabel ?? t`Trend`}
       className="shrink-0 overflow-visible"
     >
       <polyline

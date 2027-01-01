@@ -1,5 +1,5 @@
 import type { ContextSourceRef, ReplyPreview, ThreadMessage } from "@livingbot/contracts";
-import type { ThreadItem } from "@livingbot/core";
+import type { ThreadItem, ThreadMentionPayloadEntry } from "@livingbot/core";
 
 /** An attachment the bubble shows while its upload is still in flight. */
 export type PendingSendAttachment = {
@@ -15,9 +15,7 @@ export type PendingSendAttachment = {
 };
 
 /** A mention chip in the shape the send call takes it. */
-export type PendingSendMention =
-  | string
-  | { kind: "bot" | "group" | "routine" | "connector"; id: string };
+export type PendingSendMention = string | ThreadMentionPayloadEntry;
 
 /** Everything a retry repeats, captured when the send was first attempted. */
 export type PendingSendRequest = {

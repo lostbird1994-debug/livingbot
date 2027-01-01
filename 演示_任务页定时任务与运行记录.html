@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>任务 · 定时任务与运行记录（效果图）· LivingBot</title>
+<style>
+  :root{
+    --bg:#f6f6f3;
+    --surface:#ffffff;
+    --side:#fbfaf7;
+    --text:#1b1b1f;
+    --muted:#74747c;
+    --faint:#9a9a96;
+    --border:#e7e6e1;
+    --soft:#f4f3ef;
+    --hover:#eceae4;
+    --accent:#17171a;
+    --accent-fg:#ffffff;
+    --ok:#217a4b;
+    --ok-bg:rgba(47,154,95,.08);
+    --danger:#c0392b;
+    --danger-bg:rgba(207,75,69,.075);
+    --warn:#a8681e;
+    --warn-bg:rgba(200,132,38,.09);
+    --run:#2f6ea8;
+    --run-bg:rgba(61,126,188,.08);
+    --idle:#6d5bb5;
+    --idle-bg:rgba(109,91,181,.08);
+    --toast-bg:#1b1b1f;
+    --toast-fg:#ffffff;
+    --shadow:0 10px 30px rgba(20,20,15,.10);
+  }
+  html[data-theme="dark"]{
+    --bg:#161615;
+    --surface:#1d1d1c;
+    --side:#191918;
+    --text:#ececeb;
+    --muted:#a2a29d;
+    --faint:#7d7d78;
+    --border:#2e2e2b;
+    --soft:#252523;
+    --hover:#2c2c29;
+    --accent:#f2f2ef;
+    --accent-fg:#161615;
+    --ok:#6fd08c;
+    --ok-bg:rgba(111,208,140,.12);
+    --danger:#ef7a6d;
+    --danger-bg:rgba(239,122,109,.12);
+    --warn:#e0a355;
+    --warn-bg:rgba(224,163,85,.12);
+    --run:#7aa9dd;
+    --run-bg:rgba(122,169,221,.12);
+    --idle:#a999ea;
+    --idle-bg:rgba(169,153,234,.12);
+    --toast-bg:#f2f2ef;
+    --toast-fg:#161615;
+    --shadow:0 14px 36px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;font-size:13px;}
+  button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+  input,select{font:inherit;color:inherit}
+  [hidden]{display:none !important}
+
+  /* ---------- prototype bar (not part of the product) ---------- */
+  .proto{display:flex;align-items:center;gap:14px;flex-wrap:wrap;height:38px;padding:0 16px;background:#141414;color:#d8d8d2;font-size:12px;border-bottom:1px solid #000}
+  .proto b{color:#fff;font-weight:600;letter-spacing:.02em}
+  .proto .tag{font-size:10.5px;padding:1px 6px;border-radius:99px;border:1px solid rgba(255,255,255,.22);color:#b9b9b3}
+  .proto .grow{flex:1}
+  .proto label{display:inline-flex;align-items:center;gap:6px;color:#9f9f99;font-size:11.5px}
+  .proto select{background:#222;color:#e9e9e4;border:1px solid #3a3a37;border-radius:7px;padding:2px 6px;font-size:11.5px;outline:none}
+  .proto button{border:1px solid #3a3a37;background:#222;color:#e9e9e4;border-radius:7px;padding:3px 10px;font-size:11.5px}
+  .proto button:hover{background:#2c2c29}
+
+  .app{display:flex;height:calc(100vh - 38px);overflow:hidden}
+
+  /* ---------- rail ---------- */
+  .rail{width:64px;flex:0 0 64px;background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:8px}
+  .rail .logo{width:34px;height:34px;border-radius:11px;background:var(--hover);display:grid;place-items:center;font-size:13px;font-weight:800;color:var(--text);margin-bottom:6px}
+  .rail .spacer{flex:1}
+  .rail-btn{position:relative;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--muted);transition:background .15s,color .15s}
+  .rail-btn:hover{background:var(--hover);color:var(--text)}
+  .rail-btn.on{background:var(--hover);color:var(--text)}
+  .rail-btn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .rail-badge{position:absolute;top:4px;right:4px;min-width:15px;height:15px;padding:0 3px;border-radius:99px;background:var(--accent);color:var(--accent-fg);font-size:9.5px;font-weight:700;display:grid;place-items:center;line-height:1}
+
+  /* ---------- sidebar ---------- */
+  .side{width:288px;flex:0 0 288px;background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+  .side-head{padding:16px 16px 10px;display:flex;align-items:center;gap:8px}
+  .side-head .name{font-size:14px;font-weight:650}
+  .side-head .ver{font-size:10.5px;color:var(--faint);border:1px solid var(--border);border-radius:99px;padding:0 6px;line-height:16px}
+  .side-scroll{flex:1;overflow:auto;padding:4px 10px 14px}
+  .side-sec{font-size:11px;color:var(--faint);letter-spacing:.04em;padding:12px 8px 6px}
+  .s-row{display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:7px 8px;border-radius:9px;font-size:12.5px;color:var(--text)}
+  .s-row:hover{background:var(--hover)}
+  .s-row.on{background:var(--hover);font-weight:550}
+  .s-row .sub{margin-left:auto;font-size:11px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:86px}
+  .av{width:24px;height:24px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;font-size:10.5px;font-weight:700;color:#4c4734;background:#e9e5d8}
+  .av.a1{background:#e7e2d2;color:#7a6528}
+  .av.a2{background:#dde5f4;color:#3f5f9c}
+  .av.a3{background:#dcefe3;color:#2f7a50}
+  html[data-theme="dark"] .av.a1{background:#3a3423;color:#e8cf8f}
+  html[data-theme="dark"] .av.a2{background:#26324a;color:#a9c3ee}
+  html[data-theme="dark"] .av.a3{background:#22382c;color:#9ed5b4}
+  .s-row .live{margin-left:auto;width:7px;height:7px;border-radius:50%;background:#2fac6b;box-shadow:0 0 0 3px rgba(47,172,107,.16)}
+  .side-foot{border-top:1px solid var(--border);padding:10px 14px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+
+  /* ---------- main ---------- */
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg)}
+  .head{height:56px;flex:0 0 56px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 24px 0 28px;border-bottom:1px solid var(--border);background:var(--surface)}
+  .head-l{display:flex;align-items:center;gap:12px;min-width:0}
+  .head-l h1{margin:0;font-size:15px;font-weight:600}
+  .live-badge{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:99px;font-size:11.5px;color:var(--ok);background:var(--ok-bg);border:1px solid color-mix(in srgb,var(--ok) 28%,transparent);white-space:nowrap}
+  .live-badge i{width:6px;height:6px;border-radius:50%;background:#2fac6b;animation:pulse-dot 1.6s ease infinite}
+  @keyframes pulse-dot{0%,100%{opacity:1}50%{opacity:.35}}
+  .head-r{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+  .head-r .upd{font-variant-numeric:tabular-nums}
+  .icon-btn{width:28px;height:28px;border-radius:8px;border:1px solid var(--border);display:grid;place-items:center;color:var(--muted);transition:background .14s,color .14s}
+  .icon-btn:hover{background:var(--hover);color:var(--text)}
+  .icon-btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+  .scroll{flex:1;overflow-y:auto;min-height:0}
+  .wrap{max-width:1680px;margin:0 auto;padding:0 28px 72px}
+  @media (min-width:1280px){ .wrap{padding-left:40px;padding-right:40px} }
+
+  /* ---------- tabs ---------- */
+  .tabs{position:sticky;top:0;z-index:20;display:flex;gap:28px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(8px);margin-bottom:18px}
+  .tab{display:inline-flex;align-items:center;gap:6px;padding:11px 0 10px;font-size:13px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;transition:color .14s}
+  .tab:hover{color:var(--text)}
+  .tab.on{color:var(--text);font-weight:600;border-bottom-color:var(--text)}
+  .tab .cnt{font-size:11.5px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}
+  .tab .qdot{width:6px;height:6px;border-radius:2px;background:#cf4b45}
+
+  /* ---------- toolbar (shared with 待办清单) ---------- */
+  .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px 0 8px;border-radius:99px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--muted);transition:background .14s,color .14s,border-color .14s}
+  .chip:hover{background:var(--hover);color:var(--text)}
+  .chip .num{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+  .chip.on{background:var(--text);border-color:var(--text);color:var(--surface)}
+  .chip.on .num{color:color-mix(in srgb,var(--surface) 70%,transparent)}
+  .chip .av{width:18px;height:18px;font-size:9px}
+  .bar-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .search{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;width:236px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--muted)}
+  .search:focus-within{border-color:color-mix(in srgb,var(--text) 30%,var(--border))}
+  .search svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;flex:0 0 auto}
+  .search input{border:none;outline:none;background:transparent;width:100%;font-size:12px;color:var(--text)}
+  .search input::placeholder{color:var(--faint)}
+
+  .statusline{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:20px;margin:0 2px 14px;font-size:12px;color:var(--muted)}
+  .statusline b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+  .statusline .link{color:var(--text);text-decoration:underline;text-underline-offset:2px;text-decoration-color:var(--border)}
+  .statusline .link:hover{text-decoration-color:currentColor}
+  .statusline .sdot{width:6px;height:6px;border-radius:50%;display:inline-block;margin-right:-1px}
+  .statusline .sep{opacity:.45}
+  .sdot.ok{background:var(--ok)}
+  .sdot.run{background:var(--run)}
+  .sdot.warn{background:var(--warn)}
+  .sdot.bad{background:var(--danger)}
+
+  /* ---------- empty hero ---------- */
+  .hero{display:flex;flex-direction:column;align-items:center;gap:6px;padding:34px 16px 30px;margin-bottom:14px;border:1px solid var(--border);border-radius:14px;background:var(--surface);text-align:center}
+  .hero .ring{width:38px;height:38px;border-radius:50%;border:1.6px dashed color-mix(in srgb,var(--text) 25%,transparent);display:grid;place-items:center;color:var(--muted);margin-bottom:4px}
+  .hero .ring svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .hero h3{margin:0;font-size:14px;font-weight:600}
+  .hero p{margin:0;font-size:12px;color:var(--muted);line-height:1.6;max-width:420px}
+
+  /* ---------- day / section headings (shared by timeline & run log) ---------- */
+  .day-head{display:flex;align-items:center;gap:10px;margin:22px 2px 10px;font-size:12px;color:var(--muted)}
+  .day-head:first-child{margin-top:4px}
+  .day-head .d-name{font-weight:600;color:var(--text);font-size:12.5px;white-space:nowrap}
+  .day-head .d-date{color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .day-head .d-hint{color:var(--faint);font-size:11.5px;white-space:nowrap}
+  .day-head .d-line{flex:1;height:1px;background:var(--border)}
+  .day-head .d-count{font-size:11.5px;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+  /* ---------- routines timeline ---------- */
+  .tl-now{display:grid;grid-template-columns:86px 20px minmax(0,1fr);align-items:center;margin:0 0 2px;color:var(--faint)}
+  .tl-now .t{text-align:right;padding-right:12px;font-size:11px;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+  .tl-now .dot{justify-self:center;width:5px;height:5px;border-radius:50%;background:var(--faint);opacity:.75}
+  .tl-now .ln{height:1px;margin-right:12px;background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--text) 20%,transparent) 0 4px,transparent 4px 8px)}
+
+  .tl-rows.multi{position:relative}
+  .tl-rows.multi::before{content:"";position:absolute;left:96px;top:16px;bottom:16px;width:1px;background:color-mix(in srgb,var(--text) 14%,var(--border))}
+  .tl-row{display:grid;grid-template-columns:86px 20px minmax(0,1fr);align-items:start}
+  .tl-time{text-align:right;padding:9px 12px 0 0}
+  .tl-time .t{font-size:13.5px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.01em;color:var(--text);line-height:20px}
+  .tl-time .t-sub{margin-top:1px;font-size:11px;color:var(--faint);line-height:15px;white-space:nowrap}
+  .tl-time .t-sub.is-run{color:var(--ok)}
+  .tl-node{position:relative;z-index:1;display:flex;justify-content:center;padding-top:15px}
+  .node{width:9px;height:9px;border-radius:50%;background:var(--text);opacity:.55;box-shadow:0 0 0 3px var(--bg)}
+  .node.on{background:var(--text);opacity:.7;box-shadow:0 0 0 3px var(--bg)}
+  .node.run{background:#2fac6b;opacity:1;box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--ok-bg);animation:node-pulse 1.8s ease-in-out infinite}
+  .node.fail{background:var(--danger);opacity:1;box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--danger-bg)}
+  .node.idle{background:var(--idle);opacity:1;box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--idle-bg)}
+  .node.off{background:var(--bg);border:1.5px solid var(--faint);width:10px;height:10px;opacity:1;box-shadow:0 0 0 3px var(--bg)}
+  @keyframes node-pulse{0%,100%{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--ok-bg)}50%{box-shadow:0 0 0 3px var(--bg),0 0 0 8px rgba(47,172,107,.02)}}
+
+  .r-main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) auto;align-items:center;gap:18px;padding:9px 12px 9px 14px;margin-right:2px;border-radius:11px;transition:background .14s}
+  .r-main:hover{background:var(--soft)}
+  .r-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-height:20px}
+  .r-title .nm{font-size:13.5px;font-weight:600;line-height:20px;color:var(--text);word-break:break-word}
+  .r-title .sys{font-size:10.5px;line-height:16px;padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--text) 6%,transparent);color:var(--muted);font-weight:500;white-space:nowrap}
+  .r-title .r-live{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;color:var(--ok);white-space:nowrap}
+  .r-title .r-live i{width:6px;height:6px;border-radius:50%;background:#2fac6b;animation:pulse-dot 1.4s ease infinite}
+  .r-meta{display:flex;align-items:center;gap:5px;margin-top:4px;font-size:11.5px;color:var(--muted);min-width:0}
+  .r-meta .av{width:16px;height:16px;font-size:8px}
+  .r-meta .who{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;color:var(--text)}
+  .r-meta .sep{opacity:.5}
+  .r-meta .cad{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .r-last{font-size:11.5px;line-height:17px;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:5px}
+  .r-last.bad{color:var(--danger)}
+  .r-last .ldot{width:5px;height:5px;border-radius:50%;flex:none;background:currentColor;opacity:.65}
+  .r-last.bad .ldot{opacity:1}
+
+  .r-acts{display:flex;align-items:center;gap:9px;justify-self:end}
+  .mini{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;padding:0 11px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text);white-space:nowrap;transition:background .14s,border-color .14s,color .14s,opacity .14s}
+  .mini:hover{background:var(--hover)}
+  .mini:disabled{cursor:default;color:var(--muted);background:transparent;border-color:color-mix(in srgb,var(--border) 70%,transparent);opacity:.85}
+  .sw{position:relative;flex:none;width:34px;height:20px;border-radius:99px;background:var(--hover);border:1px solid var(--border);transition:background .16s,border-color .16s;cursor:pointer}
+  .sw span{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.14);transition:transform .16s cubic-bezier(.3,.7,.3,1),background .16s}
+  .sw[aria-checked="true"]{background:var(--accent);border-color:var(--accent)}
+  .sw[aria-checked="true"] span{transform:translateX(14px);background:var(--accent-fg)}
+  .sw:hover{border-color:color-mix(in srgb,var(--text) 28%,var(--border))}
+  .sw:focus-visible{outline:2px solid color-mix(in srgb,var(--text) 45%,transparent);outline-offset:2px}
+
+  .tl-row.is-off .tl-time .t{color:var(--faint)}
+  .tl-row.is-off .r-title .nm{color:var(--muted)}
+  .tl-row.is-off .r-last{color:var(--faint)}
+
+  .legend{margin-top:20px;display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.65;color:var(--muted)}
+  .legend svg{flex:none;width:14px;height:14px;margin-top:2px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+  /* ---------- run log ---------- */
+  .live-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}
+  .live{position:relative;border-radius:12px;background:var(--ls);padding:11px 12px 11px 16px;overflow:hidden}
+  .live.run{--ls:var(--run-bg);--lc:var(--run)}
+  .live.wait{--ls:var(--warn-bg);--lc:var(--warn)}
+  .live-edge{position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--lc)}
+  .live-main{display:flex;align-items:flex-start;gap:10px}
+  .live-main .av{width:26px;height:26px;font-size:10.5px;margin-top:1px}
+  .live-txt{flex:1;min-width:0}
+  .live-title{display:flex;align-items:center;gap:6px;font-size:13px;line-height:19px;font-weight:550;color:var(--text);word-break:break-word}
+  .live-title .pulse{width:6px;height:6px;border-radius:50%;background:var(--lc);animation:pulse-dot 1.4s ease infinite;flex:none}
+  .live-meta{margin-top:2px;font-size:11.5px;line-height:17px;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .live-clock{margin-top:4px;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--lc);font-variant-numeric:tabular-nums;font-weight:500}
+  .live-go{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:11.5px;color:var(--muted);padding:4px 6px;border-radius:7px;white-space:nowrap;transition:background .14s,color .14s}
+  .live-go:hover{background:color-mix(in srgb,var(--lc) 12%,transparent);color:var(--text)}
+  .live-go svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+  .runs{display:flex;flex-direction:column;gap:2px}
+  .run{position:relative;border-radius:10px;background:transparent;transition:background .14s}
+  .run:hover{background:var(--soft)}
+  .run.failed{background:var(--danger-bg)}
+  .run.failed:hover{background:color-mix(in srgb,var(--danger) 11%,transparent)}
+  .run-edge{position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:3px;background:var(--rc);opacity:.85}
+  .run.done{--rc:#3f9a6e}
+  .run.failed{--rc:var(--danger)}
+  .run.cancelled{--rc:var(--faint)}
+  .run-main{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;padding:9px 12px 9px 16px;border-radius:10px}
+  .run-main .av{width:24px;height:24px;font-size:10px;margin-top:1px}
+  .run-txt{flex:1;min-width:0}
+  .run-title{font-size:13px;line-height:19px;font-weight:550;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .run.failed .run-title{color:var(--text)}
+  .run-error{margin-top:2px;font-size:11.5px;line-height:17px;color:var(--danger);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .run-meta{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:3px;font-size:11.5px;line-height:17px;color:var(--faint)}
+  .run-meta .src{color:var(--muted)}
+  .run-meta .sep{opacity:.5}
+  .run-right{flex:none;display:flex;align-items:center;gap:6px;padding-top:2px}
+  .run-state{font-size:11.5px;font-weight:500;white-space:nowrap}
+  .run.done .run-state{color:var(--ok)}
+  .run.failed .run-state{color:var(--danger)}
+  .run.cancelled .run-state{color:var(--faint)}
+  .run-chev{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--faint);transition:transform .16s,background .14s}
+  .run-chev svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .run.open .run-chev{transform:rotate(180deg)}
+  .run-detail{margin:2px 12px 10px 50px;padding:11px 13px;border-radius:10px;background:var(--soft);font-size:12px;line-height:1.7;color:var(--muted)}
+  .run-detail .kv{display:flex;gap:10px;padding:2px 0}
+  .run-detail .kv .k{flex:none;width:64px;color:var(--faint)}
+  .run-detail .kv .v{min-width:0;color:var(--text);word-break:break-word}
+  .run-detail .kv .v.err{color:var(--danger)}
+  .run-detail .acts{display:flex;gap:8px;margin-top:9px}
+  .btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:8px;font-size:12px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
+  .btn:hover{background:var(--hover)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+  .btn.primary:hover{opacity:.9}
+
+  .placeholder{display:flex;flex-direction:column;align-items:center;gap:6px;padding:44px 16px;border:1px dashed var(--border);border-radius:14px;text-align:center;color:var(--muted);font-size:12px;line-height:1.7}
+  .placeholder b{font-size:13.5px;color:var(--text);font-weight:600}
+
+  /* ---------- toast ---------- */
+  .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);z-index:90;display:flex;align-items:center;gap:12px;padding:9px 14px;border-radius:11px;background:var(--toast-bg);color:var(--toast-fg);font-size:12.5px;box-shadow:0 14px 40px rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:opacity .16s,transform .16s}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+
+  :focus-visible{outline:2px solid color-mix(in srgb,var(--text) 45%,transparent);outline-offset:2px}
+  .sw:focus-visible{outline:2px solid color-mix(in srgb,var(--text) 45%,transparent);outline-offset:2px}
+
+  @media (max-width:1180px){
+    .r-main{grid-template-columns:minmax(0,1fr) auto;row-gap:6px}
+    .r-last{grid-column:1;grid-row:2}
+    .r-acts{grid-column:2;grid-row:1 / span 2;align-self:center}
+  }
+  @media (max-width:1080px){
+    .side{display:none}
+  }
+  @media (max-width:860px){
+    .rail{display:none}
+    .wrap{padding:0 16px 60px}
+    .search{width:170px}
+    .proto{height:auto;padding:6px 12px}
+    .app{height:calc(100vh - 78px)}
+    .tl-row{grid-template-columns:58px 20px minmax(0,1fr)}
+    .tl-now{grid-template-columns:58px 20px minmax(0,1fr)}
+    .tl-rows::before{left:68px}
+    .tl-time .t{font-size:12.5px}
+    .r-main{grid-template-columns:minmax(0,1fr);gap:8px}
+    .r-last,.r-acts{grid-column:1;grid-row:auto}
+    .r-acts{justify-self:start}
+    .run-detail{margin-left:12px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important}
+  }
+</style>
+</head>
+<body>
+
+<div class="proto">
+  <b>任务 · 定时任务 + 运行记录</b><span class="tag">效果图 · 非真实数据</span>
+  <span class="grow"></span>
+  <label>演示场景
+    <select id="scenario">
+      <option value="full">有内容</option>
+      <option value="empty">空状态</option>
+    </select>
+  </label>
+  <button id="themeBtn" type="button">切换深色</button>
+</div>
+
+<div class="app">
+  <!-- rail -->
+  <nav class="rail" aria-label="主导航">
+    <div class="logo">L</div>
+    <button class="rail-btn" type="button" title="对话" aria-label="对话">
+      <svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l1.6-3.6A8 8 0 1 1 21 12Z"/></svg>
+    </button>
+    <button class="rail-btn on" type="button" title="任务" aria-label="任务" aria-current="page">
+      <svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m4 6 1.4 1.4L7.6 5M4 12l1.4 1.4L7.6 11M4 18l1.4 1.4L7.6 17"/></svg>
+    </button>
+    <button class="rail-btn" type="button" title="运行看板" aria-label="运行看板">
+      <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+    </button>
+    <button class="rail-btn" type="button" title="资料仓库" aria-label="资料仓库">
+      <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+    </button>
+    <div class="spacer"></div>
+    <button class="rail-btn" type="button" title="待办快捷面板（⌘⇧T）" aria-label="待办快捷面板">
+      <svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg>
+      <span class="rail-badge">9</span>
+    </button>
+    <button class="rail-btn" type="button" title="设置" aria-label="设置">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+    </button>
+  </nav>
+
+  <!-- sidebar -->
+  <aside class="side">
+    <div class="side-head"><span class="name">LivingBot</span><span class="ver">2.0</span></div>
+    <div class="side-scroll">
+      <div class="side-sec">BOT</div>
+      <button class="s-row on" type="button"><span class="av a1">C</span> Captain | 飞书经理 <span class="live"></span></button>
+      <button class="s-row" type="button"><span class="av a2">超</span> 超级管理员</button>
+      <button class="s-row" type="button"><span class="av a3">研</span> 研究助手</button>
+      <div class="side-sec">会话</div>
+      <button class="s-row" type="button">飞书经理 · 日程与跟进 <span class="sub">11:58</span></button>
+      <button class="s-row" type="button">周报草稿讨论 <span class="sub">昨天</span></button>
+      <button class="s-row" type="button">发布会筹备群 <span class="sub">昨天</span></button>
+      <button class="s-row" type="button">供应商比价 <span class="sub">12-29</span></button>
+      <button class="s-row" type="button">Q1 复盘 <span class="sub">12-27</span></button>
+    </div>
+    <div class="side-foot"><span class="av a1" style="width:22px;height:22px;font-size:10px">我</span> 本机工作区</div>
+  </aside>
+
+  <!-- main -->
+  <main class="main">
+    <header class="head">
+      <div class="head-l">
+        <h1>任务</h1>
+        <span class="live-badge"><i aria-hidden="true"></i>2 个正在运行</span>
+      </div>
+      <div class="head-r">
+        <span class="upd" id="upd">更新于 12:41:08</span>
+        <button class="icon-btn" id="refreshBtn" type="button" aria-label="刷新任务" title="刷新">
+          <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="scroll">
+      <div class="wrap">
+        <div class="tabs" role="tablist" aria-label="任务视图">
+          <button class="tab" type="button" role="tab" aria-selected="false" id="tabTodo">
+            待办清单 <span class="qdot" aria-hidden="true"></span><span class="cnt">9</span>
+          </button>
+          <button class="tab on" type="button" role="tab" aria-selected="true" id="tabRoutines">
+            定时任务 <span class="cnt">9</span>
+          </button>
+          <button class="tab" type="button" role="tab" aria-selected="false" id="tabRuns">
+            运行记录 <span class="cnt">14</span>
+          </button>
+        </div>
+
+        <!-- 待办清单（已定稿，不在本图重复） -->
+        <section id="todoView" role="tabpanel" hidden>
+          <div class="placeholder">
+            <b>待办清单已定稿</b>
+            <span>这一页签不在本效果图里重复，见「演示_任务页待办四象限.html」。<br/>本效果图只演示改版的「定时任务」和「运行记录」。</span>
+          </div>
+        </section>
+
+        <!-- 定时任务 -->
+        <section id="routinesView" role="tabpanel" aria-labelledby="tabRoutines">
+          <div class="bar">
+            <div class="chips" id="routineChips" role="group" aria-label="按 Bot 筛选定时任务"></div>
+            <div class="bar-right">
+              <label class="search">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input id="routineSearch" type="search" placeholder="搜索定时任务或 Bot" aria-label="搜索定时任务或 Bot" />
+              </label>
+            </div>
+          </div>
+          <div class="statusline" id="routineStatus"></div>
+          <div id="routineBody"></div>
+          <div class="legend" id="routineLegend">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>
+            <span>时间按本机时区排，竖线是「接下来会发生什么」：越靠上越先跑。关掉开关的任务不会自动跑，但仍可「立即运行」。</span>
+          </div>
+        </section>
+
+        <!-- 运行记录 -->
+        <section id="runsView" role="tabpanel" aria-labelledby="tabRuns" hidden>
+          <div class="bar">
+            <div class="chips" id="runChips" role="group" aria-label="按 Bot 筛选运行记录"></div>
+            <div class="bar-right">
+              <label class="search">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input id="runSearch" type="search" placeholder="搜索运行、Bot 或结果" aria-label="搜索运行、Bot 或结果" />
+              </label>
+            </div>
+          </div>
+          <div class="statusline" id="runStatus"></div>
+          <div id="runBody"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var BOTS = {
+    captain: { id: "captain", name: "Captain | 飞书经理", av: "C", cls: "a1" },
+    admin: { id: "admin", name: "超级管理员", av: "超", cls: "a2" },
+    research: { id: "research", name: "研究助手", av: "研", cls: "a3" }
+  };
+  var BOT_ORDER = ["captain", "admin", "research"];
+
+  /* ---------------- routines data ---------------- */
+  var ROUTINES = [
+    { id: "r1", bot: "research", name: "午间行业快讯", cadence: "每天 12:40", time: "12:40", tsub: "正在运行", tsubCls: "is-run",
+      state: "run", running: true, enabled: true, regGroup: "today", regTsub: "1 分钟前",
+      last: "上次完成 · 昨天 12:41 · 38 秒" },
+    { id: "r2", bot: "admin", name: "午间待处理事项巡检", cadence: "每天 13:00", time: "13:00", tsub: "19 分钟后",
+      state: "on", enabled: true, regGroup: "today", regTsub: "19 分钟后",
+      last: "上次完成 · 昨天 13:01 · 22 秒" },
+    { id: "r3", bot: "captain", name: "下午日程提醒", cadence: "工作日 15:00", time: "15:00", tsub: "2 小时后",
+      state: "on", enabled: true, regGroup: "today", regTsub: "2 小时后",
+      last: "上次完成 · 昨天 15:00 · 12 秒" },
+    { id: "r4", bot: "captain", name: "日报汇总", cadence: "每天 18:30", time: "18:30", tsub: "5 小时后",
+      state: "on", enabled: true, regGroup: "today", regTsub: "5 小时后",
+      last: "上次完成 · 昨天 18:32 · 1 分 52 秒" },
+    { id: "r5", bot: "admin", name: "晨间复盘", cadence: "每天 08:00", time: "08:00", tsub: "明天",
+      state: "fail", enabled: true, regGroup: "tomorrow", regTsub: "明天",
+      last: "上次失败 · 今天 08:00 · 模型请求超时", lastBad: true },
+    { id: "r6", bot: "captain", name: "周报进度检查", cadence: "每周四 09:30", time: "09:30", tsub: "明天",
+      state: "on", enabled: true, regGroup: "tomorrow", regTsub: "明天",
+      last: "上次完成 · 上周四 09:31 · 41 秒" },
+    { id: "r7", bot: "research", name: "竞品动态周报", cadence: "每周一 09:00", time: "09:00", tsub: "周一",
+      state: "on", enabled: true, regGroup: "later", regTsub: "周一",
+      last: "上次完成 · 12月28日 09:04 · 3 分 12 秒" },
+    { id: "r8", bot: "admin", name: "闲时复盘", cadence: "空闲 30 分钟后", time: "按需", tsub: "不按钟点",
+      state: "idle", source: "system", enabled: true, regGroup: "ondemand", regTsub: "不按钟点",
+      last: "上次完成 · 昨天 23:12 · 6 分 40 秒" },
+    { id: "r9", bot: "research", name: "每日论文推送", cadence: "每天 08:00", time: "08:00", tsub: "明天",
+      state: "on", enabled: false, regGroup: "tomorrow", regTsub: "明天",
+      last: "上次完成 · 12月29日 08:01 · 54 秒" }
+  ];
+
+  /* ---------------- run log data ---------------- */
+  var LIVE = [
+    { id: "l1", bot: "research", tone: "run", title: "午间行业快讯", meta: "研究助手 · 定时任务 · 每天 12:40", clock: "已运行 1 分 12 秒", go: "查看对话" },
+    { id: "l2", bot: "captain", tone: "run", title: "帮我把 Q1 预算表按部门拆分并核对总计", meta: "Captain | 飞书经理 · 私聊", clock: "已运行 4 分 02 秒", go: "查看对话" },
+    { id: "l3", bot: "captain", tone: "wait", title: "等你确认发布会嘉宾名单", meta: "Captain | 飞书经理 · 群聊「发布会筹备群」", clock: "已等 6 分钟", go: "去回复" }
+  ];
+
+  var HISTORY = [
+    /* today */
+    { id: "h1", bot: "captain", day: "today", outcome: "done", title: "飞书消息周报草稿", src: "定时任务「飞书消息周报草稿」",
+      time: "12:10", dur: "1 分 05 秒", tok: "8.2k tok",
+      detail: "汇总了上午飞书里 3 个群的重点消息，生成周报草稿并写入草稿箱。", result: "已生成周报草稿，共 3 段，等待你确认后发送。" },
+    { id: "h2", bot: "admin", day: "today", outcome: "done", title: "工作区体检", src: "定时任务「工作区体检」",
+      time: "11:30", dur: "22 秒", tok: "1.1k tok",
+      detail: "检查各 Bot 工作区文件是否齐全、磁盘占用是否正常。", result: "一切正常，没有发现缺失文件。" },
+    { id: "h3", bot: "captain", day: "today", outcome: "done", title: "回复群里的排期问题", src: "群聊「发布会筹备群」",
+      time: "10:02", dur: "2 分 18 秒", tok: "14.6k tok",
+      detail: "群里有人在问发布会物料排期，Bot 汇总了现有安排并回复。", result: "已回复：物料 1 月 5 日前到位，彩排定在 1 月 8 日。" },
+    { id: "h4", bot: "admin", day: "today", outcome: "failed", title: "晨间复盘", src: "定时任务「晨间复盘」",
+      time: "08:00", dur: "2 分 30 秒", tok: "—", error: "模型请求超时，自动重试一次后仍未完成。",
+      detail: "读取昨天全部会话并整理成复盘结论。", result: "模型请求超时，自动重试一次后仍未完成。", retry: true },
+    { id: "h5", bot: "research", day: "today", outcome: "cancelled", title: "每日论文推送", src: "定时任务「每日论文推送」",
+      time: "07:05", dur: "18 秒", tok: "—",
+      detail: "抓取当日相关论文并整理摘要。", result: "你停用了这个定时任务，运行被取消。" },
+
+    /* yesterday */
+    { id: "h6", bot: "admin", day: "yesterday", outcome: "done", title: "闲时复盘", src: "定时任务「闲时复盘」",
+      time: "23:12", dur: "6 分 40 秒", tok: "31.0k tok",
+      detail: "空闲时回看当天对话，把值得记住的事写进记忆。", result: "整理了 4 条新偏好，写入「超级管理员」的记忆。" },
+    { id: "h7", bot: "captain", day: "yesterday", outcome: "done", title: "日报汇总", src: "定时任务「日报汇总」",
+      time: "18:30", dur: "1 分 52 秒", tok: "9.4k tok",
+      detail: "汇总当天各群与私聊的进展。", result: "已生成日报并发到「飞书经理 · 日程与跟进」。" },
+    { id: "h8", bot: "captain", day: "yesterday", outcome: "done", title: "下午日程提醒", src: "定时任务「下午日程提醒」",
+      time: "15:00", dur: "12 秒", tok: "0.6k tok",
+      detail: "提醒今天剩下的日程。", result: "已发送：16:30 供应商对齐会，18:00 前交周报。" },
+    { id: "h9", bot: "research", day: "yesterday", outcome: "done", title: "整理竞品定价页要点", src: "私聊",
+      time: "09:12", dur: "3 分 05 秒", tok: "18.2k tok",
+      detail: "对比三家竞品的定价页并提取要点。", result: "已整理成 1 页要点，放在附件里。" },
+
+    /* older */
+    { id: "h10", bot: "captain", day: "older", dateLabel: "12月29日", outcome: "done", title: "日报汇总", src: "定时任务「日报汇总」",
+      time: "18:30", dur: "2 分 06 秒", tok: "10.1k tok",
+      detail: "汇总当天各群与私聊的进展。", result: "已生成日报并发到「飞书经理 · 日程与跟进」。" },
+    { id: "h11", bot: "research", day: "older", dateLabel: "12月29日", outcome: "done", title: "竞品动态周报", src: "定时任务「竞品动态周报」",
+      time: "09:04", dur: "3 分 12 秒", tok: "21.4k tok",
+      detail: "扫描本周竞品更新并写成周报。", result: "已生成周报，提及 2 个竞品的新动作。" }
+  ];
+
+  var state = {
+    tab: "routines",
+    scenario: "full",
+    bot: { routines: "all", runs: "all" },
+    query: { routines: "", runs: "" },
+    onlyFailed: false,
+    expanded: null,
+    enabled: {},
+    note: {},
+    busy: {}
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  };
+  var av = function (bot, cls) { return '<span class="av ' + bot.cls + ' ' + (cls || "") + '">' + esc(bot.av) + "</span>"; };
+
+  var toastTimer = null;
+  function toast(msg) {
+    var el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () { el.classList.remove("show"); }, 2200);
+  }
+
+  /* ================= routines ================= */
+  function routineEnabled(r) {
+    return state.enabled[r.id] !== undefined ? state.enabled[r.id] : r.enabled;
+  }
+  function routineGroup(r) {
+    return routineEnabled(r) ? r.regGroup : "paused";
+  }
+  function routineVisible(r) {
+    if (state.scenario === "empty") return false;
+    if (state.bot.routines !== "all" && r.bot !== state.bot.routines) return false;
+    var q = state.query.routines.trim().toLowerCase();
+    if (q) {
+      var hay = (r.name + " " + BOTS[r.bot].name + " " + r.cadence).toLowerCase();
+      if (hay.indexOf(q) === -1) return false;
+    }
+    return true;
+  }
+  function routineChipsHtml() {
+    var counts = {};
+    BOT_ORDER.forEach(function (id) { counts[id] = 0; });
+    if (state.scenario !== "empty") {
+      ROUTINES.forEach(function (r) { counts[r.bot] += 1; });
+    }
+    var total = state.scenario === "empty" ? 0 : ROUTINES.length;
+    var html = '<button type="button" class="chip' + (state.bot.routines === "all" ? " on" : "") + '" data-rbot="all" aria-pressed="' + (state.bot.routines === "all") + '">全部 <span class="num">' + total + "</span></button>";
+    BOT_ORDER.forEach(function (id) {
+      var bot = BOTS[id];
+      var on = state.bot.routines === id;
+      html += '<button type="button" class="chip' + (on ? " on" : "") + '" data-rbot="' + id + '" aria-pressed="' + on + '">' + av(bot) + esc(bot.name) + ' <span class="num">' + counts[id] + "</span></button>";
+    });
+    return html;
+  }
+  function routineRowHtml(r) {
+    var bot = BOTS[r.bot];
+    var enabled = routineEnabled(r);
+    var running = r.running;
+    var failed = r.state === "fail";
+    var idle = r.state === "idle";
+    var nodeCls = running ? "run" : failed ? "fail" : idle ? "idle" : enabled ? "on" : "off";
+    var tsub = enabled ? r.regTsub : "已停用";
+    var tsubCls = enabled && routineGroup(r) === "today" && running ? " is-run" : "";
+    var titleParts = '<span class="nm">' + esc(r.name) + "</span>";
+    if (r.source === "system") titleParts += '<span class="sys">系统</span>';
+    if (running) titleParts += '<span class="r-live"><i></i>运行中</span>';
+    var lastCls = failed ? " bad" : "";
+    var lastText = failed ? r.last : (enabled ? r.last : (r.last || "还没有运行记录"));
+    return '' +
+      '<div class="tl-row' + (enabled ? "" : " is-off") + '" data-rid="' + r.id + '">' +
+        '<div class="tl-time">' +
+          '<div class="t">' + esc(routineGroup(r) === "paused" ? "—" : r.time) + "</div>" +
+          '<div class="t-sub' + tsubCls + '">' + esc(tsub) + "</div>" +
+        "</div>" +
+        '<div class="tl-node"><span class="node ' + nodeCls + '"></span></div>' +
+        '<div class="r-main">' +
+          '<div class="r-info">' +
+            '<div class="r-title">' + titleParts + "</div>" +
+            '<div class="r-meta">' + av(bot) + '<span class="who">' + esc(bot.name) + "</span>" +
+              '<span class="sep">·</span><span class="cad">' + esc(r.cadence) + "</span></div>" +
+          "</div>" +
+          '<div class="r-last' + lastCls + '"><span class="ldot" aria-hidden="true"></span>' + esc(lastText) + "</div>" +
+          '<div class="r-acts">' +
+            '<button type="button" class="mini" data-runnow="' + r.id + '"' + (running || state.busy[r.id] ? " disabled" : "") + ">" + (running || state.busy[r.id] ? "运行中…" : "立即运行") + "</button>" +
+            '<button type="button" class="sw" role="switch" aria-checked="' + enabled + '" aria-label="启用 ' + esc(r.name) + '" data-rtoggle="' + r.id + '"><span></span></button>' +
+          "</div>" +
+        "</div>" +
+      "</div>";
+  }
+  function renderRoutines() {
+    $("routineChips").innerHTML = routineChipsHtml();
+    var visible = ROUTINES.filter(routineVisible);
+
+    /* status line */
+    var status = $("routineStatus");
+    var q = state.query.routines.trim();
+    if (state.scenario === "empty") {
+      status.innerHTML = "共 <b>0</b> 个定时任务";
+    } else if (q) {
+      status.innerHTML = "找到 <b>" + visible.length + "</b> 个匹配「" + esc(q) + '」 <button type="button" class="link" data-rclear="1">清除搜索</button>';
+    } else if (state.bot.routines !== "all") {
+      var bname = BOTS[state.bot.routines].name;
+      var en = visible.filter(function (r) { return routineEnabled(r); }).length;
+      status.innerHTML = "只看「" + esc(bname) + "」的 <b>" + visible.length + '</b> 个 · 启用 <b>' + en + '</b> <button type="button" class="link" data-rall="1">看全部</button>';
+    } else {
+      var all = ROUTINES;
+      var enAll = all.filter(function (r) { return routineEnabled(r); }).length;
+      var offAll = all.length - enAll;
+      var next = all.filter(function (r) { return routineEnabled(r) && routineGroup(r) === "today" && !r.running; })[0]
+        || all.filter(function (r) { return routineEnabled(r) && routineGroup(r) === "tomorrow"; })[0];
+      var nextTxt = next ? ' <span class="sep">·</span> 接下来 <b>' + esc(next.time) + "</b>「" + esc(next.name) + "」" : "";
+      status.innerHTML = "共 <b>" + all.length + "</b> 个定时任务 <span class=\"sep\">·</span> 启用 <b>" + enAll + "</b> <span class=\"sep\">·</span> 停用 <b>" + offAll + "</b>" + nextTxt;
+    }
+
+    /* body */
+    var body = $("routineBody");
+    if (state.scenario === "empty") {
+      body.innerHTML = '' +
+        '<div class="hero">' +
+          '<div class="ring"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.2l2.6 1.6"/></svg></div>' +
+          "<h3>还没有定时任务</h3>" +
+          "<p>在聊天里跟 Bot 说「每天 9 点帮我…」，建好的例行任务会按时间排在这里。</p>" +
+        "</div>";
+      return;
+    }
+    if (visible.length === 0) {
+      body.innerHTML = '' +
+        '<div class="hero">' +
+          '<div class="ring"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>' +
+          "<h3>没有找到匹配的定时任务</h3>" +
+          "<p>换个词试试，或清空搜索。</p>" +
+        "</div>";
+      return;
+    }
+
+    var groups = [
+      { key: "today", name: "今天", date: "12月31日 周四" },
+      { key: "tomorrow", name: "明天", date: "1月1日 周五" },
+      { key: "later", name: "之后", date: "" },
+      { key: "ondemand", name: "按需 / 闲时", hint: "不按钟点，空闲或手动时才跑" },
+      { key: "paused", name: "已停用", hint: "不会自动跑，仍可随时立即运行" }
+    ];
+    var html = "";
+    groups.forEach(function (g) {
+      var rows = visible.filter(function (r) { return routineGroup(r) === g.key; });
+      if (!rows.length) return;
+      /* order within group: time asc (stable on original data order) */
+      rows = rows.slice().sort(function (a, b) {
+        return (a.time < b.time ? -1 : a.time > b.time ? 1 : 0);
+      });
+      html += '<section aria-label="' + esc(g.name) + '">';
+      html += '<div class="day-head">' +
+        '<span class="d-name">' + esc(g.name) + "</span>" +
+        (g.date ? '<span class="d-date">' + esc(g.date) + "</span>" : "") +
+        (g.hint ? '<span class="d-hint">' + esc(g.hint) + "</span>" : "") +
+        '<span class="d-line"></span>' +
+        '<span class="d-count">' + rows.length + " 个</span>" +
+        "</div>";
+      if (g.key === "today") {
+        html += '<div class="tl-now"><span class="t">现在 12:41</span><span class="dot" aria-hidden="true"></span><span class="ln" aria-hidden="true"></span></div>';
+      }
+      html += '<div class="tl-rows' + (rows.length > 1 ? " multi" : "") + '">' + rows.map(routineRowHtml).join("") + "</div>";
+      html += "</section>";
+    });
+    body.innerHTML = html;
+  }
+
+  /* ================= run log ================= */
+  function runVisible(x, q) {
+    if (state.scenario === "empty") return false;
+    if (state.bot.runs !== "all" && x.bot !== state.bot.runs) return false;
+    if (q) {
+      var hay = [x.title, BOTS[x.bot].name, x.src || "", x.detail || "", x.error || "", x.result || ""].join(" ").toLowerCase();
+      if (hay.indexOf(q) === -1) return false;
+    }
+    return true;
+  }
+  function runChipsHtml() {
+    var counts = {};
+    BOT_ORDER.forEach(function (id) { counts[id] = 0; });
+    if (state.scenario !== "empty") {
+      LIVE.forEach(function (x) { counts[x.bot] += 1; });
+      HISTORY.forEach(function (x) { counts[x.bot] += 1; });
+    }
+    var total = state.scenario === "empty" ? 0 : LIVE.length + HISTORY.length;
+    var html = '<button type="button" class="chip' + (state.bot.runs === "all" ? " on" : "") + '" data-bbot="all" aria-pressed="' + (state.bot.runs === "all") + '">全部 <span class="num">' + total + "</span></button>";
+    BOT_ORDER.forEach(function (id) {
+      var bot = BOTS[id];
+      var on = state.bot.runs === id;
+      html += '<button type="button" class="chip' + (on ? " on" : "") + '" data-bbot="' + id + '" aria-pressed="' + on + '">' + av(bot) + esc(bot.name) + ' <span class="num">' + counts[id] + "</span></button>";
+    });
+    return html;
+  }
+  function liveCardHtml(x) {
+    var bot = BOTS[x.bot];
+    var cls = x.tone === "run" ? "run" : "wait";
+    return '' +
+      '<div class="live ' + cls + '">' +
+        '<span class="live-edge" aria-hidden="true"></span>' +
+        '<div class="live-main">' +
+          av(bot) +
+          '<div class="live-txt">' +
+            '<div class="live-title">' + (x.tone === "run" ? '<span class="pulse" aria-hidden="true"></span>' : "") + esc(x.title) + "</div>" +
+            '<div class="live-meta">' + esc(x.meta) + "</div>" +
+            '<div class="live-clock">' + esc(x.clock) + "</div>" +
+          "</div>" +
+          '<button type="button" class="live-go" data-live="' + x.id + '">' + esc(x.go) +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></button>' +
+        "</div>" +
+      "</div>";
+  }
+  var OUTCOME_LABEL = { done: "成功", failed: "失败", cancelled: "已取消" };
+  function runRowHtml(x) {
+    var bot = BOTS[x.bot];
+    var open = state.expanded === x.id;
+    var meta = '<span class="src">' + esc(x.src) + "</span>" +
+      '<span class="sep">·</span><span>' + esc(x.time) + "</span>" +
+      '<span class="sep">·</span><span>耗时 ' + esc(x.dur) + "</span>" +
+      (x.tok && x.tok !== "—" ? '<span class="sep">·</span><span>' + esc(x.tok) + "</span>" : "");
+    var html = '<div class="run ' + x.outcome + (open ? " open" : "") + '" data-run="' + x.id + '">' +
+      '<span class="run-edge" aria-hidden="true"></span>' +
+      '<button type="button" class="run-main" aria-expanded="' + open + '" data-runtoggle="' + x.id + '">' +
+        av(bot) +
+        '<div class="run-txt">' +
+          '<div class="run-title">' + esc(x.title) + "</div>" +
+          (x.outcome === "failed" && x.error ? '<div class="run-error">' + esc(x.error) + "</div>" : "") +
+          '<div class="run-meta">' + meta + "</div>" +
+        "</div>" +
+        '<div class="run-right">' +
+          '<span class="run-state">' + OUTCOME_LABEL[x.outcome] + "</span>" +
+          '<span class="run-chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span>' +
+        "</div>" +
+      "</button>";
+    if (open) {
+      html += '<div class="run-detail">' +
+        '<div class="kv"><span class="k">做了什么</span><span class="v">' + esc(x.detail || "—") + "</span></div>" +
+        '<div class="kv"><span class="k">结果</span><span class="v' + (x.outcome === "failed" ? " err" : "") + '">' + esc(x.result || x.error || "—") + "</span></div>" +
+        '<div class="acts">' +
+          (x.retry ? '<button type="button" class="btn primary" data-retry="' + x.id + '">重试</button>' : "") +
+          '<button type="button" class="btn" data-openchat="' + x.id + '">打开对话</button>' +
+        "</div>" +
+      "</div>";
+    }
+    return html + "</div>";
+  }
+  function renderRuns() {
+    $("runChips").innerHTML = runChipsHtml();
+    var q = state.query.runs.trim().toLowerCase();
+    var live = LIVE.filter(function (x) {
+      if (!runVisible(x, q)) return false;
+      if (state.onlyFailed) return false;
+      return true;
+    });
+    var hist = HISTORY.filter(function (x) {
+      if (!runVisible(x, q)) return false;
+      if (state.onlyFailed && x.outcome !== "failed") return false;
+      return true;
+    });
+
+    /* status line */
+    var status = $("runStatus");
+    var total = state.scenario === "empty" ? 0 : LIVE.length + HISTORY.length;
+    if (state.scenario === "empty") {
+      status.innerHTML = "共 <b>0</b> 条运行";
+    } else if (q) {
+      status.innerHTML = "找到 <b>" + (live.length + hist.length) + "</b> 条匹配「" + esc(q) + '」 <button type="button" class="link" data-bclear="1">清除搜索</button>';
+    } else if (state.bot.runs !== "all") {
+      var allForBot = LIVE.length + HISTORY.length;
+      var bot = BOTS[state.bot.runs];
+      var n = (function () {
+        return LIVE.concat(HISTORY).filter(function (x) { return x.bot === state.bot.runs; }).length;
+      })();
+      status.innerHTML = "只看「" + esc(bot.name) + "」的 <b>" + n + '</b> 条运行 <button type="button" class="link" data-ball="1">看全部</button>';
+    } else if (state.onlyFailed) {
+      status.innerHTML = "只看失败 <b>" + hist.length + '</b> 条 <button type="button" class="link" data-ball="1">看全部</button>';
+    } else {
+      var failedN = HISTORY.filter(function (x) { return x.outcome === "failed"; }).length;
+      var waitingN = LIVE.filter(function (x) { return x.tone === "wait"; }).length;
+      var runningN = LIVE.filter(function (x) { return x.tone === "run"; }).length;
+      var parts = "共 <b>" + total + "</b> 条运行";
+      if (runningN) parts += ' <span class="sep">·</span> <span class="sdot run"></span><b>' + runningN + "</b> 个正在进行";
+      if (waitingN) parts += ' <span class="sep">·</span> <span class="sdot warn"></span><b>' + waitingN + "</b> 个待你处理";
+      if (failedN) parts += ' <span class="sep">·</span> <span class="sdot bad"></span><b>' + failedN + "</b> 个失败" +
+        ' <button type="button" class="link" data-bfailed="1">只看失败</button>';
+      status.innerHTML = parts;
+    }
+
+    /* body */
+    var body = $("runBody");
+    if (state.scenario === "empty") {
+      body.innerHTML = '' +
+        '<div class="hero">' +
+          '<div class="ring"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M10 8.6v6.8l5.4-3.4Z"/></svg></div>' +
+          "<h3>还没有运行记录</h3>" +
+          "<p>Bot 开始干活后，运行过程、耗时和结果都会记在这里。</p>" +
+        "</div>";
+      return;
+    }
+    var html = "";
+    if (live.length) {
+      html += '<section aria-label="正在进行">' +
+        '<div class="day-head" style="margin-top:2px"><span class="d-name">正在进行</span><span class="d-date">' + live.length + ' 个</span><span class="d-line"></span></div>' +
+        '<div class="live-grid">' + live.map(liveCardHtml).join("") + "</div>" +
+        "</section>";
+    }
+    if (hist.length) {
+      var dayGroups = [
+        { key: "today", name: "今天", date: "12月31日" },
+        { key: "yesterday", name: "昨天", date: "12月30日" },
+        { key: "older", name: "", date: "" }
+      ];
+      dayGroups.forEach(function (g) {
+        var rows = hist.filter(function (x) { return x.day === g.key; });
+        if (!rows.length) return;
+        var label = g.name || (rows[0].dateLabel || "");
+        html += '<section aria-label="' + esc(label) + '">' +
+          '<div class="day-head"><span class="d-name">' + esc(label) + "</span>" +
+          (g.date ? '<span class="d-date">' + esc(g.date) + "</span>" : "") +
+          '<span class="d-line"></span><span class="d-count">' + rows.length + " 条</span></div>" +
+          '<div class="runs">' + rows.map(runRowHtml).join("") + "</div>" +
+          "</section>";
+      });
+    }
+    if (!live.length && !hist.length) {
+      html = '<div class="hero">' +
+        '<div class="ring"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>' +
+        "<h3>没有找到匹配的运行记录</h3>" +
+        "<p>换个词试试，或清空搜索。</p>" +
+        "</div>";
+    }
+    body.innerHTML = html;
+  }
+
+  /* ================= tabs / render ================= */
+  function render() {
+    var tabs = { todo: $("tabTodo"), routines: $("tabRoutines"), runs: $("tabRuns") };
+    Object.keys(tabs).forEach(function (k) {
+      var on = state.tab === k;
+      tabs[k].classList.toggle("on", on);
+      tabs[k].setAttribute("aria-selected", on ? "true" : "false");
+    });
+    $("todoView").hidden = state.tab !== "todo";
+    $("routinesView").hidden = state.tab !== "routines";
+    $("runsView").hidden = state.tab !== "runs";
+    if (state.tab === "routines") renderRoutines();
+    if (state.tab === "runs") renderRuns();
+  }
+
+  /* ================= events ================= */
+  $("tabTodo").addEventListener("click", function () { state.tab = "todo"; render(); });
+  $("tabRoutines").addEventListener("click", function () { state.tab = "routines"; render(); });
+  $("tabRuns").addEventListener("click", function () { state.tab = "runs"; render(); });
+
+  $("themeBtn").addEventListener("click", function () {
+    var root = document.documentElement;
+    var dark = root.getAttribute("data-theme") === "dark";
+    root.setAttribute("data-theme", dark ? "light" : "dark");
+    $("themeBtn").textContent = dark ? "切换深色" : "切换浅色";
+  });
+
+  $("scenario").addEventListener("change", function (e) {
+    state.scenario = e.target.value;
+    state.expanded = null;
+    render();
+  });
+
+  $("routineSearch").addEventListener("input", function (e) {
+    state.query.routines = e.target.value;
+    renderRoutines();
+  });
+  $("runSearch").addEventListener("input", function (e) {
+    state.query.runs = e.target.value;
+    renderRuns();
+  });
+
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest ? e.target.closest("button, [data-runtoggle]") : null;
+    if (!t) return;
+
+    if (t.dataset.rbot !== undefined) {
+      state.bot.routines = t.dataset.rbot;
+      renderRoutines();
+      return;
+    }
+    if (t.dataset.bbot !== undefined) {
+      state.bot.runs = t.dataset.bbot;
+      renderRuns();
+      return;
+    }
+    if (t.dataset.rall !== undefined) {
+      state.bot.routines = "all";
+      state.query.routines = "";
+      $("routineSearch").value = "";
+      renderRoutines();
+      return;
+    }
+    if (t.dataset.rclear !== undefined) {
+      state.query.routines = "";
+      $("routineSearch").value = "";
+      renderRoutines();
+      return;
+    }
+    if (t.dataset.ball !== undefined) {
+      state.bot.runs = "all";
+      state.onlyFailed = false;
+      state.query.runs = "";
+      $("runSearch").value = "";
+      renderRuns();
+      return;
+    }
+    if (t.dataset.bclear !== undefined) {
+      state.query.runs = "";
+      $("runSearch").value = "";
+      renderRuns();
+      return;
+    }
+    if (t.dataset.bfailed !== undefined) {
+      state.onlyFailed = true;
+      renderRuns();
+      return;
+    }
+    if (t.dataset.rtoggle !== undefined) {
+      var r = ROUTINES.filter(function (x) { return x.id === t.dataset.rtoggle; })[0];
+      if (!r) return;
+      var next = !routineEnabled(r);
+      state.enabled[r.id] = next;
+      toast(next ? "已启用「" + r.name + "」" : "已停用「" + r.name + "」");
+      renderRoutines();
+      return;
+    }
+    if (t.dataset.runnow !== undefined) {
+      var r2 = ROUTINES.filter(function (x) { return x.id === t.dataset.runnow; })[0];
+      if (!r2) return;
+      state.busy[r2.id] = true;
+      renderRoutines();
+      toast("已提交「" + r2.name + "」立即运行");
+      window.setTimeout(function () {
+        delete state.busy[r2.id];
+        if (state.tab === "routines") renderRoutines();
+      }, 1600);
+      return;
+    }
+    if (t.dataset.live !== undefined) {
+      var lv = LIVE.filter(function (x) { return x.id === t.dataset.live; })[0];
+      toast(lv && lv.tone === "wait" ? "已跳转到群聊「发布会筹备群」" : "已打开这次运行的对话");
+      return;
+    }
+    if (t.dataset.runtoggle !== undefined) {
+      var id = t.dataset.runtoggle;
+      state.expanded = state.expanded === id ? null : id;
+      renderRuns();
+      return;
+    }
+    if (t.dataset.retry !== undefined) {
+      toast("已重新提交重试，可在「正在进行」里看到");
+      return;
+    }
+    if (t.dataset.openchat !== undefined) {
+      toast("已打开这次运行对应的对话");
+      return;
+    }
+  });
+
+  $("refreshBtn").addEventListener("click", function () {
+    var b = $("refreshBtn");
+    b.classList.add("spin");
+    window.setTimeout(function () { b.classList.remove("spin"); }, 520);
+    toast("已刷新任务");
+  });
+
+  if (location.hash === "#runs") state.tab = "runs";
+  render();
+})();
+</script>
+</body>
+</html>

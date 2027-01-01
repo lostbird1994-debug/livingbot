@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { Acceptance, GatewayRequests, HistoryPage, RuntimeObservation, Submission } from "../../kernel-runtime/src/contracts.ts";
 import { fileLimits } from "./contracts.ts";
-import type { Artifact, Bot, ContextSourceRef, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, Message, PeerLetter, PeerLetterStatus, PeerLetterType, QueuedAttachment, QueuedMessage, QueueState, Run, SharedGroup, SubmissionRecord, Task } from "./contracts.ts";
+import type { Artifact, Bot, ContextSourceRef, Conversation, FileBatch, FileBatchInput, FileBatchReceipt, GroupAssignment, GroupInput, GroupReceipt, MentionRef, Message, PeerLetter, PeerLetterStatus, PeerLetterType, QueuedAttachment, QueuedMessage, QueueState, Run, SharedGroup, SubmissionRecord, Task } from "./contracts.ts";
 import { replyMentions } from "../../core/src/group-mentions.ts";
 import {
   PEER_HANDOFF_LIMIT,
@@ -39,6 +39,14 @@ import { nativeWidgets } from "./widgets.ts";
 import { sharedGroupTurnMessage } from "./shared-group-prompt.ts";
 import { saveRunFingerprint } from "./run-fingerprint.ts";
 import type { FingerprintSource } from "./run-fingerprint.ts";
+import {
+  applyGoalGateDenial,
+  goalGate,
+  goalSupervisorBotId,
+  liveRunIds,
+  reserveGoalRun,
+  settleGoalRun,
+} from "./goals/runtime.ts";
 
 const backgroundStatuses = new Set<Task["status"]>(["queued", "running", "waiting", "stopping"]);
 
@@ -78,6 +86,8 @@ type SubmissionInput = {
   contextSources?: ContextSourceRef[];
   /** Bots the user named with @ on this message, for the bubble's mention styling. */
   botMentions?: { id: string; name: string }[];
+  /** Non-Bot references the user named with @, for the bubble's mention pills. */
+  mentionRefs?: MentionRef[];
   groupSubmissionId?: string;
   originBotId?: string;
   peerLetterId?: string;
@@ -88,9 +98,14 @@ type SubmissionInput = {
   /** A feedback ticket turn: which ticket and which side of the review the Bot plays. */
   feedbackTicketId?: string;
   feedbackTicketRole?: "owner" | "reviewer";
+  /** An up-vote tidy-up turn: which up-vote record it works on. */
+  upvoteId?: string;
   /** A dashboard design review turn: designer, reviewer, or the resumed builder. */
   designReviewId?: string;
   designReviewRole?: "owner" | "reviewer" | "builder";
+  /** Goal-mode attribution for a turn in a project group; usually derived from the conversation. */
+  goalId?: string;
+  goalTaskId?: string;
 };
 
 /** Additions a queued message keeps so withdrawing it can rebuild the composer. */
@@ -154,8 +169,12 @@ export class WorkbenchService {
     if (memoryProvider) this.memories = new Memories(store, memoryProvider);
     if (capabilityProvider) this.abilities = new Abilities(store, capabilityProvider);
     this.observer = (observation) => {
-      if (observation.type === "phase" && observation.phase === "starting") {
-        this.store.put("settings", { id: "kernel-generation", generation: observation.generation }, "kernel.generation");
+      if (observation.type === "phase") {
+        // The projector journals kernel.phase for every transition and kernel.ready when the
+        // gateway hello arrives, which the shell subscribes to for kernel-backed settings.
+        if (observation.phase === "starting") {
+          this.store.put("settings", { id: "kernel-generation", generation: observation.generation }, "kernel.generation");
+        }
       }
       this.projector.observe(observation);
       if (observation.type === "frame" && observation.frame.event === "chat" &&
@@ -173,6 +192,11 @@ export class WorkbenchService {
         if (task && run) void this.afterTurn(task, run)
           .catch((error: unknown) => this.diagnostic("peer-letter", error, task.id));
         if (run) {
+          try {
+            settleGoalRun(this.store, { runId: run.id });
+          } catch (error) {
+            this.diagnostic("goal-ledger", error, run.id);
+          }
           this.scheduleReplyMedia(`engine:${run.id}`);
           this.scheduleNativeMedia(`engine:${run.id}`, nativeMediaPaths(asObject(observation.frame.payload?.message).content));
         }
@@ -223,6 +247,12 @@ export class WorkbenchService {
         }
       }
       if (observation.type === "ready" || observation.type === "gap") {
+        // Holds left behind by runs that are no longer alive are released on every reconnect.
+        try {
+          this.store.releaseOrphanGoalReservations(liveRunIds(this.store));
+        } catch (error) {
+          this.diagnostic("goal-reservations", error);
+        }
         // Recovery is triggered by a connection fact, never by a polling clock.
         void this.reconcile().catch((error: unknown) => this.diagnostic("recovery", error));
         // System routines exist before the native inventory is read, so a fresh
@@ -253,6 +283,16 @@ export class WorkbenchService {
     if (input.attachmentIds?.length) {
       if (!this.files) throw new Error("File storage is unavailable");
       this.files.validateAttachments(input.attachmentIds, input.botId, input.conversationId);
+    }
+    // Every run in a goal session passes the same gate before it starts, whichever path submitted it.
+    const gate = goalGate(this.store, {
+      conversationId: input.conversationId,
+      botId: input.botId,
+      ...(input.goalTaskId !== undefined ? { goalTaskId: input.goalTaskId } : {}),
+    });
+    if (gate && !gate.allow) {
+      applyGoalGateDenial(this.store, gate);
+      throw new Error(gate.message);
     }
     // Every turn waits its turn: only an explicit steer asks to join a live reply.
     const started = this.store.beginSubmission({ ...input, queueMode: input.queueMode ?? "followup" });
@@ -318,6 +358,7 @@ export class WorkbenchService {
     contextSourceIds?: string[];
     contextSources?: ContextSourceRef[];
     botMentions?: { id: string; name: string }[];
+    mentionRefs?: MentionRef[];
     draft?: QueueDraft;
   }): QueuedMessage {
     this.validateQueuedMessage(input);
@@ -344,6 +385,7 @@ export class WorkbenchService {
       ...(input.contextSourceIds?.length ? { contextSourceIds: input.contextSourceIds } : {}),
       ...(input.contextSources?.length ? { contextSources: input.contextSources } : {}),
       ...(input.botMentions?.length ? { botMentions: input.botMentions } : {}),
+      ...(input.mentionRefs?.length ? { mentionRefs: input.mentionRefs } : {}),
       ...(draft?.imageHandling ? { imageHandling: draft.imageHandling } : {}),
       ...(draft?.draftText !== undefined ? { draftText: draft.draftText } : {}),
       ...(draft?.draftBindings ? { draftBindings: draft.draftBindings } : {}),
@@ -384,6 +426,7 @@ export class WorkbenchService {
         ...(input.contextSourceIds?.length ? { contextSourceIds: input.contextSourceIds } : {}),
         ...(input.contextSources?.length ? { contextSources: input.contextSources } : {}),
         ...(input.botMentions?.length ? { botMentions: input.botMentions } : {}),
+        ...(input.mentionRefs?.length ? { mentionRefs: input.mentionRefs } : {}),
         draft: {
           ...(input.mentions?.length ? { mentions: input.mentions } : {}),
           ...(input.draftText !== undefined ? { draftText: input.draftText } : {}),
@@ -403,9 +446,14 @@ export class WorkbenchService {
     const conversation = this.store.get<Conversation>("conversations", input.conversationId);
     if (conversation?.sharedGroupId) return { queued: false, receipt: await this.submitGroup(input) };
     // A plain group message that names no Bot stays in the room as chat; nobody is woken.
+    // In a project group a bare message always reaches the supervisor, who answers for the goal.
     if (conversation?.kind === "group" && !input.botIds.length) {
-      this.store.recordGroupOnly(input);
-      return { queued: false, receipt: { outcomes: [] } };
+      const supervisor = conversation.goalId ? goalSupervisorBotId(this.store, conversation) : undefined;
+      if (supervisor) input = { ...input, botIds: [supervisor] };
+      else {
+        this.store.recordGroupOnly(input);
+        return { queued: false, receipt: { outcomes: [] } };
+      }
     }
     const existing = this.store.get<QueuedMessage>("queuedMessages", input.submissionId);
     if (existing) {
@@ -425,6 +473,7 @@ export class WorkbenchService {
         ...(input.contextSourceIds?.length ? { contextSourceIds: input.contextSourceIds } : {}),
         ...(input.contextSources?.length ? { contextSources: input.contextSources } : {}),
         ...(input.botMentions?.length ? { botMentions: input.botMentions } : {}),
+        ...(input.mentionRefs?.length ? { mentionRefs: input.mentionRefs } : {}),
         draft: {
           ...(input.mentions?.length ? { mentions: input.mentions } : {}),
           ...(input.draftText !== undefined ? { draftText: input.draftText } : {}),
@@ -441,16 +490,21 @@ export class WorkbenchService {
     const conversation = this.store.get<Conversation>("conversations", item.conversationId);
     if (conversation?.kind === "group") {
       if (!item.botIds.length && !conversation.sharedGroupId) {
-        this.store.recordGroupOnly({
-          submissionId: item.id,
-          conversationId: item.conversationId,
-          message: item.text,
-          ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
-          ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
-          ...(item.contextSources?.length ? { contextSources: item.contextSources } : {}),
-          ...(item.botMentions?.length ? { botMentions: item.botMentions } : {}),
-        });
-        return;
+        const supervisor = conversation.goalId ? goalSupervisorBotId(this.store, conversation) : undefined;
+        if (!supervisor) {
+          this.store.recordGroupOnly({
+            submissionId: item.id,
+            conversationId: item.conversationId,
+            message: item.text,
+            ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
+            ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
+            ...(item.contextSources?.length ? { contextSources: item.contextSources } : {}),
+            ...(item.botMentions?.length ? { botMentions: item.botMentions } : {}),
+            ...(item.mentionRefs?.length ? { mentionRefs: item.mentionRefs } : {}),
+          });
+          return;
+        }
+        item = { ...item, botIds: [supervisor] };
       }
       await this.submitGroup({
         submissionId: item.id,
@@ -463,6 +517,7 @@ export class WorkbenchService {
         ...(item.contextSourceIds?.length ? { contextSourceIds: item.contextSourceIds } : {}),
         ...(item.contextSources?.length ? { contextSources: item.contextSources } : {}),
         ...(item.botMentions?.length ? { botMentions: item.botMentions } : {}),
+        ...(item.mentionRefs?.length ? { mentionRefs: item.mentionRefs } : {}),
         queueMode,
       });
       return;
@@ -478,6 +533,7 @@ export class WorkbenchService {
       ...(item.contextSourceIds?.length ? { contextSourceIds: item.contextSourceIds } : {}),
       ...(item.contextSources?.length ? { contextSources: item.contextSources } : {}),
       ...(item.botMentions?.length ? { botMentions: item.botMentions } : {}),
+      ...(item.mentionRefs?.length ? { mentionRefs: item.mentionRefs } : {}),
       queueMode,
     });
   }
@@ -494,7 +550,8 @@ export class WorkbenchService {
     const active = this.store.find<Task>("tasks", "conversationId", conversationId)
       .filter((task) => backgroundStatuses.has(task.status) && recipients.includes(task.botId));
     const steerable = active.some((task) =>
-      ["running", "waiting"].includes(task.status) && !task.routine && !task.delegation && !task.parentTaskId);
+      ["running", "waiting"].includes(task.status) && !task.routine && !task.continuation &&
+      !task.delegation && !task.parentTaskId);
     if (active.length && !steerable) return { sent: false, reason: "busy" };
     this.store.remove("queuedMessages", id, { conversationId });
     this.queueRetryAttempts.delete(id);
@@ -1051,6 +1108,22 @@ export class WorkbenchService {
     // the native session and OpenClaw compacts it automatically when it grows long.
     // Groups from before that model rotate once so the first persistent turn starts fresh.
     const conversation = this.store.get<Conversation>("conversations", input.conversationId);
+    // In a project group each recipient passes the gate on its own: whoever cannot run is left
+    // out with a visible reason instead of sinking the others' turns.
+    if (conversation?.goalId && input.botIds.length) {
+      const allowed: string[] = [];
+      let firstDenied: string | undefined;
+      for (const botId of input.botIds) {
+        const gate = goalGate(this.store, { conversationId: input.conversationId, botId });
+        if (!gate || gate.allow) allowed.push(botId);
+        else {
+          applyGoalGateDenial(this.store, gate);
+          firstDenied ??= gate.message;
+        }
+      }
+      if (!allowed.length) throw new Error(firstDenied ?? "目标当前不能运行");
+      if (allowed.length !== input.botIds.length) input = { ...input, botIds: allowed };
+    }
     if (conversation?.sharedGroupId) {
       const group = this.store.get<SharedGroup>("sharedGroups", conversation.sharedGroupId);
       if (group && group.sessionMode !== "persistent") {
@@ -1665,6 +1738,21 @@ export class WorkbenchService {
         : await send();
       if (!accepted.runId) throw new Error("Kernel acceptance did not include a run identity");
       this.store.acceptSubmission(submission.id, accepted.runId, this.kernel.generation);
+      const dispatchedTask = this.task(submission.taskId);
+      if (dispatchedTask.goal || this.store.get<Conversation>("conversations", dispatchedTask.conversationId)?.goalId) {
+        try {
+          reserveGoalRun(this.store, {
+            conversationId: dispatchedTask.conversationId,
+            botId: dispatchedTask.botId,
+            ...(dispatchedTask.goal?.goalTaskId !== undefined
+              ? { goalTaskId: dispatchedTask.goal.goalTaskId }
+              : {}),
+            runId: accepted.runId,
+          });
+        } catch (error) {
+          this.diagnostic("goal-reservation", error, accepted.runId);
+        }
+      }
       if (this.fingerprintSource) {
         try {
           const acceptedTask = this.task(submission.taskId);

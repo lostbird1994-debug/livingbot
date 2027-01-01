@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>反馈记录列表与详情交互演示 · LivingBot</title>
+<style>
+  :root{
+    --bg:#f6f6f3;
+    --surface:#ffffff;
+    --text:#1b1b1f;
+    --muted:#74747c;
+    --border:#e7e6e1;
+    --soft:#f4f3ef;
+    --accent:#17171a;
+    --ok:#15803d;
+    --ok-bg:#ecf7ef;
+    --warn:#b45309;
+    --warn-bg:#fff7ea;
+    --blue:#2b5fd9;
+    --blue-bg:#eff4ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;}
+  button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+  .app{display:flex;height:100vh;overflow:hidden}
+
+  /* ---------- rail ---------- */
+  .rail{width:64px;flex:0 0 64px;background:#fbfaf7;border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:14px 0 14px;gap:8px}
+  .rail .logo{width:34px;height:34px;border-radius:11px;background:#eceae4;display:grid;place-items:center;font-size:13px;font-weight:800;color:#3a3a40}
+  .rail .spacer{flex:1}
+  .rail-btn{position:relative;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--muted);transition:background .15s,color .15s}
+  .rail-btn:hover{background:#eceae4;color:var(--text)}
+  .rail-btn.on{background:#e8e6e0;color:var(--text)}
+  .rail-btn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .rail-badge{position:absolute;top:3px;right:3px;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--accent);color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;line-height:1}
+
+  /* ---------- main ---------- */
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--surface)}
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .chat-title{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:650}
+  .chat-title .role{font-size:11px;font-weight:500;color:var(--muted);border:1px solid var(--border);padding:1px 7px;border-radius:99px}
+  .demo-bar{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+  .demo-bar button{padding:4px 10px;border-radius:99px;border:1px solid var(--border);background:#fff;font-size:12px;color:#4a4a52}
+  .demo-bar button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .demo-bar .sep{width:1px;height:14px;background:var(--border);margin:0 4px}
+  .demo-bar .tip{font-size:11.5px;color:#9a9a98}
+  .transcript{flex:1;overflow-y:auto;padding:26px 22px 30px}
+  .thread{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+  .row{display:flex;gap:10px}
+  .row.user{justify-content:flex-end}
+  .avatar{width:30px;height:30px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:2px;color:#4c4734}
+  .avatar.user{background:#e4efe6;color:#35603c}
+  .msg{min-width:0;max-width:min(86%,600px)}
+  .msg-head{display:flex;align-items:baseline;gap:8px;margin-bottom:4px;font-size:12px;color:var(--muted)}
+  .msg-head b{font-size:13px;color:var(--text);font-weight:650}
+  .bubble{font-size:14px;line-height:1.68;white-space:pre-wrap;color:#232327}
+  .row.user .bubble{background:#f1f0eb;padding:10px 14px;border-radius:14px;display:inline-block}
+  .composer{margin:0 auto 16px;width:min(720px,calc(100% - 44px));border:1px solid var(--border);border-radius:14px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;color:#a5a5a1;font-size:13px;background:#fcfcfa}
+  .composer .send{width:28px;height:28px;border-radius:8px;background:#eceae4;display:grid;place-items:center;color:#9a9a96;font-size:14px}
+
+  /* ---------- panel ---------- */
+  .panel{position:fixed;left:76px;bottom:12px;z-index:60;width:min(420px,calc(100vw - 90px));max-height:min(74vh,620px);background:#fff;border:1px solid var(--border);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.18);display:none;flex-direction:column;overflow:hidden;font-size:13px;animation:pop .16s ease}
+  .panel.open{display:flex}
+  @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .p-head{display:flex;align-items:center;gap:8px;padding:12px 14px 8px;flex:0 0 auto}
+  .p-title{font-size:13px;font-weight:600}
+  .p-count{margin-left:auto;font-size:11.5px;color:var(--muted)}
+  .p-close{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:17px;line-height:1;color:var(--muted)}
+  .p-close:hover{background:var(--soft);color:var(--text)}
+  .p-tabs{display:flex;gap:14px;padding:0 14px;border-bottom:1px solid var(--border);flex:0 0 auto}
+  .p-tab{font-size:12px;color:var(--muted);padding:0 0 7px;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .p-tab:hover{color:var(--text)}
+  .p-tab.on{color:var(--text);font-weight:600;border-bottom-color:var(--text)}
+  .p-search{padding:10px 14px 4px;flex:0 0 auto}
+  .p-search .box{display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:9px;color:var(--muted)}
+  .p-search .box:focus-within{border-color:#b9b8b2}
+  .p-search svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;flex:0 0 auto}
+  .p-search input{border:none;outline:none;background:transparent;font:inherit;font-size:12px;color:var(--text);width:100%;padding:0}
+  .p-search input::placeholder{color:#a0a09c}
+  .p-back{padding:8px 14px 6px;flex:0 0 auto;border-bottom:1px solid var(--border)}
+  .p-back button{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);padding:3px 7px;margin-left:-7px;border-radius:7px}
+  .p-back button:hover{background:var(--soft);color:var(--text)}
+  .p-body{flex:1;overflow-y:auto;padding:6px 10px 10px;min-height:0}
+
+  /* ---------- list ---------- */
+  .sec-head{display:flex;align-items:center;gap:6px;padding:7px 6px 4px;font-size:11.5px;color:var(--muted)}
+  .sec-head .n{margin-left:auto;font-size:11px}
+  .sec-count{background:var(--blue-bg);color:var(--blue);border-radius:99px;padding:0 6px;font-size:11px;line-height:1.6}
+  .fb-row{display:flex;align-items:center;gap:7px;width:100%;text-align:left;padding:8px 6px;border-radius:8px;font-size:12.5px;transition:background .12s}
+  .fb-row:hover{background:var(--soft)}
+  .fb-row.active-row{background:var(--soft);margin-bottom:4px}
+  .fb-row.active-row:hover{background:#eceae4}
+  .fb-row .dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+  .dot.ok{background:#34a15c}
+  .dot.warn{background:#e09b1a}
+  .dot.gray{background:#b3b3ac}
+  .dot.info{background:var(--blue)}
+  .dot.pulse{animation:pulse-dot 1.5s ease infinite}
+  @keyframes pulse-dot{0%,100%{opacity:1}50%{opacity:.35}}
+  .fb-row .bot{font-weight:600;white-space:nowrap;max-width:92px;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto}
+  .pill{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:99px;font-size:11px;line-height:1.55;white-space:nowrap;flex:0 0 auto}
+  .pill.ok{background:var(--ok-bg);color:var(--ok)}
+  .pill.warn{background:var(--warn-bg);color:var(--warn)}
+  .pill.info{background:var(--blue-bg);color:var(--blue)}
+  .pill.gray{background:var(--soft);color:var(--muted)}
+  .fb-row .sub{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+  .fb-row .stage{margin-left:auto;color:var(--blue);white-space:nowrap;font-size:12px;flex:0 0 auto}
+  .fb-row .when{color:var(--muted);font-size:11px;white-space:nowrap;flex:0 0 auto}
+  .fb-row .retry{color:var(--blue);font-size:11px;padding:1px 6px;border-radius:99px;border:1px solid #cdd9f6;background:#fff;flex:0 0 auto}
+  .fb-row .retry:hover{background:var(--blue-bg)}
+  .day-label{padding:8px 6px 3px;font-size:11px;color:#9a9a98}
+  .load-more{display:block;margin:10px auto 2px;padding:6px 16px;border:1px solid var(--border);border-radius:9px;font-size:12px;color:var(--text);background:#fff}
+  .load-more:hover{background:var(--soft)}
+  .empty{padding:28px 10px;text-align:center;color:var(--muted)}
+  .empty p{margin:0 0 4px}
+  .empty small{font-size:11px;color:#9a9a98}
+  .stale{padding:22px 10px;text-align:center;color:var(--muted)}
+
+  /* ---------- detail ---------- */
+  .d-head{display:flex;gap:9px;padding:4px 4px 2px}
+  .d-head .avatar{width:26px;height:26px;font-size:11px;margin-top:1px}
+  .d-head-main{min-width:0;flex:1}
+  .d-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px}
+  .d-title b{font-weight:650}
+  .d-reason{margin-top:3px;color:var(--muted);font-size:12px}
+  .d-note{margin-top:6px;padding:7px 9px;border-radius:8px;background:var(--soft);font-size:12px;line-height:1.6;white-space:pre-wrap;color:#3a3a40}
+  .d-quote{margin:6px 4px 0;padding:8px 10px;border-left:2px solid var(--border);font-size:12px;line-height:1.6;color:#5a5a60;background:#fcfcfa;border-radius:0 8px 8px 0}
+  .d-sec{margin-top:12px;padding:0 4px}
+  .d-sec-title{font-size:11.5px;color:var(--muted);margin-bottom:5px;display:flex;align-items:center;gap:6px}
+  .steps{display:flex;align-items:center;gap:4px;margin-bottom:8px}
+  .step{display:flex;align-items:center;gap:4px;font-size:11px;color:#a0a09c;white-space:nowrap}
+  .step .bolt{width:16px;height:16px;border-radius:50%;border:1.5px solid #d5d4ce;display:grid;place-items:center;font-size:9px;color:#a0a09c}
+  .step.done{color:var(--text)}
+  .step.done .bolt{border-color:var(--accent);background:var(--accent);color:#fff}
+  .step.now{color:var(--text);font-weight:600}
+  .step.now .bolt{border-color:var(--accent);color:var(--accent)}
+  .step-line{flex:1;height:1px;background:#d5d4ce;min-width:8px}
+  .waitbar{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:8px;background:var(--blue-bg);color:var(--blue);font-size:12px;margin-bottom:8px}
+  .waitbar .spin{width:11px;height:11px;border-radius:50%;border:2px solid rgba(43,95,217,.25);border-top-color:var(--blue);animation:spin .9s linear infinite;flex:0 0 auto}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .waitbar .ghost{margin-left:auto;font-size:11px;padding:2px 9px;border-radius:99px;border:1px solid #cdd9f6;background:#fff;color:var(--blue)}
+  .letter{display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:11.5px;margin-bottom:4px;background:#fff;width:100%;text-align:left}
+  .letter:hover{background:var(--soft)}
+  .letter .who{font-weight:600;white-space:nowrap}
+  .letter .v{color:var(--muted);white-space:nowrap}
+  .letter .subj{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+  .letter .t{color:#a0a09c;font-size:10.5px;white-space:nowrap}
+  .logline{display:flex;gap:7px;align-items:baseline;font-size:11.5px;color:#5a5a60;padding:3px 2px;line-height:1.55}
+  .logline .tm{color:#a0a09c;font-size:10.5px;flex:0 0 auto;width:32px}
+  .more-link{display:inline-block;margin:4px 2px 0;font-size:11.5px;color:var(--blue);padding:0}
+  .change{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:12px;margin-bottom:4px;background:#fcfcfa}
+  .change .fname{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+  .change .where{font-size:11px;color:var(--blue);white-space:nowrap}
+  .undo-btn{padding:4px 10px;border-radius:8px;border:1px solid var(--border);font-size:11.5px;white-space:nowrap}
+  .undo-btn:hover{background:var(--soft)}
+  .undo-confirm{margin:6px 0 4px;padding:8px 10px;border:1px solid #f0d6d0;background:#fff7f5;border-radius:8px;font-size:11.5px;line-height:1.6;color:#7a3b2e}
+  .undo-confirm .row-btns{display:flex;gap:6px;margin-top:6px}
+  .undo-confirm .danger{padding:4px 10px;border-radius:8px;background:#c2412d;color:#fff;font-size:11.5px;font-weight:600}
+  .undo-confirm .plain{padding:4px 10px;border-radius:8px;border:1px solid var(--border);font-size:11.5px;background:#fff}
+  .outcome{margin-top:10px;padding:10px 11px;border-radius:10px;font-size:12.5px;line-height:1.65}
+  .outcome.ok{background:var(--ok-bg);border:1px solid #cbe8d3;color:#1e5a33}
+  .outcome.warn{background:var(--warn-bg);border:1px solid #f3e2c3;color:#7a4a0d}
+  .outcome.gray{background:var(--soft);border:1px solid var(--border);color:#5a5a60}
+  .outcome .o-title{font-weight:650;display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:12.5px}
+  .outcome .o-advice{margin-top:7px;padding-top:7px;border-top:1px dashed rgba(0,0,0,.12);font-size:11.5px;opacity:.92}
+  .outcome .o-advice b{font-weight:650}
+  .outcome .numline{margin-top:7px;padding:6px 9px;border-radius:8px;background:rgba(255,255,255,.65);font-size:11.5px;font-weight:600}
+  .outcome .skillname{font-weight:650}
+  .d-actions{display:flex;gap:8px;margin:14px 4px 4px;flex-wrap:wrap}
+  .d-actions .primary{padding:6px 12px;border-radius:9px;background:var(--accent);color:#fff;font-size:12px;font-weight:600}
+  .d-actions .ghost{padding:6px 12px;border-radius:9px;border:1px solid var(--border);font-size:12px}
+  .d-actions .ghost:hover{background:var(--soft)}
+  .d-hint{margin:10px 4px 0;font-size:11.5px;color:#9a9a98;line-height:1.6}
+
+  /* ---------- toast ---------- */
+  .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,8px);padding:8px 16px;border-radius:10px;background:#232327;color:#fff;font-size:12.5px;box-shadow:0 8px 26px rgba(0,0,0,.22);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:99;max-width:min(86vw,440px);text-align:center}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  [hidden]{display:none !important}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="logo" aria-hidden="true">L</div>
+    <div class="spacer"></div>
+    <button id="railFeedback" class="rail-btn on" type="button" aria-label="反馈记录（2 条处理中）" aria-haspopup="dialog" aria-expanded="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span class="rail-badge" id="railBadge">2</span>
+    </button>
+    <button class="rail-btn" type="button" aria-label="设置">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.86l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.86-.34 1.7 1.7 0 0 0-1 1.52V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.86.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.86 1.7 1.7 0 0 0-1.52-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.86l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.86.34H9a1.7 1.7 0 0 0 1-1.52V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.52 1.7 1.7 0 0 0 1.86-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.86V9a1.7 1.7 0 0 0 1.52 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+    </button>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="chat-title">Crying <span class="role">Bot</span></div>
+      <div class="demo-bar">
+        <span>演示数据：</span>
+        <button id="dsMany" class="on" type="button">记录很多</button>
+        <button id="dsFew" type="button">只有 3 条</button>
+        <span class="sep"></span>
+        <span class="tip">点侧栏图标开关面板 · 点列表行看详情 · 试试搜索 / 加载更多 / 切换页签</span>
+      </div>
+    </div>
+    <div class="transcript">
+      <div class="thread">
+        <div class="row user">
+          <div class="msg">
+            <div class="bubble">把上周的发票按类目汇总一下，金额最高的 3 项标出来。</div>
+          </div>
+          <span class="avatar user" aria-hidden="true">我</span>
+        </div>
+        <div class="row">
+          <span class="avatar" id="cryingAvatar" style="background:#efe3c8" aria-hidden="true">C</span>
+          <div class="msg">
+            <div class="msg-head"><b>Crying</b><span>14:28</span></div>
+            <div class="bubble">汇总好了，你可以看看发票表里各家的金额，挑出比较大的那几项再看看明细。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="composer">给 Crying 发消息…<span class="send" aria-hidden="true">↑</span></div>
+  </main>
+</div>
+
+<div class="panel open" id="panel" role="dialog" aria-label="反馈记录">
+  <div class="p-head">
+    <span class="p-title">反馈记录</span>
+    <span class="p-count" id="pCount">全部 Bot · 共 0 条</span>
+    <button class="p-close" id="pClose" type="button" aria-label="关闭反馈记录">×</button>
+  </div>
+  <div class="p-tabs" id="pTabs" role="tablist">
+    <button class="p-tab on" type="button" role="tab" aria-selected="true" data-tab="feedback">反馈处理</button>
+    <button class="p-tab" type="button" role="tab" aria-selected="false" data-tab="upvotes">赞过的</button>
+  </div>
+  <div class="p-search" id="pSearchWrap">
+    <div class="box">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="pSearch" type="search" placeholder="搜索 Bot、原因或说明…" autocomplete="off" />
+    </div>
+  </div>
+  <div class="p-back" id="pBackWrap" hidden>
+    <button type="button" data-act="back">← 返回记录列表</button>
+  </div>
+  <div class="p-body" id="pBody"></div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  'use strict';
+
+  /* ============ 常量与文案 ============ */
+  const OUTCOME_LABEL = {
+    resolved:'已解决', not_root_fixable:'无法根本修复', no_agreement:'未达成一致',
+    unresolved:'暂未解决', unverified:'已修改，未能验证', withdrawn:'已撤回'
+  };
+  const OUTCOME_TONE = {
+    resolved:'ok', not_root_fixable:'warn', no_agreement:'warn',
+    unresolved:'warn', unverified:'warn', withdrawn:'gray'
+  };
+  const BOT_POOL = [
+    {bot:'Crying', color:'#efe3c8'}, {bot:'Echo', color:'#e2ecdd'}, {bot:'林知', color:'#e4e8f4'},
+    {bot:'工作区清理', color:'#f4e4da'}, {bot:'Captain', color:'#e8e2f2'}, {bot:'墨墨', color:'#e2e9ef'},
+    {bot:'桃桃', color:'#f7e1e4'}
+  ];
+  const REASONS = ['回答太含糊','太慢了','没理解我的问题','没说清楚','其他'];
+  const FILES = ['skills/report-export/SKILL.md','skills/weekly-summary/SKILL.md','memories/MEMORY.md'];
+  const SKILL_POOL = [
+    {name:'先给结论再展开', summary:'长回答先说结论，再分点展开细节'},
+    {name:'先对账再报数', summary:'汇报数字前先核对来源与口径，避免前后对不上'},
+    {name:'先给核对过的字段表', summary:'整理数据时先输出可逐项核对的字段表，再给结论'}
+  ];
+  const MEM_POOL = ['会先给结论，再展开细节', '喜欢被叫「小墨」', '称呼时不用敬语，更自然一点', '回答先给数字，再解释原因'];
+  const INTENT_LABEL = { praise:'纯赞赏', method:'以后都这么做', preference:'我喜欢这样' };
+
+  const TODAY_TIMES = ['13:52','13:18','12:40','11:52','11:05','10:32','09:48','09:12','08:40','08:05'];
+  const YESTERDAY_TIMES = ['20:15','19:02','18:20','17:40','16:35','15:48','15:05','14:20','13:10','12:35','11:48','10:55','09:30','08:15'];
+  const EPOCH_DATES = ['12-29','12-28','12-27','12-26','12-25','12-24','12-23'];
+  const POOL_LOGS = ['读取被踩回复与执行记录','和超级管理员敲定了修复方案','修改技能文档（已留档）','按验收清单逐条自验中…'];
+
+  function mkHistoryFeedback(){
+    const seq = ['resolved','resolved','unresolved','no_agreement','resolved','not_root_fixable','unverified','withdrawn','resolved','unresolved'];
+    const out = [];
+    for (let i = 0; i < 64; i++){
+      const who = BOT_POOL[i % BOT_POOL.length];
+      const outcome = seq[i % seq.length];
+      const day = i < 10 ? '今天' : i < 24 ? '昨天' : '更早';
+      const time = day === '今天' ? TODAY_TIMES[i] : day === '昨天' ? YESTERDAY_TIMES[i - 10] : EPOCH_DATES[Math.min(EPOCH_DATES.length - 1, Math.floor((i - 24) / 6))];
+      out.push({
+        id:'ft-h' + i, bot:who.bot, color:who.color, reasons:[REASONS[(i * 3) % REASONS.length]],
+        note: i % 4 === 0 ? '我问的是具体步骤，它只给了方向。' : '',
+        outcome: outcome, closed:true, day: day, time: time, order: i,
+        changes: (outcome === 'resolved' || outcome === 'unverified') ? [{file: FILES[i % FILES.length], undone:false}] : []
+      });
+    }
+    return out;
+  }
+
+  function mkHistoryUpvotes(){
+    const out = [];
+    for (let i = 0; i < 34; i++){
+      const who = BOT_POOL[(i + 1) % BOT_POOL.length];
+      const intents = ['method','preference','praise','method'];
+      const intent = intents[i % intents.length];
+      const statuses = ['done','done','withdrawn','failed','done'];
+      let status = statuses[i % statuses.length];
+      if (intent === 'praise') status = 'done';
+      const day = i < 8 ? '今天' : i < 18 ? '昨天' : '更早';
+      const time = day === '今天' ? TODAY_TIMES[i] : day === '昨天' ? YESTERDAY_TIMES[i - 8 + 6] || '12:10' : EPOCH_DATES[Math.min(EPOCH_DATES.length - 1, Math.floor((i - 18) / 6))];
+      const skill = SKILL_POOL[i % SKILL_POOL.length];
+      const mem = MEM_POOL[i % MEM_POOL.length];
+      out.push({
+        id:'up-h' + i, bot:who.bot, color:who.color, intent:intent, status:status, day:day, time:time, order:i,
+        note: intent === 'preference' && i % 2 === 0 ? '先给结论再展开，这点很戳我' : '',
+        reply:'「汇总好了，先给结论：金额最高的 3 项是\n① 云服务  ¥12,480\n② 差旅      ¥8,260\n③ 办公用品  ¥3,190」',
+        outcome: status === 'done' && intent !== 'praise'
+          ? (intent === 'method' ? {kind:'skill', name:skill.name, summary:skill.summary} : {kind:'memory', summary:mem})
+          : status === 'withdrawn' && intent !== 'praise' ? {kind: intent === 'method' ? 'skill' : 'memory', summary: skill.summary} : null,
+        failure: status === 'failed' ? '这次没找到可复用的做法。' : ''
+      });
+    }
+    return out;
+  }
+
+  const BASE = {
+    feedback: [
+      { id:'ft-a1', bot:'Crying', color:'#efe3c8', reasons:['回答太含糊'], note:'我问的是具体步骤，它只给了方向，照着做不下去。',
+        outcome:null, closed:false, stageText:'正在修复并自验', stepIdx:1, day:'今天', time:'14:32', order:-1,
+        changes:[{file:'skills/report-export/SKILL.md', undone:false}],
+        letters:[
+          {who:'Crying → 超管', verdict:'提出方案', subj:'把「只给方向」改成先给三张核对过的字段表', t:'14:35'},
+          {who:'超管 → Crying', verdict:'同意', subj:'方案可以，验收别放宽', t:'14:41'}
+        ],
+        logs:['14:33 读取被踩回复与执行记录','14:36 和超级管理员敲定修复方案','14:38 修改 skills/report-export/SKILL.md（已留档）','14:40 按验收清单逐条自验中…'] },
+      { id:'ft-a2', bot:'Echo', color:'#e2ecdd', reasons:['没理解我的问题'],
+        outcome:null, closed:false, stageText:'等待复核结果', stepIdx:2, day:'今天', time:'13:58', order:-2,
+        changes:[{file:'memories/MEMORY.md', undone:false}],
+        letters:[{who:'Echo → 超管', verdict:'提交验证', subj:'已改好并复跑，3 条验收全部通过', t:'14:10'}],
+        logs:['13:59 查证并提交方案','14:02 超管同意方案','14:06 修改 memories/MEMORY.md（已留档）','14:12 复跑验证完成，等超管核对'] }
+    ],
+    feedbackHistory: mkHistoryFeedback(),
+    upvotesActive: [
+      { id:'up-a1', bot:'林知', color:'#e4e8f4', intent:'method', status:'processing', day:'今天', time:'13:05', order:-1,
+        reply:'「请把上周发票按类目汇总，并标出金额最高的 3 项。」', note:'' }
+    ],
+    upvotesHistory: [
+      { id:'up-h-a', bot:'Echo', color:'#e2ecdd', intent:'preference', status:'done', day:'今天', time:'12:20', order:-3,
+        note:'先给结论再展开，这点很戳我', reply:'「先给结论：这周复购率涨了 4%。下面分三点说原因…」',
+        outcome:{kind:'memory', summary:'会先给结论，再展开细节'} },
+      { id:'up-h-b', bot:'Crying', color:'#efe3c8', intent:'method', status:'done', day:'今天', time:'10:12', order:-4,
+        note:'', reply:'「汇总前我先对了一遍发票口径，金额最高的 3 项是…」',
+        outcome:{kind:'skill', name:'先对账再报数', summary:'汇报数字前先核对来源与口径，避免前后对不上'} },
+      { id:'up-h-c', bot:'桃桃', color:'#f7e1e4', intent:'praise', status:'done', day:'今天', time:'09:30', order:-5,
+        note:'', reply:'「今天有点累也没关系，先喝口水，我们慢慢来。」', outcome:null },
+      { id:'up-h-d', bot:'工作区清理', color:'#f4e4da', intent:'method', status:'failed', day:'昨天', time:'17:40', order:-6,
+        note:'', reply:'「已清理 3 个陈年临时目录，共释放 1.2 GB。」',
+        outcome:null, failure:'这次没找到可复用的做法。' },
+      { id:'up-h-e', bot:'墨墨', color:'#e2e9ef', intent:'preference', status:'withdrawn', day:'昨天', time:'15:20', order:-7,
+        note:'喜欢被叫「小墨」', reply:'「好的，小墨在呢。」', outcome:{kind:'memory', summary:'喜欢被叫「小墨」'} },
+      { id:'up-h-f', bot:'Captain', color:'#e8e2f2', intent:'method', status:'done', day:'昨天', time:'11:02', order:-8,
+        note:'', reply:'「先给结论：排期可以按时交付。下面是三个风险点…」',
+        outcome:{kind:'skill', name:'先给结论再展开', summary:'长回答先说结论，再分点展开'} }
+    ].concat(mkHistoryUpvotes())
+  };
+
+  /* ============ 状态 ============ */
+  const state = {
+    open:true, tab:'feedback', view:'list', selectedId:null,
+    query:'', visibleFeedback:20, visibleUpvotes:20,
+    dataset:'many', confirm:null, expanded:false, listScroll:0
+  };
+
+  function feedbackActives(){
+    return state.dataset === 'many' ? BASE.feedback : BASE.feedback.slice(0, 1);
+  }
+  function feedbackHistory(){
+    return state.dataset === 'many' ? BASE.feedbackHistory
+      : BASE.feedbackHistory.filter(function(t){ return t.outcome === 'resolved'; }).slice(0, 1);
+  }
+  function upvotesActives(){
+    return state.dataset === 'many' ? BASE.upvotesActive : BASE.upvotesActive.slice(0, 1);
+  }
+  function upvotesHistory(){
+    const base = state.dataset === 'many' ? BASE.upvotesHistory : BASE.upvotesHistory.slice(0, 1);
+    return base.filter(function(u){ return !u.__removed; });
+  }
+
+  const $ = function(id){ return document.getElementById(id); };
+  const panel = $('panel'), pBody = $('pBody'), pCount = $('pCount'), pSearch = $('pSearch');
+  const pTabs = $('pTabs'), pSearchWrap = $('pSearchWrap'), pBackWrap = $('pBackWrap');
+  const railBtn = $('railFeedback'), railBadge = $('railBadge');
+
+  let toastTimer;
+  function toast(msg){
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.remove('show'); }, 2400);
+  }
+
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  function avatar(bot, color, cls){
+    return '<span class="avatar ' + (cls || '') + '" style="background:' + esc(color) + '" aria-hidden="true">' + esc(String(bot).slice(0, 1)) + '</span>';
+  }
+  function pill(text, tone){
+    return '<span class="pill ' + tone + '">' + esc(text) + '</span>';
+  }
+
+  /* ============ 过滤 ============ */
+  function matches(fields){
+    const q = state.query.trim().toLowerCase();
+    if (!q) return true;
+    return fields.join(' ').toLowerCase().indexOf(q) !== -1;
+  }
+  function filteredFeedbackActives(){
+    return feedbackActives().filter(function(t){
+      return matches([t.bot, t.reasons.join(' '), t.note, t.stageText]);
+    });
+  }
+  function filteredFeedbackHistory(){
+    return feedbackHistory().filter(function(t){
+      return matches([t.bot, t.reasons.join(' '), t.note, OUTCOME_LABEL[t.outcome] || '']);
+    });
+  }
+  function filteredUpvotesActives(){
+    return upvotesActives().filter(function(u){
+      return matches([u.bot, INTENT_LABEL[u.intent], u.note, '正在整理']);
+    });
+  }
+  function filteredUpvotesHistory(){
+    return upvotesHistory().filter(function(u){
+      return matches([u.bot, INTENT_LABEL[u.intent], u.note, u.failure || '', outcomeText(u)]);
+    });
+  }
+
+  function upvoteBadge(u){
+    if (u.status === 'processing') return {text:'正在整理…', tone:'info'};
+    if (u.status === 'failed') return {text:'未能整理', tone:'warn'};
+    if (u.status === 'withdrawn') return {text:'已撤销', tone:'gray'};
+    if (u.intent === 'method') return {text:'已记成技能', tone:'ok'};
+    if (u.intent === 'preference') return {text:'已写入记忆', tone:'ok'};
+    return {text:'已记录', tone:'gray'};
+  }
+  function outcomeText(u){
+    if (u.status === 'done' && u.outcome) return (u.outcome.name || '') + ' ' + u.outcome.summary;
+    if (u.status === 'withdrawn' && u.outcome) return u.outcome.summary || '';
+    return '';
+  }
+  function upvoteDot(u){
+    if (u.status === 'processing') return 'info pulse';
+    if (u.status === 'failed') return 'warn';
+    if (u.status === 'withdrawn') return 'gray';
+    return u.intent === 'praise' ? 'gray' : 'ok';
+  }
+
+  /* ============ 列表渲染 ============ */
+  function feedbackRow(t){
+    const tone = OUTCOME_TONE[t.outcome];
+    return '<button type="button" class="fb-row" data-open="feedback:' + esc(t.id) + '">' +
+      '<span class="dot ' + tone + '"></span>' +
+      '<span class="bot">' + esc(t.bot) + '</span>' +
+      pill(OUTCOME_LABEL[t.outcome], tone) +
+      '<span class="sub">' + esc(t.reasons.join('、')) + '</span>' +
+      '<span class="when">' + esc(t.time) + '</span>' +
+    '</button>';
+  }
+  function feedbackActiveRow(t){
+    return '<button type="button" class="fb-row active-row" data-open="feedback:' + esc(t.id) + '">' +
+      '<span class="dot info pulse"></span>' +
+      '<span class="bot">' + esc(t.bot) + '</span>' +
+      '<span class="sub">' + esc(t.reasons.join('、')) + '</span>' +
+      '<span class="stage">' + esc(t.stageText) + ' ›</span>' +
+    '</button>';
+  }
+  function upvoteRow(u){
+    const badge = upvoteBadge(u);
+    const sub = outcomeText(u) || u.note || (u.intent === 'praise' ? '没有改动任何文件' : '');
+    return '<button type="button" class="fb-row" data-open="upvote:' + esc(u.id) + '">' +
+      '<span class="dot ' + upvoteDot(u) + '"></span>' +
+      '<span class="bot">' + esc(u.bot) + '</span>' +
+      '<span class="sub" style="flex:0 0 auto">' + esc(INTENT_LABEL[u.intent]) + '</span>' +
+      pill(badge.text, badge.tone) +
+      '<span class="sub">' + esc(sub) + '</span>' +
+      '<span class="when">' + esc(u.time) + '</span>' +
+    '</button>';
+  }
+  function groupedRows(rows, kind){
+    let html = '';
+    const days = ['今天','昨天','更早'];
+    days.forEach(function(day){
+      const list = rows.filter(function(r){ return r.day === day; })
+        .sort(function(a, b){ return String(b.time).localeCompare(String(a.time)); });
+      if (!list.length) return;
+      html += '<div class="day-label">' + day + '</div>';
+      list.forEach(function(r){
+        html += kind === 'feedback' ? feedbackRow(r) : upvoteRow(r);
+      });
+    });
+    return html;
+  }
+
+  function renderFeedbackList(){
+    const actives = filteredFeedbackActives();
+    const allHistory = filteredFeedbackHistory();
+    const visible = allHistory.slice(0, state.visibleFeedback);
+    let html = '';
+    if (actives.length){
+      html += '<div class="sec-head"><span>处理中</span><span class="sec-count">' + actives.length + '</span></div>';
+      html += actives.map(feedbackActiveRow).join('');
+    }
+    if (allHistory.length){
+      html += '<div class="sec-head"><span>历史记录</span><span class="n">' +
+        (state.query.trim() ? '找到 ' + allHistory.length + ' 条' : '共 ' + allHistory.length + ' 条') + '</span></div>';
+      html += groupedRows(visible, 'feedback');
+      if (allHistory.length > visible.length){
+        html += '<button type="button" class="load-more" data-act="more">加载更多（还有 ' + (allHistory.length - visible.length) + ' 条）</button>';
+      }
+    }
+    if (!html){
+      html = '<div class="empty"><p>' + (state.query.trim() ? '没有找到匹配的记录' : '还没有反馈记录') + '</p>' +
+        '<small>' + (state.query.trim() ? '换个词试试，或清空搜索' : '在任意回复下点踩，处理进度会显示在这里。') + '</small></div>';
+    }
+    return html;
+  }
+
+  function renderUpvotesList(){
+    const actives = filteredUpvotesActives();
+    const allHistory = filteredUpvotesHistory();
+    const visible = allHistory.slice(0, state.visibleUpvotes);
+    let html = '';
+    if (actives.length){
+      html += '<div class="sec-head"><span>处理中</span><span class="sec-count">' + actives.length + '</span></div>';
+      actives.forEach(function(u){
+        html += '<button type="button" class="fb-row active-row" data-open="upvote:' + esc(u.id) + '">' +
+          '<span class="dot info pulse"></span>' +
+          '<span class="bot">' + esc(u.bot) + '</span>' +
+          '<span class="sub">' + esc(INTENT_LABEL[u.intent]) + (u.intent === 'method' ? ' · 整理成技能' : ' · 写入记忆') + '</span>' +
+          '<span class="stage">正在整理… ›</span>' +
+        '</button>';
+      });
+    }
+    if (allHistory.length){
+      html += '<div class="sec-head"><span>历史记录</span><span class="n">' +
+        (state.query.trim() ? '找到 ' + allHistory.length + ' 条' : '共 ' + allHistory.length + ' 条') + '</span></div>';
+      html += groupedRows(visible, 'upvote');
+      if (allHistory.length > visible.length){
+        html += '<button type="button" class="load-more" data-act="more">加载更多（还有 ' + (allHistory.length - visible.length) + ' 条）</button>';
+      }
+    }
+    if (!html){
+      html = '<div class="empty"><p>' + (state.query.trim() ? '没有找到匹配的记录' : '还没有赞过的记录') + '</p>' +
+        '<small>' + (state.query.trim() ? '换个词试试，或清空搜索' : '在任意回复下点赞，它记住了什么会显示在这里。') + '</small></div>';
+    }
+    return html;
+  }
+
+  /* ============ 详情渲染 ============ */
+  function findFeedback(id){
+    return feedbackActives().concat(feedbackHistory()).filter(function(t){ return t.id === id; })[0];
+  }
+  function findUpvote(id){
+    return upvotesActives().concat(upvotesHistory()).filter(function(u){ return u.id === id; })[0];
+  }
+
+  const OUTCOME_DETAIL = {
+    resolved: function(t){
+      return '<div class="outcome ok">' +
+        '<div class="o-title">✓ 已解决</div>' +
+        '<div>你说这条回复太含糊——这个反馈我认。</div>' +
+        '<div>之前只给了方向，没给你能照着做的步骤。我改掉了技能里「先给方向」的老写法，改成先给可逐项核对的字段表。</div>' +
+        '<div class="numline">修改前：说不清从哪下手 → 修改后：3 步照做即可（验收 3 条全部通过）</div>' +
+        '<div>下一条消息起生效，你不需要做什么。交付消息已发在原对话。</div>' +
+      '</div>';
+    },
+    not_root_fixable: function(){
+      return '<div class="outcome warn"><div class="o-title">! 无法根本修复</div>' +
+        '<div>这是平台权限层面的问题，我这边改不了。已经记录并转给了管理员。</div>' +
+        '<div class="o-advice"><b>接下来：</b>可以换一种方式再试，或直接找管理员反馈。</div></div>';
+    },
+    no_agreement: function(){
+      return '<div class="outcome warn"><div class="o-title">! 未达成一致</div>' +
+        '<div>修复方案和超级管理员没谈成，这次没有改动任何东西。</div>' +
+        '<div class="o-advice"><b>接下来：</b>你可以补充更具体的要求后再点踩，或直接找管理员反馈。</div></div>';
+    },
+    unresolved: function(){
+      return '<div class="outcome warn"><div class="o-title">! 暂未解决</div>' +
+        '<div>这次没能修好，试了两轮还是没达到验收标准。</div>' +
+        '<div class="o-advice"><b>接下来：</b>你可以再次点踩补充信息，或换一种说法再试一次。</div></div>';
+    },
+    unverified: function(){
+      return '<div class="outcome warn"><div class="o-title">! 已修改，未能验证</div>' +
+        '<div>已经按方案改好了，但这类改动没法在本地安全地复跑验证，只核对了改动本身。</div>' +
+        '<div class="o-advice"><b>接下来：</b>如果之后还遇到类似问题，可以再点踩告诉我们。</div></div>';
+    },
+    withdrawn: function(){
+      return '<div class="outcome gray"><div>你撤回了这次点踩，处理已停止。</div></div>';
+    }
+  };
+
+  function stepsHTML(current){
+    const labels = ['查证','修复','验证','交付'];
+    let html = '<div class="steps">';
+    labels.forEach(function(label, i){
+      const cls = i < current ? 'step done' : i === current ? 'step now' : 'step';
+      html += '<span class="' + cls + '"><span class="bolt">' + (i < current ? '✓' : (i + 1)) + '</span>' + label + '</span>';
+      if (i < labels.length - 1) html += '<span class="step-line"></span>';
+    });
+    return html + '</div>';
+  }
+
+  function changesHTML(t, mode){
+    if (!t.changes || !t.changes.length) return '';
+    let html = '<div class="d-sec"><div class="d-sec-title">这次修改</div>';
+    t.changes.forEach(function(c, idx){
+      const undone = c.undone;
+      html += '<div class="change"><span class="fname" style="' + (undone ? 'text-decoration:line-through;color:#a0a09c' : '') + '">' + esc(c.file) + '</span>' +
+        (undone ? pill('已撤销', 'gray') : t.closed
+          ? '<button type="button" class="undo-btn" data-act="undo-ask" data-kind="' + mode + '" data-idx="' + idx + '">撤销这次修改</button>'
+          : pill('改动中', 'info')) +
+        '</div>';
+      if (state.confirm && state.confirm.type === 'undo' && state.confirm.targetId === t.id && state.confirm.idx === idx && !undone){
+        html += '<div class="undo-confirm">撤销后，相关文件会恢复到这次修改前的内容。<div class="row-btns">' +
+          '<button type="button" class="danger" data-act="undo-confirm" data-kind="' + mode + '" data-idx="' + idx + '">确认撤销</button>' +
+          '<button type="button" class="plain" data-act="confirm-cancel">取消</button></div></div>';
+      }
+    });
+    html += '</div>';
+    return html;
+  }
+
+  function renderFeedbackDetail(t){
+    let html = '<div class="d-head">' + avatar(t.bot, t.color) +
+      '<div class="d-head-main"><div class="d-title"><b>' + esc(t.bot) + '</b> 的回复被点踩 ' +
+      (t.closed ? pill(OUTCOME_LABEL[t.outcome], OUTCOME_TONE[t.outcome]) : pill('处理中', 'info')) + '</div>' +
+      (t.reasons.length ? '<div class="d-reason">' + esc(t.reasons.join('、')) + '</div>' : '') +
+      (t.note ? '<div class="d-note">' + esc(t.note) + '</div>' : '') +
+      '</div></div>';
+
+    if (!t.closed){
+      html += '<div class="d-sec">' + stepsHTML(t.stepIdx) + '</div>';
+      html += '<div class="d-sec"><div class="waitbar"><span class="spin"></span>等待对方处理：' + esc(t.stageText) + '</div>';
+      if (t.letters && t.letters.length){
+        html += '<div class="d-sec-title">Bot ↔ 超管 · 通信记录</div>';
+        t.letters.forEach(function(l){
+          html += '<button type="button" class="letter"><span class="who">' + esc(l.who) + '</span>' +
+            '<span class="v">· ' + esc(l.verdict) + '</span><span class="subj">' + esc(l.subj) + '</span>' +
+            '<span class="t">' + esc(l.t) + '</span></button>';
+        });
+      }
+      html += '</div>';
+      html += changesHTML(t, 'feedback');
+      const logs = state.expanded ? t.logs : (t.logs || []).slice(-3);
+      html += '<div class="d-sec"><div class="d-sec-title">执行过程</div>' +
+        logs.map(function(line){
+          const sp = line.indexOf(' ');
+          return '<div class="logline"><span class="tm">' + esc(line.slice(0, sp)) + '</span><span>' + esc(line.slice(sp + 1)) + '</span></div>';
+        }).join('') +
+        ((t.logs || []).length > 3 ? '<button type="button" class="more-link" data-act="logs-more">' + (state.expanded ? '收起' : '展开全部 ' + t.logs.length + ' 条') + '</button>' : '') +
+        '</div>';
+    } else {
+      html += OUTCOME_DETAIL[t.outcome](t);
+      html += changesHTML(t, 'feedback');
+      if (t.outcome === 'resolved' || t.outcome === 'unverified' || t.outcome === 'unresolved'){
+        html += '<div class="d-hint">处理过程与信件可在「反馈处理」记录里回看。</div>';
+      }
+    }
+    return html;
+  }
+
+  function upvoteDetailAction(u){
+    if (u.status === 'processing'){
+      return '<div class="d-hint">正在后台悄悄整理，不用等在这里；完成后会有提示，也在这里更新。</div>';
+    }
+    if (u.status === 'failed'){
+      return '<div class="d-actions"><button type="button" class="primary" data-act="upvote-retry" data-id="' + esc(u.id) + '">重试</button></div>';
+    }
+    if (u.status === 'withdrawn'){
+      return '<div class="d-hint">已撤销，这条技能 / 偏好不再生效。</div>';
+    }
+    if (u.intent === 'praise'){
+      let html = '<div class="d-actions">';
+      if (state.confirm && state.confirm.type === 'remove' && state.confirm.targetId === u.id){
+        html += '<div class="undo-confirm" style="width:100%">移除这条记录后，就不会再出现在「赞过的」列表里。<div class="row-btns">' +
+          '<button type="button" class="danger" data-act="remove-confirm" data-id="' + esc(u.id) + '">确认移除</button>' +
+          '<button type="button" class="plain" data-act="confirm-cancel">取消</button></div></div>';
+      } else {
+        html += '<button type="button" class="ghost" data-act="remove-ask" data-id="' + esc(u.id) + '">移除记录</button>';
+      }
+      return html + '</div>';
+    }
+    let html = '<div class="d-actions">';
+    if (state.confirm && state.confirm.type === 'withdraw' && state.confirm.targetId === u.id){
+      html += '<div class="undo-confirm" style="width:100%">撤销后，这条技能 / 偏好将不再生效，相关文件会恢复到记录前的内容。<div class="row-btns">' +
+        '<button type="button" class="danger" data-act="withdraw-confirm" data-id="' + esc(u.id) + '">确认撤销</button>' +
+        '<button type="button" class="plain" data-act="confirm-cancel">取消</button></div></div>';
+    } else {
+      html += '<button type="button" class="ghost" data-act="withdraw-ask" data-id="' + esc(u.id) + '">撤销</button>';
+    }
+    return html + '</div>';
+  }
+
+  function renderUpvoteDetail(u){
+    let html = '<div class="d-head">' + avatar(u.bot, u.color) +
+      '<div class="d-head-main"><div class="d-title"><b>' + esc(u.bot) + '</b> 被你点赞 ' + pill(INTENT_LABEL[u.intent], 'info') +
+      (u.status === 'processing' ? pill('正在整理…', 'info') : '') + '</div>' +
+      '</div></div>';
+    if (u.reply) html += '<div class="d-quote">' + esc(u.reply) + '</div>';
+    if (u.note) html += '<div class="d-sec"><div class="d-sec-title">你补充的话</div><div class="d-note" style="margin-top:0">' + esc(u.note) + '</div></div>';
+
+    if (u.status === 'processing'){
+      html += '<div class="outcome gray"><div class="o-title"><span class="spin" style="display:inline-block;width:11px;height:11px;border-radius:50%;border:2px solid rgba(23,23,26,.18);border-top-color:#3c3c43;animation:spin .9s linear infinite"></span>正在整理…</div>' +
+        '<div>' + (u.intent === 'method' ? '正在把这次的做法整理成技能（或合并进已有技能）。' : '正在把这一点写进它对你的了解 / 它的行为习惯。') + '</div></div>';
+    } else if (u.status === 'failed'){
+      html += '<div class="outcome warn"><div class="o-title">! 未能整理</div><div>' + esc(u.failure || '这次没整理成功。') + '</div>' +
+        '<div class="o-advice"><b>接下来：</b>可以点「重试」再试一次，或之后重新点赞。</div></div>';
+    } else if (u.status === 'withdrawn'){
+      html += '<div class="outcome gray"><div class="o-title">已撤销</div><div>这条技能 / 偏好不再生效，相关文件已恢复到记录前的内容。</div></div>';
+      if (u.outcome && u.outcome.summary) html += '<div class="d-hint">当时的记录：' + esc(u.outcome.summary) + '</div>';
+    } else if (u.intent === 'praise'){
+      html += '<div class="outcome gray"><div class="o-title">纯赞赏 · 已记录</div><div>它知道了，没有改动任何文件。复盘时会把这类被夸的回答当作参考。</div></div>';
+    } else if (u.outcome){
+      if (u.outcome.kind === 'skill'){
+        html += '<div class="outcome ok"><div class="o-title">✓ 已记成技能</div>' +
+          '<div>技能名：<span class="skillname">' + esc(u.outcome.name) + '</span></div>' +
+          '<div>' + esc(u.outcome.summary) + '</div>' +
+          '<div class="o-advice"><b>以后：</b>遇到类似的事会照着这样做。</div></div>';
+      } else {
+        html += '<div class="outcome ok"><div class="o-title">✓ 已写入记忆</div>' +
+          '<div>' + esc(u.outcome.summary) + '</div>' +
+          '<div class="o-advice"><b>以后：</b>它会这样对你，只影响你在这个 Bot 这里的体验。</div></div>';
+      }
+    }
+    html += upvoteDetailAction(u);
+    return html;
+  }
+
+  /* ============ 总渲染 ============ */
+  function updateChrome(){
+    panel.classList.toggle('open', state.open);
+    railBtn.classList.toggle('on', state.open);
+    railBtn.setAttribute('aria-expanded', state.open ? 'true' : 'false');
+
+    const activesCount = feedbackActives().length;
+    railBadge.textContent = activesCount > 9 ? '9+' : String(activesCount);
+    railBadge.hidden = activesCount === 0;
+    railBtn.setAttribute('aria-label', activesCount > 0 ? '反馈记录（' + activesCount + ' 条处理中）' : '反馈记录');
+
+    const total = state.tab === 'feedback'
+      ? feedbackActives().length + feedbackHistory().length
+      : upvotesActives().length + upvotesHistory().length;
+    pCount.textContent = '全部 Bot · 共 ' + total + ' 条';
+
+    const inDetail = state.view === 'detail';
+    pTabs.hidden = inDetail;
+    pSearchWrap.hidden = inDetail;
+    pBackWrap.hidden = !inDetail;
+    document.querySelectorAll('.p-tab').forEach(function(b){
+      const on = b.dataset.tab === state.tab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    pSearch.placeholder = state.tab === 'feedback' ? '搜索 Bot、原因或说明…' : '搜索 Bot、意图或结果…';
+  }
+
+  function render(){
+    updateChrome();
+    if (!state.open) return;
+    if (state.view === 'detail'){
+      const id = state.selectedId;
+      if (state.tab === 'feedback'){
+        const t = findFeedback(id);
+        if (!t){ state.view = 'list'; render(); return; }
+        pBody.innerHTML = renderFeedbackDetail(t);
+      } else {
+        const u = findUpvote(id);
+        if (!u){ state.view = 'list'; render(); return; }
+        pBody.innerHTML = renderUpvoteDetail(u);
+      }
+      pBody.scrollTop = 0;
+    } else {
+      pBody.innerHTML = state.tab === 'feedback' ? renderFeedbackList() : renderUpvotesList();
+    }
+  }
+
+  function openDetail(kind, id){
+    state.view = 'detail';
+    state.selectedId = id;
+    state.confirm = null;
+    state.expanded = false;
+    state.listScroll = pBody.scrollTop;
+    render();
+  }
+  function backToList(){
+    state.view = 'list';
+    state.selectedId = null;
+    state.confirm = null;
+    render();
+    pBody.scrollTop = state.listScroll;
+  }
+
+  /* ============ 事件 ============ */
+  railBtn.addEventListener('click', function(){
+    state.open = !state.open;
+    if (state.open && state.view === 'detail'){ state.view = 'list'; state.selectedId = null; }
+    render();
+  });
+  $('pClose').addEventListener('click', function(){ state.open = false; render(); });
+  document.addEventListener('pointerdown', function(e){
+    if (!state.open) return;
+    if (panel.contains(e.target) || railBtn.contains(e.target) || e.target.closest('.demo-bar')) return;
+    state.open = false; render();
+  });
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && state.open){ state.open = false; render(); }
+  });
+  pTabs.addEventListener('click', function(e){
+    const tab = e.target.closest('[data-tab]');
+    if (!tab) return;
+    state.tab = tab.dataset.tab;
+    state.view = 'list'; state.selectedId = null; state.confirm = null;
+    state.query = ''; pSearch.value = '';
+    render();
+  });
+  pBackWrap.addEventListener('click', function(e){
+    if (e.target.closest('[data-act="back"]')) backToList();
+  });
+  pSearch.addEventListener('input', function(){
+    state.query = pSearch.value;
+    state.visibleFeedback = 20; state.visibleUpvotes = 20;
+    if (state.view !== 'list'){ state.view = 'list'; state.selectedId = null; }
+    render();
+  });
+
+  pBody.addEventListener('click', function(e){
+    const actEl = e.target.closest('[data-act]');
+    if (actEl){
+      const act = actEl.dataset.act;
+      if (act === 'back'){ backToList(); return; }
+      if (act === 'more'){
+        if (state.tab === 'feedback') state.visibleFeedback += 20; else state.visibleUpvotes += 20;
+        render(); return;
+      }
+      if (act === 'logs-more'){ state.expanded = !state.expanded; render(); return; }
+      if (act === 'undo-ask'){
+        state.confirm = {type:'undo', targetId: state.selectedId, idx: Number(actEl.dataset.idx)};
+        render(); return;
+      }
+      if (act === 'undo-confirm'){
+        const t = findFeedback(state.selectedId);
+        if (t && t.changes[Number(actEl.dataset.idx)]) t.changes[Number(actEl.dataset.idx)].undone = true;
+        state.confirm = null;
+        render(); toast('已撤销修改，文件已恢复'); return;
+      }
+      if (act === 'confirm-cancel'){ state.confirm = null; render(); return; }
+      if (act === 'withdraw-ask'){
+        state.confirm = {type:'withdraw', targetId: state.selectedId}; render(); return;
+      }
+      if (act === 'withdraw-confirm'){
+        const u = findUpvote(state.selectedId);
+        if (u){ u.status = 'withdrawn'; u.outcome = u.outcome || null; }
+        state.confirm = null;
+        render(); toast('已撤销：这条记录不再生效'); return;
+      }
+      if (act === 'remove-ask'){
+        state.confirm = {type:'remove', targetId: state.selectedId}; render(); return;
+      }
+      if (act === 'remove-confirm'){
+        const u = findUpvote(state.selectedId);
+        if (u){ u.__removed = true; }
+        state.confirm = null; state.view = 'list'; state.selectedId = null;
+        render(); toast('已移除这条记录'); return;
+      }
+      if (act === 'upvote-retry'){
+        const u = findUpvote(state.selectedId);
+        if (u){
+          u.status = 'processing';
+          render();
+          setTimeout(function(){
+            u.status = 'done';
+            u.failure = '';
+            if (u.intent === 'method'){
+              const s = SKILL_POOL[Math.floor(Math.random() * SKILL_POOL.length)];
+              u.outcome = {kind:'skill', name:s.name, summary:s.summary};
+            } else {
+              u.outcome = {kind:'memory', summary: MEM_POOL[Math.floor(Math.random() * MEM_POOL.length)]};
+            }
+            render(); toast(u.intent === 'method' ? '已记成技能：' + u.outcome.name : '记下了，以后会这样对你');
+          }, 1400);
+        }
+        return;
+      }
+      return;
+    }
+    const row = e.target.closest('[data-open]');
+    if (row){
+      const parts = row.dataset.open.split(':');
+      openDetail(parts[0], parts[1]);
+    }
+  });
+
+  /* ============ 数据集切换 ============ */
+  $('dsMany').addEventListener('click', function(){
+    state.dataset = 'many';
+    $('dsMany').classList.add('on'); $('dsFew').classList.remove('on');
+    state.view = 'list'; state.selectedId = null; state.query = ''; pSearch.value = '';
+    state.visibleFeedback = 20; state.visibleUpvotes = 20;
+    render();
+  });
+  $('dsFew').addEventListener('click', function(){
+    state.dataset = 'few';
+    $('dsFew').classList.add('on'); $('dsMany').classList.remove('on');
+    state.view = 'list'; state.selectedId = null; state.query = ''; pSearch.value = '';
+    state.visibleFeedback = 20; state.visibleUpvotes = 20;
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

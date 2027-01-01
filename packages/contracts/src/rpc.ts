@@ -123,6 +123,7 @@ import {
   RoutineSchema,
   ScratchpadItemSchema,
   ScratchpadItemStatusSchema,
+  ScratchpadQuadrantSchema,
   ServerUpdateCheckSchema,
   ServerUpdateRequestSchema,
   ServerUpdateRunSchema,
@@ -197,8 +198,21 @@ const threadTarget = z
 const structuredMentionTarget = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("bot"), id: Id }),
   z.object({ kind: z.literal("group"), id: Id }),
-  z.object({ kind: z.literal("routine"), id: Id }),
-  z.object({ kind: z.literal("connector"), id: Id }),
+  z.object({ kind: z.literal("routine"), id: Id, name: z.string().optional() }),
+  z.object({ kind: z.literal("connector"), id: Id, name: z.string().optional() }),
+  z.object({
+    kind: z.literal("file"),
+    id: Id,
+    name: z.string().optional(),
+    fileKind: z.enum(["file", "dir"]).optional(),
+  }),
+  z.object({
+    kind: z.literal("artifact"),
+    id: Id,
+    name: z.string().optional(),
+    mimeType: z.string().optional(),
+  }),
+  z.object({ kind: z.literal("everyone"), id: Id, name: z.string().optional() }),
 ]);
 
 const threadSendFields = threadTarget.safeExtend({
@@ -909,8 +923,6 @@ export const appContract = {
             "AGENTS.md",
             "USER.md",
             "MEMORY.md",
-            "TOOLS.md",
-            "HEARTBEAT.md",
             "BOOTSTRAP.md",
           ]),
           content: z.string().max(8 * 1024 * 1024),
@@ -1170,10 +1182,14 @@ export const appContract = {
           title: z.string().min(1).max(200).optional(),
           status: ScratchpadItemStatusSchema.optional(),
           notes: z.string().max(4_000).optional(),
+          quadrant: ScratchpadQuadrantSchema.optional(),
         }),
       )
       .output(ScratchpadItemSchema),
     remove: oc.input(z.object({ itemId: Id })).output(z.object({ ok: z.literal(true) })),
+    clearDone: oc
+      .input(z.object({ botId: Id }))
+      .output(z.object({ ok: z.literal(true), cleared: z.number() })),
   },
   boards: {
     list: oc.output(z.array(BoardSchema)),

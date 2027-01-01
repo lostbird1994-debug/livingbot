@@ -75,6 +75,7 @@ const SCHEDULE_PRESETS: CronFreq[] = [
   "Every hour",
   "Every day",
   "Weekdays",
+  "ChinaWorkdays",
   "Every week",
   "Every month",
   "Interval",
@@ -1192,6 +1193,8 @@ function schedulePresetLabel(freq: CronFreq): string {
       return t`Every day`;
     case "Weekdays":
       return t`Weekdays`;
+    case "ChinaWorkdays":
+      return t`China workdays`;
     case "Every week":
       return t`Every week`;
     case "Every month":

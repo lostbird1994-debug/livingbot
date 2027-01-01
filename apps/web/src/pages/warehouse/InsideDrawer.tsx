@@ -21,7 +21,6 @@ import type { CardCallbacks } from "./SourceCard";
 import { TagChips } from "./Tags";
 import type { MapNode, WarehouseSource } from "./types";
 import { useSourceMap } from "./useWarehouse";
-import { ExplorePanel } from "./Workflow";
 
 type TreeItem = { node: MapNode; children: TreeItem[] };
 
@@ -65,7 +64,7 @@ function WaitingNote({ since }: { since?: string }) {
 
 /**
  * Right-hand drawer: one place for everything about a source — the curator's
- * result and confirmation, deep explore, project facts, and the raw tree.
+ * result and confirmation, project facts, and the raw tree.
  */
 export function InsideDrawer({
   source,
@@ -477,15 +476,6 @@ export function InsideDrawer({
               ) : null}
             </section>
           ) : null}
-
-          <section className="mb-4 px-2">
-            <div className="mb-1.5 px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              深度探索
-            </div>
-            <div className="rounded-xl bg-accent/45 px-4 py-3">
-              <ExplorePanel source={source} curatorName={curatorName} actions={actions} />
-            </div>
-          </section>
 
           {source.kind === "project" ? (
             <section className="mb-4 px-2">

@@ -1,5 +1,10 @@
 import type { GatewayRequests } from "./contracts.ts";
 import { validateAgentId } from "./config.ts";
+import {
+  CHINA_WORKDAY_CRON_PREFIX,
+  isChinaWorkdayCron,
+  nextChinaWorkdayRun,
+} from "../../core/src/china-workdays.ts";
 
 export type RoutineSchedule =
   | { kind: "at"; at: string }
@@ -11,11 +16,21 @@ export type RoutineDefinition = {
   /** Wait for the agent to be idle instead of consuming an occurrence while a turn is running. */
   idleOnly?: boolean;
 };
-export type RoutineEdit = Pick<RoutineDefinition, "name" | "message" | "schedule"> & { idleOnly?: boolean };
+export type RoutineEdit = Pick<RoutineDefinition, "name" | "message" | "schedule"> & {
+  idleOnly?: boolean;
+  /** Arm or pause a schedule the kernel stores as a single re-armed occurrence. */
+  enabled?: boolean;
+  /** Clear a previously stored "China workdays" marker when the schedule is no longer one. */
+  clearWorkday?: true;
+};
 export type NativeRoutine = Omit<RoutineDefinition, "declarationKey"> & {
   declarationKey?: string;
   id: string; enabled: boolean; revision: string;
   nextRunAt?: number; lastRunAt?: number; runningAt?: number; disabledReason?: string;
+  /** A "China workdays" schedule armed as a one-shot: the instant the kernel will fire. */
+  armedAt?: number;
+  /** The armed occurrence already ran; the next workday still has to be armed. */
+  pendingRearm?: true;
 };
 export type RoutineOutcome = {
   occurrenceKey: string; runId?: string; occurrenceId?: string; jobId: string; timestamp: number; startedAt?: number;
@@ -87,15 +102,61 @@ function job(value: unknown): NativeRoutine {
     throw new Error("Schedule delivery differs from its conversation-only definition");
   const agentId = text(record.agentId);
   validateAgentId(agentId);
+  const nativeSchedule = routineSchedule(record.schedule);
+  // A "China workdays" schedule is kept by the kernel as a single `at` occurrence plus a
+  // description marker; read it back as the recurring schedule the product understands.
+  const storedWorkday = parseChinaWorkdayMarker(record.description);
+  const workday = storedWorkday && nativeSchedule.kind === "at"
+    ? { ...storedWorkday, armedAt: Date.parse(nativeSchedule.at) }
+    : undefined;
+  const lastRunAt = timestamp(state.lastRunAtMs);
+  const armedAt = workday?.armedAt;
+  const pendingRearm = workday !== undefined && armedAt !== undefined && lastRunAt !== undefined && armedAt <= lastRunAt;
   return {
     id: text(record.id), ...(record.declarationKey ? { declarationKey: text(record.declarationKey) } : {}), agentId,
     sessionKey: text(record.sessionKey), name: text(record.name), message: text(payload.message),
-    schedule: routineSchedule(record.schedule), enabled: record.enabled, revision: text(record.configRevision),
+    schedule: workday
+      ? { kind: "cron", expr: `${CHINA_WORKDAY_CRON_PREFIX} ${workday.expr}`, tz: workday.tz }
+      : nativeSchedule,
+    enabled: record.enabled, revision: text(record.configRevision),
     ...(record.idleOnly === true ? { idleOnly: true } : {}),
-    nextRunAt: timestamp(state.nextRunAtMs), lastRunAt: timestamp(state.lastRunAtMs),
+    ...(workday ? { armedAt, ...(pendingRearm ? { pendingRearm: true as const } : {}) } : {}),
+    nextRunAt: timestamp(state.nextRunAtMs), lastRunAt,
     runningAt: timestamp(state.runningAtMs),
     ...(typeof object(state.autoDisabled).reason === "string" ? { disabledReason: String(object(state.autoDisabled).reason) } : {}),
   };
+}
+
+type ChinaWorkday = { expr: string; tz: string };
+const CHINA_WORKDAY_MARKER = "livingbot:cn-workday:";
+const CHINA_WORKDAY_PREFIX = `${CHINA_WORKDAY_CRON_PREFIX} `;
+
+/** How the kernel runs a "China workdays" schedule: one `at` occurrence for the next workday time. */
+function chinaWorkday(schedule: RoutineSchedule): ChinaWorkday | undefined {
+  if (schedule.kind !== "cron" || !isChinaWorkdayCron(schedule.expr)) return undefined;
+  return { expr: schedule.expr.trim().slice(CHINA_WORKDAY_PREFIX.length).trim(), tz: schedule.tz };
+}
+
+function chinaWorkdayMarker(workday: ChinaWorkday): string {
+  return `${CHINA_WORKDAY_MARKER}${workday.expr}|${workday.tz}`;
+}
+
+function parseChinaWorkdayMarker(value: unknown): ChinaWorkday | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith(CHINA_WORKDAY_MARKER)) return undefined;
+  const body = trimmed.slice(CHINA_WORKDAY_MARKER.length);
+  const split = body.lastIndexOf("|");
+  if (split <= 0) return undefined;
+  const expr = body.slice(0, split).trim();
+  const tz = body.slice(split + 1).trim();
+  if (!tz || !expr) return undefined;
+  const stored = expr.startsWith(CHINA_WORKDAY_CRON_PREFIX) ? expr.slice(CHINA_WORKDAY_PREFIX.length).trim() : expr;
+  return isChinaWorkdayCron(`${CHINA_WORKDAY_PREFIX}${stored}`) ? { expr: stored, tz } : undefined;
+}
+
+function kernelSchedule(workday: ChinaWorkday): { kind: "at"; at: string } {
+  return { kind: "at", at: nextChinaWorkdayRun(`${CHINA_WORKDAY_PREFIX}${workday.expr}`, workday.tz).toISOString() };
 }
 
 /** Native cron owns timers, catch-up, execution and delivery. This adapter only controls it. */
@@ -174,6 +235,7 @@ export class OpenClawRoutines implements RoutineProvider {
   async create(definition: RoutineDefinition): Promise<NativeRoutine> {
     validateAgentId(definition.agentId);
     const schedule = routineSchedule(definition.schedule);
+    const workday = chinaWorkday(schedule);
     await this.gateway.request("sessions.create", {
       agentId: definition.agentId, key: definition.sessionKey,
       idempotencyKey: `livingbot-session:${definition.sessionKey}`,
@@ -204,7 +266,8 @@ export class OpenClawRoutines implements RoutineProvider {
     }
     const { message, ...attributes } = definition;
     return job(await this.gateway.request("cron.add", {
-      ...attributes, schedule, enabled: true, deleteAfterRun: false,
+      ...attributes, schedule: workday ? kernelSchedule(workday) : schedule, enabled: true, deleteAfterRun: false,
+      ...(workday ? { description: chinaWorkdayMarker(workday) } : {}),
       // A direct operator-created detached job does not inherit session MCP
       // denials. Execute in the actual destination session so its current
       // native policy, workspace and conversation are authoritative.
@@ -221,11 +284,22 @@ export class OpenClawRoutines implements RoutineProvider {
     return job(await this.gateway.request("cron.update", { id, expectedConfigRevision: revision, patch: { enabled } }));
   }
   async update(id: string, revision: string, changes: RoutineEdit): Promise<NativeRoutine> {
+    const schedule = routineSchedule(changes.schedule);
+    const workday = chinaWorkday(schedule);
     return job(await this.gateway.request("cron.update", {
       id, expectedConfigRevision: revision, patch: {
-        name: text(changes.name), schedule: routineSchedule(changes.schedule),
+        name: text(changes.name),
+        // A China workday schedule is armed as the next workday occurrence; the marker in
+        // `description` keeps the recurring schedule the product stores.
+        schedule: workday ? kernelSchedule(workday) : schedule,
+        ...(workday
+          ? { description: chinaWorkdayMarker(workday), deleteAfterRun: false }
+          : changes.clearWorkday
+            ? { description: "" }
+            : {}),
         payload: { kind: "agentTurn", message: text(changes.message) },
         ...(typeof changes.idleOnly === "boolean" ? { idleOnly: changes.idleOnly } : {}),
+        ...(typeof changes.enabled === "boolean" ? { enabled: changes.enabled } : {}),
       },
     }));
   }

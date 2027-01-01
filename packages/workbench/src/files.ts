@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rename, rmdir, stat, writeFile } from "node:f
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
-import type { Artifact, Bot, Conversation, FilePage, Message, Run, Task } from "./contracts.ts";
+import type { Artifact, Block, Bot, Conversation, FilePage, Message, Run, Task } from "./contracts.ts";
 import { fileLimits } from "./contracts.ts";
 import type { NativeAuthority } from "./authority.ts";
 import { nativeTask } from "./authority.ts";
@@ -294,14 +294,14 @@ export class Files {
     return { bytes: await this.workspaces.read(bot.agentId, source, maxFileBytes), source: join(root, source) };
   }
 
-  async deliver(input: NativeAuthority & { toolCallId: string; relativePath: string; name?: string; mediaType?: string }): Promise<Artifact> {
+  async deliver(input: NativeAuthority & { toolCallId: string; relativePath: string; name?: string; mediaType?: string; note?: string }): Promise<Artifact> {
     const run = this.store.get<Run>("runs", input.runId);
     const unattended = run ? undefined : this.unattendedTask(input);
     // A turn this shell did not schedule — started by a channel client, or still running
     // after the gateway restarted — has no run row here. Its session key still names the
     // exact conversation the file is for, and the reply it produced is already stored, so
     // the file is delivered onto that reply instead of being refused.
-    if (unattended) return this.replyDelivery({ ...unattended, runId: input.runId, sourcePath: input.relativePath, name: input.name, mediaType: input.mediaType });
+    if (unattended) return this.replyDelivery({ ...unattended, runId: input.runId, sourcePath: input.relativePath, name: input.name, mediaType: input.mediaType, note: input.note });
     const { bot, task } = nativeTask(this.store, input);
     const { bytes, source } = await this.deliverable(bot, input.relativePath);
     nativeTask(this.store, input);
@@ -316,6 +316,7 @@ export class Files {
     nativeTask(this.store, input);
     await this.retire(artifact.supersedesId);
     this.announce(bot, task, artifact, input.runId);
+    this.announceToOwner(bot, task, artifact, input.note);
     return artifact;
   }
 
@@ -352,7 +353,7 @@ export class Files {
 
   /** One delivery, whether it arrives mid-turn or after the reply is already written. */
   private async replyDelivery(input: {
-    bot: Bot; task: Task; runId: string; sourcePath: string; name?: string; mediaType?: string;
+    bot: Bot; task: Task; runId: string; sourcePath: string; name?: string; mediaType?: string; note?: string;
   }): Promise<Artifact> {
     const source = input.sourcePath.replace(/^~(?=\/)/, homedir());
     const name = input.name ?? basename(source);
@@ -367,6 +368,7 @@ export class Files {
     });
     await this.retire(artifact.supersedesId);
     this.announce(input.bot, input.task, artifact, input.runId);
+    this.announceToOwner(input.bot, input.task, artifact, input.note);
     return artifact;
   }
 
@@ -405,6 +407,7 @@ export class Files {
     nativeTask(this.store, input);
     await this.retire(artifact.supersedesId);
     this.announce(bot, task, artifact, input.runId);
+    this.announceToOwner(bot, task, artifact);
     return {
       artifact, passage: receipt,
       source: { relativePath: input.relativePath, digest: sourceDigest, bytes: bytes.byteLength },
@@ -481,6 +484,43 @@ export class Files {
           blocks: [...blocks, { id: artifact.id, kind: "file", artifactId: artifact.id, name: artifact.name, mediaType: artifact.mediaType }],
         });
       }
+    });
+  }
+
+  /**
+   * A peer letter wakes the Bot in its hidden inbox, so a file delivered while answering would
+   * never reach the human who owns it. Copy the card into the Bot's own chat with its owner,
+   * one message per letter task; further deliveries and revisions merge into it.
+   */
+  private announceToOwner(bot: Bot, task: Task, artifact: Artifact, note?: string): void {
+    const source = this.store.get<Conversation>("conversations", task.conversationId);
+    if (source?.peerInboxFor !== bot.id) return;
+    const destination = this.store.privateConversation(bot.id);
+    if (destination.id === task.conversationId || destination.id === task.reportConversationId) return;
+    const id = `owner-files:${task.id}`;
+    const history = this.store.find<Message>("messages", "conversationId", destination.id);
+    const now = Math.max(Date.now(), ...history.map((message) => message.createdAt + 1));
+    const existing = this.store.get<Message>("messages", id);
+    const caption = note?.trim().slice(0, 500);
+    const priorNote = existing?.blocks.find((block): block is Extract<Block, { kind: "text" }> =>
+      block.kind === "text" && block.id === "owner-note");
+    const noteBlock: Block | undefined = caption
+      ? { id: "owner-note", kind: "text", text: caption }
+      : priorNote;
+    const remaining = (existing?.blocks ?? []).filter((block) =>
+      block.kind === "file"
+        ? block.artifactId !== artifact.id && block.artifactId !== artifact.supersedesId
+        : block.id !== "owner-note");
+    // No taskId or runId here: that turn belongs to the hidden inbox, and their turn number
+    // would sort this message into the middle of the owner's history.
+    this.store.put<Message>("messages", {
+      ...existing, id, conversationId: destination.id, botId: bot.id, role: "assistant",
+      final: true, createdAt: existing?.createdAt ?? now, updatedAt: now,
+      blocks: [
+        ...(noteBlock ? [noteBlock] : []),
+        ...remaining,
+        { id: artifact.id, kind: "file", artifactId: artifact.id, name: artifact.name, mediaType: artifact.mediaType },
+      ],
     });
   }
 

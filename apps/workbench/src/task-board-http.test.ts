@@ -64,10 +64,26 @@ async function fixture() {
   const conversation = store.privateConversation(bot.id);
   const kernel = new TestKernel();
   const nativeRoutines: NativeRoutine[] = [];
+  const lockedNative = new Set<string>();
   const routineProvider: RoutineProvider = {
     ...baseRoutineProvider,
     async list() {
       return nativeRoutines;
+    },
+    async get(id) {
+      const found = nativeRoutines.find((routine) => routine.id === id);
+      if (!found) throw new Error("Unknown native schedule");
+      return found;
+    },
+    async setEnabled(id, revision, enabled) {
+      const index = nativeRoutines.findIndex((routine) => routine.id === id);
+      const found = nativeRoutines[index];
+      if (!found) throw new Error("Unknown native schedule");
+      if (lockedNative.has(id)) throw new Error("Native schedule is locked");
+      if (found.revision !== revision) throw new Error("The schedule changed");
+      const next: NativeRoutine = { ...found, enabled, revision: `${revision}-next` };
+      nativeRoutines[index] = next;
+      return next;
     },
   };
   const service = new WorkbenchService(store, kernel, undefined, undefined, undefined, routineProvider);
@@ -80,7 +96,7 @@ async function fixture() {
   });
   const url = await api.listen();
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
-  return { store, service, kernel, bot, conversation, api, url, headers, nativeRoutines };
+  return { store, service, kernel, bot, conversation, api, url, headers, nativeRoutines, lockedNative };
 }
 
 function putMessage(store: WorkbenchStore, message: Omit<Message, "updatedAt" | "final">): void {
@@ -222,6 +238,85 @@ test("tasks/routines lists seeded and built-in routines plus the idle review ent
     assert.equal(idle.last?.outcome, "failed");
     assert.equal(idle.last?.error, "超时了");
     assert.equal(idle.schedule.kind, "idle");
+  } finally {
+    await f.api.close();
+    f.service.detach();
+    f.store.close();
+  }
+});
+
+test("bulk routine access toggles many routines at once and reports what it skipped or failed", async () => {
+  const f = await fixture();
+  try {
+    const now = Date.now();
+    const schedule = { kind: "cron" as const, expr: "0 9 * * *", tz: "Asia/Shanghai" };
+    const seed = (id: string, nativeId: string | undefined) => {
+      if (nativeId) {
+        f.nativeRoutines.push({
+          id: nativeId,
+          agentId: "atlas",
+          sessionKey: `agent:atlas:explicit:livingbot-${f.conversation.id}`,
+          name: `任务 ${id}`,
+          message: "做事",
+          schedule,
+          enabled: true,
+          revision: "rev-1",
+        });
+      }
+      f.store.put<Routine>("routines", {
+        id,
+        botId: f.bot.id,
+        conversationId: f.conversation.id,
+        name: `任务 ${id}`,
+        message: "做事",
+        schedule,
+        state: nativeId ? "ready" : "pending",
+        enabled: true,
+        nativeId: nativeId ?? "",
+        nativeOrigin: true,
+        revision: nativeId ? "rev-1" : undefined,
+        createdAt: now - 1000,
+        updatedAt: now - 1000,
+      });
+    };
+    seed("r1", "native-1");
+    seed("r2", "native-2");
+    seed("pending", undefined);
+    seed("broken", "native-3");
+    f.lockedNative.add("native-3");
+
+    const response = await fetch(`${f.url}/api/routines/bulk-access`, {
+      method: "POST",
+      headers: f.headers,
+      body: JSON.stringify({
+        ids: ["r1", "r2", "pending", "broken", "ghost", "idle-review"],
+        enabled: false,
+      }),
+    });
+    assert.equal(response.status, 200);
+    const payload = (await response.json()) as {
+      changed: string[];
+      skipped: Array<{ id: string; reason: string }>;
+      failed: Array<{ id: string; reason: string }>;
+    };
+    assert.deepEqual([...payload.changed].sort(), ["idle-review", "r1", "r2"]);
+    assert.deepEqual(payload.skipped.map((entry) => entry.id).sort(), ["ghost", "pending"]);
+    assert.deepEqual(payload.failed.map((entry) => entry.id), ["broken"]);
+    assert.match(payload.failed[0]!.reason, /locked/);
+
+    // Native schedules really changed side.
+    assert.equal(f.nativeRoutines.find((routine) => routine.id === "native-1")?.enabled, false);
+    assert.equal(f.nativeRoutines.find((routine) => routine.id === "native-2")?.enabled, false);
+    const idle = await fetch(`${f.url}/api/system/idle-review`, { headers: f.headers });
+    assert.equal(((await idle.json()) as { enabled: boolean }).enabled, false);
+
+    // Bad requests are rejected before touching anything.
+    const bad = await fetch(`${f.url}/api/routines/bulk-access`, {
+      method: "POST",
+      headers: f.headers,
+      body: JSON.stringify({ ids: ["r1"] }),
+    });
+    assert.equal(bad.status, 400);
   } finally {
     await f.api.close();
     f.service.detach();

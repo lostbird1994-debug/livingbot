@@ -1,15 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, RoutineOverviewEntry, RunActivityRow } from "@livingbot/contracts";
-import { isRetryableError, normalizeRunError } from "@livingbot/core";
-import { BotAvatar, Switch } from "@livingbot/ui-web";
+import { isChinaWorkdayCron, isRetryableError, normalizeRunError } from "@livingbot/core";
+import { BotAvatar, Switch, toast } from "@livingbot/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUpRight,
   ChevronDown,
   Clock,
   FileText,
-  Info,
+  Pause,
   Play,
   RefreshCw,
   Search,
@@ -24,6 +25,7 @@ import {
   usePeerLetters,
 } from "../../components/peer-letters";
 import { cronLabels } from "../../lib/cron";
+import type { RoutineBulkResult } from "../../lib/local-tasks";
 import { localTaskBoard } from "../../lib/local-tasks";
 import { localConnected, useLocalJournalRefresh } from "../../lib/local-workbench";
 import { useSpaceQueries } from "../../lib/query";
@@ -50,6 +52,7 @@ import {
 import { errorText } from "../../lib/user-error";
 import type { TaskTodosHandle, TaskTodosSummary } from "./task-board-todos";
 import { TaskTodosPanel } from "./task-board-todos";
+import { FilterMenu } from "./filter-menu";
 
 const ROUTINES_KEY = ["local-task-routines"] as const;
 
@@ -58,6 +61,89 @@ const TASK_TAB_ORDER: TaskTab[] = ["todos", "routines", "runs"];
 
 type RetryState = { state: "pending" | "queued" | "error"; message?: string };
 
+/** Routines switched off by the last "pause all" press, kept so "restore" only re-enables those. */
+type BulkSnapshot = { ids: string[]; title: string; at: number };
+
+type RoutineCadence = "daily" | "weekly" | "monthly" | "interval" | "once" | "idle" | "other";
+type RoutineSourceFilter = "system" | "user";
+type RunKindFilter = "routine" | "private" | "group" | "idle" | "delegation";
+
+const ROUTINE_CADENCE_ORDER: RoutineCadence[] = [
+  "daily",
+  "weekly",
+  "monthly",
+  "interval",
+  "once",
+  "idle",
+  "other",
+];
+const ROUTINE_CADENCE_LABELS: Record<RoutineCadence, string> = {
+  daily: "每天",
+  weekly: "每周",
+  monthly: "每月",
+  interval: "按间隔",
+  once: "单次",
+  idle: "按需 / 闲时",
+  other: "其他周期",
+};
+const ROUTINE_CADENCE_ADJ: Record<RoutineCadence, string> = {
+  daily: "每天执行",
+  weekly: "每周执行",
+  monthly: "每月执行",
+  interval: "按间隔执行",
+  once: "单次",
+  idle: "按需",
+  other: "其他周期",
+};
+const ROUTINE_SOURCE_ORDER: RoutineSourceFilter[] = ["system", "user"];
+const ROUTINE_SOURCE_LABELS: Record<RoutineSourceFilter, string> = {
+  system: "系统内置",
+  user: "用户创建",
+};
+const RUN_KIND_ORDER: RunKindFilter[] = ["routine", "private", "group", "idle", "delegation"];
+const RUN_KIND_LABELS: Record<RunKindFilter, string> = {
+  routine: "定时任务",
+  private: "私聊",
+  group: "群聊",
+  idle: "空闲复盘",
+  delegation: "其他 Bot",
+};
+
+/** Which broad cadence a routine's schedule falls into, for the toolbar filter. */
+function routineCadence(entry: RoutineOverviewEntry): RoutineCadence {
+  if (entry.kind === "idle-review") return "idle";
+  const schedule = entry.schedule;
+  if (schedule.kind === "idle") return "idle";
+  if (schedule.kind === "at") return "once";
+  if (schedule.kind === "every") return "interval";
+  if (isChinaWorkdayCron(schedule.expr)) return "weekly";
+  const fields = schedule.expr.trim().split(/\s+/);
+  if (fields.length !== 5) return "once";
+  const [, hour = "*", day = "*", month = "*", dow = "*"] = fields;
+  if (month !== "*") return "other";
+  if (day === "*" && dow === "*") {
+    if (hour === "*" || /[/,\-]/.test(hour)) return "interval";
+    return "daily";
+  }
+  if (day === "*" && dow !== "*") return "weekly";
+  if (dow === "*" && /^\d+$/.test(day)) return "monthly";
+  if (dow === "*" && /[/,\-]/.test(day)) return "interval";
+  return "other";
+}
+
+/** What kind of task a run was: a routine, a chat, a group chat, idle review or another Bot. */
+function runKind(run: RunActivityRow): RunKindFilter {
+  if (run.origin === "routine") return "routine";
+  if (run.origin === "idle_review") return "idle";
+  if (run.origin === "delegation") return "delegation";
+  return run.groupName ? "group" : "private";
+}
+
+function bulkNote(message: string, result: RoutineBulkResult): string {
+  const untouched = result.skipped.length + result.failed.length;
+  return untouched > 0 ? `${message}（另有 ${untouched} 个没改动）` : message;
+}
+
 /** The "任务" workspace view: what is running now, what ran before, the routines schedule and to-dos. */
 export function TaskBoard({ bots }: { bots: Bot[] }) {
   const [tab, setTab] = useState<TaskTab>("todos");
@@ -65,6 +151,15 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
   const [todosMounted, setTodosMounted] = useState(true);
   const [todoSummary, setTodoSummary] = useState<TaskTodosSummary | null>(null);
   const [todosUpdatedAt, setTodosUpdatedAt] = useState(0);
+  const [routineQuery, setRoutineQuery] = useState("");
+  const [routineBot, setRoutineBot] = useState<string | null>(null);
+  const [routineCadence, setRoutineCadence] = useState<RoutineCadence | null>(null);
+  const [routineSource, setRoutineSource] = useState<RoutineSourceFilter | null>(null);
+  const [runQuery, setRunQuery] = useState("");
+  const [bulkSnapshot, setBulkSnapshot] = useState<BulkSnapshot | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const { i18n } = useLingui();
+  const locale = i18n.locale || "en";
   const todosRef = useRef<TaskTodosHandle>(null);
   const runsTabRef = useRef<HTMLButtonElement>(null);
   const routinesTabRef = useRef<HTMLButtonElement>(null);
@@ -96,7 +191,7 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
       queryClient.invalidateQueries({ queryKey: queries.runs.list.key() }),
     ]);
   };
-  useLocalJournalRefresh(["tasks.changed", "routines.changed"], async () => {
+  useLocalJournalRefresh(["tasks.changed", "routines.changed", "runs.changed", "kernel.ready"], async () => {
     await refreshAll();
   });
 
@@ -113,7 +208,125 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
     [routines.data, spaceBotIds],
   );
   const routinesFailed = routineRows.some((entry) => entry.last?.outcome === "failed");
-  const runsReady = active.data !== undefined || recent.data !== undefined;
+  const visibleRoutines = useMemo(
+    () =>
+      routinesMatching(
+        routineRows,
+        routineBot,
+        routineCadence,
+        routineSource,
+        routineQuery,
+        locale,
+      ),
+    [routineRows, routineBot, routineCadence, routineSource, routineQuery, locale],
+  );
+  const bulkEnabled = useMemo(
+    () => visibleRoutines.filter((entry) => entry.toggleable && entry.enabled),
+    [visibleRoutines],
+  );
+  const bulkDisabled = useMemo(
+    () => visibleRoutines.filter((entry) => entry.toggleable && !entry.enabled),
+    [visibleRoutines],
+  );
+  const bulkFiltered =
+    routineBot !== null ||
+    routineCadence !== null ||
+    routineSource !== null ||
+    routineQuery.trim() !== "";
+  const bulkMode: "restore" | "pause" | "enable" | "none" = bulkSnapshot
+    ? "restore"
+    : bulkEnabled.length > 0
+      ? "pause"
+      : bulkDisabled.length > 0
+        ? "enable"
+        : "none";
+  const bulkLabel =
+    bulkMode === "restore"
+      ? "恢复原样"
+      : bulkMode === "pause"
+        ? bulkFiltered
+          ? `暂停这 ${bulkEnabled.length} 个`
+          : "全部暂停"
+        : bulkMode === "enable"
+          ? bulkFiltered
+            ? `开启这 ${bulkDisabled.length} 个`
+            : "全部开启"
+          : "全部暂停";
+
+  // Once the last paused routine is switched back on by hand, the snapshot no longer describes anything.
+  // Wait for a fresh overview first: right after pausing, the cached rows still read "enabled".
+  useEffect(() => {
+    if (!bulkSnapshot || routineRows.length === 0) return;
+    if (routines.dataUpdatedAt <= bulkSnapshot.at) return;
+    const byId = new Map(routineRows.map((entry) => [entry.id, entry]));
+    if (bulkSnapshot.ids.every((id) => byId.get(id)?.enabled !== false)) setBulkSnapshot(null);
+  }, [routineRows, routines.dataUpdatedAt, bulkSnapshot]);
+
+  const scopeTitle = () => {
+    if (routineQuery.trim()) return `匹配「${routineQuery.trim()}」的`;
+    const parts: string[] = [];
+    if (routineBot !== null) {
+      const name = routineRows.find((entry) => entry.botId === routineBot)?.botName;
+      parts.push(`「${name ?? "这个 Bot"}」`);
+    }
+    if (routineSource !== null) parts.push(ROUTINE_SOURCE_LABELS[routineSource]);
+    if (routineCadence !== null) parts.push(ROUTINE_CADENCE_ADJ[routineCadence]);
+    return parts.length > 0 ? `${parts.join("")}的` : "全部";
+  };
+
+  const restoreBulk = async (snapshot: BulkSnapshot) => {
+    setBulkBusy(true);
+    try {
+      const client = await localTaskBoard();
+      const result = await client.setRoutinesEnabled(snapshot.ids, true);
+      setBulkSnapshot(null);
+      await refreshAll();
+      toast(bulkNote(`已恢复 ${result.changed.length} 个定时任务`, result));
+    } catch (cause) {
+      toast.error(errorText(cause, "没能恢复定时任务"));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const applyBulk = async () => {
+    if (bulkBusy || bulkMode === "none") return;
+    if (bulkMode === "restore") {
+      if (bulkSnapshot) await restoreBulk(bulkSnapshot);
+      return;
+    }
+    const ids = (bulkMode === "pause" ? bulkEnabled : bulkDisabled).map((entry) => entry.id);
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const client = await localTaskBoard();
+      const result = await client.setRoutinesEnabled(ids, bulkMode !== "pause");
+      if (bulkMode === "pause") {
+        const snapshot: BulkSnapshot = {
+          ids: result.changed,
+          title: scopeTitle(),
+          at: routines.dataUpdatedAt,
+        };
+        if (snapshot.ids.length > 0) {
+          setBulkSnapshot(snapshot);
+          toast(bulkNote(`已暂停 ${result.changed.length} 个定时任务`, result), {
+            duration: 6000,
+            action: { label: "撤销", onClick: () => void restoreBulk(snapshot) },
+          });
+        } else {
+          toast.error("没有暂停成功，请稍后再试");
+        }
+      } else {
+        toast(bulkNote(`已开启 ${result.changed.length} 个定时任务`, result));
+      }
+      await refreshAll();
+    } catch (cause) {
+      toast.error(errorText(cause, bulkMode === "pause" ? "没能暂停定时任务" : "没能开启定时任务"));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const runningCount = useMemo(() => runs.filter((run) => isActiveRun(run.status)).length, [runs]);
 
   // "Last updated" is shown to the second so a manual refresh always has visible feedback.
@@ -174,7 +387,7 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-5 md:px-7">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 px-5 md:px-7">
         <div className="flex min-w-0 items-center gap-3">
           <h1 className="text-[15px] font-medium">任务</h1>
           {runningCount > 0 ? (
@@ -209,12 +422,13 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
       </header>
       <div className="rk-scroll flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[1680px] px-5 pb-20 pt-2 md:px-8 xl:px-10">
-          <div
-            className="sticky top-0 z-20 -mx-5 mb-4 flex gap-7 border-b border-border bg-background/95 px-5 backdrop-blur md:-mx-8 md:px-8 xl:-mx-10 xl:px-10"
-            role="tablist"
-            aria-label="任务视图"
-            onKeyDown={onTabKeyDown}
-          >
+          <div className="sticky top-0 z-20 -mx-5 mb-4 flex items-center border-b border-border bg-background/95 px-5 backdrop-blur md:-mx-8 md:px-8 xl:-mx-10 xl:px-10">
+            <div
+              className="flex gap-7"
+              role="tablist"
+              aria-label="任务视图"
+              onKeyDown={onTabKeyDown}
+            >
             <button
               ref={todosTabRef}
               type="button"
@@ -230,9 +444,6 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
               {todoSummary && todoSummary.open > 0 ? (
                 <span aria-hidden className="size-1.5 rounded-[2px] bg-[#cf4b45]" title="有待办" />
               ) : null}
-              <span className="text-xs font-normal tabular-nums text-muted-foreground">
-                {todoSummary ? todoSummary.open : ""}
-              </span>
             </button>
             <button
               ref={routinesTabRef}
@@ -246,9 +457,6 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
               className={tabClass(tab === "routines")}
             >
               定时任务
-              <span className="text-xs font-normal tabular-nums text-muted-foreground">
-                {localConnected() && routines.data ? routineRows.length : ""}
-              </span>
               {routinesFailed ? (
                 <span
                   className="inline-block size-1.5 rounded-full bg-destructive"
@@ -269,9 +477,6 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
               className={tabClass(tab === "runs")}
             >
               运行记录
-              <span className="text-xs font-normal tabular-nums text-muted-foreground">
-                {runsReady ? runs.length : ""}
-              </span>
               {runningCount > 0 ? (
                 <span
                   aria-hidden
@@ -280,6 +485,7 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
                 />
               ) : null}
             </button>
+            </div>
           </div>
 
           <section
@@ -307,7 +513,36 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
           >
             <RoutinesPanel
               entries={routineRows}
+              visibleEntries={visibleRoutines}
               bots={bots}
+              botFilter={routineBot}
+              onBotFilter={setRoutineBot}
+              cadenceFilter={routineCadence}
+              onCadenceFilter={setRoutineCadence}
+              sourceFilter={routineSource}
+              onSourceFilter={setRoutineSource}
+              query={routineQuery}
+              onQueryChange={setRoutineQuery}
+              bulk={
+                localConnected() && routineRows.length > 0
+                  ? {
+                      label: bulkLabel,
+                      restore: bulkMode === "restore",
+                      pause: bulkMode === "pause",
+                      disabled: bulkBusy || bulkMode === "none",
+                      title:
+                        bulkFiltered && bulkMode !== "restore"
+                          ? `只作用于当前筛选出的 ${visibleRoutines.length} 个定时任务`
+                          : undefined,
+                      onAction: () => void applyBulk(),
+                    }
+                  : null
+              }
+              bulkSnapshot={bulkSnapshot}
+              bulkBusy={bulkBusy}
+              onRestoreBulk={() => {
+                if (bulkSnapshot) void restoreBulk(bulkSnapshot);
+              }}
               loading={routines.isPending}
               error={routines.error ?? null}
               onChanged={refreshAll}
@@ -324,6 +559,8 @@ export function TaskBoard({ bots }: { bots: Bot[] }) {
             <RunsPanel
               runs={runs}
               bots={bots}
+              query={runQuery}
+              onQueryChange={setRunQuery}
               loading={active.isPending || recent.isPending}
               error={active.error ?? recent.error ?? null}
               onRefresh={refreshRuns}
@@ -351,6 +588,35 @@ function chipBotsFor(namesById: Map<string, string>, bots: Bot[]): ChipBot[] {
     result.push({ id, name });
   }
   return result;
+}
+
+/** Bot, cadence, source and free-text filters shared by the routines panel and the bulk action. */
+function routinesMatching(
+  entries: RoutineOverviewEntry[],
+  botFilter: string | null,
+  cadenceFilter: RoutineCadence | null,
+  sourceFilter: RoutineSourceFilter | null,
+  query: string,
+  locale: string,
+): RoutineOverviewEntry[] {
+  const needle = query.trim().toLowerCase();
+  return entries.filter((entry) => {
+    if (botFilter !== null && entry.botId !== botFilter) return false;
+    if (cadenceFilter !== null && routineCadence(entry) !== cadenceFilter) return false;
+    if (sourceFilter !== null && entry.source !== sourceFilter) return false;
+    if (!needle) return true;
+    const haystack = [
+      entry.name,
+      entry.botName,
+      scheduleText(entry.schedule, cronLabels(locale)),
+      entry.disabledReason ?? "",
+      entry.last?.summary ?? "",
+      entry.last?.error ?? "",
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(needle);
+  });
 }
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
@@ -385,20 +651,25 @@ function relativeNext(at: number, now: number, todayKey: string, tomorrowKey: st
 function RunsPanel({
   runs,
   bots,
+  query,
+  onQueryChange,
   loading,
   error,
   onRefresh,
 }: {
   runs: RunActivityRow[];
   bots: Bot[];
+  query: string;
+  onQueryChange: (next: string) => void;
   loading: boolean;
   error: unknown;
   onRefresh: () => Promise<unknown>;
 }) {
   const navigate = useNavigate();
-  const [botFilter, setBotFilter] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
   const [onlyFailed, setOnlyFailed] = useState(false);
+  const [botFilter, setBotFilter] = useState<string | null>(null);
+  const [kindFilter, setKindFilter] = useState<RunKindFilter | null>(null);
+  const [peerOpen, setPeerOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [retrying, setRetrying] = useState(false);
@@ -410,6 +681,35 @@ function RunsPanel({
   );
   const [peerThread, setPeerThread] = useState<string | null>(null);
   const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
+  const botByName = useMemo(() => new Map(bots.map((bot) => [bot.name, bot])), [bots]);
+  const botNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const run of runs) if (!map.has(run.botId)) map.set(run.botId, run.botName);
+    return map;
+  }, [runs]);
+  const chipBots = useMemo(() => chipBotsFor(botNames, bots), [botNames, bots]);
+  const botCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const run of runs) map.set(run.botId, (map.get(run.botId) ?? 0) + 1);
+    return map;
+  }, [runs]);
+  const kindCounts = useMemo(() => {
+    const map = new Map<RunKindFilter, number>();
+    for (const run of runs) {
+      const kind = runKind(run);
+      map.set(kind, (map.get(kind) ?? 0) + 1);
+    }
+    return map;
+  }, [runs]);
+  const kindOptions = useMemo(
+    () =>
+      RUN_KIND_ORDER.filter((kind) => kindCounts.has(kind)).map((kind) => ({
+        value: kind,
+        label: RUN_KIND_LABELS[kind],
+        count: kindCounts.get(kind) ?? 0,
+      })),
+    [kindCounts],
+  );
 
   const hasLive = useMemo(
     () =>
@@ -432,18 +732,6 @@ function RunsPanel({
     return counts;
   }, [runs]);
 
-  const botNames = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const run of runs) if (!map.has(run.botId)) map.set(run.botId, run.botName);
-    return map;
-  }, [runs]);
-  const chipBots = useMemo(() => chipBotsFor(botNames, bots), [botNames, bots]);
-  const botCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const run of runs) map.set(run.botId, (map.get(run.botId) ?? 0) + 1);
-    return map;
-  }, [runs]);
-
   const needle = query.trim().toLowerCase();
 
   const visible = useMemo(() => {
@@ -452,6 +740,7 @@ function RunsPanel({
     for (const run of runs) {
       const bucket = runBoardStatus(run.status).bucket;
       if (botFilter !== null && run.botId !== botFilter) continue;
+      if (kindFilter !== null && runKind(run) !== kindFilter) continue;
       if (onlyFailed && bucket !== "failed") continue;
       if (needle) {
         const haystack = [
@@ -480,7 +769,7 @@ function RunsPanel({
       return Date.parse(a.startedAt ?? a.updatedAt) - Date.parse(b.startedAt ?? b.updatedAt);
     });
     return { spotlight, history };
-  }, [runs, botFilter, onlyFailed, needle]);
+  }, [runs, botFilter, kindFilter, onlyFailed, needle]);
 
   const groups = useMemo(() => groupRunsByDay(visible.history), [visible.history]);
   const visibleTotal = visible.spotlight.length + visible.history.length;
@@ -515,69 +804,69 @@ function RunsPanel({
     void onRefresh().finally(() => setRetrying(false));
   };
   const resetFilters = () => {
-    setBotFilter(null);
     setOnlyFailed(false);
-    setQuery("");
+    setBotFilter(null);
+    setKindFilter(null);
+    onQueryChange("");
   };
 
   const errorMessage = error ? errorText(error, "读取运行记录失败") : null;
   const q = query.trim();
   const botFilterName =
-    botFilter !== null
-      ? (botNames.get(botFilter) ?? botsById.get(botFilter)?.name ?? "这个 Bot")
-      : "";
+    botFilter === null
+      ? ""
+      : (botsById.get(botFilter)?.name ?? botNames.get(botFilter) ?? "这个 Bot");
+  const filterParts: string[] = [];
+  if (botFilter !== null) filterParts.push(`「${botFilterName}」`);
+  if (kindFilter !== null) filterParts.push(`「${RUN_KIND_LABELS[kindFilter]}」`);
+  const filtersActive = filterParts.length > 0;
 
   return (
     <div className="lb-qt lb-tb">
-      {runs.length > 0 ? (
-        <div className="lb-qt-bar">
-          <div className="lb-qt-chips" role="group" aria-label="按 Bot 筛选运行记录">
-            <button
-              type="button"
-              className="lb-qt-chip"
-              aria-pressed={botFilter === null}
-              onClick={() => setBotFilter(null)}
-            >
-              全部
-              <span className="lb-qt-num">{runs.length}</span>
-            </button>
-            {chipBots.map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                className="lb-qt-chip"
-                aria-pressed={botFilter === chip.id}
-                onClick={() => setBotFilter(chip.id)}
-              >
-                {chip.bot ? (
-                  <span className="lb-qt-chip-av" aria-hidden="true">
-                    <BotAvatar
-                      color={chip.bot.color}
-                      avatarSet={chip.bot.avatarSet}
-                      identity={chip.bot.id}
-                      size={18}
-                    />
-                  </span>
-                ) : null}
-                {chip.name}
-                <span className="lb-qt-num">{botCounts.get(chip.id) ?? 0}</span>
-              </button>
-            ))}
-          </div>
-          <div className="lb-qt-bar-right">
-            <label className="lb-qt-search">
-              <Search size={13} strokeWidth={1.8} aria-hidden="true" />
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="搜索运行、Bot 或结果"
-                aria-label="搜索运行记录"
-              />
-            </label>
-          </div>
+      <div className="lb-qt-bar">
+        <FilterMenu
+          label="按 Bot 筛选运行记录"
+          allLabel="全部 Bot"
+          total={runs.length}
+          value={botFilter}
+          onChange={setBotFilter}
+          options={chipBots.map((chip) => ({
+            value: chip.id,
+            label: chip.name,
+            bot: chip.bot,
+            count: botCounts.get(chip.id) ?? 0,
+          }))}
+        />
+        <FilterMenu
+          label="按任务类型筛选运行记录"
+          allLabel="全部类型"
+          total={runs.length}
+          value={kindFilter}
+          onChange={(next) => setKindFilter(next as RunKindFilter | null)}
+          options={kindOptions}
+        />
+        <div className="lb-qt-bar-right">
+          <label className="lb-qt-search">
+            <Search size={13} strokeWidth={1.8} aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => onQueryChange(event.target.value)}
+              placeholder="搜索运行、Bot 或结果"
+              aria-label="搜索运行记录"
+            />
+          </label>
+          <button
+            type="button"
+            className="lb-qt-ghost"
+            aria-pressed={onlyFailed}
+            disabled={totals.failed === 0 && !onlyFailed}
+            onClick={() => setOnlyFailed((current) => !current)}
+          >
+            只看失败 <b>{totals.failed}</b>
+          </button>
         </div>
-      ) : null}
+      </div>
 
       {errorMessage ? null : (
         <div className="lb-qt-status">
@@ -586,17 +875,16 @@ function RunsPanel({
               <span>
                 找到 <b>{visibleTotal}</b> 条匹配「{q}」
               </span>
-              <button type="button" className="lb-qt-link" onClick={() => setQuery("")}>
+              {filtersActive ? (
+                <>
+                  <span className="lb-qt-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span>只看{filterParts.join("")}</span>
+                </>
+              ) : null}
+              <button type="button" className="lb-qt-link" onClick={() => onQueryChange("")}>
                 清除搜索
-              </button>
-            </>
-          ) : botFilter !== null ? (
-            <>
-              <span>
-                只看「{botFilterName}」的 <b>{visibleTotal}</b> 条运行
-              </span>
-              <button type="button" className="lb-qt-link" onClick={resetFilters}>
-                看全部
               </button>
             </>
           ) : onlyFailed ? (
@@ -604,7 +892,16 @@ function RunsPanel({
               <span>
                 只看失败 <b>{visibleTotal}</b> 条
               </span>
-              <button type="button" className="lb-qt-link" onClick={() => setOnlyFailed(false)}>
+              <button type="button" className="lb-qt-link" onClick={resetFilters}>
+                看全部
+              </button>
+            </>
+          ) : filtersActive ? (
+            <>
+              <span>
+                只看{filterParts.join("")}的 <b>{visibleTotal}</b> 条运行
+              </span>
+              <button type="button" className="lb-qt-link" onClick={resetFilters}>
                 看全部
               </button>
             </>
@@ -644,9 +941,6 @@ function RunsPanel({
                     <span className="lb-tb-sdot is-bad" aria-hidden="true" />
                     <b>{totals.failed}</b> 个失败
                   </span>
-                  <button type="button" className="lb-qt-link" onClick={() => setOnlyFailed(true)}>
-                    只看失败
-                  </button>
                 </>
               ) : null}
             </>
@@ -692,11 +986,11 @@ function RunsPanel({
           </p>
           <div className="lb-qt-hero-acts">
             {q ? (
-              <button type="button" className="lb-qt-btn" onClick={() => setQuery("")}>
+              <button type="button" className="lb-qt-btn" onClick={() => onQueryChange("")}>
                 清除搜索
               </button>
             ) : null}
-            {botFilter !== null || onlyFailed ? (
+            {onlyFailed || filtersActive ? (
               <button type="button" className="lb-qt-btn" onClick={resetFilters}>
                 看全部
               </button>
@@ -760,53 +1054,85 @@ function RunsPanel({
         </>
       )}
 
-      {runs.length > 0 ? (
-        <div className="mt-6 flex flex-col items-start justify-between gap-2 border-t border-border pt-4 text-xs text-muted-foreground sm:flex-row sm:items-center">
-          <span>显示最近 {runs.length} 条运行 · 成功率、Token 与耗时趋势在「运行看板」</span>
+      {recentLetters.length > 0 ? (
+        <section className="lb-peer" aria-labelledby="task-board-peer-title">
           <button
             type="button"
-            onClick={() => navigate("/app/insights")}
-            className="inline-flex shrink-0 items-center gap-1 text-foreground hover:underline"
+            className="lb-peer-head"
+            aria-expanded={peerOpen}
+            aria-controls="task-board-peer-list"
+            onClick={() => setPeerOpen((current) => !current)}
           >
-            打开运行看板
-            <ArrowUpRight className="size-3.5" aria-hidden />
+            <span id="task-board-peer-title" className="lb-peer-title">
+              Bot 之间通讯
+            </span>
+            <span className="lb-peer-count">{recentLetters.length}</span>
+            <span className="lb-peer-hint">{peerOpen ? "收起" : "展开"}</span>
+            <ChevronDown size={14} strokeWidth={1.9} className="lb-peer-caret" aria-hidden="true" />
           </button>
-        </div>
-      ) : null}
-
-      {recentLetters.length > 0 ? (
-        <details className="mt-6 text-sm">
-          <summary className="cursor-pointer text-xs text-muted-foreground">
-            Bot 往来 · {recentLetters.length}
-          </summary>
-          <div className="mt-2 overflow-hidden rounded-xl border border-border">
-            {recentLetters.map((letter, index) => (
-              <button
-                key={letter.id}
-                type="button"
-                data-testid="task-board-peer-row"
-                onClick={() => setPeerThread(letter.rootRequestId)}
-                className={`flex w-full items-baseline gap-2 px-4 py-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${index > 0 ? "border-t border-border" : ""}`}
-              >
-                <span className="min-w-0 flex-1 truncate">
-                  <span className="font-medium text-foreground">{letter.fromBotName}</span>
-                  <span className="text-muted-foreground"> → </span>
-                  <span className="font-medium text-foreground">{letter.toBotName}</span>
-                  <span className="text-muted-foreground">
-                    {" · "}
-                    {peerTypeLabel(letter.type)}
-                    {" · "}
-                    {letter.subject || "（无主题）"}
-                  </span>
-                </span>
-                <PeerStatusBadge letter={letter} />
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {formatRelativeTime(new Date(letter.createdAt).toISOString())}
-                </span>
-              </button>
-            ))}
-          </div>
-        </details>
+          {peerOpen ? (
+            <div className="lb-peer-list" id="task-board-peer-list">
+              {recentLetters.map((letter) => {
+                const fromBot = botByName.get(letter.fromBotName);
+                const toBot = botByName.get(letter.toBotName);
+                return (
+                  <button
+                    key={letter.id}
+                    type="button"
+                    data-testid="task-board-peer-row"
+                    onClick={() => setPeerThread(letter.rootRequestId)}
+                    className="lb-peer-row"
+                  >
+                    <span className="lb-peer-route">
+                      <span className="lb-peer-av" aria-hidden="true">
+                        {fromBot ? (
+                          <BotAvatar
+                            color={fromBot.color}
+                            avatarSet={fromBot.avatarSet}
+                            identity={fromBot.id}
+                            size={18}
+                          />
+                        ) : (
+                          <span className="lb-peer-initial">{letter.fromBotName.slice(0, 1)}</span>
+                        )}
+                      </span>
+                      <span className="lb-peer-who">{letter.fromBotName}</span>
+                      <ArrowRight
+                        size={12}
+                        strokeWidth={2}
+                        className="lb-peer-arrow"
+                        aria-hidden="true"
+                      />
+                      <span className="lb-peer-av" aria-hidden="true">
+                        {toBot ? (
+                          <BotAvatar
+                            color={toBot.color}
+                            avatarSet={toBot.avatarSet}
+                            identity={toBot.id}
+                            size={18}
+                          />
+                        ) : (
+                          <span className="lb-peer-initial">{letter.toBotName.slice(0, 1)}</span>
+                        )}
+                      </span>
+                      <span className="lb-peer-who">{letter.toBotName}</span>
+                    </span>
+                    <span className="lb-peer-subject">{letter.subject || "（无主题）"}</span>
+                    <span className="lb-peer-side">
+                      <span className={`lb-peer-type is-${letter.type}`}>
+                        {peerTypeLabel(letter.type)}
+                      </span>
+                      <PeerStatusBadge letter={letter} />
+                      <span className="lb-peer-time">
+                        {formatRelativeTime(new Date(letter.createdAt).toISOString())}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </section>
       ) : null}
       {peerThread ? (
         <PeerThreadDialog
@@ -1225,23 +1551,52 @@ type RoutineSection = {
 
 function RoutinesPanel({
   entries,
+  visibleEntries,
   bots,
+  botFilter,
+  onBotFilter,
+  cadenceFilter,
+  onCadenceFilter,
+  sourceFilter,
+  onSourceFilter,
+  query,
+  onQueryChange,
+  bulk,
+  bulkSnapshot,
+  bulkBusy,
+  onRestoreBulk,
   loading,
   error,
   onChanged,
   onRetry,
 }: {
   entries: RoutineOverviewEntry[];
+  visibleEntries: RoutineOverviewEntry[];
   bots: Bot[];
+  botFilter: string | null;
+  onBotFilter: (next: string | null) => void;
+  cadenceFilter: RoutineCadence | null;
+  onCadenceFilter: (next: RoutineCadence | null) => void;
+  sourceFilter: RoutineSourceFilter | null;
+  onSourceFilter: (next: RoutineSourceFilter | null) => void;
+  query: string;
+  onQueryChange: (next: string) => void;
+  bulk: {
+    label: string;
+    restore: boolean;
+    pause: boolean;
+    disabled: boolean;
+    title?: string;
+    onAction: () => void;
+  } | null;
+  bulkSnapshot: BulkSnapshot | null;
+  bulkBusy: boolean;
+  onRestoreBulk: () => void;
   loading: boolean;
   error: unknown;
   onChanged: () => Promise<unknown>;
   onRetry: () => void;
 }) {
-  const { i18n } = useLingui();
-  const locale = i18n.locale || "en";
-  const [botFilter, setBotFilter] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -1260,25 +1615,6 @@ function RoutinesPanel({
     for (const entry of entries) map.set(entry.botId, (map.get(entry.botId) ?? 0) + 1);
     return map;
   }, [entries]);
-
-  const needle = query.trim().toLowerCase();
-  const visibleEntries = useMemo(() => {
-    return entries.filter((entry) => {
-      if (botFilter !== null && entry.botId !== botFilter) return false;
-      if (!needle) return true;
-      const haystack = [
-        entry.name,
-        entry.botName,
-        scheduleText(entry.schedule, cronLabels(locale)),
-        entry.disabledReason ?? "",
-        entry.last?.summary ?? "",
-        entry.last?.error ?? "",
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(needle);
-    });
-  }, [entries, botFilter, needle, locale]);
 
   const sections = useMemo<RoutineSection[]>(() => {
     const ref = new Date(now);
@@ -1355,13 +1691,6 @@ function RoutinesPanel({
     return list;
   }, [visibleEntries, now]);
 
-  const upcoming = useMemo(() => {
-    const list = entries
-      .filter((entry) => entry.enabled && entry.nextRunAt !== null)
-      .sort((a, b) => (a.nextRunAt ?? 0) - (b.nextRunAt ?? 0));
-    return list.find((entry) => !entry.running) ?? list[0] ?? null;
-  }, [entries]);
-
   if (!localConnected()) {
     return (
       <div className="lb-qt lb-tb">
@@ -1396,69 +1725,106 @@ function RoutinesPanel({
 
   const enabledCount = entries.filter((entry) => entry.enabled).length;
   const pausedCount = entries.length - enabledCount;
+  const visibleEnabled = visibleEntries.filter((entry) => entry.enabled).length;
   const q = query.trim();
   const botFilterName =
     botFilter !== null
       ? (botNames.get(botFilter) ?? botById.get(botFilter)?.name ?? "这个 Bot")
       : "";
-  const upcomingWhen = upcoming
-    ? runDayKey(new Date(upcoming.nextRunAt ?? 0).toISOString()) ===
-      runDayKey(undefined, new Date(now))
-      ? formatClock(upcoming.nextRunAt)
-      : formatMoment(upcoming.nextRunAt, new Date(now))
-    : "";
+  const cadenceCounts = new Map<RoutineCadence, number>();
+  for (const entry of entries) {
+    const cadence = routineCadence(entry);
+    cadenceCounts.set(cadence, (cadenceCounts.get(cadence) ?? 0) + 1);
+  }
+  const cadenceOptions = ROUTINE_CADENCE_ORDER.filter((cadence) => cadenceCounts.has(cadence)).map(
+    (cadence) => ({
+      value: cadence,
+      label: ROUTINE_CADENCE_LABELS[cadence],
+      count: cadenceCounts.get(cadence) ?? 0,
+    }),
+  );
+  const sourceCounts = new Map<RoutineSourceFilter, number>();
+  for (const entry of entries) {
+    sourceCounts.set(entry.source, (sourceCounts.get(entry.source) ?? 0) + 1);
+  }
+  const sourceOptions = ROUTINE_SOURCE_ORDER.filter((source) => sourceCounts.has(source)).map(
+    (source) => ({
+      value: source,
+      label: ROUTINE_SOURCE_LABELS[source],
+      count: sourceCounts.get(source) ?? 0,
+    }),
+  );
+  const filtersActive = botFilter !== null || cadenceFilter !== null || sourceFilter !== null;
+  const filterParts: string[] = [];
+  if (botFilter !== null) filterParts.push(`「${botFilterName}」`);
+  if (cadenceFilter !== null) filterParts.push(`「${ROUTINE_CADENCE_LABELS[cadenceFilter]}」`);
+  if (sourceFilter !== null) filterParts.push(`「${ROUTINE_SOURCE_LABELS[sourceFilter]}」`);
   const resetFilters = () => {
-    setBotFilter(null);
-    setQuery("");
+    onBotFilter(null);
+    onCadenceFilter(null);
+    onSourceFilter(null);
+    onQueryChange("");
   };
 
   return (
     <div className="lb-qt lb-tb">
       <div className="lb-qt-bar">
-        <div className="lb-qt-chips" role="group" aria-label="按 Bot 筛选定时任务">
-          <button
-            type="button"
-            className="lb-qt-chip"
-            aria-pressed={botFilter === null}
-            onClick={() => setBotFilter(null)}
-          >
-            全部
-            <span className="lb-qt-num">{entries.length}</span>
-          </button>
-          {chipBots.map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              className="lb-qt-chip"
-              aria-pressed={botFilter === chip.id}
-              onClick={() => setBotFilter(chip.id)}
-            >
-              {chip.bot ? (
-                <span className="lb-qt-chip-av" aria-hidden="true">
-                  <BotAvatar
-                    color={chip.bot.color}
-                    avatarSet={chip.bot.avatarSet}
-                    identity={chip.bot.id}
-                    size={18}
-                  />
-                </span>
-              ) : null}
-              {chip.name}
-              <span className="lb-qt-num">{botCounts.get(chip.id) ?? 0}</span>
-            </button>
-          ))}
-        </div>
+        <FilterMenu
+          label="按 Bot 筛选定时任务"
+          allLabel="全部 Bot"
+          total={entries.length}
+          value={botFilter}
+          onChange={onBotFilter}
+          options={chipBots.map((chip) => ({
+            value: chip.id,
+            label: chip.name,
+            bot: chip.bot,
+            count: botCounts.get(chip.id) ?? 0,
+          }))}
+        />
+        <FilterMenu
+          label="按执行频率筛选定时任务"
+          allLabel="全部频率"
+          total={entries.length}
+          value={cadenceFilter}
+          onChange={(next) => onCadenceFilter(next as RoutineCadence | null)}
+          options={cadenceOptions}
+        />
+        <FilterMenu
+          label="按任务来源筛选定时任务"
+          allLabel="全部来源"
+          total={entries.length}
+          value={sourceFilter}
+          onChange={(next) => onSourceFilter(next as RoutineSourceFilter | null)}
+          options={sourceOptions}
+        />
         <div className="lb-qt-bar-right">
           <label className="lb-qt-search">
             <Search size={13} strokeWidth={1.8} aria-hidden="true" />
             <input
               type="search"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => onQueryChange(event.target.value)}
               placeholder="搜索定时任务或 Bot"
               aria-label="搜索定时任务或 Bot"
             />
           </label>
+          {bulk ? (
+            <button
+              type="button"
+              className={`lb-tb-bulk${bulk.restore ? " is-restore" : ""}`}
+              disabled={bulk.disabled}
+              title={bulk.title}
+              onClick={bulk.onAction}
+            >
+              {bulk.pause ? (
+                <Pause size={13} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <Play size={13} strokeWidth={2} aria-hidden="true" />
+              )}
+              {bulk.label}
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -1468,50 +1834,49 @@ function RoutinesPanel({
             <span>
               找到 <b>{visibleEntries.length}</b> 个匹配「{q}」
             </span>
-            <button type="button" className="lb-qt-link" onClick={() => setQuery("")}>
+            <button type="button" className="lb-qt-link" onClick={() => onQueryChange("")}>
               清除搜索
             </button>
           </>
-        ) : botFilter !== null ? (
+        ) : filtersActive ? (
           <>
             <span>
-              只看「{botFilterName}」的 <b>{visibleEntries.length}</b> 个 · 启用{" "}
-              <b>{visibleEntries.filter((entry) => entry.enabled).length}</b>
+              只看{filterParts.join("")} · 启用 <b>{visibleEnabled}</b> · 停用{" "}
+              <b>{visibleEntries.length - visibleEnabled}</b>
             </span>
             <button type="button" className="lb-qt-link" onClick={resetFilters}>
               看全部
             </button>
           </>
         ) : (
-          <>
-            <span>
-              共 <b>{entries.length}</b> 个定时任务
-            </span>
+          <span>
+            启用 <b>{enabledCount}</b>
             <span className="lb-qt-sep" aria-hidden="true">
-              ·
+              {" · "}
             </span>
-            <span>
-              启用 <b>{enabledCount}</b>
-            </span>
-            <span className="lb-qt-sep" aria-hidden="true">
-              ·
-            </span>
-            <span>
-              停用 <b>{pausedCount}</b>
-            </span>
-            {upcoming ? (
-              <>
-                <span className="lb-qt-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span>
-                  接下来 <b>{upcomingWhen}</b>「{upcoming.name}」
-                </span>
-              </>
-            ) : null}
-          </>
+            停用 <b>{pausedCount}</b>
+          </span>
         )}
       </div>
+
+      {bulkSnapshot ? (
+        <div className="lb-tb-pausebanner" role="status">
+          <span className="lb-tb-pb-txt">
+            已暂停{bulkSnapshot.title === "全部" ? "全部 " : `${bulkSnapshot.title} `}
+            <b>{bulkSnapshot.ids.length}</b> 个定时任务，期间不会自动运行。
+          </span>
+          <span className="lb-tb-pb-act">
+            <button
+              type="button"
+              className="lb-tb-pb-btn"
+              disabled={bulkBusy}
+              onClick={onRestoreBulk}
+            >
+              恢复原样
+            </button>
+          </span>
+        </div>
+      ) : null}
 
       {entries.length === 0 ? (
         <div className="lb-qt-hero">
@@ -1534,11 +1899,11 @@ function RoutinesPanel({
           </p>
           <div className="lb-qt-hero-acts">
             {q ? (
-              <button type="button" className="lb-qt-btn" onClick={() => setQuery("")}>
+              <button type="button" className="lb-qt-btn" onClick={() => onQueryChange("")}>
                 清除搜索
               </button>
             ) : null}
-            {botFilter !== null ? (
+            {filtersActive ? (
               <button type="button" className="lb-qt-btn" onClick={resetFilters}>
                 看全部
               </button>
@@ -1578,12 +1943,6 @@ function RoutinesPanel({
               </div>
             </section>
           ))}
-          <div className="lb-tb-legend">
-            <Info className="size-3.5 shrink-0" aria-hidden="true" />
-            <span>
-              时间按本机时区排，竖线是「接下来会发生什么」：越靠上越先跑。关掉开关的任务不会自动跑，但仍可「立即运行」。
-            </span>
-          </div>
         </>
       )}
     </div>

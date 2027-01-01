@@ -43,6 +43,7 @@ export function cronLabels(locale: string): CronLabels {
     cron: t`Cron`,
     everyDay: t`Every day`,
     weekdays: t`Weekdays`,
+    chinaWorkdays: t`China workdays`,
     weekends: t`Weekends`,
     everyMonday: t`Every Monday`,
     monthly: t`Monthly`,

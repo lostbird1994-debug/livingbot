@@ -117,7 +117,7 @@ test("overview merges user routines, built-in routines and the super admin idle 
   const userRoutine = routine("user", bot.id, conversation.id);
   const builtin = routine("daily", bot.id, conversation.id, {
     name: "每日复盘",
-    builtinKind: "daily_review",
+    builtinKind: "daily-review",
     schedule: { kind: "cron", expr: "0 20 * * *", tz: "Asia/Shanghai" },
   });
   const managed = routine("managed", bot.id, conversation.id, { name: "审计" });
@@ -246,7 +246,7 @@ test("overview merges user routines, built-in routines and the super admin idle 
 
   const daily = byId.get("daily")!;
   assert.equal(daily.source, "system");
-  assert.equal(daily.builtinKind, "daily_review");
+  assert.equal(daily.builtinKind, "daily-review");
   assert.equal(daily.last?.outcome, "completed");
   assert.equal(daily.last?.at, NOW - 5000, "the deferred admission receipt is ignored");
 

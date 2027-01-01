@@ -627,6 +627,40 @@ test("a growing result list keeps its newest rows, not its oldest page", async (
   store.close();
 });
 
+test("a sidebar preview shows a turn's closing answer, not the words before its tools", () => {
+  const { store, conversation } = setup();
+  const now = Date.now() + 1;
+  store.put<Message>("messages", {
+    id: "turn-with-tools", conversationId: conversation.id, role: "assistant",
+    blocks: [
+      { id: "lead", kind: "text", text: "Let me look up the old ledger first." },
+      { id: "tool:one", kind: "tool", name: "exec", title: "Search ledger", phase: "result" },
+      { id: "final", kind: "text", text: "The December ledger has been exported." },
+    ],
+    final: true, createdAt: now, updatedAt: now,
+  });
+  assert.equal(
+    store.snapshot().lastMessages[conversation.id]?.text,
+    "The December ledger has been exported.",
+  );
+  store.put<Message>("messages", {
+    id: "narration-only", conversationId: conversation.id, role: "assistant",
+    blocks: [{ id: "lead", kind: "text", text: "Looking into that now." }],
+    final: true, createdAt: now + 1, updatedAt: now + 1,
+  });
+  assert.equal(store.snapshot().lastMessages[conversation.id]?.text, "Looking into that now.");
+  store.put<Message>("messages", {
+    id: "files-only", conversationId: conversation.id, role: "assistant",
+    blocks: [
+      { id: "file:old", kind: "file", artifactId: "old", name: "Old.pdf", mediaType: "application/pdf" },
+      { id: "file:new", kind: "file", artifactId: "new", name: "New.pdf", mediaType: "application/pdf" },
+    ],
+    final: true, createdAt: now + 2, updatedAt: now + 2,
+  });
+  assert.equal(store.snapshot().lastMessages[conversation.id]?.text, "New.pdf");
+  store.close();
+});
+
 test("a sidebar preview follows its conversation instead of repeating an earlier read", () => {
   const { store, conversation } = setup();
   assert.equal(store.snapshot().lastMessages[conversation.id]?.text, "Synthetic task");

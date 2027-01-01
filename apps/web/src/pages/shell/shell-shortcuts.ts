@@ -125,7 +125,6 @@ export function shortcutGuide(host: ShortcutHost): ShortcutGuide[] {
         { keys: host.apple ? `${cmd} [` : `${alt} ←`, label: "后退" },
         { keys: host.apple ? `${cmd} ]` : `${alt} →`, label: "前进" },
         { keys: `${cmd} ,`, label: "打开设置" },
-        { keys: `${alt} Space`, label: "语音助手" },
       ],
     },
   ];

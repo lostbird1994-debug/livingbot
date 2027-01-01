@@ -69,7 +69,7 @@ function reasonSummary(ticket: Pick<FeedbackTicket, "reasons">): string {
     : "（未选原因）";
 }
 
-function messageText(message: Message | undefined): string {
+export function messageText(message: Message | undefined): string {
   if (!message) return "";
   return message.blocks
     .flatMap((block) => (block.kind === "text" ? [block.text] : []))
@@ -77,12 +77,33 @@ function messageText(message: Message | undefined): string {
     .trim();
 }
 
-function sha256(input: string): string {
+export function sha256(input: string): string {
   return createHash("sha256").update(input).digest("hex");
 }
 
 function logEntry(text: string, tone?: FeedbackTicketLogEntry["tone"]): FeedbackTicketLogEntry {
   return { at: Date.now(), text, ...(tone ? { tone } : {}) };
+}
+
+const ticketActive = (ticket: Pick<FeedbackTicket, "stage" | "awaiting">) =>
+  ticket.stage !== "closed";
+
+/** Opaque cursor holding the last history row's updatedAt and id. */
+export function encodeListCursor(updatedAt: number, id: string): string {
+  return Buffer.from(`${updatedAt}:${id}`, "utf8").toString("base64url");
+}
+
+export function decodeListCursor(
+  raw: string | undefined,
+): { updatedAt: number; id: string } | undefined {
+  if (!raw) return undefined;
+  const decoded = Buffer.from(raw, "base64url").toString("utf8");
+  const index = decoded.indexOf(":");
+  if (index < 0) return undefined;
+  const updatedAt = Number(decoded.slice(0, index));
+  const id = decoded.slice(index + 1);
+  if (!Number.isFinite(updatedAt) || !id) return undefined;
+  return { updatedAt, id };
 }
 
 /** Validates a diagram the Bot attached and keeps only its declared shape. */
@@ -150,7 +171,11 @@ export function sanitizeFeedbackViz(raw: unknown): FeedbackViz | undefined {
 }
 
 /** Walks a workspace-relative path without following symlinks, creating missing directories. */
-async function safeWorkspaceFile(base: string, rel: string, create: boolean): Promise<string> {
+export async function safeWorkspaceFile(
+  base: string,
+  rel: string,
+  create: boolean,
+): Promise<string> {
   if (!rel || isAbsolute(rel) || rel.includes("\\") || rel.includes("\0"))
     throw new Error("只允许 Bot 工作区内的相对路径");
   const parts = rel.split("/").filter(Boolean);
@@ -210,6 +235,136 @@ export class FeedbackTickets {
       };
     });
     return { tickets, letters };
+  }
+
+  detail(ticketId: string): FeedbackTicket {
+    const ticket = this.ticket(ticketId);
+    const bot = this.store.get<Bot>("bots", ticket.botId);
+    return {
+      ...ticket,
+      ...(bot ? { botColor: bot.color } : {}),
+      changes: ticket.changes.map((change) => ({
+        ...change,
+        before: change.before === null ? null : change.before.slice(0, 6000),
+        after: change.after.slice(0, 6000),
+      })),
+    };
+  }
+
+  /**
+   * The feedback record list: compact rows only, active tickets whole, history paginated and
+   * searchable on the server. Details (letters, log, snapshots) load through detail().
+   */
+  listPage(options: {
+    status?: "all" | "active" | "closed";
+    botId?: string;
+    q?: string;
+    cursor?: string;
+    limit?: number;
+  }): {
+    items: Array<{
+      id: string;
+      messageId: string;
+      conversationId: string;
+      botId: string;
+      botName: string;
+      botColor?: string;
+      adminBotId: string;
+      adminBotName: string;
+      noSecondReview?: boolean;
+      reasons: FeedbackTicket["reasons"];
+      note?: string;
+      stage: FeedbackTicket["stage"];
+      outcome?: FeedbackTicket["outcome"];
+      awaiting?: FeedbackTicket["awaiting"];
+      allowUnverified?: boolean;
+      round: number;
+      reworkCount: number;
+      changesCount: number;
+      createdAt: number;
+      updatedAt: number;
+      closedAt?: number;
+    }>;
+    counts: { total: number; active: number; closed: number };
+    nextCursor?: string;
+  } {
+    const status = options.status ?? "all";
+    const query = options.q?.trim().toLowerCase() ?? "";
+    const limit = Math.min(Math.max(Math.floor(options.limit ?? 20), 1), 100);
+    const cursor = decodeListCursor(options.cursor);
+    const bots = new Map(this.store.list<Bot>("bots", -1).map((bot) => [bot.id, bot]));
+    const all = this.list().filter((ticket) => {
+      if (options.botId && ticket.botId !== options.botId) return false;
+      if (!query) return true;
+      const hay = [
+        ticket.botName,
+        ticket.adminBotName,
+        ticket.reasons.map((reason) => REASON_LABELS[reason] ?? reason).join(" "),
+        ticket.note ?? "",
+        ticket.plan ?? "",
+        ticket.delivery?.text ?? "",
+        ticket.notice?.text ?? "",
+        ticket.outcome ? OUTCOME_LABELS[ticket.outcome] : "",
+      ]
+        .join("\n")
+        .toLowerCase();
+      return hay.includes(query);
+    });
+    const active = all
+      .filter((ticket) => ticketActive(ticket))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const closed = all
+      .filter((ticket) => !ticketActive(ticket))
+      .sort((a, b) => b.updatedAt - a.updatedAt || b.id.localeCompare(a.id));
+    const counts = {
+      total: all.length,
+      active: active.length,
+      closed: closed.length,
+    };
+    const activePart = status === "closed" ? [] : active;
+    const closedPart = status === "active" ? [] : closed;
+    const remainingClosed = closedPart.filter((ticket) => {
+      if (!cursor) return true;
+      return (
+        ticket.updatedAt < cursor.updatedAt ||
+        (ticket.updatedAt === cursor.updatedAt && ticket.id < cursor.id)
+      );
+    });
+    const closedPage = remainingClosed.slice(0, limit);
+    const items = [...activePart, ...closedPage].map((ticket) => {
+      const bot = bots.get(ticket.botId);
+      return {
+        id: ticket.id,
+        messageId: ticket.messageId,
+        conversationId: ticket.conversationId,
+        botId: ticket.botId,
+        botName: ticket.botName,
+        ...(bot ? { botColor: bot.color } : {}),
+        adminBotId: ticket.adminBotId,
+        adminBotName: ticket.adminBotName,
+        ...(ticket.noSecondReview ? { noSecondReview: true } : {}),
+        reasons: [...ticket.reasons],
+        ...(ticket.note ? { note: ticket.note } : {}),
+        stage: ticket.stage,
+        ...(ticket.outcome ? { outcome: ticket.outcome } : {}),
+        ...(ticket.awaiting ? { awaiting: ticket.awaiting } : {}),
+        ...(ticket.allowUnverified ? { allowUnverified: true } : {}),
+        round: ticket.round,
+        reworkCount: ticket.reworkCount,
+        changesCount: ticket.changes.length,
+        createdAt: ticket.createdAt,
+        updatedAt: ticket.updatedAt,
+        ...(ticket.closedAt ? { closedAt: ticket.closedAt } : {}),
+      };
+    });
+    const nextCursor =
+      remainingClosed.length > closedPage.length && closedPage.length
+        ? encodeListCursor(
+            closedPage[closedPage.length - 1]!.updatedAt,
+            closedPage[closedPage.length - 1]!.id,
+          )
+        : undefined;
+    return { items, counts, ...(nextCursor ? { nextCursor } : {}) };
   }
 
   private ticket(id: string): FeedbackTicket {
@@ -899,7 +1054,7 @@ const OWNER_GUIDE = `## 点踩反馈处理 · 被点踩 Bot
 - livingbot_feedback_finish：结案时按系统通知提交给用户的说明（文本 + 可选 viz 图示）。
 
 按当前阶段做（当前阶段、轮次见下方数据）：
-1. 方案讨论（轮到你发信时）：先查证，不要动手改。读被踩的回复和对话上下文，找出用户受损点及根本原因，判断属于哪一层：你自己的技能 / 记忆 / 流程、工具用法，还是平台层（系统权限、工具缺陷、配置等你改不到的部分）。发 verdict=提出方案 的信，正文必须包含：根因（用户受损点 + 证据）；修复动作（改哪里、怎么改，只改与本次问题相关的部分）；验证方式；验收清单（逐条可判定，有门槛数值和证据来源；门槛要对照用户原话，用户说「应该 2 分钟」就写「同一请求复跑总耗时 ≤ 2 分钟」）；安全边界（复跑只做只读、只写临时目录、不对外发送、不覆盖正式文件；做不到安全复跑就写明「无法在本地安全复跑验证」及原因）。不要用补丁式修复：只加一句「下次注意 / 要更快」这类靠自觉的提醒不算修复，要消除根因或加确定性兜底。
+1. 方案讨论（轮到你发信时）：先查证，不要动手改。读被踩的回复和对话上下文，找出用户受损点及根本原因，判断属于哪一层：你自己的技能 / 记忆 / 流程、工具用法，还是平台层（系统权限、工具缺陷、配置等你改不到的部分）。查证时先看相关技能 / 记忆里有没有用户点赞确认过的做法；修复不得把这些被认可的做法改没；如果两者冲突，在方案信里写明冲突与取舍。发 verdict=提出方案 的信，正文必须包含：根因（用户受损点 + 证据）；修复动作（改哪里、怎么改，只改与本次问题相关的部分）；验证方式；验收清单（逐条可判定，有门槛数值和证据来源；门槛要对照用户原话，用户说「应该 2 分钟」就写「同一请求复跑总耗时 ≤ 2 分钟」）；安全边界（复跑只做只读、只写临时目录、不对外发送、不覆盖正式文件；做不到安全复跑就写明「无法在本地安全复跑验证」及原因）。不要用补丁式修复：只加一句「下次注意 / 要更快」这类靠自觉的提醒不算修复，要消除根因或加确定性兜底。
 如果查证确认无法根本修复（例如根因在平台层）：不发方案，改发 verdict=申请无法根因修复 的信，写明依据、为什么不做补丁式修复，并附一段给用户的说明（按下面「对用户说话的要求」写）。
 看超级管理员回信的 verdict：「需修改」按意见改方案发下一轮；「同意」当前方案与验收清单定稿；「同意（无法安全复验）」方案定稿但验证不复跑；「同意（无法根因修复）」系统会结案，不执行任何修改；轮次用完系统会结案。轮次由系统计数，不要自己报轮次；系统提示轮次已用尽时不要强行再发，按系统通知写结案说明。
 2. 修复中（系统通知方案已定稿）：按定稿方案用 livingbot_feedback_write 修复，再按验收清单逐条自验：遵守安全边界（只读、临时目录、不对外发送、不覆盖正式文件）；逐条记录实测结果与证据，对照原来的损耗点；有一条不达标就如实记未通过，不粉饰、不四舍五入；若已获「同意（无法安全复验）」或已声明「无法安全复验」则不做复跑，只整理改动摘要和可核对依据。复跑产物放临时目录，证据文件写到下方给出的证据目录。完成后发 verdict=提交验证 的信：改动摘要、验收清单逐条实测结果、证据位置。
@@ -920,7 +1075,7 @@ const REVIEWER_GUIDE = `## 点踩反馈复核 · 超级管理员
 本流程用到的工具：livingbot_feedback_letter 发回信，必须选 verdict（系统只看字段推进，正文是给人看的；正文开头先写同一结论词）；需要核对证据时用 livingbot_admin 的 read_file / list_files 读取被踩 Bot 工作区的证据文件（botId 和证据目录见下方数据），并自己查看运行 / 工具记录，不能只看 Bot 的转述。
 
 一、复核方案（方案讨论阶段；讨论轮次见数据，Bot 发一封 + 你回一封 = 1 轮）
-逐项检查：1 根因是否站得住（基于该次任务的证据，不是猜的）；2 修复是否命中根因（消除根因或加确定性兜底，不是「下次注意 / 要更快」式提醒）；3 验收清单是否可判定（有明确门槛和证据来源，不是「更快」「更好」；门槛是否覆盖用户原话里的诉求）；4 安全边界是否写明（复跑只读、临时目录、不对外发送、不覆盖正式文件；做不到的是否声明「无法在本地安全复跑验证」及原因）；5 是否越界（只改与本次问题相关的部分）。
+逐项检查：1 根因是否站得住（基于该次任务的证据，不是猜的）；2 修复是否命中根因（消除根因或加确定性兜底，不是「下次注意 / 要更快」式提醒）；3 验收清单是否可判定（有明确门槛和证据来源，不是「更快」「更好」；门槛是否覆盖用户原话里的诉求）；4 安全边界是否写明（复跑只读、临时目录、不对外发送、不覆盖正式文件；做不到的是否声明「无法在本地安全复跑验证」及原因）；5 是否越界（只改与本次问题相关的部分）；6 改动没有破坏被用户点赞确认过的做法（相关技能 / 记忆里用户点赞确认过的做法仍在；确有冲突时是否在方案信里写明并给了合理取舍）。
 verdict 只能选：
 - 同意：方案与验收清单都达标，Bot 可以开工；
 - 需修改：正文列出具体要改的点；第 3 轮回复需修改即视为未达成一致，系统会直接结案；

@@ -141,7 +141,7 @@ export function ActivityList({
             id="activity-peer-heading"
             className="px-2.5 pb-1 pt-1 text-[12.5px] font-medium text-muted-foreground/80"
           >
-            Bot 往来
+            Bot 之间通讯
           </div>
           {recentLetters.map((letter) => (
             <button

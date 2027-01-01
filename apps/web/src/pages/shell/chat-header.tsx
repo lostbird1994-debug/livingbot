@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, Group, ThreadSnapshot } from "@livingbot/contracts";
+import type { Bot, BotActivity, Group, ThreadSnapshot } from "@livingbot/contracts";
 import {
   Button,
   DropdownMenu,
@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@livingbot/ui-web";
 import {
+  ChevronRight,
   Download,
   Eye,
   History,
@@ -20,11 +21,16 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DesignReviewTicketWidget } from "../../components/design-review-tickets";
 import { FeedbackTicketWidget } from "../../components/feedback-tickets";
 import { peerActivity, usePeerLetters } from "../../components/peer-letters";
 import { SharedGroupBadge } from "../../components/SharedGroupBadge";
+import {
+  activityAgeLabel,
+  elsewhereActivity,
+  elsewhereActivityLabel,
+} from "../../lib/roster-status";
 import { ChannelBadges } from "./channel-badges";
 import { TodoQuickPanel } from "./todo-quick-panel";
 
@@ -36,6 +42,7 @@ export function ChatHeader({
   activeSnapshot,
   panelOpen,
   todoOpen,
+  role,
   onTodoOpenChange,
   onOpenNavigation,
   onTogglePanel,
@@ -47,6 +54,7 @@ export function ChatHeader({
   onClearConversation,
   onShowAllMessages,
   onOpenChannels,
+  onOpenActivity,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
@@ -54,6 +62,8 @@ export function ChatHeader({
   activeSnapshot: ThreadSnapshot | null;
   panelOpen: boolean;
   todoOpen: boolean;
+  /** One line under the title saying what this chat is for (the goal home names the CEO's job). */
+  role?: string;
   onTodoOpenChange: (open: boolean) => void;
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
@@ -70,6 +80,8 @@ export function ChatHeader({
   onShowAllMessages?: () => void;
   /** Opens Bot settings → Channels when a channel badge is clicked. */
   onOpenChannels?: () => void;
+  /** Opens the place where this Bot is busy when it is working outside the open chat. */
+  onOpenActivity?: (activity: BotActivity) => void;
 }) {
   const { t } = useLingui();
   const peerLetters = usePeerLetters();
@@ -87,6 +99,21 @@ export function ChatHeader({
     : active
       ? peerActivity(peerLetters, "bot", active.id)
       : undefined;
+  // Work the Bot is doing in another chat, a group, a hidden room or a scheduled task's
+  // session. The chat on screen looks idle in that case, so the title says where it went.
+  const elsewhere =
+    !inGroup && active ? elsewhereActivity(active.activity, activeSnapshot?.threadId) : null;
+  const [now, setNow] = useState(() => Date.now());
+  const elsewhereKey = elsewhere
+    ? `${elsewhere.kind}:${elsewhere.conversationId}:${elsewhere.startedAt}`
+    : "";
+  useEffect(() => {
+    if (!elsewhereKey) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 20_000);
+    return () => window.clearInterval(timer);
+  }, [elsewhereKey]);
+  const elsewhereAge = elsewhere ? activityAgeLabel(elsewhere.startedAt, now) : null;
   return (
     <div className="app-drag relative z-10 flex items-center gap-2 px-3 py-2 md:px-[22px]">
       <Button
@@ -125,6 +152,32 @@ export function ChatHeader({
               <span className="relative inline-flex size-1.5 rounded-full bg-primary/75" />
             </span>
             <span className="truncate">{peerStatus.text}</span>
+          </span>
+        ) : elsewhere ? (
+          <button
+            type="button"
+            data-testid="bot-busy-elsewhere"
+            onClick={() => onOpenActivity?.(elsewhere)}
+            className="app-no-drag flex max-w-full items-center gap-1.5 rounded-md px-2 text-start text-[12.5px] leading-4 text-muted-foreground hover:text-foreground"
+          >
+            <span aria-hidden="true" className="relative flex size-1.5 shrink-0">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-status-working/45" />
+              <span className="relative inline-flex size-1.5 rounded-full bg-status-working/75" />
+            </span>
+            <span role="status" aria-live="polite" className="truncate">
+              {elsewhereActivityLabel(elsewhere)}
+              {elsewhereAge ? ` · ${elsewhereAge}` : ""}
+            </span>
+            {onOpenActivity ? (
+              <ChevronRight size={12} aria-hidden="true" className="shrink-0" />
+            ) : null}
+          </button>
+        ) : role ? (
+          <span
+            data-testid="chat-role"
+            className="max-w-full truncate px-2 text-[12.5px] leading-4 text-muted-foreground"
+          >
+            {role}
           </span>
         ) : null}
       </div>

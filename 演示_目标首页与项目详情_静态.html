@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>目标页演示 · CEO 对话首页 + 项目详情页</title>
+<style>
+  :root{
+    --bg:#f7f6f2; --surface:#ffffff; --side:#fbfaf7;
+    --ink:#1b1b1d; --ink2:#45454a; --muted:#76767b; --faint:#9c9c98;
+    --line:#e8e6e0; --line-soft:#f0eee9; --soft:#f6f5f1; --hover:#f0eee9;
+    --teal:#1f7f7c; --teal-ink:#155f5d; --teal-bg:#e9f4f3; --teal-line:#c5e0de;
+    --amber:#95570a; --amber-bg:#fdf5e6; --amber-line:#f0ddb8;
+    --red:#a93a31; --red-bg:#fbeceb; --red-line:#f0cfcb;
+    --green:#1c7547; --green-bg:#e9f5ee; --green-line:#c3e2cf;
+    --blue:#2f5fb0; --blue-bg:#eaf0f9; --blue-line:#c8d6ee;
+    --radius:14px; --radius-sm:9px;
+    --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue","Microsoft YaHei",Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{font-family:var(--font);background:var(--bg);color:var(--ink);font-size:13.5px;line-height:1.55;-webkit-font-smoothing:antialiased}
+  button{font-family:inherit;cursor:pointer}
+  input{font-family:inherit}
+  [hidden]{display:none!important}
+  ::selection{background:#d9ecea}
+
+  /* ===== 演示切换条 ===== */
+  .demo-bar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:14px;padding:10px 18px;background:#1f1f22;color:#f4f3ef}
+  .demo-tag{font-size:11.5px;font-weight:600;letter-spacing:.04em;color:#b9b7b1;white-space:nowrap}
+  .seg{display:flex;gap:4px;flex-wrap:wrap}
+  .seg button{border:none;background:transparent;color:#c9c7c1;font-size:12.5px;padding:6px 12px;border-radius:999px}
+  .seg button:hover{background:#2c2c30;color:#fff}
+  .seg button.on{background:#f4f3ef;color:#1b1b1d;font-weight:600}
+  .demo-hint{margin-left:auto;font-size:11.5px;color:#8b8983;white-space:nowrap}
+
+  .shell{display:flex;min-height:calc(100vh - 46px)}
+
+  /* ===== 左导航 ===== */
+  .rail{width:176px;flex:none;background:var(--side);border-right:1px solid var(--line);position:sticky;top:46px;height:calc(100vh - 46px);display:flex;flex-direction:column;padding:14px 8px 12px;overflow-y:auto}
+  .brand{display:flex;align-items:center;gap:8px;padding:4px 8px 14px}
+  .logo{width:22px;height:22px;border-radius:7px;background:var(--teal);display:flex;align-items:center;justify-content:center;flex:none}
+  .logo i{width:8px;height:8px;border-radius:3px;background:#fff;display:block}
+  .brand .bn{font-weight:650;font-size:13.5px;letter-spacing:-.01em}
+  .brand .ws{font-size:10.5px;color:var(--faint);margin-left:auto}
+  .nav{display:flex;flex-direction:column;gap:2px}
+  .nav-item{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:none;background:none;border-radius:9px;color:var(--ink2);font-size:13px;text-align:left}
+  .nav-item:hover{background:var(--hover)}
+  .nav-item.active{background:var(--teal-bg);color:var(--teal-ink);font-weight:600}
+  .ndot{width:7px;height:7px;border-radius:2px;background:#c9c6bf;flex:none}
+  .nav-item.active .ndot{background:var(--teal)}
+  .rail-sep{margin:10px 8px 6px;border-top:1px solid var(--line)}
+  .rail-label{font-size:11px;font-weight:600;color:var(--faint);padding:4px 10px 4px;letter-spacing:.02em}
+  .proj-item{display:flex;align-items:center;gap:8px;width:100%;border:none;background:none;padding:9px 10px;border-radius:8px;text-align:left;color:var(--ink2);font-size:12.5px}
+  .proj-item:hover{background:var(--hover)}
+  .proj-item.active{background:var(--teal-bg);color:var(--teal-ink);font-weight:600}
+  .pdot{width:7px;height:7px;border-radius:50%;flex:none}
+  .pdot.run{background:var(--teal)}
+  .pdot.wait{background:#d38b1f}
+  .proj-item .pn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .proj-item .pb{font-size:10.5px;font-weight:700;color:var(--amber);background:var(--amber-bg);border:1px solid var(--amber-line);border-radius:6px;padding:0 5px}
+  .rail-foot{margin-top:auto;padding:10px 10px 2px;border-top:1px solid var(--line);color:var(--faint);font-size:11px;line-height:1.5}
+
+  /* ===== 主区域 ===== */
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:calc(100vh - 46px)}
+  .view{flex:1;min-height:0;display:flex;flex-direction:column}
+
+  /* ===== 通用按钮/卡片 ===== */
+  .btn{border:1px solid var(--line);background:var(--surface);color:var(--ink2);font-size:12.5px;padding:8px 16px;min-height:36px;border-radius:999px;line-height:1.4;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+  .btn:hover{background:var(--soft);border-color:#d9d6cf}
+  .btn.primary{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:600}
+  .btn.primary:hover{background:var(--teal-ink)}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+  .btn.ghost:hover{background:var(--hover);color:var(--ink2)}
+  .btn.danger{color:var(--red);border-color:var(--red-line);background:var(--red-bg)}
+  .btn.small{padding:4px 12px;min-height:30px;font-size:12px}
+  .link{border:none;background:none;color:var(--teal-ink);font-size:inherit;padding:0;font-weight:600}
+  .link:hover{text-decoration:underline}
+
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px}
+  .card h2{font-size:13px;font-weight:650;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .card h2 .count{font-size:11px;font-weight:700;color:var(--amber);background:var(--amber-bg);border:1px solid var(--amber-line);border-radius:6px;padding:0 6px;line-height:17px}
+
+  /* ===== 目标首页：对话页 ===== */
+  .convo{width:100%;max-width:820px;margin:0 auto;flex:1;min-height:0;display:flex;flex-direction:column}
+  .convo-head{display:flex;align-items:center;gap:12px;padding:18px 24px 14px}
+  .avatar{width:34px;height:34px;border-radius:12px;background:var(--teal);color:#fff;font-size:10.5px;font-weight:700;letter-spacing:.01em;display:flex;align-items:center;justify-content:center;flex:none}
+  .avatar.sm{width:28px;height:28px;border-radius:9px;font-size:9px}
+  .who{display:flex;align-items:center;gap:10px;min-width:0}
+  .who .name{font-size:15px;font-weight:650;line-height:1.3}
+  .who .role{font-size:12px;color:var(--muted);line-height:1.4}
+  .convo-head .btn{margin-left:auto;flex:none}
+
+  .stream{flex:1;min-height:0;overflow-y:auto;padding:6px 24px 18px;display:flex;flex-direction:column;gap:14px}
+  .stream.center{justify-content:center}
+
+  /* 空状态：流程图 */
+  .flow-card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:26px 28px 22px;max-width:660px;margin:0 auto;width:100%}
+  .flow-card h3{margin:0 0 4px;font-size:17px;font-weight:650;letter-spacing:-.01em}
+  .flow-card .lead{margin:0 0 12px;font-size:13px;color:var(--muted);line-height:1.7}
+  .claims{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 18px}
+  .claims span{font-size:11.5px;font-weight:600;color:var(--teal-ink);background:var(--teal-bg);border:1px solid var(--teal-line);border-radius:999px;padding:2px 10px}
+  .steps{list-style:none;margin:0;padding:0;position:relative}
+  .step{display:flex;gap:12px;position:relative;padding-bottom:16px}
+  .step:last-child{padding-bottom:0}
+  .step::before{content:"";position:absolute;left:12px;top:26px;bottom:0;width:1px;background:var(--line)}
+  .step:last-child::before{display:none}
+  .step .num{width:25px;height:25px;border-radius:50%;background:var(--teal-bg);color:var(--teal-ink);border:1px solid var(--teal-line);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;margin-top:1px;z-index:1}
+  .step .st-body{min-width:0;flex:1}
+  .step .st-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;font-weight:600;margin:0 0 2px}
+  .step .st-desc{font-size:12.5px;color:var(--muted);line-height:1.65;margin:0}
+  .who-tag{font-size:10.5px;font-weight:600;border-radius:6px;padding:1px 7px;line-height:1.5;white-space:nowrap}
+  .who-tag.you{background:var(--blue-bg);color:var(--blue);border:1px solid var(--blue-line)}
+  .who-tag.boss{background:var(--teal-bg);color:var(--teal-ink);border:1px solid var(--teal-line)}
+  .flow-foot{margin-top:18px;padding-top:14px;border-top:1px solid var(--line-soft);font-size:12.5px;color:var(--ink2)}
+  .flow-foot b{color:var(--teal-ink)}
+
+  /* 消息流 */
+  .time-sep{align-self:center;font-size:11px;color:var(--faint);padding:2px 0}
+  .msg{display:flex;flex-direction:column;max-width:76%}
+  .msg.me{align-self:flex-end;align-items:flex-end}
+  .msg.bot{align-self:flex-start;align-items:flex-start}
+  .msg .bubble{padding:9px 13px;border-radius:15px;font-size:13.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+  .msg.me .bubble{background:#e8f1ef;color:var(--ink);border-bottom-right-radius:5px}
+  .msg.bot .bubble{background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:5px}
+  .msg.bot .bubble.typing{color:var(--muted);font-size:12.5px;animation:typingPulse 1.1s ease-in-out infinite}
+  @keyframes typingPulse{0%,100%{opacity:.55}50%{opacity:1}}
+  .msg .sender{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);margin-bottom:4px}
+  .msg-row{display:flex;gap:8px;align-items:flex-start}
+  .msg-row .avatar{margin-top:0}
+
+  /* 纪要卡 */
+  .brief{align-self:flex-start;max-width:82%;margin-left:34px;background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden;width:100%}
+  .brief-head{display:flex;align-items:center;gap:8px;padding:12px 16px 10px}
+  .brief-title{font-size:13.5px;font-weight:650}
+  .brief-badge{font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber-line)}
+  .brief-badge.done{background:var(--green-bg);color:var(--green);border-color:var(--green-line)}
+  .brief-rows{padding:0 16px 4px}
+  .brief-row{display:flex;gap:10px;padding:7px 0;border-top:1px solid var(--line-soft);font-size:13px}
+  .brief-row .k{width:78px;flex:none;color:var(--muted);font-size:12.5px}
+  .brief-row .v{flex:1;min-width:0;color:var(--ink);line-height:1.6}
+  .brief-row .v em{font-style:normal;color:var(--muted);font-size:12px}
+  .brief-actions{display:flex;gap:8px;padding:12px 16px 14px;border-top:1px solid var(--line-soft);margin-top:6px;align-items:center}
+  .brief-actions .note{font-size:12px;color:var(--green);display:flex;align-items:center;gap:6px}
+
+  /* 项目已开卡片 */
+  .open-card{align-self:flex-start;margin-left:34px;width:100%;max-width:82%}
+  .open-card .card{padding:14px 16px}
+  .open-top{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .open-top .dot{width:8px;height:8px;border-radius:50%;background:var(--teal);flex:none}
+  .open-top .t{font-size:13.5px;font-weight:650}
+  .open-top .pill{font-size:11px;font-weight:600;color:var(--teal-ink);background:var(--teal-bg);border:1px solid var(--teal-line);border-radius:999px;padding:1px 8px}
+  .open-card p{margin:0 0 10px;font-size:12.5px;color:var(--muted);line-height:1.65}
+  .open-acts{display:flex;gap:8px;flex-wrap:wrap}
+
+  /* 输入框 */
+  .composer{flex:none;padding:10px 24px 16px;background:linear-gradient(to top, var(--bg) 74%, rgba(247,246,242,0))}
+  .composer-box{display:flex;align-items:flex-end;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:8px 8px 8px 16px;box-shadow:0 1px 2px rgba(27,27,29,.04)}
+  .composer-box:focus-within{border-color:var(--teal-line);box-shadow:0 0 0 3px rgba(31,127,124,.08)}
+  .composer-box input{flex:1;min-width:0;border:none;outline:none;background:transparent;font-size:13.5px;padding:7px 0;color:var(--ink)}
+  .composer-box input::placeholder{color:var(--faint)}
+  .cbtn{width:32px;height:32px;border-radius:50%;border:none;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;font-size:15px;flex:none}
+  .cbtn:hover{background:var(--soft);color:var(--ink2)}
+  .cbtn.send{background:var(--teal);color:#fff}
+  .cbtn.send:hover{background:var(--teal-ink)}
+  .cbtn.send:disabled{background:#d8d5cf;color:#fff;cursor:default}
+  .composer-hint{text-align:center;font-size:11.5px;color:var(--faint);margin-top:6px}
+
+  /* ===== 项目详情页 ===== */
+  .detail-head{display:flex;align-items:center;gap:10px;padding:16px 30px 10px;max-width:860px;width:100%;margin:0 auto}
+  .detail-head .back{border:none;background:none;color:var(--muted);font-size:12.5px;padding:5px 8px;border-radius:8px}
+  .detail-head .back:hover{background:var(--hover);color:var(--ink2)}
+  .detail-head h1{margin:0;font-size:16px;font-weight:650;letter-spacing:-.01em}
+  .status-pill{font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--green-bg);color:var(--green);border:1px solid var(--green-line)}
+  .detail-head .grow{flex:1}
+  .detail-body{flex:1;overflow-y:auto;max-width:860px;width:100%;margin:0 auto;padding:8px 30px 40px;display:flex;flex-direction:column;gap:12px}
+  .summary-card{border:1px solid var(--teal-line);background:linear-gradient(180deg,var(--teal-bg),#f2f9f8);border-radius:var(--radius);padding:14px 18px}
+  .sum-line{display:flex;gap:10px;font-size:13.5px;line-height:1.6}
+  .sum-line + .sum-line{margin-top:4px}
+  .sum-line .k{flex:none;font-size:12px;font-weight:650;color:var(--teal-ink);background:rgba(255,255,255,.7);border:1px solid var(--teal-line);border-radius:7px;padding:1px 8px;height:22px;line-height:19px;margin-top:1px}
+  .sum-line .k.warn{color:var(--amber);border-color:var(--amber-line)}
+  .sum-line .v{min-width:0;flex:1;color:var(--ink)}
+  .sum-line .v b{font-weight:650}
+  .members{margin-top:10px;padding-top:9px;border-top:1px dashed var(--teal-line);display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+  .m-chip{display:inline-flex;align-items:center;gap:5px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:2px 9px 2px 3px;color:var(--ink2);font-size:12px}
+  .m-chip .ma{min-width:18px;height:18px;padding:0 4px;border-radius:6px;background:var(--teal-bg);color:var(--teal-ink);font-size:9px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+
+  .pending .row{display:flex;gap:14px;align-items:center}
+  .pending .row .info{flex:1;min-width:0}
+  .pending .row .t{font-size:13.5px;font-weight:600}
+  .pending .row .s{font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.6}
+  .pending .acts{display:flex;gap:6px;flex:none}
+  .pending.done{background:var(--soft);border-style:dashed}
+  .pending.done .t{color:var(--muted);text-decoration:line-through}
+  .pending .result{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--green);font-weight:600}
+
+  .metrics .metric + .metric{margin-top:12px}
+  .mrow{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px}
+  .mrow .mv{font-weight:600;font-size:13px}
+  .mrow .mv i{font-style:normal;color:var(--muted);font-weight:400;margin:0 3px}
+  .bar{height:6px;border-radius:999px;background:var(--soft);margin-top:6px;overflow:hidden}
+  .bar > i{display:block;height:100%;border-radius:999px;background:var(--teal)}
+
+  .tl{list-style:none;margin:0;padding:0}
+  .tl li{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line-soft);font-size:13px;align-items:flex-start}
+  .tl li:first-child{border-top:none;padding-top:2px}
+  .tl .tk{flex:1;min-width:0}
+  .tl .ts{font-size:12px;color:var(--muted);margin-top:1px;line-height:1.55}
+  .tpill{flex:none;font-size:11px;font-weight:600;border-radius:999px;padding:1px 9px;white-space:nowrap}
+  .tpill.done{background:var(--green-bg);color:var(--green);border:1px solid var(--green-line)}
+  .tpill.doing{background:var(--blue-bg);color:var(--blue);border:1px solid var(--blue-line)}
+  .tpill.todo{background:var(--soft);color:var(--muted);border:1px solid var(--line)}
+
+  .todos{list-style:none;margin:10px 0 0;padding:10px 0 0;border-top:1px solid var(--line-soft);display:flex;flex-direction:column;gap:6px}
+  .todos li{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--ink2)}
+  .todos .box{width:15px;height:15px;border-radius:5px;border:1.5px solid #cfccc4;flex:none;margin-top:2px;display:flex;align-items:center;justify-content:center;font-size:10px;color:#fff}
+  .todos li.ok .box{background:var(--teal);border-color:var(--teal)}
+  .todos li.ok span{color:var(--muted);text-decoration:line-through}
+
+  .money-line{font-size:13px;color:var(--ink2);display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+  .money-line b{font-size:15px;color:var(--ink);font-weight:650}
+  .money-line .sep{color:var(--faint)}
+  details{margin-top:8px}
+  details summary{cursor:pointer;font-size:12.5px;color:var(--muted);list-style:none;display:inline-flex;align-items:center;gap:5px;padding:3px 0}
+  details summary::-webkit-details-marker{display:none}
+  details summary::before{content:"▸";font-size:11px;color:var(--faint)}
+  details[open] summary::before{content:"▾"}
+  details summary:hover{color:var(--ink2)}
+  .ledger{width:100%;border-collapse:collapse;margin-top:8px;font-size:12px}
+  .ledger th{text-align:left;font-weight:500;color:var(--faint);padding:4px 8px 4px 0;border-bottom:1px solid var(--line)}
+  .ledger td{padding:6px 8px 6px 0;border-bottom:1px solid var(--line-soft);color:var(--ink2)}
+  .ledger td.n,.ledger th.n{text-align:right;padding-right:0;font-variant-numeric:tabular-nums}
+
+  .folded{padding:10px 18px}
+  .folded details{border-top:1px solid var(--line-soft);margin-top:0;padding:8px 0}
+  .folded details:first-child{border-top:none}
+  .folded details .body{font-size:12.5px;color:var(--ink2);line-height:1.7;padding:4px 0 4px 14px}
+
+  .detail-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px}
+  .detail-foot .tip{margin-left:auto;font-size:12px;color:var(--muted)}
+  .detail-foot .tip a{color:var(--teal-ink);font-weight:600;text-decoration:none;cursor:pointer}
+
+  /* 吐司 */
+  #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);background:#1f1f22;color:#fff;font-size:12.5px;padding:8px 16px;border-radius:999px;opacity:0;pointer-events:none;transition:all .22s ease;z-index:50;white-space:nowrap}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  @media (max-width: 760px){
+    .rail{display:none}
+    .convo-head,.stream,.composer{padding-left:14px;padding-right:14px}
+    .detail-head,.detail-body{padding-left:14px;padding-right:14px}
+    .demo-hint{display:none}
+  }
+
+  /* ===== 首页空状态：循环播放的流程短片（五幕：对齐 / 方案 / 组队 / 干活 / 汇报） ===== */
+  .flow-card{max-width:680px;margin:0 auto;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:22px 24px 16px}
+  .fc-head{margin-bottom:14px}
+  .fc-head h3{margin:0 0 4px;font-family:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC",Georgia,serif;font-size:19px;font-weight:600;letter-spacing:.01em}
+  .fc-head .lead{margin:0;font-size:12.5px;color:var(--muted);line-height:1.65}
+  .scene{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:linear-gradient(180deg,#fdfcf9 0%,#faf8f3 100%)}
+  .scene-body{position:relative;height:444px;display:grid;grid-template-columns:.94fr 1.06fr;grid-template-rows:minmax(0,1fr)}
+  .col{position:relative;min-width:0;min-height:0;overflow:hidden;padding:18px 18px 14px;display:flex;flex-direction:column}
+  .col + .col{border-left:1px solid var(--line-soft);background:rgba(255,255,255,.55)}
+  .colhead{display:flex;align-items:center;gap:8px;font-size:10px;letter-spacing:.2em;color:var(--faint);margin-bottom:12px;flex:none}
+  .colhead::after{content:"";flex:1;height:1px;background:var(--line-soft);transition:background .5s ease}
+  .colhead #kick-left{transition:opacity .16s ease,color .4s ease}
+  .colhead #kick-left.swap{opacity:0}
+  .colhead.switch #kick-left{color:var(--teal-ink)}
+  .colhead.switch::after{background:var(--teal-line)}
+  .viewport{flex:1;min-height:0;overflow:hidden;position:relative}
+  .threads{position:relative;height:100%}
+  .thread{position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;gap:8px;transition:transform .5s cubic-bezier(.4,0,.2,1),opacity .24s ease .16s}
+  .thread.away{opacity:0;pointer-events:none;transition:transform .5s cubic-bezier(.4,0,.2,1),opacity .13s ease 0s}
+  #thread-boss.away{transform:translateY(-22px)}
+  #thread-group.away{transform:translateY(22px)}
+  .msg{padding-left:10px;border-left:2px solid var(--teal);animation:msgIn .5s cubic-bezier(.2,.8,.3,1) both}
+  .msg.you{border-left-color:#c9954a}
+  .msg.bot{border-left-color:#a9a294}
+  .msg .who{font-size:10px;letter-spacing:.06em;color:var(--faint);margin-bottom:1px;line-height:1.3}
+  .msg .say{font-size:12px;line-height:1.58;color:var(--ink)}
+  @keyframes msgIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+  .sys{font-size:10.5px;line-height:1.45;color:var(--faint);text-align:center;letter-spacing:.02em;padding:0;animation:msgIn .45s both}
+  .sys::before{content:"— "}
+  .sys::after{content:" —"}
+  .typing .dots{display:flex;gap:4px;padding:6px 0 4px}
+  .typing .dots i{width:5px;height:5px;border-radius:1px;background:var(--faint);animation:blink 1s infinite ease-in-out}
+  .typing .dots i:nth-child(2){animation-delay:.15s}
+  .typing .dots i:nth-child(3){animation-delay:.3s}
+  @keyframes blink{0%,100%{opacity:.22;transform:translateY(0)}50%{opacity:.95;transform:translateY(-2px)}}
+  .scene.paused .dots i{animation-play-state:paused}
+  .art{flex:1;min-height:0;display:flex;flex-direction:column}
+  .ph{margin:auto 0;padding:6px 2px}
+  .ph .ph-k{font-size:10px;letter-spacing:.18em;color:var(--faint);margin-bottom:10px}
+  .ph .ph-t{font-family:"Songti SC","STSong","Noto Serif SC",Georgia,serif;font-size:15px;line-height:1.85;color:#aba69c}
+  .ph .ph-line{width:30px;height:1px;background:#d6d1c7;margin-top:16px}
+  .doc{position:relative;display:flex;flex-direction:column;animation:docIn .55s cubic-bezier(.2,.8,.3,1) both}
+  @keyframes docIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  .doc-kick{display:flex;align-items:baseline;justify-content:space-between;font-size:10px;letter-spacing:.16em;color:var(--faint);padding-bottom:7px;border-bottom:1px solid var(--ink);margin-bottom:10px}
+  .doc-kick time{letter-spacing:.04em;font-variant-numeric:tabular-nums}
+  .doc h4{margin:0 0 8px;font-family:"Songti SC","STSong","Noto Serif SC",Georgia,serif;font-size:16.5px;font-weight:600;line-height:1.4;color:var(--ink);letter-spacing:.01em}
+  .doc ol{list-style:none;margin:0;padding:0}
+  .doc .steps li{display:flex;align-items:baseline;gap:9px;padding:4px 0;border-bottom:1px solid var(--line-soft);font-size:12px;line-height:1.45;color:var(--ink2);animation:rowIn .42s ease both}
+  .doc .steps li .sn{font-size:10px;color:var(--faint);font-variant-numeric:tabular-nums;letter-spacing:.04em;flex:none;width:16px}
+  .doc .steps li .st{flex:1;min-width:0}
+  .doc .steps li .sd{font-size:10.5px;color:var(--faint);flex:none}
+  @keyframes rowIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .budget{margin-top:11px}
+  .budget-h{display:flex;justify-content:space-between;align-items:baseline;font-size:10px;letter-spacing:.16em;color:var(--faint);margin-bottom:3px}
+  .budget ul{list-style:none;margin:0;padding:0}
+  .budget ul li{display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;color:var(--ink2);padding:2px 0;animation:rowIn .38s ease both}
+  .budget ul li b{font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink2)}
+  .budget-t{display:flex;align-items:baseline;gap:8px;margin-top:4px;padding-top:6px;border-top:1px solid var(--ink)}
+  .budget-t span{font-size:11.5px;color:var(--ink)}
+  .budget-t em{font-style:normal;font-size:10.5px;color:var(--faint)}
+  .budget-t b{margin-left:auto;font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink)}
+  .doc-act{margin-top:11px;display:flex;align-items:center}
+  .doc-ok{border:none;background:var(--ink);color:#fbfaf6;font-size:12px;font-weight:600;letter-spacing:.04em;padding:7px 16px;border-radius:6px;font-family:inherit;cursor:pointer;transition:background .25s,color .25s}
+  .doc-ok:hover{background:#000}
+  .doc-ok.tap{animation:tap .34s ease}
+  @keyframes tap{0%{transform:none}45%{transform:scale(.92)}100%{transform:none}}
+  .doc-ok.done{background:transparent;color:var(--teal-ink);border:1px solid var(--teal-line);padding:6px 15px;cursor:default}
+  .stamp{position:absolute;right:-4px;top:-16px;font-family:"Songti SC","STSong","Noto Serif SC",Georgia,serif;font-size:13px;font-weight:700;letter-spacing:.14em;color:var(--teal-ink);border:2px solid var(--teal);border-radius:4px;padding:3px 10px 2px;background:rgba(253,252,249,.94);transform:rotate(-4deg);animation:stampIn .45s cubic-bezier(.2,1.4,.4,1) both}
+  @keyframes stampIn{from{opacity:0;transform:scale(.6) rotate(-10deg)}to{opacity:1;transform:rotate(-4deg)}}
+  /* 工作台：团队 + 每个 Bot 的动作与产物 */
+  .wb{position:relative;display:flex;flex-direction:column;animation:docIn .55s cubic-bezier(.2,.8,.3,1) both}
+  .roster{margin:0}
+  .empty-hint{font-size:11px;color:var(--faint);padding:5px 0;border-bottom:1px dashed var(--line-soft);animation:rowIn .35s ease both}
+  .roster .rl{display:flex;align-items:center;gap:8px;font-size:11.5px;line-height:1.5;padding:4px 0;border-bottom:1px solid var(--line-soft);animation:rowIn .3s ease both}
+  .roster .rl .tok{width:21px;height:21px;flex:none;border-radius:5px;border:1px solid var(--line);background:var(--soft);color:var(--ink2);font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center}
+  .roster .rl b{font-weight:600;color:var(--ink);flex:none}
+  .roster .rl .sk{color:var(--muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .roster .rl i{font-style:normal;font-size:10px;letter-spacing:.08em;color:var(--teal-ink);flex:none}
+  .roster .rl.land{animation:rowIn .3s ease both,landFlash 1.3s ease .12s both}
+  .roster .rl.land .tok.hop{animation:tokIn .72s cubic-bezier(.18,.9,.28,1) both}
+  .roster .rl.land b,.roster .rl.land .sk,.roster .rl.land i{animation:landText .34s ease both .36s}
+  @keyframes landText{from{opacity:0;transform:translateX(-5px)}to{opacity:1;transform:none}}
+  .roster .rl-slot{display:flex;align-items:center;gap:8px;font-size:11.5px;line-height:1.5;padding:4px 0;border-bottom:1px dashed var(--line);color:var(--faint);animation:rowIn .3s ease both}
+  .roster .rl-slot .tok{width:21px;height:21px;flex:none;border-radius:5px;border:1px dashed #cfcabf;display:flex;align-items:center;justify-content:center;font-size:12px;color:#c6c1b7;animation:slotPulse 0.9s ease-in-out infinite}
+  @keyframes tokIn{0%{transform:translateX(320px) scale(.8);opacity:0}
+    55%{transform:translateX(0) scale(1.08);opacity:1}
+    75%{transform:translateX(-3px) scale(.98)}
+    100%{transform:none;opacity:1}}
+  @keyframes landFlash{0%{background:rgba(31,127,124,.13)}60%{background:rgba(31,127,124,.07)}100%{background:transparent}}
+  @keyframes slotPulse{0%,100%{border-color:#cfcabf;color:#c6c1b7}50%{border-color:var(--teal-line);color:var(--teal)}}
+  .wb-sec{display:flex;align-items:baseline;gap:8px;font-size:11px;font-weight:600;color:var(--ink);margin:12px 0 3px;letter-spacing:.02em;animation:rowIn .35s ease both}
+  .wb-sec .wb-sub{font-weight:400;font-size:10.5px;color:var(--faint);margin-left:auto;letter-spacing:.02em}
+  .log{display:flex;flex-direction:column}
+  .lg{display:flex;align-items:baseline;gap:8px;font-size:11.5px;line-height:1.5;padding:3px 0;border-bottom:1px solid var(--line-soft);color:var(--ink2);animation:rowIn .42s ease both}
+  .lg .n{flex:none;width:11px;font-size:10px;color:var(--teal)}
+  .lg .a{flex:1;min-width:0}
+  .lg .o{flex:none;font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+  .bar{height:3px;background:var(--line);margin-top:12px;position:relative}
+  .bar i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--teal);transition:width .9s cubic-bezier(.3,.8,.3,1)}
+  .stats{display:flex;justify-content:space-between;font-size:10.5px;color:var(--faint);margin-top:6px;letter-spacing:.03em;font-variant-numeric:tabular-nums}
+  .narr{height:36px;padding:0 18px;display:flex;align-items:center;gap:10px;border-top:1px solid var(--line-soft);background:rgba(255,255,255,.55)}
+  .narr .nn{font-size:10px;letter-spacing:.18em;color:var(--faint);flex:none}
+  .narr #note-text{font-size:11.5px;color:var(--muted);transition:opacity .3s ease;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .narr #note-text.hide{opacity:0}
+  .player{display:flex;align-items:center;gap:12px;padding:8px 18px;border-top:1px solid var(--line);background:rgba(255,255,255,.4)}
+  .pbtn{border:none;background:none;padding:2px 3px;color:var(--ink2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+  .pbtn:hover{color:var(--teal)}
+  .pbtn svg{display:block}
+  .ptrack{position:relative;flex:1;height:16px;display:flex;align-items:center;cursor:pointer}
+  .ptrack::before{content:"";position:absolute;left:0;right:0;height:2px;background:var(--line)}
+  .pfill{position:relative;height:2px;width:0;background:var(--teal)}
+  .phead{position:absolute;right:-3px;top:50%;width:2px;height:11px;margin-top:-5.5px;background:var(--ink);border-radius:1px}
+  .ptime{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums;letter-spacing:.03em;flex:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .flow-foot{margin-top:12px;font-size:12px;color:var(--muted);line-height:1.65}
+  .flow-foot b{color:var(--ink2);font-weight:600}
+  @media (max-width:760px){
+    .scene-body{grid-template-columns:1fr;grid-template-rows:none;height:auto}
+    .col{padding:14px}
+    .col + .col{border-left:none;border-top:1px solid var(--line-soft);min-height:320px}
+    .viewport{min-height:260px}
+  }
+</style>
+</head>
+<body>
+
+<div class="demo-bar">
+  <span class="demo-tag">原型演示</span>
+  <div class="seg" id="seg">
+    <button data-view="empty" class="on">① 目标首页 · 第一次打开</button>
+    <button data-view="chat">② 目标首页 · 和 CEO 对齐</button>
+    <button data-view="detail">③ 项目详情页</button>
+  </div>
+  <span class="demo-hint">静态演示页 · 按钮可点</span>
+</div>
+
+<div class="shell">
+  <aside class="rail">
+    <div class="brand"><span class="logo"><i></i></span><span class="bn">LivingBot</span><span class="ws">工作台</span></div>
+    <nav class="nav">
+      <button class="nav-item" data-other><span class="ndot"></span><span>会话</span></button>
+      <button class="nav-item" data-other><span class="ndot"></span><span>广场</span></button>
+      <button class="nav-item" data-other><span class="ndot"></span><span>任务</span></button>
+      <button class="nav-item active"><span class="ndot"></span><span>目标</span></button>
+      <button class="nav-item" data-other><span class="ndot"></span><span>产出</span></button>
+      <button class="nav-item" data-other><span class="ndot"></span><span>资料仓库</span></button>
+      <button class="nav-item" data-other><span class="ndot"></span><span>共享能力</span></button>
+      <button class="nav-item" data-other><span class="ndot"></span><span>运行看板</span></button>
+    </nav>
+    <div class="rail-sep"></div>
+    <div class="rail-label">项目</div>
+    <button class="proj-item" id="rail-proj" data-goto="detail">
+      <span class="pdot wait"></span><span class="pn">直播间涨粉</span><span class="pb" id="rail-badge">1</span>
+    </button>
+    <button class="proj-item" data-other>
+      <span class="pdot run"></span><span class="pn">官网改版</span>
+    </button>
+    <div class="rail-foot">原型演示 · 数据为虚构<br>左侧「项目」点一下看详情页</div>
+  </aside>
+
+  <main class="main">
+
+    <!-- ========== ① 目标首页 · 第一次打开 ========== -->
+    <section class="view" id="view-empty">
+      <div class="convo">
+        <header class="convo-head">
+          <div class="who">
+            <span class="avatar">CEO</span>
+            <div>
+              <div class="name">CEO</div>
+              <div class="role">你的 CEO：出方案、管 Bot、盯进度，向你汇报</div>
+            </div>
+          </div>
+        </header>
+
+        <div class="stream center">
+          <div id="flow-slot">
+          <div class="flow-card">
+            <div class="fc-head">
+              <div>
+                <h3>目标驱动 Bot，让 Bot 从被动转为主动</h3>
+                <p class="lead">你是老板：只跟 CEO 说话，把目标说清楚就行。CEO 先和你对齐目标、给出方案和预算，再去招 Bot、派活、验收，最后向你汇报；Bot 只对 CEO 负责，不用你一条条催。</p>
+              </div>
+            </div>
+            <div class="scene" id="scene">
+              <div class="scene-body">
+                <div class="col">
+                  <div class="colhead"><span id="kick-left">对话</span></div>
+                  <div class="viewport">
+                    <div class="threads" id="threads">
+                      <div class="thread" id="thread-boss"></div>
+                      <div class="thread" id="thread-group"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="col">
+                  <div class="colhead">产出</div>
+                  <div class="art" id="art"></div>
+                </div>
+              </div>
+              <div class="narr">
+                <span class="nn">旁白</span>
+                <span id="note-text"></span>
+              </div>
+              <div class="player">
+                <button class="pbtn" id="p-toggle" type="button" aria-label="暂停">
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><rect x="1.5" y="1" width="3" height="10" rx="1"/><rect x="7.5" y="1" width="3" height="10" rx="1"/></svg>
+                </button>
+                <button class="pbtn" id="p-replay" type="button" aria-label="从头重播">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+                </button>
+                <div class="ptrack" id="p-track"><div class="pfill" id="p-fill"><span class="phead"></span></div></div>
+                <span class="ptime" id="p-time">0:00 / 0:46</span>
+              </div>
+            </div>
+            <div class="flow-foot">你只管两件事：<b>说出目标</b>，在方案上点<b>「确认」</b>。招人、派活、盯进度、来汇报，都是 CEO 的事。</div>
+          </div>
+          </div>
+        </div>
+
+        <div class="composer">
+          <div class="composer-box">
+            <input id="empty-input" placeholder="说说你想达成什么，一句话就行…" />
+            <button class="cbtn" title="添加附件" aria-label="添加附件">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <button class="cbtn" title="语音输入" aria-label="语音输入">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            </button>
+            <button class="cbtn send" id="empty-send" title="发送" aria-label="发送" disabled>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+            </button>
+          </div>
+          <div class="composer-hint">和普通聊天页同一个输入框 · 可以传文件、发语音</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== ② 目标首页 · 和 CEO 对齐 ========== -->
+    <section class="view" id="view-chat" hidden>
+      <div class="convo">
+        <header class="convo-head">
+          <div class="who">
+            <span class="avatar">CEO</span>
+            <div>
+              <div class="name">CEO</div>
+              <div class="role" id="chat-role">正在和你聊清楚目标</div>
+            </div>
+          </div>
+          <button class="btn ghost" id="open-flow-btn" title="看看目标模式怎么运作">怎么运作</button>
+        </header>
+
+        <div class="stream" id="chat-stream">
+          <div class="time-sep">今天 10:02</div>
+          <div class="msg me"><div class="bubble">我想让直播间的粉丝涨到 5 万</div></div>
+          <div class="msg bot">
+            <div class="sender"><span class="avatar sm">CEO</span>CEO</div>
+            <div class="bubble">好，先确认三件事：现在大概多少粉？想多久做到？每周能投入多少预算？</div>
+          </div>
+          <div class="msg me"><div class="bubble">现在 1.2 万，想 3 个月做到，每月最多花 3000</div></div>
+          <div class="msg bot">
+            <div class="sender"><span class="avatar sm">CEO</span>CEO</div>
+            <div class="bubble">明白了，我整理成一份实施方案，你看一眼，不对的地方直接说。</div>
+          </div>
+
+          <div class="brief" id="brief">
+            <div class="brief-head">
+              <span class="brief-title" id="brief-title">实施方案 · 等你确认</span>
+              <span class="brief-badge" id="brief-badge">待确认</span>
+            </div>
+            <div class="brief-rows">
+              <div class="brief-row"><span class="k">目标</span><span class="v">3 个月把直播间的粉丝涨到 5 万</span></div>
+              <div class="brief-row"><span class="k">指标</span><span class="v">粉丝数、每周更新条数</span></div>
+              <div class="brief-row"><span class="k">步骤</span><span class="v">调研渠道 → 拍短视频 → 小额投流试水 → 每周复盘</span></div>
+              <div class="brief-row"><span class="k">预算</span><span class="v">按月批，每月不超过 ¥3,000 <em>（每笔花钱前会先问你）</em></span></div>
+              <div class="brief-row"><span class="k">怎么算达成</span><span class="v">连续两周粉丝数 ≥ 5 万</span></div>
+              <div class="brief-row"><span class="k">不做的事</span><span class="v">不买假粉，不做擦边内容</span></div>
+            </div>
+            <div class="brief-actions" id="brief-actions">
+              <button class="btn primary" id="confirm-goal">确认，开项目</button>
+              <button class="btn" id="say-more">再说两句</button>
+            </div>
+            <div class="brief-actions" id="brief-done" hidden>
+              <span class="note">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                已确认 · 项目已开好
+              </span>
+            </div>
+          </div>
+
+          <div class="open-card" id="open-card" hidden>
+            <div class="card">
+              <div class="open-top">
+                <span class="dot"></span>
+                <span class="t">项目已开：直播间涨粉</span>
+                <span class="pill">进行中</span>
+              </div>
+              <p>项目群已经建好，小影也进群了。她动手前会先交一份具体实施方案和预算，我初审后呈给你，你批准就开工。</p>
+              <div class="open-acts">
+                <button class="btn primary small" data-goto="detail">查看项目详情</button>
+                <button class="btn small" data-toast="这里会打开项目群的聊天页（/app/g/…）">进入项目群 →</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer">
+          <div class="composer-box">
+            <input id="chat-input" placeholder="继续和 CEO 说…" />
+            <button class="cbtn" title="添加附件" aria-label="添加附件">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <button class="cbtn" title="语音输入" aria-label="语音输入">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            </button>
+            <button class="cbtn send" id="chat-send" title="发送" aria-label="发送" disabled>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+            </button>
+          </div>
+          <div class="composer-hint">和普通聊天页同一个输入框 · 可以传文件、发语音</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== ③ 项目详情页 ========== -->
+    <section class="view" id="view-detail" hidden>
+      <header class="detail-head">
+        <button class="back" data-goto="chat">← 目标</button>
+        <h1>直播间涨粉</h1>
+        <span class="status-pill">进行中</span>
+        <span class="grow"></span>
+        <button class="btn" data-toast="这里会打开项目群的聊天页（/app/g/…）">进入项目群 →</button>
+      </header>
+
+      <div class="detail-body">
+        <section class="summary-card">
+          <div class="sum-line"><span class="k">现在</span><span class="v">已调研 3 个投放渠道，方案都汇总好了</span></div>
+          <div class="sum-line" id="sum-next"><span class="k warn">下一步等你</span><span class="v"><b>批 ¥1,200 投流预算</b> · 小影在等你点头，批了才开始花钱</span></div>
+          <div class="members">
+            参与：
+            <span class="m-chip"><span class="ma">CEO</span>CEO · 项目负责人</span>
+            <span class="m-chip"><span class="ma">影</span>小影 · 执行</span>
+          </div>
+        </section>
+
+        <section class="card pending" id="pending-card">
+          <h2>待你处理 <span class="count" id="pending-count">1</span></h2>
+          <div class="row" id="pending-row">
+            <div class="info">
+              <div class="t">投流预算 · ¥1,200</div>
+              <div class="s">小影：投 2 周试试水，预计带来 4000 粉丝，两周后给你复盘数据。批了才开始花钱。</div>
+            </div>
+            <div class="acts">
+              <button class="btn primary" id="approve-btn">批准</button>
+              <button class="btn ghost small" id="reject-btn">拒绝</button>
+            </div>
+          </div>
+          <div class="result" id="pending-result" hidden></div>
+        </section>
+
+        <section class="card metrics">
+          <h2>目标进度</h2>
+          <div class="metric">
+            <div class="mrow"><span>粉丝数</span><span class="mv">1.2 万 <i>→</i> 5 万</span></div>
+            <div class="bar"><i style="width:24%"></i></div>
+          </div>
+          <div class="metric">
+            <div class="mrow"><span>每周更新</span><span class="mv">4 条 <i>→</i> 10 条</span></div>
+            <div class="bar"><i style="width:40%"></i></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>任务与待办</h2>
+          <ul class="tl">
+            <li>
+              <div class="tk"><div>找 3 个投放渠道</div><div class="ts">小影 · 已交付渠道对比表</div></div>
+              <span class="tpill done">已完成</span>
+            </li>
+            <li>
+              <div class="tk"><div>拍 5 条短视频</div><div class="ts">小影 · 已拍 2 条，脚本写完了</div></div>
+              <span class="tpill doing">进行中</span>
+            </li>
+            <li>
+              <div class="tk"><div>周六复盘首周数据</div><div class="ts">CEO</div></div>
+              <span class="tpill todo">待开始</span>
+            </li>
+          </ul>
+          <ul class="todos">
+            <li class="ok"><span class="box">✓</span><span>确定 3 个投放渠道</span></li>
+            <li class="ok"><span class="box">✓</span><span>写好 5 条短视频脚本</span></li>
+            <li><span class="box"></span><span>拍完前 2 条短视频（进行中）</span></li>
+            <li><span class="box"></span><span>首周投放后复盘一次数据</span></li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>花费</h2>
+          <div class="money-line">
+            <span>累计已花 <b>¥86</b></span>
+            <span class="sep">·</span><span>执行 ¥61</span>
+            <span class="sep">·</span><span>管理 ¥25</span>
+          </div>
+          <details>
+            <summary>预算明细（3 条）</summary>
+            <table class="ledger">
+              <thead><tr><th>时间</th><th>用在哪</th><th>谁</th><th class="n">金额</th></tr></thead>
+              <tbody>
+                <tr><td>1 月 1 日</td><td>调研 3 个投放渠道</td><td>小影</td><td class="n">¥32</td></tr>
+                <tr><td>1 月 1 日</td><td>写 5 条短视频脚本</td><td>小影</td><td class="n">¥29</td></tr>
+                <tr><td>1 月 1 日</td><td>对齐目标、写实施方案</td><td>CEO</td><td class="n">¥25</td></tr>
+              </tbody>
+            </table>
+          </details>
+        </section>
+
+        <section class="card folded">
+          <details>
+            <summary>实施方案（已确认 · v1）</summary>
+            <div class="body">目标：3 个月把直播间的粉丝涨到 5 万<br>指标：粉丝数、每周更新条数<br>步骤：调研渠道 → 拍短视频 → 小额投流试水 → 每周复盘<br>预算：按月批，每月不超过 ¥3,000<br>怎么算达成：连续两周粉丝数 ≥ 5 万<br>不做的事：不买假粉，不做擦边内容</div>
+          </details>
+          <details>
+            <summary>时间线</summary>
+            <div class="body">今天 10:12　确认了实施方案<br>今天 10:15　项目群建好，小影进群<br>今天 10:40　小影提交了 2 个任务的方案和报价</div>
+          </details>
+          <details>
+            <summary>汇报</summary>
+            <div class="body">CEO 转呈小影的汇报（1 月 1 日）：渠道调研完成，3 个渠道各有优劣，建议先投 A 渠道两周试试水。</div>
+          </details>
+          <details>
+            <summary>你的审批习惯</summary>
+            <div class="body">CEO 从你过去的决定里总结的习惯：单笔 2000 元以内通常直接批；不喜欢周末加班赶工。</div>
+          </details>
+          <details>
+            <summary>不能越过的规矩</summary>
+            <div class="body">只能收紧、不能放宽：超过 ¥2,000 的花费必须问你；不允许买粉；不允许删除你的文件。</div>
+          </details>
+        </section>
+
+        <details class="card fold-settings">
+          <summary>项目设置（暂停 / 终止）</summary>
+          <div class="settings-row">
+            <button class="btn" data-toast="演示页：暂停功能这里仅示意">暂停项目</button>
+            <button class="btn danger" data-toast="演示页：终止需要二次确认">终止项目</button>
+          </div>
+        </details>
+
+        <div class="detail-foot">
+          <span class="tip">想改需求或补充信息？<a data-toast="这里会打开项目群的聊天页（/app/g/…）">进入项目群告诉 CEO →</a></span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<div id="flow-modal" hidden>
+  <div class="modal-mask" id="flow-mask">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="目标模式怎么运作">
+      <div class="modal-head">
+        <h2>目标模式怎么运作</h2>
+        <button class="modal-close" id="flow-close" aria-label="关闭">×</button>
+      </div>
+      <div id="flow-modal-body"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function(){
+  var $ = function(s){ return document.querySelector(s); };
+  var $$ = function(s){ return Array.prototype.slice.call(document.querySelectorAll(s)); };
+
+  var toastTimer;
+  function toast(msg){
+    var el = $("#toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 1800);
+  }
+
+  function showView(name){
+    ["empty","chat","detail"].forEach(function(v){
+      $("#view-" + v).hidden = (v !== name);
+    });
+    $$("#seg button").forEach(function(b){
+      b.classList.toggle("on", b.getAttribute("data-view") === name);
+    });
+  }
+  $$("#seg button").forEach(function(b){
+    b.addEventListener("click", function(){ showView(b.getAttribute("data-view")); });
+  });
+  $$("[data-goto]").forEach(function(el){
+    el.addEventListener("click", function(){ showView(el.getAttribute("data-goto")); });
+  });
+  $$("[data-other]").forEach(function(el){
+    el.addEventListener("click", function(){ toast("演示页只做了目标相关的界面"); });
+  });
+  $$("[data-toast]").forEach(function(el){
+    el.addEventListener("click", function(){ toast(el.getAttribute("data-toast")); });
+  });
+
+  // 输入框：有字才亮发送按钮
+  function bindComposer(inputSel, sendSel, onSend){
+    var input = $(inputSel), send = $(sendSel);
+    input.addEventListener("input", function(){ send.disabled = !input.value.trim(); });
+    function submit(){
+      var text = input.value.trim();
+      if(!text) return;
+      input.value = "";
+      send.disabled = true;
+      onSend(text);
+    }
+    send.addEventListener("click", submit);
+    input.addEventListener("keydown", function(e){ if(e.key === "Enter") submit(); });
+  }
+
+  // 首页空状态：发第一句话就直接进入对话视图
+  bindComposer("#empty-input", "#empty-send", function(text){
+    showView("chat");
+    appendMe(text);
+    replySoon("收到，我先把你的想法记下来。我们从头对齐一下：现在是什么情况、想多久做到、大概能花多少？");
+  });
+
+  // 对话视图：发消息有来有回
+  bindComposer("#chat-input", "#chat-send", function(text){
+    appendMe(text);
+    replySoon("收到，我记下了。还有别的要补充吗？没有的话我按刚才说的整理实施方案。");
+  });
+
+  function appendMe(text){
+    var stream = $("#chat-stream");
+    var wrap = document.createElement("div");
+    wrap.className = "msg me";
+    var b = document.createElement("div");
+    b.className = "bubble";
+    b.textContent = text;
+    wrap.appendChild(b);
+    var openCard = $("#open-card");
+    stream.insertBefore(wrap, openCard);
+    stream.scrollTop = stream.scrollHeight;
+  }
+  function replySoon(text){
+    var stream = $("#chat-stream");
+    var openCard = $("#open-card");
+    var row = document.createElement("div");
+    row.className = "msg bot";
+    row.innerHTML = '<div class="sender"><span class="avatar sm">CEO</span>CEO</div><div class="bubble typing">正在输入…</div>';
+    stream.insertBefore(row, openCard);
+    stream.scrollTop = stream.scrollHeight;
+    setTimeout(function(){
+      var bubble = row.querySelector(".bubble");
+      bubble.classList.remove("typing");
+      bubble.textContent = text;
+      stream.scrollTop = stream.scrollHeight;
+    }, 620);
+  }
+
+  // 纪要卡：确认开项目
+  $("#confirm-goal").addEventListener("click", function(){
+    $("#brief-title").textContent = "实施方案 · 已确认";
+    var badge = $("#brief-badge");
+    badge.textContent = "已确认";
+    badge.classList.add("done");
+    $("#brief-actions").hidden = true;
+    $("#brief-done").hidden = false;
+    $("#chat-role").textContent = "项目已开好 · 继续聊新目标或去项目群";
+    var open = $("#open-card");
+    open.hidden = false;
+    // 侧栏项目：从等待变进行中并清掉徽标
+    var rail = $("#rail-proj");
+    rail.classList.add("active");
+    rail.querySelector(".pdot").className = "pdot run";
+    $("#rail-badge").hidden = true;
+    $("#chat-stream").scrollTop = $("#chat-stream").scrollHeight;
+    toast("项目已开好，项目群也建好了");
+  });
+
+  $("#say-more").addEventListener("click", function(){
+    var input = $("#chat-input");
+    input.value = "我想改一下：";
+    input.focus();
+    input.dispatchEvent(new Event("input"));
+  });
+
+  // 「怎么运作」：浮层查看流程图（不离开当前对话）
+  var flowSlot = $("#flow-slot");
+  var flowCardEl = flowSlot ? flowSlot.querySelector(".flow-card") : null;
+  var flowModal = $("#flow-modal");
+  var flowModalBody = $("#flow-modal-body");
+  function openFlow(){
+    if (!flowCardEl || !flowModal || !flowModalBody) return;
+    flowModalBody.appendChild(flowCardEl);
+    flowModal.hidden = false;
+    document.body.style.overflow = "hidden";
+    var closeBtn = $("#flow-close");
+    if (closeBtn) closeBtn.focus();
+  }
+  function closeFlow(){
+    if (!flowCardEl || !flowModal || !flowSlot) return;
+    flowSlot.appendChild(flowCardEl);
+    flowModal.hidden = true;
+    document.body.style.overflow = "";
+  }
+  var openFlowBtn = $("#open-flow-btn");
+  if (openFlowBtn) openFlowBtn.addEventListener("click", openFlow);
+  var flowClose = $("#flow-close");
+  if (flowClose) flowClose.addEventListener("click", closeFlow);
+  var flowMask = $("#flow-mask");
+  if (flowMask) flowMask.addEventListener("click", function(e){ if (e.target === flowMask) closeFlow(); });
+  document.addEventListener("keydown", function(e){ if (e.key === "Escape" && flowModal && !flowModal.hidden) closeFlow(); });
+
+  // 详情页：批准 / 拒绝
+  function settlePending(approved){
+    $("#pending-count").hidden = true;
+    $("#pending-row").hidden = true;
+    $("#pending-card").classList.add("done");
+    var result = $("#pending-result");
+    result.hidden = false;
+    result.style.color = approved ? "var(--green)" : "var(--red)";
+    result.textContent = approved ? "✓ 已批准 ¥1,200 投流预算，小影开始投放" : "已拒绝：预算退回，小影会重新出方案";
+    var next = $("#sum-next");
+    next.innerHTML = approved
+      ? '<span class="k">现在</span><span class="v">小影开始投放了，预计两周后出第一份数据</span>'
+      : '<span class="k warn">下一步等你</span><span class="v">小影重新出方案后会再来找你</span>';
+    if(approved){
+      var badge = $("#rail-badge");
+      if(badge) badge.hidden = true;
+      var dot = $("#rail-proj .pdot");
+      if(dot) dot.className = "pdot run";
+    }
+    toast(approved ? "已批准" : "已拒绝");
+  }
+  $("#approve-btn").addEventListener("click", function(){ settlePending(true); });
+  $("#reject-btn").addEventListener("click", function(){ settlePending(false); });
+
+  // 目标首页：循环播放的流程短片（五幕：对齐 / 方案 / 组队 / 干活 / 汇报）
+  (function(){
+    var scene = $("#scene"), art = $("#art"), noteEl = $("#note-text");
+    var bossT = $("#thread-boss"), grpT = $("#thread-group"), kickL = $("#kick-left");
+    if (!scene || !art || !bossT || !grpT) return;
+    var toggleBtn = $("#p-toggle"), replayBtn = $("#p-replay"), track = $("#p-track");
+    var fill = $("#p-fill"), timeEl = $("#p-time");
+    var DUR = 46.0;
+
+    function $(sel){ return document.querySelector(sel); }
+    function fmt(t){
+      t = Math.max(0, Math.floor(t));
+      var m = Math.floor(t / 60), s = t % 60;
+      return m + ":" + (s < 10 ? "0" + s : s);
+    }
+    var noteTimer = null, kickTimer = null, flashTimer = null;
+    function note(text){
+      noteEl.classList.add("hide");
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(function(){
+        noteEl.textContent = text;
+        noteEl.classList.remove("hide");
+      }, 170);
+    }
+
+    // ---------- 左栏：两段对话（老板↔CEO / 项目群） ----------
+    function addMsg(box, cls, label, text){
+      var el = document.createElement("div");
+      el.className = "msg " + cls;
+      el.innerHTML = '<div class="who"></div><div class="say"></div>';
+      el.querySelector(".who").textContent = label;
+      el.querySelector(".say").textContent = text;
+      box.appendChild(el);
+    }
+    function addSys(box, text){
+      var el = document.createElement("div");
+      el.className = "sys";
+      el.textContent = text;
+      box.appendChild(el);
+    }
+    function typingOn(box){
+      typingOff();
+      var el = document.createElement("div");
+      el.className = "msg ceo typing"; el.id = "typing";
+      el.innerHTML = '<div class="who">CEO</div><div class="dots"><i></i><i></i><i></i></div>';
+      box.appendChild(el);
+    }
+    function typingOff(){
+      var t = document.getElementById("typing");
+      if (t && t.parentNode) t.parentNode.removeChild(t);
+    }
+    function switchLeft(which){
+      var head = kickL.parentNode;
+      clearTimeout(kickTimer); clearTimeout(flashTimer);
+      kickL.classList.add("swap");
+      head.classList.add("switch");
+      flashTimer = setTimeout(function(){ head.classList.remove("switch"); }, 1400);
+      kickTimer = setTimeout(function(){
+        kickL.textContent = which === "boss" ? "对话" : "项目群";
+        kickL.classList.remove("swap");
+      }, 170);
+      bossT.classList.toggle("away", which !== "boss");
+      grpT.classList.toggle("away", which !== "group");
+    }
+
+    // ---------- 右栏：等待页 / 实施方案 / 工作台 ----------
+    function placeholder(){
+      art.innerHTML = '<div class="ph"><div class="ph-k">等待对齐</div>' +
+        '<div class="ph-t">对齐之后，<br>CEO 会把实施方案和预算写在这里。</div>' +
+        '<div class="ph-line"></div></div>';
+    }
+    function stepRow(i, no, t, d){
+      return '<li style="animation-delay:' + (0.05 + i * 0.08) + 's"><span class="sn">' + no + '</span><span class="st">' + t + '</span><span class="sd">' + d + '</span></li>';
+    }
+    function budgetRow(i, k, v){
+      return '<li style="animation-delay:' + (0.42 + i * 0.07) + 's"><span>' + k + '</span><b>' + v + '</b></li>';
+    }
+    function docHtml(){
+      return '<div class="doc" id="doc">' +
+        '<div class="doc-kick"><span>实施方案</span><time>草案 01</time></div>' +
+        '<h4>直播间涨粉 · 一个月到 1 万粉</h4>' +
+        '<ol class="steps">' +
+          stepRow(0, "01", "账号定位与选题", "第 1 周") +
+          stepRow(1, "02", "短视频脚本 ×8 并发布", "第 1–3 周") +
+          stepRow(2, "03", "晚间直播排期与执行", "第 2–4 周") +
+          stepRow(3, "04", "每周数据复盘与调整", "全程") +
+        '</ol>' +
+        '<div class="budget">' +
+          '<div class="budget-h"><span>预算估算</span><span>CEO 提出</span></div>' +
+          '<ul>' +
+            budgetRow(0, "投流推广", "¥900") +
+            budgetRow(1, "道具与样品", "¥500") +
+            budgetRow(2, "剪辑软件", "¥200") +
+            budgetRow(3, "机动", "¥200") +
+          '</ul>' +
+          '<div class="budget-t"><span>合计</span><em>预估，可调整</em><b>¥1,800</b></div>' +
+        '</div>' +
+        '<div class="doc-act"><button class="doc-ok" id="doc-ok" type="button">确认并开项目</button></div>' +
+        '</div>';
+    }
+    function tapOk(){
+      var b = document.getElementById("doc-ok"); if (b) b.classList.add("tap");
+    }
+    function okDone(){
+      var b = document.getElementById("doc-ok"); if (!b) return;
+      b.classList.remove("tap"); b.classList.add("done"); b.textContent = "已确认 ✓";
+      var d = document.getElementById("doc");
+      if (d){
+        var st = document.createElement("span");
+        st.className = "stamp"; st.textContent = "已确认";
+        d.appendChild(st);
+      }
+    }
+    function wbHtml(){
+      return '<div class="wb" id="wb">' +
+        '<div class="doc-kick"><span>项目群 · 工作台</span><time>直播间涨粉</time></div>' +
+        '<div class="roster" id="roster"><div class="empty-hint" id="empty-hint">群里还没有 Bot —— CEO 招一个才会进来</div></div>' +
+        '<div class="wb-sec" id="sec-script" hidden>脚本 Bot<span class="wb-sub">写脚本</span></div>' +
+        '<div class="log" id="log-script"></div>' +
+        '<div class="wb-sec" id="sec-edit" hidden>剪辑 Bot<span class="wb-sub">剪片子</span></div>' +
+        '<div class="log" id="log-edit"></div>' +
+        '<div class="bar"><i id="bar"></i></div>' +
+        '<div class="stats"><span id="pct">进度 0%</span><span id="spent">花费 ¥0 / ¥1,800</span></div>' +
+        '</div>';
+    }
+    function showSlot(){
+      var r = document.getElementById("roster"); if (!r) return;
+      var old = r.querySelector(".rl-slot"); if (old) old.parentNode.removeChild(old);
+      var s = document.createElement("div");
+      s.className = "rl-slot";
+      s.innerHTML = '<span class="tok">+</span><span>招募中…</span>';
+      r.appendChild(s);
+    }
+    function landBot(name, skills, ch){
+      var r = document.getElementById("roster"); if (!r) return;
+      var slot = r.querySelector(".rl-slot"); if (slot) slot.parentNode.removeChild(slot);
+      var hint = document.getElementById("empty-hint"); if (hint) hint.parentNode.removeChild(hint);
+      var el = document.createElement("div");
+      el.className = "rl land";
+      el.innerHTML = '<span class="tok hop"></span><b></b><span class="sk"></span><i>在干</i>';
+      el.querySelector(".tok").textContent = ch;
+      el.querySelector("b").textContent = name;
+      el.querySelector(".sk").textContent = skills;
+      r.appendChild(el);
+    }
+    function showSec(id){
+      var s = document.getElementById(id); if (s) s.hidden = false;
+    }
+    function logRow(boxId, act, out){
+      var box = document.getElementById(boxId); if (!box) return;
+      var el = document.createElement("div");
+      el.className = "lg";
+      el.innerHTML = '<span class="n">✓</span><span class="a"></span><span class="o"></span>';
+      el.querySelector(".a").textContent = act;
+      el.querySelector(".o").textContent = out;
+      box.appendChild(el);
+    }
+    function tick(pct, spent){
+      var bar = document.getElementById("bar"); if (bar) bar.style.width = pct + "%";
+      var pc = document.getElementById("pct"); if (pc) pc.textContent = "进度 " + pct + "%";
+      var sp = document.getElementById("spent"); if (sp) sp.textContent = "花费 ¥" + spent + " / ¥1,800";
+    }
+    function stampOn(text){
+      var d = document.getElementById("wb"); if (!d) return;
+      var st = document.createElement("span");
+      st.className = "stamp"; st.textContent = text;
+      d.appendChild(st);
+    }
+
+    // ---------- 时间轴（46 秒） ----------
+    var cues = [
+      // 第一幕：对齐目标（只谈目标，不谈钱）
+      [0.3,  function(){ note("第一轮只对齐目标：做成什么、现在在哪、有什么条件 —— 预算这时候先不谈。"); }],
+      [0.6,  function(){ addMsg(bossT, "you", "你", "我想做个带货账号，一个月做到 1 万粉。"); }],
+      [3.0,  function(){ typingOn(bossT); }],
+      [4.4,  function(){ typingOff(); addMsg(bossT, "ceo", "CEO", "好。先对齐目标：账号现在什么状态？有什么资源？"); }],
+      [7.0,  function(){ addMsg(bossT, "you", "你", "发过十几条视频，300 粉，几乎没播放；有女装货源，晚上能播。"); }],
+      [9.6,  function(){ typingOn(bossT); }],
+      [11.0, function(){ typingOff(); addMsg(bossT, "ceo", "CEO", "目标清楚了：1 个月 1 万粉。我去出实施方案，预算一并估给你。"); }],
+      // 第二幕：方案与预算
+      [13.4, function(){ note("目标对齐之后，CEO 才去筹划：先写实施方案，再把预算估出来，等你确认。"); }],
+      [13.6, function(){ art.innerHTML = docHtml(); }],
+      [16.2, function(){ tapOk(); }],
+      [16.7, function(){ okDone(); }],
+      [17.8, function(){ addMsg(bossT, "you", "你", "确认，开项目。"); }],
+      // 第三幕：进项目群 → 在群里招人 → 派活
+      [19.0, function(){
+        note("确认之后 CEO 才建项目群、在群里招人：先招一个写脚本的，缺剪辑才补。");
+        switchLeft("group");
+        art.innerHTML = wbHtml();
+        addSys(grpT, "CEO 创建了项目群「直播间涨粉」，并邀请了你");
+      }],
+      [20.6, function(){ addMsg(grpT, "ceo", "CEO", "招一个写脚本的 Bot。"); }],
+      [21.2, function(){ showSlot(); }],
+      [21.8, function(){ landBot("脚本 Bot", "热点检索 · 脚本撰写", "脚"); addSys(grpT, "脚本 Bot 加入了群聊"); }],
+      [23.0, function(){ addMsg(grpT, "ceo", "CEO → 脚本 Bot", "出 8 条 30 秒脚本：通勤穿搭。"); }],
+      [23.7, function(){ addMsg(grpT, "bot", "脚本 Bot → CEO", "收到。先翻爆款，再定选题。"); }],
+      [24.5, function(){ showSec("sec-script"); }],
+      // 第四幕：Bot 自己干活
+      [24.9, function(){ logRow("log-script", "翻近 30 天同类爆款", "42 条"); }],
+      [25.3, function(){ tick(25, 420); }],
+      [26.1, function(){ logRow("log-script", "归成选题，排优先级", "3 个选题"); }],
+      [27.1, function(){ logRow("log-script", "写脚本，每条 30 秒", "8 篇"); tick(50, 760); }],
+      [28.5, function(){ logRow("log-script", "自检：钩子、节奏、标题", "改掉 2 处"); }],
+      [29.3, function(){ note("Bot 自己拆步骤、调能力、交产物：先摸爆款，再定选题，再写稿自检。"); }],
+      [30.0, function(){ addMsg(grpT, "bot", "脚本 Bot → CEO", "8 条写完了：3 个选题，8 个开头钩子。"); }],
+      [31.4, function(){ addMsg(grpT, "ceo", "CEO → 脚本 Bot", "验收通过，第 5 条开头再直接点。"); }],
+      [32.4, function(){ addMsg(grpT, "ceo", "CEO", "再招个剪辑的 Bot；数据我盯。"); }],
+      [33.0, function(){ showSlot(); }],
+      [33.6, function(){ landBot("剪辑 Bot", "粗剪 · 字幕 · 封面", "剪"); addSys(grpT, "剪辑 Bot 加入了群聊"); showSec("sec-edit"); }],
+      [34.4, function(){ logRow("log-edit", "按脚本剪竖版", "3 条"); tick(75, 1180); }],
+      [35.6, function(){ logRow("log-edit", "加字幕 + 封面", "各 3 份"); }],
+      [36.8, function(){ logRow("log-edit", "发布，盯前 6 小时数据", "播放 1.2 万"); tick(100, 1620); }],
+      [37.6, function(){ addMsg(grpT, "bot", "剪辑 Bot → CEO", "3 条已发，播放起来了。"); }],
+      // 第五幕：CEO 向你汇报
+      [38.6, function(){ note("Bot 交回结果，CEO 验收；缺谁招谁，数据 CEO 自己盯。"); }],
+      [39.4, function(){ switchLeft("boss"); }],
+      [39.8, function(){ typingOn(bossT); }],
+      [40.9, function(){ typingOff(); addMsg(bossT, "ceo", "CEO", "本周：涨粉 1,240，花费 ¥1,620 / ¥1,800。下周排期已排好。"); }],
+      [42.1, function(){ stampOn("目标达成"); note("做完的交回 CEO 验收，CEO 再来向你汇报 —— 你只在开头和结尾出现。"); }]
+    ];
+
+    var elapsed = 0, cueIdx = 0, paused = false, lastTs = null, rafId = null;
+
+    function softReset(){
+      bossT.innerHTML = "";
+      grpT.innerHTML = "";
+      bossT.classList.remove("away");
+      grpT.classList.add("away");
+      kickL.classList.remove("swap");
+      kickL.parentNode.classList.remove("switch");
+      kickL.textContent = "对话";
+      typingOff();
+      placeholder();
+      noteEl.textContent = "";
+      noteEl.classList.remove("hide");
+      clearTimeout(noteTimer); clearTimeout(kickTimer); clearTimeout(flashTimer);
+      fill.style.width = "0%";
+      timeEl.textContent = "0:00 / " + fmt(DUR);
+    }
+    function start(){
+      softReset();
+      elapsed = 0; cueIdx = 0; lastTs = null;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(frame);
+    }
+    function frame(ts){
+      if (lastTs === null) lastTs = ts;
+      var dt = (ts - lastTs) / 1000;
+      lastTs = ts;
+      if (dt > 0.25) dt = 0.25;
+      if (!paused){
+        elapsed += dt;
+        if (elapsed >= DUR){
+          softReset();
+          elapsed = 0; cueIdx = 0;
+        }
+        while (cueIdx < cues.length && cues[cueIdx][0] <= elapsed){
+          try { cues[cueIdx][1](); } catch (e) {}
+          cueIdx++;
+        }
+        fill.style.width = Math.min(100, elapsed / DUR * 100) + "%";
+        timeEl.textContent = fmt(elapsed) + " / " + fmt(DUR);
+      }
+      rafId = requestAnimationFrame(frame);
+    }
+    function setPaused(next){
+      paused = next;
+      scene.classList.toggle("paused", paused);
+      toggleBtn.innerHTML = paused
+        ? '<svg width="11" height="12" viewBox="0 0 12 14" fill="currentColor"><path d="M1 1.2v11.6a.6.6 0 0 0 .93.5l9.1-5.8a.6.6 0 0 0 0-1L1.93.7A.6.6 0 0 0 1 1.2z"/></svg>'
+        : '<svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><rect x="1.5" y="1" width="3" height="10" rx="1"/><rect x="7.5" y="1" width="3" height="10" rx="1"/></svg>';
+      toggleBtn.setAttribute("aria-label", paused ? "播放" : "暂停");
+    }
+    toggleBtn.addEventListener("click", function(){ setPaused(!paused); });
+    replayBtn.addEventListener("click", function(){
+      if (paused) setPaused(false);
+      start();
+    });
+    track.addEventListener("click", function(e){
+      var r = track.getBoundingClientRect();
+      var p = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      var target = p * DUR;
+      softReset();
+      elapsed = target; cueIdx = 0;
+      while (cueIdx < cues.length && cues[cueIdx][0] <= target){
+        try { cues[cueIdx][1](); } catch (err) {}
+        cueIdx++;
+      }
+      fill.style.width = (target / DUR * 100) + "%";
+      timeEl.textContent = fmt(target) + " / " + fmt(DUR);
+      if (paused) setPaused(false);
+    });
+
+    start();
+  })();
+})();
+</script>
+</body>
+</html>

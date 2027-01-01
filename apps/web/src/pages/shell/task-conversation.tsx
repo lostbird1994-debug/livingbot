@@ -424,7 +424,7 @@ export function TaskConversation({
           onAnswer={answer}
           onReply={(message) => setReply({ message })}
           onQuote={(message, quote) => setReply({ message, quote })}
-          onFeedback={async (message, sentiment, reasons, note) => {
+          onFeedback={async (message, sentiment, reasons, note, intent) => {
             try {
               await rpc.threads.feedback({
                 ...target,
@@ -432,6 +432,7 @@ export function TaskConversation({
                 sentiment,
                 reasons,
                 ...(note ? { note } : {}),
+                ...(intent ? { intent } : {}),
               });
               return { ok: true };
             } catch (error) {

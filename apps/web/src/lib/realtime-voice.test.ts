@@ -159,6 +159,23 @@ it("does not acknowledge playback after the user interrupts it", async () => {
   expect(JSON.stringify(diagnostics)).not.toContain("private reply");
 });
 
+it("submits the wake remainder as the first text turn once the session is ready", async () => {
+  installBrowserAudioMocks();
+  await startRealtimeCall({
+    botId: "bot-test",
+    path: "/qwen-audio",
+    initialText: "帮我看下日程",
+  });
+  await Promise.resolve();
+  const socket = FakeWebSocket.latest;
+  expect(socket?.sent.some((event) => event.type === "input.message")).toBe(false);
+  socket?.receive({ type: "session.ready" });
+  const message = socket?.sent.find((event) => event.type === "input.message");
+  expect(message?.parts).toEqual([{ type: "text", text: "帮我看下日程" }]);
+  socket?.receive({ type: "session.ready" });
+  expect(socket?.sent.filter((event) => event.type === "input.message")).toHaveLength(1);
+});
+
 it("aggregates microphone frames into 20 ms diagnostic packets", async () => {
   installBrowserAudioMocks();
   await startRealtimeCall({ botId: "bot-test", path: "/qwen-audio" });

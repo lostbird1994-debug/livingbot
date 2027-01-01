@@ -1,3 +1,6 @@
+import { t } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type {
@@ -11,6 +14,8 @@ import {
   formatDateTime,
   formatDelta,
   formatDuration,
+  formatCost,
+  formatDayInput,
   formatExact,
   formatInteger,
   formatPercent,
@@ -38,30 +43,13 @@ import {
   TooltipRow,
   TooltipTitle,
 } from "../board";
+import { useStickyState } from "../../../lib/insights-sticky";
 import type { TabContext } from "./shared";
-import { insightsParams, MetricCell, MiniStats, TabState, useInsightsData } from "./shared";
+import { insightsParams, MetricCell, MiniStats, TabState, trendParams, useInsightsData } from "./shared";
 
 type Dim = "model" | "source" | "bot";
 type TokenMetric = "total" | "input" | "output" | "cacheRead";
 type ChartKind = "bars" | "lines";
-
-const DIM_OPTIONS: { key: Dim; label: string }[] = [
-  { key: "model", label: "模型" },
-  { key: "source", label: "来源" },
-  { key: "bot", label: "Bot" },
-];
-
-const METRIC_OPTIONS: { key: TokenMetric; label: string }[] = [
-  { key: "total", label: "总量" },
-  { key: "input", label: "输入" },
-  { key: "output", label: "输出" },
-  { key: "cacheRead", label: "缓存读" },
-];
-
-const CHART_OPTIONS: { key: ChartKind; label: string }[] = [
-  { key: "bars", label: "堆叠柱" },
-  { key: "lines", label: "折线" },
-];
 
 const SOURCE_COLORS: Record<InsightsSourceBucket, string> = {
   chat: "var(--board-series-1)",
@@ -73,8 +61,8 @@ const SOURCE_COLORS: Record<InsightsSourceBucket, string> = {
 
 export function TokensTab({ ctx }: { ctx: TabContext }) {
   const query = useInsightsData<InsightsTokensResponse>(
-    ["insights", "tokens", ctx.from, ctx.to, ctx.botId ?? "", ctx.source],
-    `/api/insights/tokens?${insightsParams(ctx.from, ctx.to, ctx.botId, ctx.source)}`,
+    ["insights", "tokens", ctx.from, ctx.to, ctx.botId ?? "", ctx.source, ctx.trendFrom ?? 0],
+    `/api/insights/tokens?${insightsParams(ctx.from, ctx.to, ctx.botId, ctx.source, trendParams(ctx.trendFrom))}`,
   );
   const tokens = query.data;
   return (
@@ -88,16 +76,35 @@ function peekDay(point: InsightsTokenDayPoint, dim: Dim, key: string, metric: To
   return point.bots[key]?.[metric] ?? 0;
 }
 
+function daySpanFocus(
+  points: { day: string }[],
+  firstDay: string,
+  lastDay: string,
+): { from: number; to: number } | null {
+  const inside = points
+    .map((point, index) => (point.day >= firstDay && point.day <= lastDay ? index : -1))
+    .filter((index) => index >= 0);
+  if (!inside.length || inside.length === points.length) return null;
+  return { from: inside[0]!, to: inside[inside.length - 1]! };
+}
+
 function TokensContent({ tokens, ctx }: { tokens: InsightsTokensResponse; ctx: TabContext }) {
+  const { t } = useLingui();
   const summary = tokens.summary;
   const previous = tokens.previous;
+  const firstDay = formatDayInput(ctx.from);
+  const lastDay = formatDayInput(ctx.to - 1);
+  const selectedSeries = useMemo(
+    () => tokens.series.filter((point) => point.day >= firstDay && point.day <= lastDay),
+    [tokens.series, firstDay, lastDay],
+  );
   const peak = useMemo(
     () =>
-      tokens.series.reduce<InsightsTokenDayPoint | null>(
+      selectedSeries.reduce<InsightsTokenDayPoint | null>(
         (best, point) => (best === null || point.total > best.total ? point : best),
         null,
       ),
-    [tokens.series],
+    [selectedSeries],
   );
   const hitRate = cacheHitRate(summary.input, summary.cacheRead);
   const previousHitRate = cacheHitRate(previous.input, previous.cacheRead);
@@ -106,115 +113,124 @@ function TokensContent({ tokens, ctx }: { tokens: InsightsTokensResponse; ctx: T
     prev: number | null | undefined,
     options: { unit?: "value" | "ratio"; higherIsBetter?: boolean | null } = {},
   ) => (ctx.compare ? formatDelta(current, prev, options) : null);
-  const speedCalls = tokens.speed.calls;
+  const outputSpeed = tokens.speed.output;
   const items: StatItem[] = [
     {
       key: "total",
-      label: "Token 总量",
+      label: t`Total tokens`,
       value: formatTokens(summary.total),
-      valueTitle: `${formatExact(summary.total)} Token`,
-      sub: `模型调用 ${formatInteger(summary.calls)} 次`,
+      valueTitle: t`${formatExact(summary.total)} tokens`,
+      sub: t`${formatInteger(summary.calls)} model calls`,
       delta: delta(summary.total, previous.total),
     },
     {
       key: "input",
-      label: "输入 Token",
+      label: t`Input tokens`,
       value: formatTokens(summary.input),
-      valueTitle: `${formatExact(summary.input)} Token`,
-      sub: `占总量 ${formatPercent(summary.total > 0 ? summary.input / summary.total : null)}`,
+      valueTitle: t`${formatExact(summary.input)} tokens`,
+      sub: t`${formatPercent(summary.total > 0 ? summary.input / summary.total : null)} of total`,
       delta: delta(summary.input, previous.input),
     },
     {
       key: "cacheRead",
-      label: "缓存读 Token",
+      label: t`Cache read tokens`,
       value: formatTokens(summary.cacheRead),
-      valueTitle: `${formatExact(summary.cacheRead)} Token`,
-      sub: `命中率 ${formatPercent(hitRate)}`,
+      valueTitle: t`${formatExact(summary.cacheRead)} tokens`,
+      sub: t`Hit rate ${formatPercent(hitRate)}`,
       delta: delta(summary.cacheRead, previous.cacheRead),
     },
     {
       key: "output",
-      label: "输出 Token",
+      label: t`Output tokens`,
       value: formatTokens(summary.output),
-      valueTitle: `${formatExact(summary.output)} Token`,
-      sub: `占总量 ${formatPercent(summary.total > 0 ? summary.output / summary.total : null)}`,
+      valueTitle: t`${formatExact(summary.output)} tokens`,
+      sub: t`${formatPercent(summary.total > 0 ? summary.output / summary.total : null)} of total`,
       delta: delta(summary.output, previous.output),
     },
     {
       key: "hitRate",
-      label: "缓存命中率",
+      label: t`Cache hit rate`,
       value: formatPercent(hitRate),
-      sub: "缓存读 ÷（输入 + 缓存读）",
+      sub: t`Cache read ÷ (input + cache read)`,
       delta: delta(hitRate, previousHitRate, { unit: "ratio", higherIsBetter: true }),
     },
     {
       key: "calls",
-      label: "模型调用次数",
+      label: t`Model calls`,
       value: formatInteger(summary.calls),
-      sub: "含所有已归属 Bot 的调用",
+      sub: t`Calls from all attributed bots`,
       delta: delta(summary.calls, previous.calls),
     },
     {
       key: "sessions",
-      label: "活跃会话数",
+      label: t`Active sessions`,
       value: formatInteger(tokens.sessions),
-      sub: "有 Token 消耗的会话",
+      sub: t`Sessions with token spend`,
     },
     {
       key: "peakDay",
-      label: "峰值日",
+      label: t`Peak day`,
       value: peak && peak.total > 0 ? formatTokens(peak.total) : "—",
       valueTitle:
-        peak && peak.total > 0 ? `${peak.day}：${formatExact(peak.total)} Token` : undefined,
-      sub: peak && peak.total > 0 ? shortDay(peak.day) : "所选区间没有消耗",
+        peak && peak.total > 0 ? t`${peak.day}: ${formatExact(peak.total)} tokens` : undefined,
+      sub: peak && peak.total > 0 ? shortDay(peak.day) : t`No spend in this range`,
     },
     {
       key: "speed",
-      label: "端到端 Tok/S 中位",
-      value: speedCalls.hasData ? formatSampleSpeed(speedCalls.n, speedCalls.p50) : "—",
-      sub: speedCalls.hasData
-        ? `${formatInteger(speedCalls.n)} 次有效调用`
-        : "自埋点上线后开始统计",
+      label: t`Output speed`,
+      value: formatSampleSpeed(outputSpeed.n, outputSpeed.speed),
+      valueTitle: t`Output speed = total output tokens ÷ total streaming time (call duration minus time to first token)`,
+      sub:
+        outputSpeed.n > 0
+          ? t`${formatInteger(outputSpeed.n)} valid calls`
+          : t`Collected since instrumentation shipped`,
     },
   ];
   return (
     <div className="space-y-4">
-      <StatStrip items={items} />
+      <StatStrip items={items} deltaTitle={ctx.compareLabel} />
 
       <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
         <aside className="board-card flex min-w-0 flex-col justify-between gap-4 p-4 md:p-5">
-          <div className="text-sm font-medium">费用</div>
+          <div className="text-sm font-medium">{t`Cost`}</div>
           <div>
             <div
               className="font-semibold leading-none tracking-tight"
               style={{ fontSize: "clamp(24px, 2.6vw, 34px)" }}
             >
-              未计价
+              {formatCost(summary)}
             </div>
             <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-              模型未配置单价，本期只统计 Token；配好单价后这里会自动显示金额。
+              {summary.priced
+                ? t`Estimated from model unit prices, counting model calls in the selected range only.`
+                : t`No unit prices configured for the models, so this period only counts tokens; the amount will appear here once prices are set.`}
             </p>
             <p className="mt-1 text-[11px] text-muted-foreground">
-              共 {formatInteger(summary.calls)} 次模型调用
+              {t`${formatInteger(summary.calls)} model calls in total`}
             </p>
           </div>
         </aside>
-        <SpeedSection tokens={tokens} compare={ctx.compare} />
+        <SpeedSection tokens={tokens} compare={ctx.compare} firstDay={firstDay} lastDay={lastDay} />
       </div>
 
-      <TokenTrendCard tokens={tokens} compare={ctx.compare} />
+      <TokenTrendCard
+        tokens={tokens}
+        compare={ctx.compare}
+        firstDay={firstDay}
+        lastDay={lastDay}
+      />
 
       <BoardCard
-        title="模型榜"
-        subtitle="按 Token 降序；未配置单价的模型只显示 Token"
+        title={t`Model ranking`}
+        subtitle={t`Sorted by tokens descending; models without unit prices show tokens only`}
         action={
           <span className="text-[11px] text-muted-foreground">
-            合计 {formatTokens(summary.total)}
+            {t`Total ${formatTokens(summary.total)}`}
           </span>
         }
       >
         <BarList
-          emptyText="所选区间没有模型用量"
+          emptyText={t`No model usage in this range`}
           rows={tokens.byModel.map((row, index) => {
             const speedRow = tokens.speed.byModel.find((entry) => entry.model === row.key);
             const shares = compositionShares(
@@ -223,16 +239,16 @@ function TokensContent({ tokens, ctx }: { tokens: InsightsTokensResponse; ctx: T
               row.slice.output,
             );
             const parts: { key: string; label: string; share: number; color: string }[] = [
-              { key: "input", label: "输入", share: shares.input, color: TOKEN_PART_COLORS.input },
+              { key: "input", label: t`Input`, share: shares.input, color: TOKEN_PART_COLORS.input },
               {
                 key: "cacheRead",
-                label: "缓存读",
+                label: t`Cache read`,
                 share: shares.cacheRead,
                 color: TOKEN_PART_COLORS.cacheRead,
               },
               {
                 key: "output",
-                label: "输出",
+                label: t`Output`,
                 share: shares.output,
                 color: TOKEN_PART_COLORS.output,
               },
@@ -244,13 +260,17 @@ function TokensContent({ tokens, ctx }: { tokens: InsightsTokensResponse; ctx: T
               valueLabel: formatTokens(row.slice.total),
               share: row.share,
               color: seriesColor(index),
-              title: `${row.label}：${formatExact(row.slice.total)} Token`,
-              sublabel: `调用 ${formatInteger(row.slice.calls)} 次 · 端到端 Tok/S 中位 ${
+              title: t`${row.label}: ${formatExact(row.slice.total)} tokens`,
+              sublabel: t`${formatInteger(row.slice.calls)} calls · End-to-end Tok/S median ${
                 speedRow ? formatSampleSpeed(speedRow.calls, speedRow.p50) : "—"
-              } · 输入 ${formatTokens(row.slice.input)} / 缓存读 ${formatTokens(
+              } · Input ${formatTokens(row.slice.input)} / Cache read ${formatTokens(
                 row.slice.cacheRead,
-              )} / 输出 ${formatTokens(row.slice.output)}`,
-              trailing: <Badge title="模型未配置单价，本期只统计 Token">未计价</Badge>,
+              )} / Output ${formatTokens(row.slice.output)}`,
+              trailing: (
+                <Badge title={t`No unit price configured for this model; tokens only this period`}>
+                  {t`Unpriced`}
+                </Badge>
+              ),
               footer: (
                 <span
                   className="flex h-1.5 w-full overflow-hidden rounded-full"
@@ -287,9 +307,22 @@ function TokensContent({ tokens, ctx }: { tokens: InsightsTokensResponse; ctx: T
   );
 }
 
-function SpeedSection({ tokens, compare }: { tokens: InsightsTokensResponse; compare: boolean }) {
+function SpeedSection({
+  tokens,
+  compare,
+  firstDay,
+  lastDay,
+}: {
+  tokens: InsightsTokensResponse;
+  compare: boolean;
+  firstDay: string;
+  lastDay: string;
+}) {
+  const { t } = useLingui();
   const { speed } = tokens;
+  const focusRange = daySpanFocus(speed.series, firstDay, lastDay);
   const calls = speed.calls;
+  const output = speed.output;
   const labels = speed.series.map((entry) => shortDay(entry.day));
   const sample = (entry: { p50: number | null; n: number }) => (entry.n >= 3 ? entry.p50 : null);
   const current = speed.series.map(sample);
@@ -299,7 +332,7 @@ function SpeedSection({ tokens, compare }: { tokens: InsightsTokensResponse; com
       ? speed.previousSeries.map(sample)
       : null;
   const series = [
-    { key: "p50", label: "中位", color: "var(--board-series-1)", values: current },
+    { key: "p50", label: t`Median`, color: "var(--board-series-1)", values: current },
     {
       key: "p90",
       label: "P90",
@@ -311,7 +344,7 @@ function SpeedSection({ tokens, compare }: { tokens: InsightsTokensResponse; com
       ? [
           {
             key: "prev",
-            label: "上期中位",
+            label: t`Previous median`,
             color: "var(--board-axis-text)",
             values: previous,
             dashed: true,
@@ -321,38 +354,38 @@ function SpeedSection({ tokens, compare }: { tokens: InsightsTokensResponse; com
   ];
   return (
     <BoardCard
-      title="Tok/S（端到端吞吐）"
-      subtitle="调用级口径：本次模型调用输出 token ÷ 本次调用总耗时（含首字等待）；生成阶段速度只在悬浮明细作参考"
+      title={t`Output speed & call throughput`}
+      subtitle={t`Output speed = total output tokens ÷ streaming time (call duration minus time to first token), the same definition as the harness readout; end-to-end Tok/S includes the first-token wait`}
     >
       {!calls.hasData ? (
         <EmptyState
-          title="自埋点上线后开始统计"
-          hint="历史模型调用没有输出 token 与耗时的配对记录，不做估算回填；轮次级 Tok/S 仍可在「任务与效率」查看。"
+          title={t`Collected since instrumentation shipped`}
+          hint={t`Historical model calls have no paired output-token and duration records, so nothing is back-filled; turn-level Tok/S is still available on the Tasks & efficiency tab.`}
         />
       ) : (
         <div className="space-y-3">
           <MiniStats
             items={[
               {
+                key: "output",
+                label: t`Output speed (no first-token wait)`,
+                value: formatSampleSpeed(output.n, output.speed),
+                sub: t`Pooled · ${formatInteger(output.n)} calls`,
+              },
+              {
                 key: "p50",
-                label: "端到端 Tok/S 中位",
+                label: t`End-to-end Tok/S median`,
                 value: formatSampleSpeed(calls.n, calls.p50),
-                sub: `${formatInteger(calls.n)} 次有效调用`,
+                sub: t`${formatInteger(calls.n)} valid calls`,
               },
               {
                 key: "p90",
-                label: "端到端 Tok/S P90",
+                label: t`End-to-end Tok/S P90`,
                 value: formatSampleSpeed(calls.n, calls.p90),
               },
               {
-                key: "n",
-                label: "有效调用数",
-                value: formatInteger(calls.n),
-                sub: "completed · 输出>0 · 耗时≥100ms",
-              },
-              {
                 key: "ttfb",
-                label: "首字等待中位",
+                label: t`Time to first token median`,
                 value: calls.ttfbP50 === null ? "—" : formatDuration(calls.ttfbP50),
               },
             ]}
@@ -360,10 +393,11 @@ function SpeedSection({ tokens, compare }: { tokens: InsightsTokensResponse; com
           <LineChart
             labels={labels}
             series={series}
-            ariaLabel="每日端到端 Tok/S 趋势"
-            formatValue={(value) => `${formatSpeedNumber(value)} Tok/S`}
+            focusRange={focusRange}
+            ariaLabel={t`Daily end-to-end Tok/S trend`}
+            formatValue={(value) => t`${formatSpeedNumber(value)} Tok/S`}
             formatAxis={(value) => formatSpeedNumber(value)}
-            emptyText="自埋点上线后开始统计"
+            emptyText={t`Collected since instrumentation shipped`}
             tooltip={(index) => {
               const day = speed.series[index];
               if (!day) return labels[index] ?? "";
@@ -371,32 +405,34 @@ function SpeedSection({ tokens, compare }: { tokens: InsightsTokensResponse; com
                 <>
                   <TooltipTitle>{day.day}</TooltipTitle>
                   <TooltipRow
-                    label="中位 Tok/S"
+                    label={t`Median Tok/S`}
                     swatch="var(--board-series-1)"
-                    value={day.n >= 3 ? formatSampleSpeed(day.n, day.p50) : "样本不足"}
+                    value={day.n >= 3 ? formatSampleSpeed(day.n, day.p50) : t`Not enough samples`}
                   />
                   <TooltipRow
-                    label="P90 Tok/S"
+                    label={t`P90 Tok/S`}
                     swatch="var(--board-series-2)"
-                    value={day.n >= 3 ? formatSampleSpeed(day.n, day.p90) : "样本不足"}
+                    value={day.n >= 3 ? formatSampleSpeed(day.n, day.p90) : t`Not enough samples`}
                   />
-                  <TooltipRow label="有效调用" value={`${formatInteger(day.n)} 次`} />
+                  <TooltipRow label={t`Valid calls`} value={t`${formatInteger(day.n)} calls`} />
                 </>
               );
             }}
           />
           <div>
-            <h3 className="mb-1.5 text-xs font-medium">按模型对比</h3>
+            <h3 className="mb-1.5 text-xs font-medium">{t`Compare by model`}</h3>
             {speed.byModel.length === 0 ? (
-              <p className="py-2 text-xs text-muted-foreground">所选区间没有可用的调用级速度样本</p>
+              <p className="py-2 text-xs text-muted-foreground">
+                {t`No usable call-level speed samples in this range`}
+              </p>
             ) : (
               <>
-                <div className="hidden grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,0.8fr))] gap-2 px-1 pb-1 text-[10px] text-faint-foreground sm:grid">
-                  <span>模型</span>
-                  <span>端到端 Tok/S 中位</span>
+                <div className="hidden grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,0.8fr))] gap-2 px-1 pb-1 text-[11px] text-muted-foreground sm:grid">
+                  <span>{t`Model`}</span>
+                  <span>{t`End-to-end Tok/S median`}</span>
                   <span>P90</span>
-                  <span>有效调用</span>
-                  <span>输出 Token</span>
+                  <span>{t`Valid calls`}</span>
+                  <span>{t`Output tokens`}</span>
                 </div>
                 <ul className="divide-y divide-border/60">
                   {speed.byModel.map((row) => (
@@ -408,12 +444,12 @@ function SpeedSection({ tokens, compare }: { tokens: InsightsTokensResponse; com
                         {row.model}
                       </span>
                       <MetricCell
-                        label="Tok/S 中位"
+                        label={t`Tok/S median`}
                         value={formatSampleSpeed(row.calls, row.p50)}
                       />
                       <MetricCell label="P90" value={formatSampleSpeed(row.calls, row.p90)} />
-                      <MetricCell label="有效调用" value={formatInteger(row.calls)} />
-                      <MetricCell label="输出 Token" value={formatTokens(row.outputTokens)} />
+                      <MetricCell label={t`Valid calls`} value={formatInteger(row.calls)} />
+                      <MetricCell label={t`Output tokens`} value={formatTokens(row.outputTokens)} />
                     </li>
                   ))}
                 </ul>
@@ -426,11 +462,39 @@ function SpeedSection({ tokens, compare }: { tokens: InsightsTokensResponse; com
   );
 }
 
-function TokenTrendCard({ tokens, compare }: { tokens: InsightsTokensResponse; compare: boolean }) {
-  const [dim, setDim] = useState<Dim>("model");
-  const [metric, setMetric] = useState<TokenMetric>("total");
-  const [chartKind, setChartKind] = useState<ChartKind>("bars");
+function TokenTrendCard({
+  tokens,
+  compare,
+  firstDay,
+  lastDay,
+}: {
+  tokens: InsightsTokensResponse;
+  compare: boolean;
+  firstDay: string;
+  lastDay: string;
+}) {
+  const { t } = useLingui();
+  const focusRange = daySpanFocus(tokens.series, firstDay, lastDay);
+  const [dim, setDim] = useStickyState<Dim>("tokens.dim", "model");
+  const [metric, setMetric] = useStickyState<TokenMetric>("tokens.metric", "total");
+  const [chartKind, setChartKind] = useStickyState<ChartKind>("tokens.chartKind", "bars");
   const [hidden, setHidden] = useState<Set<string>>(new Set());
+
+  const dimOptions: { key: Dim; label: string }[] = [
+    { key: "model", label: t`Model` },
+    { key: "source", label: t`Source` },
+    { key: "bot", label: t`Bot` },
+  ];
+  const metricOptions: { key: TokenMetric; label: string }[] = [
+    { key: "total", label: t`Total` },
+    { key: "input", label: t`Input` },
+    { key: "output", label: t`Output` },
+    { key: "cacheRead", label: t`Cache read` },
+  ];
+  const chartOptions: { key: ChartKind; label: string }[] = [
+    { key: "bars", label: t`Stacked bars` },
+    { key: "lines", label: t`Lines` },
+  ];
 
   const rows = useMemo(() => {
     if (dim === "model") {
@@ -463,8 +527,8 @@ function TokenTrendCard({ tokens, compare }: { tokens: InsightsTokensResponse; c
   const visible = rows.filter((row) => !hidden.has(row.key));
   const chartColor = (row: (typeof rows)[number]) => row.color;
 
-  const metricLabel = METRIC_OPTIONS.find((option) => option.key === metric)?.label ?? "总量";
-  const dimLabel = DIM_OPTIONS.find((option) => option.key === dim)?.label ?? "模型";
+  const metricLabel = metricOptions.find((option) => option.key === metric)?.label ?? t`Total`;
+  const dimLabel = dimOptions.find((option) => option.key === dim)?.label ?? t`Model`;
   const buckets = tokens.series.map((point) => ({ key: point.day, label: shortDay(point.day) }));
   const values: Record<string, Record<string, number>> = {};
   for (const point of tokens.series) {
@@ -510,30 +574,30 @@ function TokenTrendCard({ tokens, compare }: { tokens: InsightsTokensResponse; c
 
   return (
     <BoardCard
-      title="Token 趋势"
-      subtitle={`按${dimLabel}拆分 · 指标：${metricLabel}${
-        compare && previousTotals ? " · 虚线为上一周期同日合计" : ""
+      title={t`Token trend`}
+      subtitle={t`Split by ${dimLabel} · Metric: ${metricLabel}${
+        compare && previousTotals ? " · dashed line is the same-day total last period" : ""
       }`}
     >
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <Segmented
-            label="拆分维度"
-            options={DIM_OPTIONS}
+            label={t`Split by`}
+            options={dimOptions}
             value={dim}
             onChange={changeDim}
             variant="text"
           />
           <Segmented
-            label="统计指标"
-            options={METRIC_OPTIONS}
+            label={t`Metric`}
+            options={metricOptions}
             value={metric}
             onChange={setMetric}
             variant="text"
           />
           <Segmented
-            label="图形类型"
-            options={CHART_OPTIONS}
+            label={t`Chart type`}
+            options={chartOptions}
             value={chartKind}
             onChange={setChartKind}
             variant="text"
@@ -550,7 +614,11 @@ function TokenTrendCard({ tokens, compare }: { tokens: InsightsTokensResponse; c
           onToggle={toggleRow}
         />
         {visible.length === 0 ? (
-          <EmptyState title="所有分类都已隐藏" hint="点击上方图例重新显示分类" compact />
+          <EmptyState
+            title={t`All categories are hidden`}
+            hint={t`Click the legend above to show categories again`}
+            compact
+          />
         ) : chartKind === "bars" ? (
           <StackedBars
             buckets={buckets}
@@ -559,8 +627,9 @@ function TokenTrendCard({ tokens, compare }: { tokens: InsightsTokensResponse; c
             previousTotals={previousTotals}
             formatValue={formatValue}
             formatAxis={(value) => formatTokens(value)}
-            ariaLabel={`Token 趋势堆叠柱状图（按${dimLabel}）`}
-            emptyText="所选区间没有 Token 消耗"
+            dimmed={(key) => key < firstDay || key > lastDay}
+            ariaLabel={t`Token trend, stacked bars (by ${dimLabel})`}
+            emptyText={t`No token usage in this range`}
             tooltip={(bucket) => {
               const point = tokens.series.find((entry) => entry.day === bucket.key);
               if (!point) return bucket.label;
@@ -580,9 +649,12 @@ function TokenTrendCard({ tokens, compare }: { tokens: InsightsTokensResponse; c
                     />
                   ))}
                   {visible.length > 6 ? (
-                    <TooltipRow label="其余分类" value={`${visible.length - 6} 项`} />
+                    <TooltipRow
+                      label={t`Other categories`}
+                      value={t`${visible.length - 6} items`}
+                    />
                   ) : null}
-                  <TooltipRow label="合计" value={formatValue(total)} />
+                  <TooltipRow label={t`Total`} value={formatValue(total)} />
                 </>
               );
             }}
@@ -591,10 +663,11 @@ function TokenTrendCard({ tokens, compare }: { tokens: InsightsTokensResponse; c
           <LineChart
             labels={buckets.map((bucket) => bucket.label)}
             series={lineSeries}
-            ariaLabel={`Token 趋势折线图（按${dimLabel}）`}
+            focusRange={focusRange}
+            ariaLabel={t`Token trend, lines (by ${dimLabel})`}
             formatValue={formatValue}
             formatAxis={(value) => formatTokens(value)}
-            emptyText="所选区间没有 Token 消耗"
+            emptyText={t`No token usage in this range`}
             tooltip={(index) => {
               const point = tokens.series[index];
               if (!point) return buckets[index]?.label ?? "";
@@ -614,9 +687,12 @@ function TokenTrendCard({ tokens, compare }: { tokens: InsightsTokensResponse; c
                     />
                   ))}
                   {visible.length > 6 ? (
-                    <TooltipRow label="其余分类" value={`${visible.length - 6} 项`} />
+                    <TooltipRow
+                      label={t`Other categories`}
+                      value={t`${visible.length - 6} items`}
+                    />
                   ) : null}
-                  <TooltipRow label="合计" value={formatValue(total)} />
+                  <TooltipRow label={t`Total`} value={formatValue(total)} />
                 </>
               );
             }}
@@ -630,8 +706,8 @@ function TokenTrendCard({ tokens, compare }: { tokens: InsightsTokensResponse; c
 function changeText(change: number | null): string | null {
   if (change === null || !Number.isFinite(change)) return null;
   const pct = Math.round(change * 100);
-  if (pct === 0) return "较上期持平";
-  return `较上期 ${pct > 0 ? "↑" : "↓"} ${Math.abs(pct)}%`;
+  if (pct === 0) return t`Flat vs previous`;
+  return t`vs previous ${pct > 0 ? "↑" : "↓"} ${Math.abs(pct)}%`;
 }
 
 function SourceBreakdown({
@@ -641,11 +717,12 @@ function SourceBreakdown({
   tokens: InsightsTokensResponse;
   compare: boolean;
 }) {
+  const { t } = useLingui();
   const total = tokens.summary.total;
   return (
-    <BoardCard title="来源拆分" subtitle="已归属 Bot 的 Token 去向">
+    <BoardCard title={t`Breakdown by source`} subtitle={t`Where attributed bots' tokens went`}>
       {tokens.bySource.length === 0 ? (
-        <EmptyState title="所选区间没有已归属 Bot 的 Token 消耗" compact />
+        <EmptyState title={t`No token spend from attributed bots in this range`} compact />
       ) : (
         <ul className="divide-y divide-border/60">
           {tokens.bySource.map((row) => {
@@ -688,10 +765,10 @@ function SourceBreakdown({
                 <div className="mt-1.5 flex flex-wrap justify-between gap-x-2 text-[11px] text-muted-foreground">
                   <span>
                     {row.runs !== undefined
-                      ? `运行 ${formatInteger(row.runs)} 次 · 平均 ${
+                      ? t`${formatInteger(row.runs)} runs · Avg ${
                           row.avgPerRun === null ? "—" : formatTokens(Math.round(row.avgPerRun))
-                        } / 运行`
-                      : "不属于单次运行的会话"}
+                        } / run`
+                      : t`Sessions not tied to a single run`}
                   </span>
                   {change ? (
                     <span className="tabular-nums" style={{ color: "var(--board-axis-text)" }}>
@@ -723,18 +800,18 @@ function SourceBreakdown({
       )}
       {tokens.unassigned.total > 0 ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border px-2.5 py-2 text-[11px]">
-          <span className="text-muted-foreground">未归属 Bot（单列，不计入合计）</span>
+          <span className="text-muted-foreground">{t`Unattributed bots (listed separately, not in the total)`}</span>
           <span className="tabular-nums">
-            {formatTokens(tokens.unassigned.total)} Token · {formatInteger(tokens.unassigned.calls)}{" "}
-            次调用
+            {t`${formatTokens(tokens.unassigned.total)} tokens · ${formatInteger(tokens.unassigned.calls)} calls`}
           </span>
         </div>
       ) : null}
       <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-        合计 + 未归属 Bot = 内核总量；「其他内核调用」属于已归属 Bot
-        但不属于任何一次运行的会话（如语音助手后台、定时任务内部、子代理等）。
+        {t`Total + unattributed bots = kernel total; “Other kernel calls” belong to attributed bots but not to any single run's session (e.g. voice assistant background, internal scheduled-task work, sub-agents).`}
       </p>
-      <p className="mt-1 text-[11px] text-muted-foreground">当前筛选合计：{formatTokens(total)}</p>
+      <p className="mt-1 text-[11px] text-muted-foreground">
+        {t`Total for current filters: ${formatTokens(total)}`}
+      </p>
     </BoardCard>
   );
 }
@@ -748,18 +825,19 @@ function BotBreakdown({
   compare: boolean;
   ctx: TabContext;
 }) {
+  const { t } = useLingui();
   return (
-    <BoardCard title="Bot 消耗榜" subtitle="点击任一行进入 Bot 详情">
+    <BoardCard title={t`Bot token ranking`}>
       <BarList
-        emptyText="所选区间没有 Bot 消耗 Token"
-        onRowClickLabel="查看 Bot"
+        emptyText={t`No bot token spend in this range`}
+        onRowClickLabel={t`View bot`}
         rows={tokens.byBot.map((row) => {
           const delta = compare ? formatDelta(row.slice.total, row.previousTotal) : null;
           const parts = [
-            `运行 ${formatInteger(row.runs ?? 0)} 次`,
+            t`${formatInteger(row.runs ?? 0)} runs`,
             row.avgPerRun === null
-              ? "平均 —"
-              : `平均 ${formatTokens(Math.round(row.avgPerRun))} / 运行`,
+              ? t`Avg —`
+              : t`Avg ${formatTokens(Math.round(row.avgPerRun))} / run`,
             delta ? delta.text : "",
           ].filter(Boolean);
           return {
@@ -768,7 +846,7 @@ function BotBreakdown({
             value: row.slice.total,
             valueLabel: formatTokens(row.slice.total),
             share: row.share,
-            title: `${row.label}：${formatExact(row.slice.total)} Token`,
+            title: t`${row.label}: ${formatExact(row.slice.total)} tokens`,
             sublabel: parts.join(" · "),
             onClick: row.botId ? () => ctx.openBot(row.botId!) : undefined,
           };
@@ -785,15 +863,16 @@ function sessionHref(row: InsightsTokensResponse["topSessions"][number]): string
 }
 
 function SessionsBoard({ tokens }: { tokens: InsightsTokensResponse }) {
+  const { t } = useLingui();
   return (
     <BoardCard
-      title="会话 Token 榜 Top 10"
-      subtitle={`所选区间共 ${formatInteger(tokens.sessions)} 个活跃会话；点击进入对应会话`}
+      title={t`Top 10 sessions by tokens`}
+      subtitle={t`${formatInteger(tokens.sessions)} active sessions in this range`}
     >
       {tokens.topSessions.length === 0 ? (
         <EmptyState
-          title="所选区间没有会话 Token 数据"
-          hint="会话归属依赖内核会话与运行的对应关系。"
+          title={t`No session token data in this range`}
+          hint={t`Session attribution depends on the kernel's mapping between sessions and runs.`}
         />
       ) : (
         <ul className="divide-y divide-border/60">
@@ -809,23 +888,31 @@ function SessionsBoard({ tokens }: { tokens: InsightsTokensResponse }) {
                 <span className="flex items-start justify-between gap-3">
                   <span className="min-w-0">
                     <span className="block truncate text-xs font-medium">
-                      {row.title || "未命名会话"}
+                      {row.title || t`Untitled session`}
                     </span>
                     <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                       {row.botName} · {sourceBucketLabel(row.source)} ·{" "}
                       {formatDateTime(row.startedAt)} ~ {formatDateTime(row.endedAt)}
                     </span>
                   </span>
-                  <span className="shrink-0 text-right text-xs tabular-nums">
-                    <span
-                      className="block font-medium"
-                      title={`${formatExact(row.slice.total)} Token`}
-                    >
-                      {formatTokens(row.slice.total)}
+                  <span className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums">
+                    <span className="text-right">
+                      <span
+                        className="block font-medium"
+                        title={t`${formatExact(row.slice.total)} tokens`}
+                      >
+                        {formatTokens(row.slice.total)}
+                      </span>
+                      <span className="block text-[11px] text-muted-foreground">
+                        {t`${formatInteger(row.slice.calls)} calls`}
+                      </span>
                     </span>
-                    <span className="block text-[11px] text-muted-foreground">
-                      {formatInteger(row.slice.calls)} 次调用
-                    </span>
+                    {href ? (
+                      <ChevronRight
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    ) : null}
                   </span>
                 </span>
                 <span
@@ -852,8 +939,12 @@ function SessionsBoard({ tokens }: { tokens: InsightsTokensResponse }) {
                   )}
                 </span>
                 <span className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-[11px] text-muted-foreground">
-                  <span>调用级 Tok/S 中位 {formatSampleSpeed(row.speedN, row.speedP50)}</span>
-                  <span>轮次吞吐 {formatSampleSpeed(row.runSpeedN, row.runSpeedP50)}</span>
+                  <span>
+                    {t`Call-level Tok/S median ${formatSampleSpeed(row.speedN, row.speedP50)}`}
+                  </span>
+                  <span>
+                    {t`Turn throughput ${formatSampleSpeed(row.runSpeedN, row.runSpeedP50)}`}
+                  </span>
                 </span>
               </>
             );

@@ -1,6 +1,7 @@
+import { useLingui } from "@lingui/react/macro";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type {
   Bot,
@@ -9,12 +10,14 @@ import type {
   InsightsSource,
   InsightsSummary,
 } from "../../../../packages/workbench/src/contracts";
+import { BotPicker } from "../components/insights/BotPicker";
 import {
   BoardCard,
   BoardNotes,
+  EmptyAction,
   EmptyState,
   LineChart,
-  OUTCOME_META,
+  outcomeMeta,
   Segmented,
   StackedBars,
   type StackedSeries,
@@ -32,8 +35,10 @@ import {
 import { AbilitiesTab } from "../components/insights/tabs/Abilities";
 import { OverviewTab } from "../components/insights/tabs/Overview";
 import {
-  BOARD_TABS,
+  BOARD_REFRESH_MS,
   type BoardTabKey,
+  boardTabs,
+  errorDetail,
   formatAxisDuration,
   friendlyError,
   insightsParams,
@@ -46,9 +51,10 @@ import { TasksTab } from "../components/insights/tabs/Tasks";
 import { TokensTab } from "../components/insights/tabs/Tokens";
 import { ToolsTab } from "../components/insights/tabs/Tools";
 import {
+  customDraftNotice,
   customRangeNotice,
   dayWindow,
-  formatDateTime,
+  formatClock,
   formatDayInput,
   formatDelta,
   formatDuration,
@@ -65,25 +71,17 @@ import {
   resolveInsightsRange,
   shortDay,
   sourceLabel,
+  trendWindowStart,
 } from "../lib/insights-format";
-import { localConnected, localInsights } from "../lib/local-workbench";
+import {
+  forgetConnection,
+  localConnected,
+  localConnection,
+  localInsights,
+} from "../lib/local-workbench";
 import { readableError } from "../lib/readable-error";
 
-const RANGE_OPTIONS: { key: InsightsRangeKey; label: string }[] = [
-  { key: "today", label: "今日" },
-  { key: "7d", label: "近 7 天" },
-  { key: "30d", label: "近 30 天" },
-  { key: "custom", label: "自定义" },
-];
-
-const SOURCE_OPTIONS: { key: InsightsSource; label: string }[] = [
-  { key: "all", label: "全部来源" },
-  { key: "chat", label: "普通对话" },
-  { key: "routine", label: "定时任务" },
-  { key: "delegation", label: "委派" },
-];
-
-const TAB_KEYS = BOARD_TABS.map((tab) => tab.key);
+const TAB_KEYS: BoardTabKey[] = ["overview", "tasks", "tokens", "tools", "abilities"];
 
 function runHref(run: InsightsRunRow): string {
   return `/app/${run.botId}?m=${encodeURIComponent(`engine:${run.runId}`)}`;
@@ -94,19 +92,55 @@ function isTabKey(value: string | null): value is BoardTabKey {
 }
 
 export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id" | "name">[] }) {
+  const { t } = useLingui();
+  const rangeOptions: { key: InsightsRangeKey; label: string }[] = [
+    { key: "today", label: t`Today` },
+    { key: "yesterday", label: t`Yesterday` },
+    { key: "3d", label: t`Last 3 days` },
+    { key: "7d", label: t`Last 7 days` },
+    { key: "30d", label: t`Last 30 days` },
+  ];
+  const sourceOptions: { key: InsightsSource; label: string }[] = [
+    { key: "all", label: t`All sources` },
+    { key: "chat", label: t`Chat` },
+    { key: "routine", label: t`Scheduled tasks` },
+    { key: "delegation", label: t`Delegation` },
+  ];
+  const tabs = boardTabs();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const [now, setNow] = useState(() => Date.now());
   const [theme, setTheme] = useState<BoardTheme>(() => resolveBoardTheme());
+  const [refreshing, setRefreshing] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [justUpdated, setJustUpdated] = useState(false);
+  const flashTimer = useRef<number | null>(null);
+  // Tabs play their entrance motion once per browser session; switching back
+  // to a tab already seen renders instantly instead of replaying the stagger.
+  const seenTabs = useRef<Set<string>>(new Set());
+  const [animateTab, setAnimateTab] = useState(true);
 
   useEffect(() => watchBoardTheme(setTheme), []);
+  useEffect(
+    () => () => {
+      if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
+    },
+    [],
+  );
 
   const rawRange = searchParams.get("range");
   const rangeKey: InsightsRangeKey =
-    rawRange === "today" || rawRange === "30d" || rawRange === "custom" ? rawRange : "7d";
+    rawRange === "today" ||
+    rawRange === "yesterday" ||
+    rawRange === "3d" ||
+    rawRange === "30d" ||
+    rawRange === "custom"
+      ? rawRange
+      : "7d";
   const customFrom = searchParams.get("cfrom") ?? "";
   const customTo = searchParams.get("cto") ?? "";
   const { from, to } = resolveInsightsRange(rangeKey, customFrom, customTo, now);
+  const trendFrom = trendWindowStart(from, to);
   const botId = searchParams.get("botId") || null;
   const botDetail = searchParams.get("botDetail") || null;
   const routineId = searchParams.get("routineId") || null;
@@ -126,28 +160,57 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
   const toolQuery = searchParams.get("toolq");
   const ready = localConnected();
 
+  // Draft state for the custom-range picker: nothing is queried until "应用".
+  const [customDraft, setCustomDraft] = useState({ from: customFrom, to: customTo });
+  useEffect(() => {
+    if (rangeKey !== "custom") return;
+    setCustomDraft({
+      from: customFrom || formatDayInput(from),
+      to: customTo || formatDayInput(to - 1),
+    });
+    // Only resync when the applied range changes, never while the user types.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rangeKey, customFrom, customTo]);
+
+  useEffect(() => {
+    if (seenTabs.current.has(activeTab)) {
+      setAnimateTab(false);
+      return;
+    }
+    seenTabs.current.add(activeTab);
+    setAnimateTab(true);
+  }, [activeTab]);
+
   const updateParams = useCallback(
     (patch: Record<string, string | null>, options?: { replace?: boolean }) => {
-      setSearchParams((previous) => {
-        const next = new URLSearchParams(previous);
-        for (const [key, value] of Object.entries(patch)) {
-          if (value === null || value === "") next.delete(key);
-          else next.set(key, value);
-        }
-        return next;
-      }, options);
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          for (const [key, value] of Object.entries(patch)) {
+            if (value === null || value === "") next.delete(key);
+            else next.set(key, value);
+          }
+          return next;
+        },
+        { replace: options?.replace ?? true },
+      );
     },
     [setSearchParams],
   );
 
   const summaryQuery = useQuery<InsightsSummary>({
-    queryKey: summaryQueryKey(from, to, botId, source, day),
+    queryKey: summaryQueryKey(from, to, botId, source, day, trendFrom),
     queryFn: () =>
       localInsights<InsightsSummary>(
-        `/api/insights/summary?${insightsParams(from, to, botId, source, { day })}`,
+        `/api/insights/summary?${insightsParams(from, to, botId, source, {
+          day,
+          trendFrom: trendFrom === null ? null : String(trendFrom),
+        })}`,
       ),
     enabled: ready && detailKind === null,
     retry: false,
+    refetchInterval: BOARD_REFRESH_MS,
+    refetchIntervalInBackground: false,
   });
 
   const detailTargetId = routineId ?? botDetail;
@@ -173,14 +236,50 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
     },
     enabled: ready && detailKind !== null && Boolean(detailTargetId),
     retry: false,
+    refetchInterval: BOARD_REFRESH_MS,
+    refetchIntervalInBackground: false,
   });
 
-  function refresh() {
-    setNow(Date.now());
-    void queryClient.invalidateQueries({ queryKey: ["insights"] });
+  // Every successful fetch (manual or the 30s poll) refreshes the clock and the
+  // relative times so "今日" rolls over at midnight without a reload.
+  const dataStamp = detailKind === null ? summaryQuery.dataUpdatedAt : detailQuery.dataUpdatedAt;
+  useEffect(() => {
+    if (dataStamp > 0) setNow(Date.now());
+  }, [dataStamp]);
+
+  async function refresh() {
+    if (refreshing) return;
+    setRefreshing(true);
+    if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
+    setJustUpdated(false);
+    const started = Date.now();
+    try {
+      await queryClient.invalidateQueries({ queryKey: ["insights"] });
+    } finally {
+      // Keep the spinner visible for a beat so fast local responses still confirm.
+      const remaining = 220 - (Date.now() - started);
+      if (remaining > 0) await new Promise((resolve) => window.setTimeout(resolve, remaining));
+      setNow(Date.now());
+      setRefreshing(false);
+      setJustUpdated(true);
+      flashTimer.current = window.setTimeout(() => setJustUpdated(false), 1600);
+    }
   }
 
   const isFetching = useIsFetching({ queryKey: ["insights"] }) > 0;
+
+  async function retryConnection() {
+    if (connecting) return;
+    setConnecting(true);
+    try {
+      // The first attempt is cached even when it found nothing, so drop it
+      // before asking the desktop bridge again; a state change re-renders.
+      forgetConnection();
+      await localConnection();
+    } finally {
+      setConnecting(false);
+    }
+  }
 
   function resetToOverview() {
     updateParams({ botDetail: null, routineId: null, day: null });
@@ -188,14 +287,16 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
 
   const openBot = useCallback(
     (targetId: string) => {
-      updateParams({ botDetail: targetId, routineId: null, day: null });
+      // Entering a detail is real navigation, so it pushes history; the Back
+      // button returns to the filtered board, not to a previous filter edit.
+      updateParams({ botDetail: targetId, routineId: null, day: null }, { replace: false });
     },
     [updateParams],
   );
 
   const openRoutine = useCallback(
     (targetId: string) => {
-      updateParams({ routineId: targetId, botDetail: null, day: null });
+      updateParams({ routineId: targetId, botDetail: null, day: null }, { replace: false });
     },
     [updateParams],
   );
@@ -207,12 +308,13 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
     [updateParams],
   );
 
-  function selectBot(value: string) {
-    if (value === "all") updateParams({ botId: null, day: null });
+  function selectBot(value: string | null) {
+    if (!value) updateParams({ botId: null, day: null });
     else updateParams({ botId: value, day: null });
   }
 
   function changeRange(next: InsightsRangeKey) {
+    if (next === rangeKey && next !== "custom") return;
     const patch: Record<string, string | null> = {
       range: next === "7d" ? null : next,
       day: null,
@@ -224,6 +326,29 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
       patch.cto = customTo || formatDayInput(lastDay.getTime());
     }
     updateParams(patch);
+  }
+
+  function applyCustomRange() {
+    if (customDraftNotice(customDraft.from, customDraft.to) !== null) return;
+    updateParams({
+      range: "custom",
+      cfrom: customDraft.from,
+      cto: customDraft.to,
+      day: null,
+    });
+  }
+
+  function resetFilters() {
+    updateParams({
+      botId: null,
+      source: null,
+      day: null,
+      toolq: null,
+      compare: null,
+      range: null,
+      cfrom: null,
+      cto: null,
+    });
   }
 
   function onTabKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -244,23 +369,39 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
   const summary = summaryQuery.data;
   const botOptions = summary?.options.bots ?? fallbackBots;
   const customNotice = rangeKey === "custom" ? customRangeNotice(customFrom, customTo) : null;
+  const draftNotice =
+    rangeKey === "custom" ? customDraftNotice(customDraft.from, customDraft.to) : null;
+  const hasFilters =
+    Boolean(botId) ||
+    source !== "all" ||
+    Boolean(day) ||
+    rangeKey !== "7d" ||
+    !compare ||
+    Boolean(toolQuery);
+  const span = to - from;
+  const compareLabel = t`vs previous period: ${formatDayInput(from - span)} to ${formatDayInput(from - 1)}`;
   const activeSelection =
     detailKind === "routine"
-      ? (detail?.target.name ?? "例程")
+      ? (detail?.target.name ?? t`Scheduled tasks`)
       : detailKind === "bot"
-        ? (detail?.target.name ?? "Bot 详情")
+        ? (detail?.target.name ?? t`Bot details`)
         : "";
 
+  const animateTabNow = animateTab;
   const ctx: TabContext = {
     from,
     to,
+    trendFrom,
     botId,
     source,
     compare,
+    compareLabel,
     day,
     now,
     toolQuery,
     updateParams,
+    setRange: changeRange,
+    resetFilters,
     openBot,
     openRoutine,
     openTab,
@@ -269,32 +410,44 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
   return (
     <div data-board-theme={theme} className="flex min-h-0 flex-1 flex-col text-foreground">
       <div className="rk-scroll board-scroll flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1200px] px-4 pb-10 md:px-7">
-          <header
-            className="sticky top-0 z-30 -mx-4 mb-5 px-4 pt-3.5 pb-0 md:-mx-7 md:px-7"
-            style={{
-              background: "color-mix(in srgb, var(--background) 90%, transparent)",
-              backdropFilter: "blur(10px)",
-              borderBottom: "1px solid var(--border)",
-            }}
-          >
+        <header
+          className="sticky top-0 z-30 mb-5 pt-3.5 pb-0"
+          style={{
+            background: "color-mix(in srgb, var(--background) 90%, transparent)",
+            backdropFilter: "blur(10px)",
+            borderBottom: "1px solid var(--border)",
+          }}
+        >
+          <div className="mx-auto w-full max-w-[1680px] px-4 md:px-8 xl:px-10">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               {detailKind === null ? (
                 <>
-                  <h1 className="text-[15px] font-semibold tracking-tight">运行看板</h1>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <h1 className="text-[15px] font-semibold tracking-tight">{t`Run board`}</h1>
+                  <span
+                    className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground"
+                    title={t`Refreshes automatically every 30 seconds; you can also click Refresh on the right`}
+                  >
                     <span className="board-live-dot" aria-hidden="true" />
-                    更新于 {formatDateTime(now).slice(6)}
+                    <span role="status" aria-live="polite">
+                      {refreshing || isFetching
+                        ? t`Updating…`
+                        : t`Live · updated at ${formatClock(now)}`}
+                    </span>
                   </span>
+                  {justUpdated && !refreshing && !isFetching ? (
+                    <span className="board-updated text-[11px] font-medium" role="status">
+                      {t`Updated`}
+                    </span>
+                  ) : null}
                 </>
               ) : (
-                <nav aria-label="面包屑" className="flex min-w-0 items-center gap-1 text-sm">
+                <nav aria-label={t`Breadcrumb`} className="flex min-w-0 items-center gap-1 text-sm">
                   <button
                     type="button"
                     onClick={resetToOverview}
                     className="board-focusable rounded-sm text-muted-foreground hover:text-foreground"
                   >
-                    运行看板
+                    {t`Run board`}
                   </button>
                   <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                   {detailKind === "routine" ? (
@@ -331,63 +484,95 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
                 <button
                   type="button"
                   onClick={refresh}
-                  className="board-focusable inline-flex h-8 items-center gap-1 rounded-lg border border-border px-2.5 text-xs hover:bg-[var(--board-hover)]"
+                  disabled={refreshing}
+                  aria-busy={refreshing}
+                  className="board-focusable inline-flex h-8 items-center gap-1 rounded-lg border border-border px-2.5 text-xs hover:bg-[var(--board-hover)] disabled:opacity-70"
                   style={{ background: "var(--board-control-bg)" }}
                 >
                   <RefreshCw
-                    className={`size-3.5 ${isFetching ? "board-spin" : ""}`}
+                    className={`size-3.5 ${isFetching || refreshing ? "board-spin" : ""}`}
                     aria-hidden
                   />
-                  刷新
+                  {refreshing ? t`Refreshing…` : t`Refresh`}
                 </button>
               </div>
             </div>
 
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <Segmented
-                label="时间范围"
-                options={RANGE_OPTIONS}
+                label={t`Time range`}
+                options={rangeOptions}
                 value={rangeKey}
                 onChange={changeRange}
               />
+              <button
+                type="button"
+                aria-pressed={rangeKey === "custom"}
+                onClick={() => changeRange(rangeKey === "custom" ? "7d" : "custom")}
+                className={`board-focusable rounded-[7px] px-2.5 py-[5px] text-[11px] leading-4 whitespace-nowrap transition-colors ${
+                  rangeKey === "custom"
+                    ? "font-medium text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                style={
+                  rangeKey === "custom"
+                    ? {
+                        background: "var(--board-segment-active-bg)",
+                        boxShadow: "var(--board-segment-active-shadow)",
+                        border: "1px solid var(--border)",
+                      }
+                    : { border: "1px solid var(--border)" }
+                }
+              >
+                {t`Custom`}
+              </button>
               {rangeKey === "custom" ? (
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <input
                     type="date"
-                    aria-label="开始日期"
-                    value={customFrom}
-                    onChange={(event) => updateParams({ cfrom: event.target.value, day: null })}
+                    aria-label={t`Start date`}
+                    aria-invalid={draftNotice !== null}
+                    value={customDraft.from}
+                    onChange={(event) =>
+                      setCustomDraft((draft) => ({ ...draft, from: event.target.value }))
+                    }
                     className="board-input text-xs"
                   />
-                  <span className="text-muted-foreground">至</span>
+                  <span className="text-muted-foreground">{t`to`}</span>
                   <input
                     type="date"
-                    aria-label="结束日期"
-                    value={customTo}
-                    onChange={(event) => updateParams({ cto: event.target.value, day: null })}
+                    aria-label={t`End date`}
+                    aria-invalid={draftNotice !== null}
+                    value={customDraft.to}
+                    onChange={(event) =>
+                      setCustomDraft((draft) => ({ ...draft, to: event.target.value }))
+                    }
                     className="board-input text-xs"
                   />
+                  <button
+                    type="button"
+                    onClick={applyCustomRange}
+                    disabled={draftNotice !== null}
+                    className="board-focusable h-[30px] rounded-lg border border-border px-3 text-xs hover:bg-[var(--board-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {t`Apply`}
+                  </button>
+                  {draftNotice ? (
+                    <span role="alert" className="text-[11px] text-destructive">
+                      {draftNotice}
+                    </span>
+                  ) : null}
                 </div>
               ) : null}
-              <select
-                aria-label="Bot"
-                value={botId ?? "all"}
-                onChange={(event) => selectBot(event.target.value)}
-                className="board-select max-w-[160px] text-xs"
-              >
-                <option value="all">全部 Bot</option>
-                {botOptions.map((bot) => (
-                  <option key={bot.id} value={bot.id}>
-                    {bot.name}
-                  </option>
-                ))}
-                {botId && !botOptions.some((bot) => bot.id === botId) ? (
-                  <option value={botId}>{detail?.target.name ?? botId}</option>
-                ) : null}
-              </select>
+              <BotPicker
+                value={botId}
+                bots={botOptions}
+                extra={botId ? { id: botId, name: detail?.target.name ?? botId } : null}
+                onChange={selectBot}
+              />
               {detailKind !== "routine" ? (
                 <select
-                  aria-label="来源"
+                  aria-label={t`Source`}
                   value={source}
                   onChange={(event) =>
                     updateParams({
@@ -397,34 +582,54 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
                   }
                   className="board-select text-xs"
                 >
-                  {SOURCE_OPTIONS.map((option) => (
+                  {sourceOptions.map((option) => (
                     <option key={option.key} value={option.key}>
                       {option.label}
                     </option>
                   ))}
                 </select>
               ) : null}
-              <label className="flex items-center gap-1.5 text-xs">
-                <input
-                  type="checkbox"
-                  checked={compare}
-                  onChange={(event) => updateParams({ compare: event.target.checked ? null : "0" })}
-                  className="size-3.5"
-                  style={{ accentColor: "var(--board-series-1)" }}
-                />
-                对比上一周期
-              </label>
+              <button
+                type="button"
+                aria-pressed={compare}
+                onClick={() => updateParams({ compare: compare ? "0" : null })}
+                title={t`Overlay the previous period of equal length on metrics and charts for comparison`}
+                className={`board-focusable inline-flex min-h-7 items-center rounded-lg border px-2.5 py-1 text-[11px] leading-4 whitespace-nowrap transition-colors ${
+                  compare
+                    ? "font-medium text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                style={
+                  compare
+                    ? {
+                        background: "var(--board-active-bg)",
+                        borderColor: "var(--board-focus-ring)",
+                      }
+                    : { borderColor: "var(--border)" }
+                }
+              >
+                {t`Compare with previous period`}
+              </button>
               {day ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-[11px]">
-                  聚焦 {day}
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-1 text-[11px] leading-4">
+                  {t`Focused ${day}`}
                   <button
                     type="button"
                     onClick={() => updateParams({ day: null })}
-                    className="board-focusable rounded-sm underline underline-offset-2 hover:text-foreground"
+                    className="board-focusable rounded-sm px-1 underline underline-offset-2 hover:text-foreground"
                   >
-                    清除
+                    {t`Clear`}
                   </button>
                 </span>
+              ) : null}
+              {detailKind === null && hasFilters ? (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="board-focusable inline-flex min-h-7 items-center rounded-lg px-2.5 py-1 text-[11px] leading-4 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                >
+                  {t`Reset filters`}
+                </button>
               ) : null}
             </div>
             {customNotice ? (
@@ -436,11 +641,11 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
             {detailKind === null ? (
               <div
                 role="tablist"
-                aria-label="看板标签页"
+                aria-label={t`Board tabs`}
                 onKeyDown={onTabKeyDown}
                 className="board-scroll mt-3 flex gap-5 overflow-x-auto"
               >
-                {BOARD_TABS.map((tab) => {
+                {tabs.map((tab) => {
                   const active = activeTab === tab.key;
                   return (
                     <button
@@ -464,11 +669,22 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
                 })}
               </div>
             ) : null}
-          </header>
+          </div>
+        </header>
 
+        <div className="mx-auto w-full max-w-[1680px] px-4 pb-10 md:px-8 xl:px-10">
           {!ready ? (
             <BoardCard>
-              <EmptyState title="运行看板需要连接本机服务后使用" compact />
+              <EmptyState
+                title={t`The run board needs a connection to the local service`}
+                hint={t`Make sure LivingBot is running; if it just started, click Retry connection.`}
+                compact
+                action={
+                  <EmptyAction onClick={() => void retryConnection()}>
+                    {connecting ? t`Connecting…` : t`Retry connection`}
+                  </EmptyAction>
+                }
+              />
             </BoardCard>
           ) : detailKind !== null ? (
             detailQuery.isPending ? (
@@ -477,14 +693,18 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
               isNotFoundError(detailQuery.error) ? (
                 <BoardCard>
                   <EmptyState
-                    title={`找不到这个${detailKind === "routine" ? "例程" : " Bot"}，可能已被删除或链接已失效。`}
+                    title={
+                      detailKind === "routine"
+                        ? t`Couldn't find this scheduled task — it may have been deleted or the link is no longer valid.`
+                        : t`Couldn't find this bot — it may have been deleted or the link is no longer valid.`
+                    }
                     action={
                       <button
                         type="button"
                         onClick={resetToOverview}
                         className="board-focusable rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-[var(--board-hover)]"
                       >
-                        返回运行看板
+                        {t`Back to run board`}
                       </button>
                     }
                   />
@@ -504,6 +724,7 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
               role="tabpanel"
               id={`board-panel-${activeTab}`}
               aria-labelledby={`board-tab-${activeTab}`}
+              data-board-motion={animateTabNow ? "on" : "off"}
               className="board-tab-fade"
             >
               {activeTab === "overview" ? (
@@ -526,9 +747,10 @@ export function InsightsPage({ bots: fallbackBots = [] }: { bots?: Pick<Bot, "id
 }
 
 function DetailSkeleton() {
+  const { t } = useLingui();
   return (
     <div role="status" aria-live="polite" className="space-y-4">
-      <span className="sr-only">正在加载详情…</span>
+      <span className="sr-only">{t`Loading details…`}</span>
       <div className="h-[92px] animate-pulse board-card" />
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="h-64 animate-pulse board-card" />
@@ -548,6 +770,7 @@ function DetailView({
   detailKind: "bot" | "routine";
   ctx: TabContext;
 }) {
+  const { t } = useLingui();
   const metrics = detail.metrics;
   const previous = detail.previous;
   const delta = (
@@ -564,17 +787,17 @@ function DetailView({
   const items: StatItem[] = [
     {
       key: "runs",
-      label: "运行次数",
+      label: t`Runs`,
       value: formatInteger(metrics.runs),
-      valueTitle: `${formatExact(metrics.runs)} 次`,
-      sub: `完成 ${formatInteger(metrics.completed)} · 失败 ${formatInteger(metrics.failed)}`,
+      valueTitle: t`${formatExact(metrics.runs)} runs`,
+      sub: t`${formatInteger(metrics.completed)} completed · ${formatInteger(metrics.failed)} failed`,
       delta: delta(metrics.runs, previous.runs),
     },
     {
       key: "success",
-      label: "成功率",
+      label: t`Success rate`,
       value: formatPercent(metrics.successRate),
-      sub: `已结束 ${formatInteger(metrics.completed + metrics.failed)} 次`,
+      sub: t`${formatInteger(metrics.completed + metrics.failed)} finished`,
       delta: delta(metrics.successRate, previous.successRate, {
         unit: "ratio",
         higherIsBetter: true,
@@ -582,9 +805,9 @@ function DetailView({
     },
     {
       key: "p50",
-      label: "典型耗时 P50",
+      label: t`Typical duration P50`,
       value: formatSampleDuration(metrics.durationSamples, metrics.durationP50Ms),
-      sub: `${formatInteger(metrics.durationSamples)} 个样本`,
+      sub: t`${formatInteger(metrics.durationSamples)} samples`,
       delta: sampleDelta(
         metrics.durationSamples,
         previous.durationSamples,
@@ -594,9 +817,9 @@ function DetailView({
     },
     {
       key: "p90",
-      label: "偏慢耗时 P90",
+      label: t`Slow tail P90`,
       value: formatSampleDuration(metrics.durationSamples, metrics.durationP90Ms),
-      sub: `${formatInteger(metrics.durationSamples)} 个样本`,
+      sub: t`${formatInteger(metrics.durationSamples)} samples`,
       delta: sampleDelta(
         metrics.durationSamples,
         previous.durationSamples,
@@ -606,9 +829,9 @@ function DetailView({
     },
     {
       key: "firstResponse",
-      label: "首响 P50",
+      label: t`First response P50`,
       value: formatSampleDuration(metrics.firstResponseSamples, metrics.firstResponseP50Ms),
-      sub: `${formatInteger(metrics.firstResponseSamples)} 个样本`,
+      sub: t`${formatInteger(metrics.firstResponseSamples)} samples`,
       delta: sampleDelta(
         metrics.firstResponseSamples,
         previous.firstResponseSamples,
@@ -618,23 +841,23 @@ function DetailView({
     },
     {
       key: "tokens",
-      label: "Token 总量",
+      label: t`Total tokens`,
       value: formatTokens(metrics.tokens.total),
-      valueTitle: `${formatExact(metrics.tokens.total)} Token`,
-      sub: `模型调用 ${formatInteger(metrics.tokens.calls)} 次`,
+      valueTitle: t`${formatExact(metrics.tokens.total)} tokens`,
+      sub: t`${formatInteger(metrics.tokens.calls)} model calls`,
       delta: delta(metrics.tokens.total, previous.tokens.total),
     },
     {
       key: "tools",
-      label: "工具调用次数",
+      label: t`Tool calls`,
       value: formatInteger(metrics.toolCalls),
-      sub: `失败 ${formatInteger(metrics.toolFailed)}`,
+      sub: t`${formatInteger(metrics.toolFailed)} failed`,
     },
     {
-      key: "runSpeed",
-      label: "轮次吞吐 P50",
-      value: formatSampleSpeed(detail.runSpeed.n, detail.runSpeed.p50),
-      sub: `已完成运行 ${formatInteger(detail.runSpeed.n)} 次`,
+      key: "outputSpeed",
+      label: t`Output speed`,
+      value: formatSampleSpeed(detail.outputSpeed.n, detail.outputSpeed.speed),
+      sub: t`${formatInteger(detail.outputSpeed.n)} model calls · Turn throughput ${formatSampleSpeed(detail.runSpeed.n, detail.runSpeed.p50)}`,
     },
   ];
 
@@ -649,7 +872,7 @@ function DetailView({
       active: point.active,
     };
   }
-  const stackSeries: StackedSeries[] = OUTCOME_META.map((meta) => ({
+  const stackSeries: StackedSeries[] = outcomeMeta().map((meta) => ({
     key: meta.key,
     label: meta.label,
     color: meta.color,
@@ -663,13 +886,13 @@ function DetailView({
   const durationSeries = [
     {
       key: "p50",
-      label: "典型耗时 P50",
+      label: t`Typical duration P50`,
       color: "var(--board-series-1)",
       values: detail.series.map((point) => point.durationP50Ms),
     },
     {
       key: "p90",
-      label: "偏慢耗时 P90",
+      label: t`Slow tail P90`,
       color: "var(--board-series-2)",
       values: detail.series.map((point) => point.durationP90Ms),
     },
@@ -677,7 +900,7 @@ function DetailView({
       ? [
           {
             key: "prev",
-            label: "上期 P50",
+            label: t`Previous P50`,
             color: "var(--board-axis-text)",
             values: detail.previousSeries.map((point) => point.durationP50Ms),
             dashed: true,
@@ -688,46 +911,53 @@ function DetailView({
 
   return (
     <div className="space-y-4">
-      <StatStrip items={items} />
+      <StatStrip items={items} deltaTitle={ctx.compareLabel} />
 
       <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
         <BoardCard
-          title="每日运行趋势"
-          subtitle={ctx.compare && previousTotals ? "虚线为上一周期同日运行数" : "按结果堆叠"}
+          title={t`Daily runs`}
+          subtitle={
+            ctx.compare && previousTotals
+              ? t`Dashed line is the same-day run count last period`
+              : t`Stacked by outcome`
+          }
         >
           <StackedBars
             buckets={buckets}
             series={stackSeries}
             values={stackValues}
             previousTotals={previousTotals}
-            formatValue={(value) => `${formatInteger(value)} 次`}
+            formatValue={(value) => t`${formatInteger(value)} runs`}
             formatAxis={(value) => formatInteger(value)}
-            ariaLabel="详情每日运行趋势"
-            emptyText="所选区间没有运行"
+            ariaLabel={t`Daily runs for this detail`}
+            emptyText={t`No runs in this range`}
             tooltip={(bucket) => {
               const point = detail.series.find((entry) => entry.day === bucket.key);
               if (!point) return bucket.label;
               return (
                 <>
                   <TooltipTitle>{point.day}</TooltipTitle>
-                  <TooltipRow label="完成" value={formatInteger(point.completed)} />
-                  <TooltipRow label="失败" value={formatInteger(point.failed)} />
-                  <TooltipRow label="已取消" value={formatInteger(point.cancelled)} />
-                  <TooltipRow label="中断" value={formatInteger(point.interrupted)} />
-                  <TooltipRow label="合计" value={`${formatInteger(point.runs)} 次`} />
+                  <TooltipRow label={t`Completed`} value={formatInteger(point.completed)} />
+                  <TooltipRow label={t`Failed`} value={formatInteger(point.failed)} />
+                  <TooltipRow label={t`Cancelled`} value={formatInteger(point.cancelled)} />
+                  <TooltipRow label={t`Interrupted`} value={formatInteger(point.interrupted)} />
+                  <TooltipRow label={t`Total`} value={t`${formatInteger(point.runs)} runs`} />
                 </>
               );
             }}
           />
         </BoardCard>
-        <BoardCard title="耗时趋势" subtitle="典型 P50 与偏慢 P90；虚线为上期 P50">
+        <BoardCard
+          title={t`Duration trend`}
+          subtitle={t`Typical P50 and slow tail P90; dashed line is the previous P50`}
+        >
           <LineChart
             labels={trendLabels}
             series={durationSeries}
-            ariaLabel="详情耗时趋势"
+            ariaLabel={t`Duration trend for this detail`}
             formatValue={(value) => formatDuration(value)}
             formatAxis={(value) => formatAxisDuration(value)}
-            emptyText="所选区间没有耗时数据"
+            emptyText={t`No duration data in this range`}
             tooltip={(index) => {
               const point = detail.series[index];
               if (!point) return trendLabels[index] ?? "";
@@ -735,16 +965,16 @@ function DetailView({
                 <>
                   <TooltipTitle>{point.day}</TooltipTitle>
                   <TooltipRow
-                    label="典型 P50"
+                    label={t`Typical P50`}
                     swatch="var(--board-series-1)"
                     value={formatDuration(point.durationP50Ms)}
                   />
                   <TooltipRow
-                    label="偏慢 P90"
+                    label={t`Slow P90`}
                     swatch="var(--board-series-2)"
                     value={formatDuration(point.durationP90Ms)}
                   />
-                  <TooltipRow label="运行" value={`${formatInteger(point.runs)} 次`} />
+                  <TooltipRow label={t`Runs`} value={t`${formatInteger(point.runs)} runs`} />
                 </>
               );
             }}
@@ -754,12 +984,9 @@ function DetailView({
 
       {detailKind === "bot" ? (
         <>
-          <BoardCard
-            title="定时任务"
-            subtitle={detail.routines.length > 0 ? "点击任一行进入例程详情" : undefined}
-          >
+          <BoardCard title={t`Scheduled tasks`}>
             {detail.routines.length === 0 ? (
-              <EmptyState title="该 Bot 在所选区间没有定时任务运行" compact />
+              <EmptyState title={t`This bot had no scheduled task runs in this range`} compact />
             ) : (
               <ul className="divide-y divide-border/60">
                 {detail.routines.map((row) => (
@@ -772,13 +999,12 @@ function DetailView({
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{row.name}</span>
                         <span className="block truncate text-[11px] text-muted-foreground">
-                          运行 {formatInteger(row.metrics.runs)} 次 · 成功率{" "}
-                          {formatPercent(row.metrics.successRate)} · P50{" "}
-                          {formatSampleDuration(
+                          {t`${formatInteger(row.metrics.runs)} runs · Success rate ${formatPercent(
+                            row.metrics.successRate,
+                          )} · P50 ${formatSampleDuration(
                             row.metrics.durationSamples,
                             row.metrics.durationP50Ms,
-                          )}{" "}
-                          · 失败 {formatInteger(row.metrics.failed)}
+                          )} · Failed ${formatInteger(row.metrics.failed)}`}
                         </span>
                       </span>
                       <ChevronRight
@@ -791,26 +1017,29 @@ function DetailView({
               </ul>
             )}
           </BoardCard>
-          <BoardCard title="普通对话汇总" subtitle="该 Bot 在本期的非定时运行">
+          <BoardCard
+            title={t`Chat summary`}
+            subtitle={t`This bot's non-scheduled runs in this period`}
+          >
             {detail.chat ? (
               <MiniStats
                 items={[
                   {
                     key: "runs",
-                    label: "运行次数",
+                    label: t`Runs`,
                     value: formatInteger(detail.chat.metrics.runs),
-                    sub: `完成 ${formatInteger(detail.chat.metrics.completed)} · 失败 ${formatInteger(
+                    sub: t`${formatInteger(detail.chat.metrics.completed)} completed · ${formatInteger(
                       detail.chat.metrics.failed,
-                    )}`,
+                    )} failed`,
                   },
                   {
                     key: "success",
-                    label: "成功率",
+                    label: t`Success rate`,
                     value: formatPercent(detail.chat.metrics.successRate),
                   },
                   {
                     key: "firstResponse",
-                    label: "首响 P50",
+                    label: t`First response P50`,
                     value: formatSampleDuration(
                       detail.chat.metrics.firstResponseSamples,
                       detail.chat.metrics.firstResponseP50Ms,
@@ -818,7 +1047,7 @@ function DetailView({
                   },
                   {
                     key: "p50",
-                    label: "典型耗时 P50",
+                    label: t`Typical duration P50`,
                     value: formatSampleDuration(
                       detail.chat.metrics.durationSamples,
                       detail.chat.metrics.durationP50Ms,
@@ -826,48 +1055,52 @@ function DetailView({
                   },
                   {
                     key: "tokens",
-                    label: "Token 总量",
+                    label: t`Total tokens`,
                     value: formatTokens(detail.chat.metrics.tokens.total),
-                    sub: `模型调用 ${formatInteger(detail.chat.metrics.tokens.calls)} 次`,
+                    sub: t`${formatInteger(detail.chat.metrics.tokens.calls)} model calls`,
                   },
                   {
                     key: "tools",
-                    label: "工具调用",
+                    label: t`Tool calls`,
                     value: formatInteger(detail.chat.metrics.toolCalls),
                   },
                 ]}
               />
             ) : (
-              <EmptyState title="所选区间没有普通对话或委派运行" compact />
+              <EmptyState title={t`No chat or delegation runs in this range`} compact />
             )}
           </BoardCard>
         </>
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <BoardCard title="最慢 Top5" subtitle="点击打开对应会话并定位到该次运行">
+        <BoardCard title={t`Slowest top 5`}>
           <DetailRunList
             runs={detail.aux.slowest.slice(0, 5)}
-            emptyText="所选区间没有已结束的运行"
+            emptyText={t`No finished runs in this range`}
           />
         </BoardCard>
-        <BoardCard title="失败 Top5" subtitle="点击打开对应会话并定位到该次运行">
+        <BoardCard title={t`Failed top 5`}>
           <DetailRunList
             runs={detail.aux.failures.slice(0, 5)}
-            emptyText="所选区间没有失败的运行"
+            emptyText={t`No failed runs in this range`}
             showError
           />
         </BoardCard>
       </div>
 
       <BoardCard
-        title={detailKind === "routine" ? "运行列表" : "该 Bot 的运行"}
-        subtitle={`显示最近 ${formatInteger(detail.runs.length)} 条`}
+        title={detailKind === "routine" ? t`Run list` : t`Runs for this bot`}
+        subtitle={t`Showing the latest ${formatInteger(detail.runs.length)}`}
       >
-        <DetailRunList runs={detail.runs.slice(0, 20)} emptyText="所选区间没有运行记录" showError />
+        <DetailRunList
+          runs={detail.runs.slice(0, 20)}
+          emptyText={t`No runs in this range`}
+          showError
+        />
         {detail.runs.length > 20 ? (
           <p className="mt-2 text-[11px] text-muted-foreground">
-            仅显示最近 20 条；可缩小时间范围或切换来源筛选。
+            {t`Showing the latest 20 only; narrow the time range or change the source filter.`}
           </p>
         ) : null}
       </BoardCard>
@@ -886,6 +1119,7 @@ function DetailRunList({
   emptyText: string;
   showError?: boolean;
 }) {
+  const { t } = useLingui();
   if (!runs.length) return <EmptyState title={emptyText} compact />;
   return (
     <ul className="divide-y divide-border/60">
@@ -899,7 +1133,7 @@ function DetailRunList({
               {outcomeLabel(run.outcome)}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{run.title || "未命名运行"}</span>
+              <span className="block truncate font-medium">{run.title || t`Untitled run`}</span>
               <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                 {run.routineName ? `${run.routineName} · ${run.botName}` : run.botName} ·{" "}
                 {sourceLabel(run.source)} · {relativeTime(run.createdAt)}

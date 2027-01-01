@@ -8,9 +8,26 @@ import type {
   ContextSourceRef,
   Conversation,
   FileBatch,
+  Goal,
+  GoalAcceptance,
+  GoalAction,
+  GoalActionTicket,
+  GoalBrief,
+  GoalCardType,
+  GoalDraft,
+  GoalDecision,
+  GoalEvidence,
+  GoalLedgerEntry,
+  GoalPlan,
+  GoalRecruitment,
+  GoalReport,
+  GoalReservation,
+  GoalTask,
+  ApprovalPreference,
   GroupInput,
   Interaction,
   LastMessagePreview,
+  MentionRef,
   Message,
   PeerLetter,
   ProductEvent,
@@ -19,7 +36,9 @@ import type {
   ReadState,
   ResultNotification,
   Run,
+  ScratchpadActivity,
   ScratchpadItem,
+  ScratchpadQuadrant,
   SharedGroup,
   Snapshot,
   StoredFeedback,
@@ -28,11 +47,19 @@ import type {
   TaskStatus,
 } from "./contracts.ts";
 import { deliveredMessages } from "./delivery-messages.ts";
+import { DEFAULT_SCRATCHPAD_QUADRANT, SCRATCHPAD_QUADRANTS } from "./contracts.ts";
 import { interruptedReplyParts, replyPartOwner } from "./interrupted-replies.ts";
 import { hasReplyContent, isQuietAssistantMessage } from "./reply-content.ts";
-import { sharedSessionKey } from "./shared-group-keys.ts";
+import { parseSharedSessionKey, sharedSessionKey } from "./shared-group-keys.ts";
+import { SUPER_ADMIN_AGENT_ID } from "./system-policy.ts";
+import { mergeLedgerEntry, type RunUsage } from "./goals/budget.ts";
+import { newGoal } from "./goals/machine.ts";
 
 const terminal = new Set<TaskStatus>(["completed", "failed", "cancelled"]);
+/** Task states that still own their session; a new owner cannot be adopted beside them. */
+const unfinished = new Set<TaskStatus>(["queued", "running", "waiting", "stopping", "interrupted"]);
+/** How old a frame may be and still open a continuation turn; a reconnect replays old chat frames. */
+const continuationFrameWindowMs = 5 * 60_000;
 const DEFAULT_SPACE_ID = "local";
 /** Bumped when the extraction rules below change, so existing indexes rebuild once. */
 const SEARCH_INDEX_VERSION = "1";
@@ -88,9 +115,25 @@ const allowedKinds = new Set([
   "peerLetters",
   "feedbackTickets",
   "feedbackLetters",
+  "upvotes",
   "designReviews",
   "designReviewLetters",
   "webSearch",
+  "goals",
+  "goalBriefs",
+  "goalTasks",
+  "goalPlans",
+  "goalActions",
+  "goalTickets",
+  "goalReservations",
+  "goalEvidence",
+  "goalAcceptances",
+  "goalRecruitments",
+  "goalLedger",
+  "goalDecisions",
+  "goalPreferences",
+  "goalReports",
+  "goalDrafts",
 ]);
 
 /** What a transcript filter reads besides its own messages, loaded once per pass. */
@@ -150,14 +193,18 @@ function editedBlocks(blocks: Message["blocks"], text: string): Message["blocks"
   return blocks.map((block, position) => (position === index ? { ...block, text } : block));
 }
 
-/** A message's own words for a sidebar row; a file or a question stands in when it has none. */
+/**
+ * The last thing a message says, for a sidebar row: the closing text block of a turn
+ * (its answer), never the narration before a tool call. A file, question or widget
+ * stands in when the message has no words of its own.
+ */
 function messagePreviewText(message: Message): string {
-  const text = message.blocks
-    .flatMap((block) => (block.kind === "text" ? [block.text] : []))
-    .join(" ")
-    .trim();
-  if (text) return text;
-  for (const block of message.blocks) {
+  for (let index = message.blocks.length - 1; index >= 0; index -= 1) {
+    const block = message.blocks[index]!;
+    if (block.kind === "text" && block.text.trim()) return block.text.trim();
+  }
+  for (let index = message.blocks.length - 1; index >= 0; index -= 1) {
+    const block = message.blocks[index]!;
     if (block.kind === "file") return block.name;
     if (block.kind === "approval" || block.kind === "question") return block.title;
     if (block.kind === "widget") return block.title;
@@ -285,6 +332,20 @@ export class WorkbenchStore extends EventEmitter {
           !conversation.main,
       );
     for (const conversation of strays) this.deleteConversation(conversation.id);
+    // Deep explore was removed; its hidden rooms would otherwise resurface as ordinary chats.
+    for (const row of this.db.prepare("SELECT data FROM records WHERE kind='conversations'").all()) {
+      const conversation = JSON.parse(String(row.data)) as Conversation & {
+        warehouseExploreFor?: string;
+      };
+      if (conversation.warehouseExploreFor !== undefined) this.deleteConversation(conversation.id);
+    }
+    // Old organize records may still carry the removed explore slot; drop the stale field.
+    for (const row of this.db.prepare("SELECT data FROM records WHERE kind='warehouseOrganizes'").all()) {
+      const organize = JSON.parse(String(row.data)) as { id: string; explore?: unknown };
+      if (!("explore" in organize)) continue;
+      const { explore: _removed, ...rest } = organize;
+      this.put("warehouseOrganizes", rest);
+    }
     this.ensureSearchIndex();
   }
 
@@ -660,6 +721,18 @@ export class WorkbenchStore extends EventEmitter {
       )
       .all()
       .map((row) => JSON.parse(String(row.data)) as Run);
+  }
+
+  /** Tasks still in flight, in any conversation: what the sidebar's Bot status reads. */
+  activeTasks(): Task[] {
+    return this.db
+      .prepare(
+        `SELECT data FROM records WHERE kind='tasks'
+         AND json_extract(data,'$.status') IN ('queued','running','waiting','stopping')
+         ORDER BY created_at, id`,
+      )
+      .all()
+      .map((row) => JSON.parse(String(row.data)) as Task);
   }
 
   /** A page of the newest runs with the tasks they belong to, for the history list. */
@@ -1386,6 +1459,8 @@ export class WorkbenchStore extends EventEmitter {
    * it. Nothing is left behind for a list to restore.
    */
   deleteConversation(id: string): boolean {
+    const target = this.get<Conversation>("conversations", id);
+    if (target?.goalId) throw new Error("项目群会话不可删除");
     const rows = this.db
       .prepare("SELECT kind,id,data FROM records")
       .all()
@@ -1541,8 +1616,8 @@ export class WorkbenchStore extends EventEmitter {
         conversation.botIds[0] === botId &&
         conversation.helperFor === undefined &&
         conversation.feedbackTicketFor === undefined &&
-        conversation.designReviewFor === undefined &&
-        conversation.warehouseExploreFor === undefined,
+        conversation.upvoteFor === undefined &&
+        conversation.designReviewFor === undefined,
     );
     // The home thread is marked; older records without the mark adopt their oldest
     // private conversation. Picking by id alone would hand back a task session,
@@ -1599,6 +1674,54 @@ export class WorkbenchStore extends EventEmitter {
       records.filter((message) => message.role === "user").map((message) => message.id),
     );
     return this.shapeMessages(records, inputs, context);
+  }
+
+  /**
+   * Visible messages of the given tasks, grouped by conversation. Reads only the rows
+   * carrying one of these task ids through their index, instead of loading whole
+   * conversations to throw most of their history away again.
+   */
+  messagesForTasks(taskIds: readonly string[]): Map<string, Message[]> {
+    const shaped = new Map<string, Message[]>();
+    const ids = [...new Set(taskIds)];
+    if (ids.length === 0) return shaped;
+    const context = this.transcriptContext();
+    const rows: Message[] = [];
+    // Stay well below SQLite's bound-parameter limit while keeping one query per chunk.
+    for (let start = 0; start < ids.length; start += 400) {
+      const chunk = ids.slice(start, start + 400);
+      const records = this.db
+        .prepare(
+          `SELECT data FROM records WHERE kind='messages'
+           AND json_extract(data,'$.taskId') IN (${chunk.map(() => "?").join(",")})
+           ORDER BY created_at, id`,
+        )
+        .all(...chunk)
+        .map((row) => JSON.parse(String(row.data)) as Message);
+      rows.push(...records);
+    }
+    const byConversation = new Map<string, Message[]>();
+    for (const message of rows) {
+      const list = byConversation.get(message.conversationId);
+      if (list) list.push(message);
+      else byConversation.set(message.conversationId, [message]);
+    }
+    for (const [conversationId, records] of byConversation) {
+      const inputs = new Set(
+        records.filter((message) => message.role === "user").map((message) => message.id),
+      );
+      // A cut reply's user message may belong to an earlier task of the same conversation.
+      for (const message of records) {
+        for (const cut of message.interruptions ?? []) {
+          const referenced = this.get<Message>("messages", cut.afterMessageId);
+          if (referenced?.conversationId === conversationId && referenced.role === "user") {
+            inputs.add(referenced.id);
+          }
+        }
+      }
+      shaped.set(conversationId, this.shapeMessages(records, inputs, context));
+    }
+    return shaped;
   }
 
   /**
@@ -1789,6 +1912,7 @@ export class WorkbenchStore extends EventEmitter {
   clearConversation(conversationId: string): Conversation {
     const conversation = this.get<Conversation>("conversations", conversationId);
     if (!conversation) throw new Error("Unknown conversation");
+    if (conversation.goalId) throw new Error("项目群会话不可清空");
     return this.put(
       "conversations",
       { ...conversation, clearedAt: Date.now() },
@@ -1835,6 +1959,7 @@ export class WorkbenchStore extends EventEmitter {
         ...(input.contextSourceIds?.length ? { contextSourceIds: input.contextSourceIds } : {}),
         ...(input.contextSources?.length ? { contextSources: input.contextSources } : {}),
         ...(input.botMentions?.length ? { botMentions: input.botMentions } : {}),
+        ...(input.mentionRefs?.length ? { mentionRefs: input.mentionRefs } : {}),
         ...(input.queueMode === "steer" ? { queueMode: input.queueMode } : {}),
       };
       const previous = this.get<typeof normalized>("settings", normalized.id);
@@ -1862,6 +1987,7 @@ export class WorkbenchStore extends EventEmitter {
           contextSourceIds: input.contextSourceIds,
           contextSources: input.contextSources,
           botMentions: input.botMentions,
+          mentionRefs: input.mentionRefs,
           groupSubmissionId: input.submissionId,
           queueMode: input.queueMode,
           turnSeq,
@@ -1884,6 +2010,7 @@ export class WorkbenchStore extends EventEmitter {
       | "replyQuote"
       | "contextSources"
       | "botMentions"
+      | "mentionRefs"
     >,
   ): Message {
     return this.transaction(() => {
@@ -1906,6 +2033,7 @@ export class WorkbenchStore extends EventEmitter {
         blocks: [{ id: "text", kind: "text", text: input.message }],
         ...(input.contextSources?.length ? { contextSources: input.contextSources } : {}),
         ...(input.botMentions?.length ? { botMentions: input.botMentions } : {}),
+        ...(input.mentionRefs?.length ? { mentionRefs: input.mentionRefs } : {}),
         clientNonce: input.submissionId,
         ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
         ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
@@ -1932,31 +2060,6 @@ export class WorkbenchStore extends EventEmitter {
     const created = this.get<Conversation>("conversations", id) ??
       this.createConversation("private", [botId], "伙伴来信", id);
     return this.put("conversations", { ...created, peerInboxFor: botId }, "conversations.main");
-  }
-
-  /**
-   * The hidden conversation where one warehouse source's deep explore runs. Each explore
-   * has its own room so two explores (or an organize run) never queue behind each other.
-   */
-  warehouseExploreConversation(botId: string, sourceId: string): Conversation {
-    const existing = this.list<Conversation>("conversations", -1).find(
-      (conversation) =>
-        conversation.kind === "private" &&
-        conversation.botIds[0] === botId &&
-        conversation.warehouseExploreFor === sourceId,
-    );
-    if (existing) return existing;
-    if (!this.get<Bot>("bots", botId)) throw new Error("Unknown Bot");
-    const main = this.privateConversation(botId);
-    const id = `${main.id}-explore-${sourceId}`;
-    const created =
-      this.get<Conversation>("conversations", id) ??
-      this.createConversation("private", [botId], "深度探索资料", id);
-    return this.put(
-      "conversations",
-      { ...created, warehouseExploreFor: sourceId },
-      "conversations.main",
-    );
   }
 
   /**
@@ -1999,6 +2102,8 @@ export class WorkbenchStore extends EventEmitter {
     contextSources?: ContextSourceRef[];
     /** Bots the user named with @ on this message, for the bubble's mention styling. */
     botMentions?: { id: string; name: string }[];
+    /** Non-Bot references the user named with @, for the bubble's mention pills. */
+    mentionRefs?: MentionRef[];
     groupSubmissionId?: string;
     originBotId?: string;
     peerLetterId?: string;
@@ -2008,11 +2113,16 @@ export class WorkbenchStore extends EventEmitter {
     idleReviewId?: string;
     feedbackTicketId?: string;
     feedbackTicketRole?: "owner" | "reviewer";
+    /** An up-vote tidy-up turn: which up-vote record it works on. */
+    upvoteId?: string;
     /** A dashboard design review turn: which review and which side of it the Bot plays. */
     designReviewId?: string;
     designReviewRole?: "owner" | "reviewer" | "builder";
     /** Set by a group batch so every recipient answers inside the same turn. */
     turnSeq?: number;
+    /** Goal-mode attribution; absent fields are derived from the conversation's `goalId`. */
+    goalId?: string;
+    goalTaskId?: string;
   }): { task: Task; submission: SubmissionRecord; duplicate: boolean } {
     if (
       (!input.message.trim() && !input.attachmentIds?.length && !input.contextSourceIds?.length) ||
@@ -2095,6 +2205,10 @@ export class WorkbenchStore extends EventEmitter {
       const reportConversation = this.get<Conversation>("conversations", reportConversationId);
       if (!reportConversation?.botIds.includes(input.botId))
         throw new Error("Invalid report destination");
+      // Every run inside a project group belongs to its goal: user chatter wakes the super admin
+      // as supervisor spend, executor turns attribute to their task.
+      const goalId = input.goalId ?? this.get<Conversation>("conversations", input.conversationId)?.goalId;
+      const goal = goalId ? this.goalForRun(goalId, input.botId, input.goalTaskId) : undefined;
       if (input.originBotId) {
         const parent = input.parentTaskId ? this.get<Task>("tasks", input.parentTaskId) : undefined;
         if (
@@ -2134,7 +2248,9 @@ export class WorkbenchStore extends EventEmitter {
             ? input.feedbackTicketRole === "reviewer"
               ? "反馈复核"
               : "反馈处理"
-            : input.designReviewId
+            : input.upvoteId
+              ? "点赞整理"
+              : input.designReviewId
               ? input.designReviewRole === "reviewer"
                 ? "设计方案评审"
                 : input.designReviewRole === "builder"
@@ -2146,9 +2262,7 @@ export class WorkbenchStore extends EventEmitter {
                 ? "空闲复盘"
                 : input.submissionId.startsWith("warehouse-organize:")
                   ? "整理资料仓库"
-                  : input.submissionId.startsWith("warehouse-explore:")
-                    ? "深度探索资料"
-                    : input.submissionId.startsWith("peer-letter:")
+                  : input.submissionId.startsWith("peer-letter:")
                     ? "伙伴来信"
                     : input.submissionId.startsWith("peer-answer:")
                       ? "伙伴回信"
@@ -2169,6 +2283,7 @@ export class WorkbenchStore extends EventEmitter {
               },
             }
           : {}),
+        ...(input.upvoteId ? { upvote: { recordId: input.upvoteId } } : {}),
         ...(input.designReviewId
           ? {
               designReview: {
@@ -2177,6 +2292,7 @@ export class WorkbenchStore extends EventEmitter {
               },
             }
           : {}),
+        ...(goal ? { goal } : {}),
       };
       const submission: SubmissionRecord = {
         id: input.submissionId,
@@ -2275,6 +2391,7 @@ export class WorkbenchStore extends EventEmitter {
             : { clientNonce: input.groupSubmissionId ?? input.submissionId }),
           ...(input.contextSources?.length ? { contextSources: input.contextSources } : {}),
           ...(input.botMentions?.length ? { botMentions: input.botMentions } : {}),
+          ...(input.mentionRefs?.length ? { mentionRefs: input.mentionRefs } : {}),
           ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
           ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
           ...(turnSeq !== undefined ? { turnSeq } : {}),
@@ -2686,6 +2803,109 @@ export class WorkbenchStore extends EventEmitter {
     return this.put("runs", run);
   }
 
+  /**
+   * A native turn the kernel started on its own (for example resuming after a restart or a
+   * background tool receipt) has no submission, so `ensureRun` cannot place it. When its
+   * session belongs to an ordinary, visible, idle Bot conversation, adopt the run under a
+   * marked continuation task so its reply, questions and approvals reach the reader instead
+   * of being retained forever. Delegated helper sessions claim their task first, scheduled
+   * runs belong to their host job, and a conversation already holding unfinished work keeps
+   * its owner; every other session stays unassociated.
+   */
+  adoptContinuation(runId: string, sessionKey: string, generation: number, originAt?: number): Run | undefined {
+    if (!runId || runId.startsWith("cron-slot-v1.") || runId.includes(":cron-slot-v1.")) return undefined;
+    // A reconnect replays old final chat frames from earlier runs. Only a freshly produced
+    // frame may open a continuation turn; a historical reply must not be replayed as new work.
+    if (originAt !== undefined && Number.isFinite(originAt) && Date.now() - originAt > continuationFrameWindowMs) {
+      return undefined;
+    }
+    return this.transaction(() => {
+      const existing = this.get<Run>("runs", runId);
+      if (existing) return existing;
+      const owner = this.resolveSessionOwner(sessionKey);
+      if (!owner) return undefined;
+      const busy = this.find<Task>("tasks", "conversationId", owner.conversationId)
+        .some((task) => task.botId === owner.botId && unfinished.has(task.status));
+      if (busy) return undefined;
+      const taskId = `continuation:${runId}`;
+      // A task without its run is an inconsistent leftover; never rebuild over it.
+      if (this.get<Task>("tasks", taskId)) return undefined;
+      const now = Date.now();
+      this.put("tasks", {
+        id: taskId,
+        botId: owner.botId,
+        conversationId: owner.conversationId,
+        reportConversationId: owner.conversationId,
+        title: "继续处理",
+        status: "running",
+        turnSeq: this.nextTurnSeq(owner.conversationId),
+        createdAt: now,
+        updatedAt: now,
+        continuation: { source: "kernel" },
+      });
+      const run: Run = {
+        id: runId,
+        taskId,
+        sessionKey,
+        generation,
+        state: "running",
+        lastSequence: -1,
+        createdAt: now,
+      };
+      this.recordEvent("task.continuation", taskId, {
+        runId, sessionKey, generation,
+        conversationId: owner.conversationId, botId: owner.botId,
+      });
+      return this.put("runs", run);
+    });
+  }
+
+  /** Which product conversation and Bot a native session key belongs to, or nothing when it is not plainly owned. */
+  resolveSessionOwner(sessionKey: string): { conversationId: string; botId: string } | undefined {
+    const shared = parseSharedSessionKey(sessionKey);
+    if (shared) {
+      const group = this.get<SharedGroup>("sharedGroups", shared.groupId);
+      const conversation = group ? this.get<Conversation>("conversations", group.conversationId) : undefined;
+      const bot = this.get<Bot>("bots", shared.botId);
+      if (!group || !conversation || !bot || (group.contextEpoch ?? 0) !== shared.epoch) return undefined;
+      if (conversation.kind !== "group" || conversation.sharedGroupId !== group.id ||
+        !group.botIds.includes(bot.id) || !conversation.botIds.includes(bot.id)) return undefined;
+      return this.visibleSessionOwner(conversation, bot, shared.agentId);
+    }
+    const explicit = /^agent:([^:\s]+):explicit:livingbot-(.+)$/.exec(sessionKey);
+    const grouped = explicit ? undefined : /^agent:([^:\s]+):livingbot:group:([^:\s]+)$/.exec(sessionKey);
+    const match = explicit ?? grouped;
+    if (!match) return undefined;
+    const conversation = this.get<Conversation>("conversations", match[2]!);
+    if (!conversation || conversation.kind !== (explicit ? "private" : "group")) return undefined;
+    if (!explicit && conversation.sharedGroupId) return undefined;
+    const bot = conversation.botIds
+      .map((id) => this.get<Bot>("bots", id))
+      .find((candidate): candidate is Bot => candidate?.agentId === match[1]);
+    return bot ? this.visibleSessionOwner(conversation, bot, match[1]!) : undefined;
+  }
+
+  /** Only visible, active conversations of an active Bot may take over a native turn by session key. */
+  private visibleSessionOwner(
+    conversation: Conversation,
+    bot: Bot,
+    agentId: string,
+  ): { conversationId: string; botId: string } | undefined {
+    if (
+      bot.agentId !== agentId ||
+      bot.archivedAt !== undefined ||
+      bot.removedAt !== undefined ||
+      conversation.archivedAt !== undefined ||
+      conversation.helperFor !== undefined ||
+      conversation.peerInboxFor !== undefined ||
+      conversation.feedbackTicketFor !== undefined ||
+      conversation.upvoteFor !== undefined ||
+      conversation.designReviewFor !== undefined
+    )
+      return undefined;
+    return { conversationId: conversation.id, botId: bot.id };
+  }
+
   updateTask(id: string, status: TaskStatus, error?: string): void {
     const task = this.get<Task>("tasks", id);
     if (!task || (terminal.has(task.status) && task.status !== status)) return;
@@ -2762,16 +2982,58 @@ export class WorkbenchStore extends EventEmitter {
     });
   }
 
+  /** Completed and removed to-dos are kept for three days, then dropped so the list never piles up. */
+  static readonly SCRATCHPAD_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
+
+  purgeScratchpad(botId: string, now = Date.now()): number {
+    const cutoff = now - WorkbenchStore.SCRATCHPAD_RETENTION_MS;
+    const stale = this.list<ScratchpadItem>("scratchpad", -1).filter((item) => {
+      if (item.botId !== botId) return false;
+      // Project to-dos belong to their goal: the global board's retention never touches them.
+      if (item.goalId !== undefined) return false;
+      if (item.removedAt !== undefined) return Date.parse(item.removedAt) <= cutoff;
+      return item.status === "done" && Date.parse(item.updatedAt) <= cutoff;
+    });
+    for (const item of stale) this.remove("scratchpad", item.id, { reason: "auto-purge" });
+    return stale.length;
+  }
+
+  clearScratchpadDone(botId: string): number {
+    if (!this.get<Bot>("bots", botId)) throw new Error("Unknown Bot");
+    const done = this.list<ScratchpadItem>("scratchpad", -1).filter(
+      (item) => item.botId === botId && !item.removedAt && item.status === "done" && item.goalId === undefined,
+    );
+    for (const item of done) this.remove("scratchpad", item.id, { reason: "cleared" });
+    return done.length;
+  }
+
   listScratchpad(botId: string, includeDone = false): ScratchpadItem[] {
     if (!this.get<Bot>("bots", botId)) throw new Error("Unknown Bot");
-    return this.list<ScratchpadItem>("scratchpad", -1)
-      .filter(
-        (item) =>
-          item.botId === botId && !item.removedAt && (includeDone || item.status !== "done"),
-      )
+    this.purgeScratchpad(botId);
+    const rank = (quadrant: ScratchpadItem["quadrant"]) =>
+      Math.max(0, SCRATCHPAD_QUADRANTS.indexOf(quadrant ?? DEFAULT_SCRATCHPAD_QUADRANT));
+    const items = this.list<ScratchpadItem>("scratchpad", -1).filter(
+      (item) =>
+        item.botId === botId &&
+        !item.removedAt &&
+        item.goalId === undefined &&
+        (includeDone || item.status !== "done"),
+    );
+    const open = items
+      .filter((item) => item.status !== "done")
       .sort(
-        (a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.createdAt.localeCompare(a.createdAt),
+        (a, b) =>
+          rank(a.quadrant) - rank(b.quadrant) ||
+          b.createdAt.localeCompare(a.createdAt) ||
+          b.id.localeCompare(a.id),
       );
+    const done = items
+      .filter((item) => item.status === "done")
+      .sort(
+        (a, b) =>
+          b.updatedAt.localeCompare(a.updatedAt) || b.createdAt.localeCompare(a.createdAt),
+      );
+    return includeDone ? [...open, ...done] : open;
   }
 
   saveScratchpad(item: ScratchpadItem): ScratchpadItem {
@@ -2782,7 +3044,9 @@ export class WorkbenchStore extends EventEmitter {
   updateScratchpad(
     botId: string,
     id: string,
-    changes: Partial<Pick<ScratchpadItem, "title" | "status" | "notes">>,
+    changes: Partial<
+      Pick<ScratchpadItem, "title" | "status" | "notes" | "quadrant" | "source" | "sourceRef">
+    >,
   ): ScratchpadItem {
     const current = this.get<ScratchpadItem>("scratchpad", id);
     if (!current || current.botId !== botId || current.removedAt)
@@ -2801,6 +3065,68 @@ export class WorkbenchStore extends EventEmitter {
     });
   }
 
+  /**
+   * Activity is written without a product event: the UI is refreshed by `scratchpad.changed`,
+   * and this journal exists only so the Bot can be told what the user did since its last turn.
+   */
+  appendScratchpadActivity(entry: ScratchpadActivity): void {
+    this.transaction(() => {
+      const now = Date.now();
+      this.db
+        .prepare(
+          `INSERT INTO records(kind,id,data,created_at,updated_at) VALUES(?,?,?,?,?)
+           ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at`,
+        )
+        .run("scratchpadActivity", entry.id, JSON.stringify(entry), now, now);
+      this.db
+        .prepare(
+          `DELETE FROM records WHERE kind='scratchpadActivity'
+             AND json_extract(data,'$.botId')=?
+             AND id NOT IN (
+               SELECT id FROM records WHERE kind='scratchpadActivity'
+                 AND json_extract(data,'$.botId')=?
+               ORDER BY created_at DESC, id DESC LIMIT 400
+             )`,
+        )
+        .run(entry.botId, entry.botId);
+    });
+  }
+
+  listScratchpadActivity(botId: string): ScratchpadActivity[] {
+    return this.db
+      .prepare(
+        `SELECT data FROM records WHERE kind='scratchpadActivity'
+           AND json_extract(data,'$.botId')=? ORDER BY created_at,id`,
+      )
+      .all(botId)
+      .map((row) => JSON.parse(String(row.data)) as ScratchpadActivity);
+  }
+
+  scratchpadCursor(botId: string): string | undefined {
+    const row = this.db
+      .prepare(
+        "SELECT json_extract(data,'$.lastActivityId') AS last FROM records WHERE kind='scratchpadCursor' AND id=?",
+      )
+      .get(botId) as { last?: string } | undefined;
+    return row?.last ?? undefined;
+  }
+
+  setScratchpadCursor(botId: string, lastActivityId: string): void {
+    const now = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO records(kind,id,data,created_at,updated_at) VALUES(?,?,?,?,?)
+         ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at`,
+      )
+      .run(
+        "scratchpadCursor",
+        botId,
+        JSON.stringify({ botId, lastActivityId, updatedAt: new Date(now).toISOString() }),
+        now,
+        now,
+      );
+  }
+
   /** Messages waiting in a conversation's composer queue, in delivery order. */
   queueFor(conversationId: string): QueuedMessage[] {
     return this.find<QueuedMessage>("queuedMessages", "conversationId", conversationId).sort(
@@ -2817,8 +3143,447 @@ export class WorkbenchStore extends EventEmitter {
     );
   }
 
+  /* ------------------------------ 目标模式（Goal Mode） ------------------------------ */
+
+  /** A Bot is the supervisor only when its agent id is the fixed super-admin identity. */
+  isSuperAdmin(botId: string): boolean {
+    return this.get<Bot>("bots", botId)?.agentId === SUPER_ADMIN_AGENT_ID;
+  }
+
+  /** Which goal a run belongs to, derived from the project conversation and the speaking Bot. */
+  private goalForRun(goalId: string, botId: string, preferredTaskId?: string): Task["goal"] | undefined {
+    if (!this.get<Goal>("goals", goalId)) return undefined;
+    const role = this.isSuperAdmin(botId) ? "supervisor" : "executor";
+    let goalTaskId = preferredTaskId;
+    if (!goalTaskId && role === "executor") {
+      goalTaskId = this.list<GoalTask>("goalTasks", -1).find(
+        (task) =>
+          task.goalId === goalId &&
+          task.assigneeBotId === botId &&
+          task.status !== "done" &&
+          task.status !== "cancelled",
+      )?.id;
+    }
+    return { goalId, role, ...(goalTaskId !== undefined ? { goalTaskId } : {}) };
+  }
+
+  /** Create a goal together with its project group: one goal, one group, strictly 1:1. */
+  createGoal(input: {
+    id?: string;
+    title: string;
+    intent: string;
+    supervisorBotId: string;
+    conversationId?: string;
+    createdAt?: number;
+    supersedesId?: string;
+  }): { goal: Goal; conversation: Conversation } {
+    return this.transaction(() => {
+      const supervisor = this.get<Bot>("bots", input.supervisorBotId);
+      if (!supervisor) throw new Error("Unknown supervisor Bot");
+      if (supervisor.agentId !== SUPER_ADMIN_AGENT_ID)
+        throw new Error("Only the super admin can supervise a goal");
+      const title = input.title.trim().slice(0, 160);
+      if (!title) throw new Error("Goal title is required");
+      if (!input.intent.trim()) throw new Error("Goal intent is required");
+      const at = input.createdAt ?? Date.now();
+      const id = input.id ?? randomUUID();
+      if (this.get<Goal>("goals", id)) throw new Error("Goal already exists");
+      const conversationId = input.conversationId ?? randomUUID();
+      if (this.get<Conversation>("conversations", conversationId))
+        throw new Error("Conversation already exists");
+      if (this.list<Goal>("goals", -1).some((goal) => goal.conversationId === conversationId))
+        throw new Error("Conversation already belongs to another goal");
+      const conversation: Conversation = {
+        id: conversationId,
+        spaceId: supervisor.spaceId ?? DEFAULT_SPACE_ID,
+        kind: "group",
+        title,
+        botIds: [input.supervisorBotId],
+        createdAt: at,
+        goalId: id,
+      };
+      const goal = newGoal({
+        id,
+        title,
+        intent: input.intent,
+        conversationId,
+        createdAt: at,
+        ...(input.supersedesId !== undefined ? { supersedesId: input.supersedesId } : {}),
+      });
+      this.put("conversations", conversation);
+      this.put("goals", goal);
+      return { goal, conversation };
+    });
+  }
+
+  goal(id: string): Goal | undefined {
+    return this.get<Goal>("goals", id);
+  }
+
+  listGoals(): Goal[] {
+    return this.list<Goal>("goals", -1).sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
+  }
+
+  goalByConversation(conversationId: string): Goal | undefined {
+    const id = this.get<Conversation>("conversations", conversationId)?.goalId;
+    return id ? this.get<Goal>("goals", id) : undefined;
+  }
+
+  /** Persist a goal state change; the project group link stays fixed and its title follows the goal. */
+  saveGoal(goal: Goal): Goal {
+    return this.transaction(() => {
+      const current = this.get<Goal>("goals", goal.id);
+      if (!current) throw new Error("Unknown goal");
+      if (current.conversationId !== goal.conversationId)
+        throw new Error("A goal's conversation cannot change");
+      const conversation = this.get<Conversation>("conversations", goal.conversationId);
+      if (!conversation || conversation.goalId !== goal.id)
+        throw new Error("Goal conversation link is broken");
+      const other = this.list<Goal>("goals", -1).find(
+        (item) => item.id !== goal.id && item.conversationId === goal.conversationId,
+      );
+      if (other) throw new Error("Conversation already belongs to another goal");
+      const title = goal.title.trim().slice(0, 160);
+      if (!title) throw new Error("Goal title is required");
+      const saved = this.put("goals", { ...goal, title });
+      if (conversation.title !== title)
+        this.put("conversations", { ...conversation, title, updatedAt: Date.now() });
+      return saved;
+    });
+  }
+
+  /** Renaming the project group is renaming the goal. */
+  renameGoal(goalId: string, title: string, at = Date.now()): Goal {
+    const trimmed = title.trim();
+    if (!trimmed || trimmed.length > 160) throw new Error("Invalid goal title");
+    const goal = this.get<Goal>("goals", goalId);
+    if (!goal) throw new Error("Unknown goal");
+    return this.saveGoal({ ...goal, title: trimmed, updatedAt: at });
+  }
+
+  /** Project to-dos: visible only inside the goal's project group and goal page, never auto-purged. */
+  listGoalScratchpad(goalId: string, includeDone = false): ScratchpadItem[] {
+    return this.list<ScratchpadItem>("scratchpad", -1)
+      .filter(
+        (item) =>
+          item.goalId === goalId &&
+          !item.removedAt &&
+          (includeDone || item.status !== "done"),
+      )
+      .sort(
+        (a, b) =>
+          b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id),
+      );
+  }
+
+  saveGoalBrief(brief: GoalBrief): GoalBrief {
+    const goal = this.get<Goal>("goals", brief.goalId);
+    if (!goal) throw new Error("Unknown goal");
+    const conflicting = this.list<GoalBrief>("goalBriefs", -1).find(
+      (item) => item.goalId === brief.goalId && item.version === brief.version && item.id !== brief.id,
+    );
+    if (conflicting) throw new Error("Goal brief version already exists");
+    return this.put("goalBriefs", brief);
+  }
+
+  goalBrief(id: string): GoalBrief | undefined {
+    return this.get<GoalBrief>("goalBriefs", id);
+  }
+
+  goalBriefs(goalId: string): GoalBrief[] {
+    return this.list<GoalBrief>("goalBriefs", -1)
+      .filter((brief) => brief.goalId === goalId)
+      .sort((a, b) => a.version - b.version);
+  }
+
+  currentGoalBrief(goalId: string): GoalBrief | undefined {
+    return this.goalBriefs(goalId).at(-1);
+  }
+
+  saveGoalDraft(draft: GoalDraft): GoalDraft {
+    return this.put("goalDrafts", draft);
+  }
+
+  goalDraft(id: string): GoalDraft | undefined {
+    return this.get<GoalDraft>("goalDrafts", id);
+  }
+
+  goalDrafts(conversationId?: string): GoalDraft[] {
+    return this.list<GoalDraft>("goalDrafts", -1)
+      .filter((draft) => !conversationId || draft.conversationId === conversationId)
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }
+
+  saveGoalTask(task: GoalTask): GoalTask {
+    if (!this.get<Goal>("goals", task.goalId)) throw new Error("Unknown goal");
+    return this.put("goalTasks", task);
+  }
+
+  goalTask(id: string): GoalTask | undefined {
+    return this.get<GoalTask>("goalTasks", id);
+  }
+
+  goalTasks(goalId: string): GoalTask[] {
+    return this.list<GoalTask>("goalTasks", -1)
+      .filter((task) => task.goalId === goalId)
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }
+
+  listGoalTasks(): GoalTask[] {
+    return this.list<GoalTask>("goalTasks", -1);
+  }
+
+  saveGoalPlan(plan: GoalPlan): GoalPlan {
+    const task = this.get<GoalTask>("goalTasks", plan.taskId);
+    if (!task || task.goalId !== plan.goalId)
+      throw new Error("Plan does not belong to a task of this goal");
+    const conflicting = this.list<GoalPlan>("goalPlans", -1).find(
+      (item) => item.taskId === plan.taskId && item.version === plan.version && item.id !== plan.id,
+    );
+    if (conflicting) throw new Error("Plan version already exists");
+    return this.put("goalPlans", plan);
+  }
+
+  goalPlan(id: string): GoalPlan | undefined {
+    return this.get<GoalPlan>("goalPlans", id);
+  }
+
+  goalPlans(goalId: string): GoalPlan[] {
+    return this.list<GoalPlan>("goalPlans", -1)
+      .filter((plan) => plan.goalId === goalId)
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }
+
+  goalPlansForTask(taskId: string): GoalPlan[] {
+    return this.list<GoalPlan>("goalPlans", -1)
+      .filter((plan) => plan.taskId === taskId)
+      .sort((a, b) => a.version - b.version);
+  }
+
+  saveGoalAction(action: GoalAction): GoalAction {
+    const task = this.get<GoalTask>("goalTasks", action.taskId);
+    if (!task || task.goalId !== action.goalId)
+      throw new Error("Action does not belong to a task of this goal");
+    return this.put("goalActions", action);
+  }
+
+  goalAction(id: string): GoalAction | undefined {
+    return this.get<GoalAction>("goalActions", id);
+  }
+
+  goalActions(goalId: string): GoalAction[] {
+    return this.list<GoalAction>("goalActions", -1)
+      .filter((action) => action.goalId === goalId)
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }
+
+  pendingGoalActions(goalId: string): GoalAction[] {
+    return this.goalActions(goalId).filter((action) => action.state === "pending");
+  }
+
+  saveGoalTicket(ticket: GoalActionTicket): GoalActionTicket {
+    return this.put("goalTickets", ticket);
+  }
+
+  goalTicket(id: string): GoalActionTicket | undefined {
+    return this.get<GoalActionTicket>("goalTickets", id);
+  }
+
+  goalTickets(goalId: string): GoalActionTicket[] {
+    return this.list<GoalActionTicket>("goalTickets", -1).filter((ticket) => ticket.goalId === goalId);
+  }
+
+  saveGoalReservation(reservation: GoalReservation): GoalReservation {
+    return this.put("goalReservations", reservation);
+  }
+
+  goalReservations(goalId: string): GoalReservation[] {
+    return this.list<GoalReservation>("goalReservations", -1).filter(
+      (reservation) => reservation.goalId === goalId,
+    );
+  }
+
+  listGoalReservations(): GoalReservation[] {
+    return this.list<GoalReservation>("goalReservations", -1);
+  }
+
+  /** Release every open hold whose run is not in the live set (crash/restart recovery). */
+  releaseOrphanGoalReservations(liveRunIds: ReadonlySet<string>, at = Date.now()): GoalReservation[] {
+    return this.transaction(() => {
+      const released: GoalReservation[] = [];
+      for (const hold of this.list<GoalReservation>("goalReservations", -1)) {
+        if (hold.settledAt !== undefined || hold.releasedAt !== undefined) continue;
+        if (hold.runId && liveRunIds.has(hold.runId)) continue;
+        released.push(this.put("goalReservations", { ...hold, releasedAt: at }));
+      }
+      return released;
+    });
+  }
+
+  saveGoalEvidence(evidence: GoalEvidence): GoalEvidence {
+    return this.put("goalEvidence", evidence);
+  }
+
+  goalEvidence(taskId: string): GoalEvidence[] {
+    return this.list<GoalEvidence>("goalEvidence", -1)
+      .filter((evidence) => evidence.taskId === taskId)
+      .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  }
+
+  goalEvidenceForGoal(goalId: string): GoalEvidence[] {
+    return this.list<GoalEvidence>("goalEvidence", -1)
+      .filter((evidence) => evidence.goalId === goalId)
+      .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  }
+
+  saveGoalAcceptance(acceptance: GoalAcceptance): GoalAcceptance {
+    return this.put("goalAcceptances", acceptance);
+  }
+
+  goalAcceptances(taskId: string): GoalAcceptance[] {
+    return this.list<GoalAcceptance>("goalAcceptances", -1)
+      .filter((acceptance) => acceptance.taskId === taskId)
+      .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  }
+
+  saveGoalRecruitment(recruitment: GoalRecruitment): GoalRecruitment {
+    return this.put("goalRecruitments", recruitment);
+  }
+
+  goalRecruitments(goalId: string): GoalRecruitment[] {
+    return this.list<GoalRecruitment>("goalRecruitments", -1).filter(
+      (recruitment) => recruitment.goalId === goalId,
+    );
+  }
+
+  saveGoalReport(report: GoalReport): GoalReport {
+    return this.put("goalReports", report);
+  }
+
+  goalReports(goalId: string): GoalReport[] {
+    return this.list<GoalReport>("goalReports", -1)
+      .filter((report) => report.goalId === goalId)
+      .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  }
+
+  /** Idempotent ledger upsert keyed by run id: replays update the same row, never add one. */
+  recordRunUsage(usage: RunUsage): GoalLedgerEntry {
+    const existing = this.get<GoalLedgerEntry>("goalLedger", usage.runId);
+    return this.put("goalLedger", mergeLedgerEntry(existing, { ...usage, id: usage.runId }));
+  }
+
+  goalLedger(goalId?: string): GoalLedgerEntry[] {
+    const entries = this.list<GoalLedgerEntry>("goalLedger", -1).sort((a, b) => a.at - b.at);
+    return goalId === undefined ? entries : entries.filter((entry) => entry.goalId === goalId);
+  }
+
+  listGoalLedger(): GoalLedgerEntry[] {
+    return this.list<GoalLedgerEntry>("goalLedger", -1);
+  }
+
+  recordGoalDecision(decision: GoalDecision): GoalDecision {
+    return this.put("goalDecisions", decision);
+  }
+
+  goalDecisions(goalId: string): GoalDecision[] {
+    return this.list<GoalDecision>("goalDecisions", -1)
+      .filter((decision) => decision.goalId === goalId)
+      .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  }
+
+  listGoalDecisions(): GoalDecision[] {
+    return this.list<GoalDecision>("goalDecisions", -1).sort((a, b) => a.at - b.at);
+  }
+
+  listGoalPreferences(): ApprovalPreference[] {
+    return this.list<ApprovalPreference>("goalPreferences", -1).sort(
+      (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+    );
+  }
+
+  saveGoalPreference(preference: ApprovalPreference): ApprovalPreference {
+    return this.put("goalPreferences", preference);
+  }
+
+  goalPreferencesEnabled(): boolean {
+    return this.get<{ enabled: boolean }>("settings", "goal-preferences")?.enabled === true;
+  }
+
+  setGoalPreferencesEnabled(enabled: boolean): void {
+    this.put<{ id: string; enabled: boolean; updatedAt: number }>(
+      "settings",
+      { id: "goal-preferences", enabled, updatedAt: Date.now() },
+      "goalPreferences.changed",
+    );
+  }
+
+  /** A card is a `role: "system"` message row pointing at its record; the project group renders it. */
+  appendGoalCardMessage(input: {
+    conversationId: string;
+    cardType: GoalCardType;
+    cardId: string;
+    botId?: string;
+    at?: number;
+  }): Message {
+    return this.transaction(() => {
+      const conversation = this.get<Conversation>("conversations", input.conversationId);
+      if (!conversation) throw new Error("Unknown conversation");
+      const id = `goal-card:${input.cardType}:${input.cardId}`;
+      const existing = this.get<Message>("messages", id);
+      if (existing && existing.cardType === input.cardType && existing.cardId === input.cardId)
+        return existing;
+      const history = this.find<Message>("messages", "conversationId", input.conversationId);
+      const now = Math.max(input.at ?? Date.now(), ...history.map((message) => message.createdAt + 1));
+      return this.put<Message>("messages", {
+        id,
+        conversationId: input.conversationId,
+        ...(input.botId ? { botId: input.botId } : {}),
+        role: "system",
+        blocks: [],
+        cardType: input.cardType,
+        cardId: input.cardId,
+        final: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+  }
+
   snapshot(): Snapshot {
-    const latest = this.latestPerConversation();
+    const latest = this.latestConversationState();
+    return {
+      bots: this.list<Bot>("bots"),
+      // A feedback ticket's or design review's internal conversation is an
+      // execution detail, never a chat row.
+      conversations: this.list<Conversation>("conversations").filter(
+        (conversation) =>
+          conversation.feedbackTicketFor === undefined &&
+          conversation.upvoteFor === undefined &&
+          conversation.designReviewFor === undefined,
+      ),
+      tasks: this.snapshotTasks(),
+      cursor: this.cursor(),
+      interactions: this.list<Interaction>("interactions"),
+      // Only recent results matter for a click-through or a toast; the archive is not a
+      // live state, and a cap on it must keep today's rows.
+      notifications: this.listNewest<ResultNotification>("notifications", 200),
+      fileBatches: this.list<FileBatch>("fileBatches"),
+      // Read boundaries and emoji replies are product rows the sidebar and transcript
+      // render; the snapshot carries them so a refresh shows the same state.
+      readState: this.list<ReadState>("readState"),
+      feedback: this.list<StoredFeedback>("feedback"),
+      ...latest,
+      peerLetters: this.listNewest<PeerLetter>("peerLetters", 300),
+    };
+  }
+
+  /** Newest message seq, preview and last reply per conversation, without the rest of a snapshot. */
+  latestConversationState(cachedOnly = false): {
+    lastMessageSeq: Record<string, number>;
+    lastMessages: Record<string, LastMessagePreview>;
+    lastReplyAt: Record<string, number>;
+  } {
+    const latest = this.latestPerConversation(cachedOnly);
     const lastMessageSeq: Record<string, number> = {};
     const lastMessages: Record<string, LastMessagePreview> = {};
     const lastReplyAt: Record<string, number> = {};
@@ -2833,32 +3598,7 @@ export class WorkbenchStore extends EventEmitter {
       }
       if (row.lastReplyAt !== undefined) lastReplyAt[conversationId] = row.lastReplyAt;
     }
-    return {
-      bots: this.list<Bot>("bots"),
-      // A feedback ticket's, design review's or deep explore's internal conversation is an
-      // execution detail, never a chat row.
-      conversations: this.list<Conversation>("conversations").filter(
-        (conversation) =>
-          conversation.feedbackTicketFor === undefined &&
-          conversation.designReviewFor === undefined &&
-          conversation.warehouseExploreFor === undefined,
-      ),
-      tasks: this.snapshotTasks(),
-      cursor: this.cursor(),
-      interactions: this.list<Interaction>("interactions"),
-      // Only recent results matter for a click-through or a toast; the archive is not a
-      // live state, and a cap on it must keep today's rows.
-      notifications: this.listNewest<ResultNotification>("notifications", 200),
-      fileBatches: this.list<FileBatch>("fileBatches"),
-      // Read boundaries and emoji replies are product rows the sidebar and transcript
-      // render; the snapshot carries them so a refresh shows the same state.
-      readState: this.list<ReadState>("readState"),
-      feedback: this.list<StoredFeedback>("feedback"),
-      lastMessageSeq,
-      lastMessages,
-      lastReplyAt,
-      peerLetters: this.listNewest<PeerLetter>("peerLetters", 300),
-    };
+    return { lastMessageSeq, lastMessages, lastReplyAt };
   }
 
   /**
@@ -2913,7 +3653,7 @@ export class WorkbenchStore extends EventEmitter {
     return true;
   }
 
-  private latestPerConversation(): Record<
+  private latestPerConversation(cachedOnly = false): Record<
     string,
     { seq: number; message?: Message; lastReplyAt?: number }
   > {
@@ -2930,6 +3670,7 @@ export class WorkbenchStore extends EventEmitter {
         latest[conversation.id] = cached.row;
         continue;
       }
+      if (cachedOnly) continue;
       context ??= this.transcriptContext();
       const row = this.readPreviewRow(conversation, context);
       this.latestRows.set(conversation.id, { key, row });

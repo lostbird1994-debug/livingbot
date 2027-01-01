@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  activityAgeLabel,
   compactRosterStatusLabel,
+  elsewhereActivity,
+  elsewhereActivityLabel,
+  rosterActivityLabel,
   rosterHasUndismissedRunError,
   rosterWorkStatusLabel,
 } from "./roster-status";
@@ -47,5 +51,54 @@ describe("compactRosterStatusLabel", () => {
 
   it("does not add status text to idle rows", () => {
     expect(compactRosterStatusLabel("idle")).toBeNull();
+  });
+});
+
+describe("rosterActivityLabel", () => {
+  const activity = (kind: string, title: string) => ({
+    kind: kind as never,
+    title,
+    conversationId: "c1",
+    startedAt: 0,
+  });
+
+  it("says what the Bot is busy with instead of a bare Working…", () => {
+    expect(rosterActivityLabel(activity("routine", "工作区整理"))).toBe("Scheduled task · 工作区整理");
+    expect(rosterActivityLabel(activity("subagent", "检查日志"))).toBe("Subtask · 检查日志");
+    expect(rosterActivityLabel(activity("group", "双机验收群"))).toBe("Group chat · 双机验收群");
+    expect(rosterActivityLabel(activity("otherChat", "深度探索资料"))).toBe(
+      "Other chat · 深度探索资料",
+    );
+    expect(rosterActivityLabel(activity("internal", "设计方案评审"))).toBe(
+      "Internal task · 设计方案评审",
+    );
+  });
+
+  it("falls back to a plain phrase without a title and keeps own-chat work on Working…", () => {
+    expect(rosterActivityLabel(activity("routine", ""))).toBe("Running a scheduled task…");
+    expect(rosterActivityLabel(activity("chat", "你好"))).toBeNull();
+    expect(rosterActivityLabel(null)).toBeNull();
+  });
+});
+
+describe("elsewhereActivity", () => {
+  const work = { kind: "otherChat" as const, title: "深度探索资料", conversationId: "c2", startedAt: 0 };
+
+  it("shows work from another conversation, but not work in the chat on screen", () => {
+    expect(elsewhereActivity(work, "c1")).toEqual(work);
+    expect(elsewhereActivity(work, "c2")).toBeNull();
+    expect(elsewhereActivity(undefined, "c1")).toBeNull();
+  });
+
+  it("keeps routine runs out of the chat header", () => {
+    expect(elsewhereActivity({ ...work, kind: "routine" }, "c1")).toBeNull();
+  });
+
+  it("names the elsewhere work and how long it has run", () => {
+    expect(elsewhereActivityLabel(work)).toBe("Busy elsewhere: 深度探索资料");
+    expect(elsewhereActivityLabel({ ...work, title: "" })).toBe("Busy in another chat…");
+    expect(activityAgeLabel(0, 59_999)).toBeNull();
+    expect(activityAgeLabel(0, 60_000)).toBe("1 min");
+    expect(activityAgeLabel(0, 60_000 * 125)).toBe("2 h");
   });
 });

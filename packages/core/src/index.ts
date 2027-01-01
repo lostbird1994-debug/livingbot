@@ -23,6 +23,7 @@ export * from "./builtin-routines.js";
 export * from "./call-nonce.js";
 export * from "./call-request.js";
 export * from "./call-session.js";
+export * from "./china-workdays.js";
 export * from "./client-id.js";
 export * from "./cloud-agent.js";
 export * from "./companion-avatars.js";

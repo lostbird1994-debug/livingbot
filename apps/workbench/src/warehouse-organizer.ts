@@ -9,11 +9,9 @@ import type { WorkbenchService } from "../../../packages/workbench/src/service.t
 import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import { SUPER_ADMIN_AGENT_ID } from "../../../packages/workbench/src/system-policy.ts";
 import {
-  buildExplorePrompt,
   buildOrganizePrompt,
   WarehouseFail,
   type WarehouseService,
-  type WarehouseSource,
 } from "../../../packages/workbench/src/warehouse/index.ts";
 
 export type OrganizeReason = "new" | "changed" | "manual" | "feedback";
@@ -35,7 +33,6 @@ export class WarehouseOrganizer {
   private readonly store: WorkbenchStore;
   private backfilled = false;
   private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly exploreRetries = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly retryDelayMs: number;
 
   constructor(
@@ -115,14 +112,6 @@ export class WarehouseOrganizer {
     if (organize.status === "organizing" && organize.taskId) {
       const task = this.store.get<Task>("tasks", organize.taskId);
       this.warehouse.reconcileOrganize(
-        sourceId,
-        task ? { status: task.status, ...(task.error ? { error: task.error } : {}) } : undefined,
-      );
-    }
-    const explore = organize.explore;
-    if (explore && explore.status === "running" && explore.taskId) {
-      const task = this.store.get<Task>("tasks", explore.taskId);
-      this.warehouse.reconcileExplore(
         sourceId,
         task ? { status: task.status, ...(task.error ? { error: task.error } : {}) } : undefined,
       );
@@ -221,101 +210,6 @@ export class WarehouseOrganizer {
       this.warehouse.failOrganize(sourceId, text);
       throw new WarehouseFail(500, `派给「${curator.name}」整理失败：${text}`);
     }
-  }
-
-  private retryExploreLater(
-    sourceId: string,
-    compareSourceIds: string[],
-    attempt: number,
-  ): void {
-    if (attempt >= 24) return;
-    const previous = this.exploreRetries.get(sourceId);
-    if (previous) clearTimeout(previous);
-    const timer = setTimeout(() => {
-      this.exploreRetries.delete(sourceId);
-      void this.requestExplore(sourceId, { compareSourceIds }, attempt + 1).catch(() => undefined);
-    }, this.retryDelayMs);
-    timer.unref?.();
-    this.exploreRetries.set(sourceId, timer);
-  }
-
-  /** Run a deep explore for one source in its own hidden conversation (never the curator chat). */
-  async requestExplore(
-    sourceId: string,
-    options: { compareSourceIds?: string[] } = {},
-    attempt = 0,
-  ): Promise<{ taskId: string }> {
-    const source = this.warehouse.getSource(sourceId);
-    const map = this.warehouse.getMap(sourceId);
-    if (!map) throw new WarehouseFail(409, "地图还没建好，稍后再试");
-    const current = this.warehouse.organizeOf(sourceId);
-    const compareSourceIds =
-      options.compareSourceIds ?? current.explore?.compare?.map((entry) => entry.id) ?? [];
-    const curator = this.curatorBot();
-    if (!curator) {
-      const message = "还没有可以负责探索的 Bot，请先建一个 Bot";
-      this.warehouse.failExplore(sourceId, message);
-      throw new WarehouseFail(400, message);
-    }
-    // beginExplore validates the source status and records the base guide before dispatch.
-    const begun = this.warehouse.beginExplore(sourceId, compareSourceIds);
-    const compare = (begun.explore?.compare ?? [])
-      .map((ref) => {
-        const other = this.store.get<WarehouseSource>("warehouseSources", ref.id);
-        if (!other) return undefined;
-        const otherOrganize = this.warehouse.organizeOf(other.id);
-        return {
-          id: other.id,
-          title: otherOrganize.active?.title ?? other.name,
-          kind: other.kind,
-          pitch: otherOrganize.active?.pitch ?? "",
-          guide: otherOrganize.active?.guide ?? "",
-        };
-      })
-      .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
-    const message = buildExplorePrompt({
-      source,
-      nodes: map.nodes,
-      ...(current.active ? { active: current.active } : {}),
-      compare,
-    });
-    const submissionId = `warehouse-explore:${sourceId}:${randomUUID()}`;
-    try {
-      const conversation = this.store.warehouseExploreConversation(curator.id, sourceId);
-      const task = await this.service.submit({
-        submissionId,
-        botId: curator.id,
-        conversationId: conversation.id,
-        message,
-        hiddenInput: true,
-        queueMode: "followup",
-      });
-      this.warehouse.attachExploreTask(sourceId, task.id);
-      return { taskId: task.id };
-    } catch (error) {
-      const text = error instanceof Error ? error.message : String(error);
-      this.abandonFailedAttempt(submissionId);
-      if (isWakeUpError(text)) {
-        this.warehouse.resetExplore(sourceId);
-        this.retryExploreLater(sourceId, compareSourceIds, attempt);
-        return { taskId: "" };
-      }
-      this.warehouse.failExplore(sourceId, text);
-      throw new WarehouseFail(500, `派给「${curator.name}」深度探索失败：${text}`);
-    }
-  }
-
-  /** Stop a running explore: close the open question first, then cancel its task. */
-  async cancelExplore(sourceId: string): Promise<{ taskId?: string }> {
-    const { taskId } = this.warehouse.cancelExplore(sourceId);
-    if (taskId) {
-      try {
-        await this.service.cancel(taskId);
-      } catch {
-        // The task may already have finished; the explore slot is cancelled either way.
-      }
-    }
-    return { taskId };
   }
 
   /**

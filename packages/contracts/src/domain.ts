@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
+import { BotActivitySchema } from "./bot-activity.js";
 import { BotAvatarSetSchema, BotAvatarValueSchema } from "./bot-avatar.js";
 import { BotRoleCardSchema } from "./bot-role-card.js";
 import { DisabledBuiltinToolsSchema } from "./builtin-tools.js";
@@ -112,6 +113,8 @@ export const BotSchema = z.object({
   threadId: Id,
   preview: z.string(),
   status: z.string(),
+  /** What this Bot is busy with right now, when it is not plain chat in the open room. */
+  activity: BotActivitySchema.nullable().optional(),
   runErrorId: Id.nullable().default(null),
   computerMode: ComputerModeSchema,
   updatedAt: z.string(),
@@ -258,6 +261,7 @@ export const SpaceBotSchema = BotSchema.pick({
   parentBotId: true,
   preview: true,
   status: true,
+  activity: true,
   runErrorId: true,
   updatedAt: true,
   lastReplyAt: true,
@@ -603,6 +607,18 @@ export type CreateRoutineInput = z.infer<typeof CreateRoutineInput>;
 export const ScratchpadItemStatusSchema = z.enum(["open", "parked", "done"]);
 export type ScratchpadItemStatus = z.infer<typeof ScratchpadItemStatusSchema>;
 
+/** Eisenhower quadrants, ordered from what to do first to what to drop. */
+export const SCRATCHPAD_QUADRANTS = [
+  "urgent-important",
+  "important-not-urgent",
+  "urgent-not-important",
+  "not-urgent-not-important",
+] as const;
+export const ScratchpadQuadrantSchema = z.enum(SCRATCHPAD_QUADRANTS);
+export type ScratchpadQuadrant = z.infer<typeof ScratchpadQuadrantSchema>;
+/** Items saved before quadrants existed, and items nobody classified, live in the last group. */
+export const DEFAULT_SCRATCHPAD_QUADRANT: ScratchpadQuadrant = "not-urgent-not-important";
+
 export const ScratchpadItemSchema = z.object({
   id: Id,
   botId: Id,
@@ -611,6 +627,9 @@ export const ScratchpadItemSchema = z.object({
   notes: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  quadrant: ScratchpadQuadrantSchema.optional(),
+  source: z.string().optional(),
+  sourceRef: z.string().optional(),
 });
 export type ScratchpadItem = z.infer<typeof ScratchpadItemSchema>;
 
@@ -619,6 +638,9 @@ export const CreateScratchpadItemInput = z.object({
   title: z.string().min(1).max(200),
   status: ScratchpadItemStatusSchema.default("open"),
   notes: z.string().max(4_000).default(""),
+  quadrant: ScratchpadQuadrantSchema.optional(),
+  source: z.string().max(80).optional(),
+  sourceRef: z.string().max(200).optional(),
 });
 
 export const TaughtSkillStatusSchema = z.enum(["recording", "drafting", "draft", "saved"]);

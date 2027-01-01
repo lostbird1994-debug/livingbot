@@ -584,3 +584,12 @@ test("an unconfirmed inheritance cleanup rejects public enablement instead of re
     nativeName: "read", nativeKind: "tool", enabled: false, ready: false, manageable: true,
   }, true), /公共能力继承配置尚未确认/);
 });
+
+test("the slash picker lists shared skills without a session or tool catalog", async () => {
+  const { adapter, calls } = fixture();
+  const skills = await adapter.readSharedMethods();
+  assert.deepEqual(calls.map(({ method }) => method), ["config.get", "skills.status"]);
+  assert.deepEqual(skills.map((item) => item.nativeName), ["one", "two", "blocked"]);
+  assert.ok(skills.every((item) => item.kind === "method" && item.global));
+  assert.deepEqual(skills, (await adapter.readGlobal()).filter((item) => item.kind === "method"));
+});

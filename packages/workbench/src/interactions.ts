@@ -121,7 +121,11 @@ export class Interactions {
     if (!sessionKey) return; // Never guess among active/queued tasks.
     let run: Run | undefined;
     if (runId) {
-      run = this.store.get<Run>("runs", runId) ?? this.store.ensureRun(runId, sessionKey, generation);
+      const requestedAt = Number(payload.createdAtMs);
+      run = this.store.get<Run>("runs", runId) ??
+        this.store.ensureRun(runId, sessionKey, generation) ??
+        this.store.adoptContinuation(runId, sessionKey, generation,
+          Number.isFinite(requestedAt) && requestedAt > 0 ? requestedAt : undefined);
     } else if (kind === "plugin-approval") {
       // Plugin approval requests carry the session key but no run id; bind to the
       // live run of that session so the approval shows on the right task.

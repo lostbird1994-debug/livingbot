@@ -5,6 +5,7 @@
   "categories": ["other"],
   "skills": ["./skills"],
   "contracts": {
+    "agentToolResultMiddleware": ["openclaw"],
     "tools": [
       "livingbot_conversations",
       "livingbot_deliver_file",
@@ -36,7 +37,22 @@
       "warehouse_open",
       "warehouse_read",
       "warehouse_sample",
-      "warehouse_propose"
+      "warehouse_propose",
+      "goal_open",
+      "goal_propose_brief",
+      "goal_create_task",
+      "goal_assign",
+      "goal_review_plan",
+      "goal_request_recruit",
+      "goal_record_acceptance",
+      "goal_request_escalation",
+      "goal_report",
+      "goal_write_preferences",
+      "goal_get_task",
+      "goal_submit_plan",
+      "goal_create_todos",
+      "goal_request_action",
+      "goal_submit_evidence"
     ]
   },
   "activation": {

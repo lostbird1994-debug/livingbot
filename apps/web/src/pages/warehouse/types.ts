@@ -86,46 +86,6 @@ export type OrganizeDraft = {
   guideOnly?: boolean;
 };
 
-export type ExploreStatus = "running" | "waiting" | "review" | "failed" | "cancelled";
-
-export type ExploreCompareRef = { id: string; title: string };
-
-export type ExploreDraft = {
-  title?: string;
-  tags?: string[];
-  pitch?: string;
-  guide?: string;
-  highlights?: Array<{ path: string; note: string }>;
-};
-
-export type ExplorePendingQuestion = {
-  id: string;
-  taskId: string;
-  createdAt?: number;
-  expiresAt?: number;
-  questions: Array<{
-    id: string;
-    header: string;
-    question: string;
-    multiSelect: boolean;
-    allowOther: boolean;
-    options: Array<{ label: string; value: string; description?: string }>;
-  }>;
-};
-
-export type WarehouseExplore = {
-  status: ExploreStatus;
-  taskId?: string;
-  requestedAt?: string;
-  baseGuide?: string;
-  baseUpdatedAt?: string;
-  compare?: ExploreCompareRef[];
-  proposal?: ExploreDraft;
-  error?: string;
-  pendingQuestion?: ExplorePendingQuestion;
-  updatedAt?: string;
-};
-
 export type WarehouseOrganize = {
   sourceId: string;
   status: OrganizeStatus;
@@ -135,7 +95,6 @@ export type WarehouseOrganize = {
   feedback?: string;
   error?: string;
   updatedAt?: string;
-  explore?: WarehouseExplore;
 };
 
 export type WarehouseSettings = {

@@ -80,7 +80,7 @@ export function peerLetterRequestMessage(input: {
     "",
     input.body,
     "",
-    `（这是另一个 Bot 写给你的信，不是用户的消息。请直接回复，你的答复会自动回给「${input.fromBotName}」，不需要向用户转述。）`,
+    `（这是另一个 Bot 写给你的信，不是用户的消息。请直接回复，你的答复会自动回给「${input.fromBotName}」，不需要向用户转述。信里要你交给主人的文件，用 livingbot_deliver_file 交付时会自动同时出现在你和主人的私聊里，可传 note 写一句说明，不必另记待办。）`,
   ].join("\n");
 }
 

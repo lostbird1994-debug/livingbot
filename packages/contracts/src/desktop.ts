@@ -78,17 +78,6 @@ export interface LivingBotDesktop {
    * Absent on older desktop releases.
    */
   approvalAlert?: (active: boolean) => Promise<void>;
-  voice?: {
-    connect: () => Promise<{ registered: boolean; shortcut: string }>;
-    onCommand: (listener: (command: "toggle" | "exit" | "mute") => void) => () => void;
-    update: (state: {
-      active: boolean;
-      label: string;
-      detail: string;
-      muted: boolean;
-    }) => Promise<void>;
-    reveal: () => Promise<void>;
-  };
   /** Optional for compatibility with older desktop releases. */
   badge?: {
     set: (count: number) => Promise<boolean>;

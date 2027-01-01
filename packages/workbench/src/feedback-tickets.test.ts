@@ -688,3 +688,110 @@ test("withdrawing a down vote that had already closed leaves the ticket as histo
   assert.equal(after?.stage, "closed");
   assert.deepEqual(f.cancelled, []);
 });
+
+test("listPage returns compact rows, filters by bot, searches, and pages closed history", async () => {
+  const f = fixture();
+  f.tickets = new FeedbackTickets(f.service);
+  setupReply(f);
+  await voteDown(f, downFeedback("r1", f.conversation.id));
+  const base = f.tickets.list()[0]!;
+  const other = f.store.createBot({ name: "Other", agentId: "other" });
+  f.store.put("feedbackTickets", {
+    ...base,
+    id: "ft_other",
+    messageId: "m-other",
+    botId: other.id,
+    botName: other.name,
+    stage: "discussion",
+    awaiting: "owner",
+    updatedAt: NOW + 5000,
+  } as typeof base);
+  for (let index = 0; index < 25; index += 1) {
+    const at = NOW - index * 1000;
+    f.store.put("feedbackTickets", {
+      ...base,
+      id: `ft_closed_${index}`,
+      messageId: `m-closed-${index}`,
+      stage: "closed",
+      outcome: "resolved",
+      awaiting: undefined,
+      updatedAt: at,
+      closedAt: at,
+      createdAt: at,
+      log: [{ at, text: `step ${index}`, tone: "info" }],
+    } as typeof base);
+  }
+
+  const page = f.tickets.listPage({ limit: 20 });
+  assert.equal(page.counts.total, 27);
+  assert.equal(page.counts.active, 2);
+  assert.equal(page.counts.closed, 25);
+  // Active rows always come whole; closed history respects the page limit.
+  assert.equal(page.items.filter((item) => item.stage !== "closed").length, 2);
+  const closedPage = page.items.filter((item) => item.stage === "closed");
+  assert.equal(closedPage.length, 20);
+  assert.equal(closedPage[0]?.id, "ft_closed_0");
+  assert.ok(page.nextCursor);
+  // Rows are compact: no log or delivery payload travels with the list.
+  assert.equal("log" in (page.items[0] as unknown as Record<string, unknown>), false);
+  assert.equal("delivery" in (closedPage[0] as unknown as Record<string, unknown>), false);
+  assert.equal(closedPage[0]?.changesCount, 0);
+  assert.equal(typeof closedPage[0]?.botColor, "string");
+
+  const rest = f.tickets.listPage({ limit: 20, cursor: page.nextCursor });
+  assert.equal(rest.items.filter((item) => item.stage === "closed").length, 5);
+  assert.equal(rest.nextCursor, undefined);
+
+  // Bot scope narrows counts and rows.
+  const scoped = f.tickets.listPage({ botId: other.id });
+  assert.deepEqual(scoped.counts, { total: 1, active: 1, closed: 0 });
+  assert.deepEqual(
+    scoped.items.map((item) => item.id),
+    ["ft_other"],
+  );
+
+  // Search covers bot name, reason label and note.
+  assert.deepEqual(
+    f.tickets.listPage({ q: "Other" }).items.map((item) => item.id),
+    ["ft_other"],
+  );
+  assert.equal(f.tickets.listPage({ q: "等待很久" }).counts.total, 0);
+  assert.equal(f.tickets.listPage({ q: "等了很久" }).counts.total, 27);
+  assert.equal(f.tickets.listPage({ q: "nothing-matches" }).items.length, 0);
+
+  // Status narrows rows without changing the overall counts.
+  const activeOnly = f.tickets.listPage({ status: "active" });
+  assert.equal(
+    activeOnly.items.every((item) => item.stage !== "closed"),
+    true,
+  );
+  assert.equal(activeOnly.items.length, 2);
+  assert.equal(activeOnly.counts.total, 27);
+  const closedOnly = f.tickets.listPage({ status: "closed", limit: 5 });
+  assert.equal(
+    closedOnly.items.every((item) => item.stage === "closed"),
+    true,
+  );
+  assert.equal(closedOnly.items.length, 5);
+  assert.ok(closedOnly.nextCursor);
+
+  // Detail returns the whole ticket with letters trimmed to its own.
+  const detail = f.tickets.detail(base.id);
+  assert.equal(detail.id, base.id);
+  assert.equal(typeof detail.botColor, "string");
+});
+
+test("feedback prompts guard up-voted practices and the daily review treats praise as a soft signal", async () => {
+  const { DAILY_REVIEW_PROMPT } = await import("./daily-review.ts");
+  const f = fixture();
+  f.tickets = new FeedbackTickets(f.service);
+  setupReply(f);
+  await voteDown(f, downFeedback("r1", f.conversation.id));
+  const ownerGuide = feedbackTicketGuidance(f.store, f.submissions[0]!.run.id, undefined)!;
+  assert.ok(ownerGuide.includes("先看相关技能 / 记忆里有没有用户点赞确认过的做法"));
+  assert.ok(ownerGuide.includes("修复不得把这些被认可的做法改没"));
+  assert.ok(ownerGuide.includes("冲突与取舍"));
+  assert.ok(DAILY_REVIEW_PROMPT.includes("纯赞赏"));
+  assert.ok(DAILY_REVIEW_PROMPT.includes("不要为了交差硬写"));
+  assert.ok(DAILY_REVIEW_PROMPT.includes("不因点赞改变诚实底线或变成讨好"));
+});

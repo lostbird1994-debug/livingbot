@@ -4,13 +4,14 @@ import {
   ACTIVE_RUN_STATUSES,
   BOT_AVATAR_COLORS,
   BOT_COLOR_LIST,
-  COMPANION_AVATAR_COUNT,
   companionAvatarAt,
   companionAvatarFor,
+  companionAvatarForCode,
   DEFAULT_BOT_AVATAR_COLOR,
   resolvePersonaColorDef,
 } from "@livingbot/core";
 import { memo, useMemo } from "react";
+import type { CompanionAvatarState } from "./companion-avatar.js";
 import { CompanionAvatar } from "./companion-avatar.js";
 import { cn } from "./lib/utils.js";
 import "./styles.css";
@@ -30,8 +31,8 @@ export function parseBotAvatar(
   _identity?: string,
 ): {
   color: string;
-  /** A pinned companion animal (`#hex::mate_N`); absent means "this bot's own animal". */
-  companionIndex?: number;
+  /** A pinned companion character (`#hex::mate_N`); absent means "this bot's own character". */
+  companionCode?: number;
   isImage: boolean;
   imageUrl?: string;
 } {
@@ -43,10 +44,14 @@ export function parseBotAvatar(
   }
   if (rawColor.includes("::mate_")) {
     const parts = rawColor.split("::mate_");
-    const rawIdx = parts[1] ?? "0";
-    const parsedIdx = /^\d+$/.test(rawIdx) ? Number(rawIdx) : 0;
-    const companionIndex = Number.isSafeInteger(parsedIdx) ? parsedIdx % COMPANION_AVATAR_COUNT : 0;
-    return { color: parts[0] || "#F97316", companionIndex, isImage: false };
+    const color = parts[0] || "#F97316";
+    const rawCode = parts[1] ?? "";
+    const parsedCode = /^\d+$/.test(rawCode) ? Number(rawCode) : Number.NaN;
+    const character = Number.isSafeInteger(parsedCode)
+      ? companionAvatarForCode(parsedCode)
+      : undefined;
+    if (!character) return { color, isImage: false };
+    return { color, companionCode: character.code, isImage: false };
   }
   // Retired studio shapes: the geometric mascots are gone, the bot's colour is kept.
   if (rawColor.includes("::shape_")) {
@@ -71,6 +76,10 @@ export interface BotAvatarProps {
   size?: number;
   status?: string;
   identity?: string;
+  /** A short-lived expression (e.g. "happy" for a moment after plain praise). */
+  mood?: "happy";
+  /** Explicit companion state (idle / listening / thinking / speaking / sleeping / happy). */
+  state?: CompanionAvatarState;
   className?: string;
 }
 
@@ -79,6 +88,8 @@ export const BotAvatar = memo(function BotAvatar({
   size = 36,
   status,
   identity = "",
+  mood,
+  state,
   className,
 }: BotAvatarProps) {
   const isWorking = ACTIVE_RUN_STATUSES.some((s) => s === status);
@@ -134,10 +145,9 @@ export const BotAvatar = memo(function BotAvatar({
     );
   }
 
-  const character =
-    parsed.companionIndex === undefined
-      ? companionAvatarFor(effectiveId)
-      : companionAvatarAt(parsed.companionIndex);
+  const pinned =
+    parsed.companionCode === undefined ? undefined : companionAvatarForCode(parsed.companionCode);
+  const character = pinned ?? companionAvatarFor(effectiveId);
 
   return (
     <CompanionAvatar
@@ -146,6 +156,8 @@ export const BotAvatar = memo(function BotAvatar({
       identity={effectiveId}
       size={size}
       isWorking={isWorking}
+      mood={mood}
+      state={state}
       className={className}
     />
   );

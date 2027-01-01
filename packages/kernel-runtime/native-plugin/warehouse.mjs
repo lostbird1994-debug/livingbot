@@ -141,7 +141,7 @@ export function registerWarehouse(api, target, token) {
       name: "warehouse_propose",
       label: "提交整理结果",
       description:
-        "整理或深度探索资料仓库的最后一步：把结论提交给用户确认。整理时填 title（卡片新标题）、tags（3~5 个短标签）、pitch（一句话定位，40 字内）、guide（Markdown 说明书：内容/结构/怎么用）、highlights（重点路径与说明）、bots（建议授权的 Bot 名字）；深度探索时只需 source 和完整的新 guide，title/tags/pitch/highlights 确实要改才填，不要填 bots。仅负责整理仓库的 Bot 可用。",
+        "整理资料仓库的最后一步：把结论提交给用户确认。填 source、title（卡片新标题）、tags（3~5 个短标签）、pitch（一句话定位，40 字内）、guide（Markdown 说明书：内容/结构/怎么用）、highlights（重点路径与说明）、bots（建议授权的 Bot 名字）。仅负责整理仓库的 Bot 可用。",
       parameters: {
         type: "object",
         additionalProperties: false,

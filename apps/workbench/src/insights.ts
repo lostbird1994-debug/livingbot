@@ -19,6 +19,7 @@ import type {
   InsightsOtherBreakdownRow,
   InsightsOtherKind,
   InsightsOutcomeCounts,
+  InsightsOutputSpeed,
   InsightsPoint,
   InsightsRareTool,
   InsightsRunOutcome,
@@ -173,6 +174,20 @@ export function loadInsightsWorld(
 export function periodOf(from: number, to: number) {
   const span = to - from;
   return { from, to, previousFrom: from - span, previousTo: from };
+}
+
+/**
+ * Daily trend charts keep at least a week of context when the selected range is
+ * shorter (today / yesterday / 3 days). The padding only extends `series` and
+ * `previousSeries`; headline metrics and breakdown stay on the selected range.
+ */
+function trendPeriodOf(
+  range: { from: number; to: number },
+  trendFrom: number | null | undefined,
+): { from: number; to: number; previousFrom: number; previousTo: number } | null {
+  if (typeof trendFrom !== "number" || !Number.isFinite(trendFrom)) return null;
+  if (trendFrom <= 0 || trendFrom >= range.from || range.to - trendFrom > MAX_RANGE_MS) return null;
+  return periodOf(trendFrom, range.to);
 }
 
 export function insightsRangesValid(from: number, to: number): boolean {
@@ -1145,6 +1160,7 @@ function seriesOf(
   range: { from: number; to: number },
   tokenTotals: Map<string, number>,
   runOutput: Map<string, number>,
+  outputSpeedByDay?: Map<string, { speed: number | null; n: number }>,
 ): InsightsPoint[] {
   const days = minutesDays(range.from, range.to);
   const byDay = new Map<string, RunFact[]>();
@@ -1159,6 +1175,7 @@ function seriesOf(
     const list = byDay.get(entry.day) ?? [];
     const metrics = metricsFrom(list, emptyTokenSummary());
     const speed = speedSummary(runSpeedValues(runOutput, list));
+    const output = outputSpeedByDay?.get(entry.day);
     return {
       day: entry.day,
       from: entry.from,
@@ -1177,6 +1194,8 @@ function seriesOf(
       tokensTotal: tokenTotals.get(entry.day) ?? 0,
       runSpeedP50: speed.p50,
       runSpeedN: speed.n,
+      outputSpeed: output?.speed ?? null,
+      outputSpeedN: output?.n ?? 0,
       sources: {
         chat: outcomeCounts(list.filter((fact) => fact.source === "chat")),
         routine: outcomeCounts(list.filter((fact) => fact.source === "routine")),
@@ -1283,6 +1302,7 @@ function breakdownOf(
   range: { from: number; to: number },
   filters: InsightsFilters,
   runModels: Map<string, RunModelSlice[]>,
+  runOutput: Map<string, number>,
 ): InsightsBreakdownRow[] {
   const botFacts = new Map<string, RunFact[]>();
   const routineFacts = new Map<string, RunFact[]>();
@@ -1307,6 +1327,7 @@ function breakdownOf(
         list,
         tokensFor(index.world, index, range, { ...filters, botId }, { runModels }),
       ),
+      runSpeed: runSpeedOf(runOutput, list),
     });
   }
   for (const [routineId, list] of routineFacts) {
@@ -1323,6 +1344,7 @@ function breakdownOf(
         list,
         tokensFor(index.world, index, range, { ...filters, botId: first.botId }, { runModels }),
       ),
+      runSpeed: runSpeedOf(runOutput, list),
     });
   }
   return rows.sort((a, b) => b.metrics.runs - a.metrics.runs || a.name.localeCompare(b.name));
@@ -1437,14 +1459,27 @@ export function insightsSummary(
     source?: InsightsSourceFilter | null;
     /** Optional YYYY-MM-DD inside the range: breakdown and aux focus on that day. */
     day?: string | null;
+    /** Optional earlier start for the daily series only (at least a 7-day chart window). */
+    trendFrom?: number | null;
   },
 ): InsightsSummary {
   const index = buildIndex(world);
   const range = periodOf(query.from, query.to);
   const previousRange = { from: range.previousFrom, to: range.previousTo };
+  const trendRange = trendPeriodOf(range, query.trendFrom);
+  const seriesRange = trendRange ?? range;
+  const seriesPreviousRange = trendRange
+    ? { from: trendRange.previousFrom, to: trendRange.previousTo }
+    : previousRange;
   const filters: InsightsFilters = { botId: query.botId ?? null, source: query.source ?? "all" };
   const runModels = runModelsByRun(world);
   const runOutput = runOutputByRun(world);
+  const paired = callOutputTokens(world);
+  const seriesCalls = validSpeedCalls(world, index, seriesRange, filters, paired);
+  const previousSeriesCalls = validSpeedCalls(world, index, seriesPreviousRange, filters, paired);
+  const rangeCalls = trendRange
+    ? seriesCalls.filter((call) => call.at >= range.from && call.at < range.to)
+    : seriesCalls;
   const inRange = index.facts.filter(
     (fact) => factInRange(fact, range) && factMatches(fact, filters),
   );
@@ -1572,7 +1607,7 @@ export function insightsSummary(
     range,
     filters: { botId: filters.botId ?? null, source: filters.source ?? "all" },
     options: {
-      bots: world.bots.map((bot) => ({ id: bot.id, name: bot.name })),
+      bots: world.bots.map((bot) => ({ id: bot.id, name: bot.name, color: bot.color ?? "" })),
       routines: world.routines.map((routine) => ({
         id: routine.id,
         name: routine.name,
@@ -1582,20 +1617,28 @@ export function insightsSummary(
     metrics: metricsFrom(inRange, tokens),
     previous: metricsFrom(previousFacts, previousTokens),
     series: seriesOf(
-      inRange,
-      range,
-      tokenTotalsByDay(world, index, range, filters, runModels),
+      trendRange
+        ? index.facts.filter((fact) => factInRange(fact, seriesRange) && factMatches(fact, filters))
+        : inRange,
+      seriesRange,
+      tokenTotalsByDay(world, index, seriesRange, filters, runModels),
       runOutput,
+      outputSpeedByDay(seriesCalls),
     ),
     previousSeries: seriesOf(
-      previousFacts,
-      previousRange,
-      tokenTotalsByDay(world, index, previousRange, filters, runModels),
+      trendRange
+        ? index.facts.filter(
+            (fact) => factInRange(fact, seriesPreviousRange) && factMatches(fact, filters),
+          )
+        : previousFacts,
+      seriesPreviousRange,
+      tokenTotalsByDay(world, index, seriesPreviousRange, filters, runModels),
       runOutput,
+      outputSpeedByDay(previousSeriesCalls),
     ),
     breakdown: attachPrevious(
-      breakdownOf(index, focusFacts, focus ?? range, filters, runModels),
-      breakdownOf(index, previousFacts, previousRange, filters, runModels),
+      breakdownOf(index, focusFacts, focus ?? range, filters, runModels, runOutput),
+      breakdownOf(index, previousFacts, previousRange, filters, runModels, runOutput),
     ),
     aux: (() => {
       const aux = auxOf(index, focusFacts, focus ?? range, filters, focusTokens);
@@ -1623,6 +1666,7 @@ export function insightsSummary(
       runsWithTools: inRange.filter((fact) => fact.toolCalls > 0).length,
     },
     runSpeed: runSpeedOf(runOutput, inRange),
+    outputSpeed: outputSpeedOf(rangeCalls),
     nonRoutine,
     focus: focus ? { day: focus.day, from: focus.from, to: focus.to } : null,
   };
@@ -1663,6 +1707,9 @@ export function insightsDetail(
   const previousFacts = index.facts.filter(
     (fact) => factInRange(fact, previousRange) && factMatches(fact, filters),
   );
+  const paired = callOutputTokens(world);
+  const detailCalls = validSpeedCalls(world, index, range, filters, paired);
+  const previousDetailCalls = validSpeedCalls(world, index, previousRange, filters, paired);
   const botScope: InsightsFilters = { botId: target.botId, source: "all" };
   const tokens = tokensFor(world, index, range, botScope, { runModels });
   const previousTokens = tokensFor(world, index, previousRange, botScope, { runModels });
@@ -1673,8 +1720,8 @@ export function insightsDetail(
     notes.push("未归属 Token 来自对应不上现有 Bot 的内核会话，已单列不并入合计。");
   const aux = { ...auxOf(index, inRange, range, filters, tokens), notes };
   const rowsWithPrevious = attachPrevious(
-    breakdownOf(index, inRange, range, filters, runModels),
-    breakdownOf(index, previousFacts, previousRange, filters, runModels),
+    breakdownOf(index, inRange, range, filters, runModels, runOutput),
+    breakdownOf(index, previousFacts, previousRange, filters, runModels, runOutput),
   );
   return {
     range,
@@ -1687,12 +1734,14 @@ export function insightsDetail(
       range,
       tokenTotalsByDay(world, index, range, botScope, runModels),
       runOutput,
+      outputSpeedByDay(detailCalls),
     ),
     previousSeries: seriesOf(
       previousFacts,
       previousRange,
       tokenTotalsByDay(world, index, previousRange, botScope, runModels),
       runOutput,
+      outputSpeedByDay(previousDetailCalls),
     ),
     routines: kind === "bot" ? rowsWithPrevious.filter((row) => row.kind === "routine") : [],
     chat: kind === "bot" ? (rowsWithPrevious.find((row) => row.kind === "bot") ?? null) : null,
@@ -1702,6 +1751,7 @@ export function insightsDetail(
       .map(toRunRow),
     aux,
     runSpeed: runSpeedOf(runOutput, inRange),
+    outputSpeed: outputSpeedOf(detailCalls),
     unassignedTokens,
   };
 }
@@ -1747,10 +1797,11 @@ export function insightsDigest(
   const index = buildIndex(world);
   const filters: InsightsFilters = {};
   const runModels = runModelsByRun(world);
+  const runOutput = runOutputByRun(world);
   const inRange = index.facts.filter((fact) => factInRange(fact, bounds));
   const tokens = tokensFor(world, index, bounds, filters, { runModels });
   const unassignedTokens = unassignedTokensFor(world, bounds);
-  const breakdown = breakdownOf(index, inRange, bounds, filters, runModels).map((row) => ({
+  const breakdown = breakdownOf(index, inRange, bounds, filters, runModels, runOutput).map((row) => ({
     kind: row.kind,
     name: row.name,
     botName: row.botName,
@@ -1848,11 +1899,57 @@ type SpeedCall = {
   day: string;
   speed: number;
   ttfb: number | null;
+  /** Time from first byte to the end of the call; the streaming window behind output speed. */
+  decodeMs: number | null;
   outputTokens: number;
   model: string;
   source: "chat" | "routine" | "delegation";
   fact: RunFact;
 };
+
+/**
+ * Generation-phase output speed: total output tokens ÷ total streaming time.
+ * Each call contributes `durationMs − timeToFirstByteMs` as its streaming time,
+ * so first-token wait and tool execution are excluded. Pooled across calls, so
+ * long generations weigh more — the same definition as the harness readout.
+ * Calls without a first-byte timestamp or with no positive decode time are left out.
+ */
+export function outputSpeedOf(
+  calls: { outputTokens: number; decodeMs: number | null }[],
+): InsightsOutputSpeed {
+  let outputTokens = 0;
+  let decodeMs = 0;
+  let n = 0;
+  for (const call of calls) {
+    if (call.decodeMs === null || call.decodeMs <= 0 || call.outputTokens <= 0) continue;
+    outputTokens += call.outputTokens;
+    decodeMs += call.decodeMs;
+    n += 1;
+  }
+  return {
+    speed: decodeMs > 0 ? (outputTokens / decodeMs) * 1000 : null,
+    outputTokens,
+    decodeMs,
+    n,
+  };
+}
+
+/** Per-day generation-phase speed for the trend chart, keyed by local day. */
+function outputSpeedByDay(calls: SpeedCall[]): Map<string, { speed: number | null; n: number }> {
+  const grouped = new Map<string, SpeedCall[]>();
+  for (const call of calls) {
+    const list = grouped.get(call.day) ?? [];
+    list.push(call);
+    grouped.set(call.day, list);
+  }
+  const out = new Map<string, { speed: number | null; n: number }>();
+  for (const [day, list] of grouped) {
+    const summary = outputSpeedOf(list);
+    if (summary.n === 0) continue;
+    out.set(day, { speed: summary.speed, n: summary.n });
+  }
+  return out;
+}
 
 /**
  * Output tokens per model call, keyed by model-request record id.
@@ -1878,7 +1975,9 @@ function callOutputTokens(
     list.push({ outputTokens: row.outputTokens, model: row.model });
   }
   const byRun = new Map<string, ModelRequestUsage[]>();
+  const totalByRun = new Map<string, number>();
   for (const request of world.modelRequests) {
+    totalByRun.set(request.runId, (totalByRun.get(request.runId) ?? 0) + 1);
     if (typeof request.outputTokens === "number") continue;
     let list = byRun.get(request.runId);
     if (!list) {
@@ -1890,7 +1989,7 @@ function callOutputTokens(
   for (const [runId, requests] of byRun) {
     const calls = transcript.get(runId);
     if (!calls || calls.length === 0) continue;
-    const total = world.modelRequests.filter((request) => request.runId === runId).length;
+    const total = totalByRun.get(runId) ?? requests.length;
     if (calls.length !== total) continue;
     const indexed: { request: ModelRequestUsage; sequence: number }[] = [];
     let aligned = true;
@@ -1925,10 +2024,9 @@ function validSpeedCalls(
   index: InsightsIndex,
   range: { from: number; to: number },
   filters: InsightsFilters,
+  paired: Map<string, { outputTokens: number; model: string }> = callOutputTokens(world),
 ): SpeedCall[] {
-  const source = filters.source ?? "all";
   const calls: SpeedCall[] = [];
-  const paired = callOutputTokens(world);
   for (const request of world.modelRequests) {
     if (request.outcome !== "completed") continue;
     const twin = typeof request.outputTokens === "number" ? undefined : paired.get(request.id);
@@ -1939,16 +2037,17 @@ function validSpeedCalls(
     const fact = index.factByRunId.get(request.runId);
     if (!fact) continue;
     if (!factInRange(fact, range)) continue;
-    if (filters.botId && fact.botId !== filters.botId) continue;
-    if (source !== "all" && fact.source !== source) continue;
+    if (!factMatches(fact, filters)) continue;
+    const ttfb =
+      typeof request.timeToFirstByteMs === "number" && Number.isFinite(request.timeToFirstByteMs)
+        ? request.timeToFirstByteMs
+        : null;
     calls.push({
       at: fact.run.createdAt,
       day: localDayKey(fact.run.createdAt),
       speed: (output / request.durationMs) * 1000,
-      ttfb:
-        typeof request.timeToFirstByteMs === "number" && Number.isFinite(request.timeToFirstByteMs)
-          ? request.timeToFirstByteMs
-          : null,
+      ttfb,
+      decodeMs: ttfb !== null && request.durationMs > ttfb ? request.durationMs - ttfb : null,
       outputTokens: output,
       model: request.model?.trim() || twin?.model?.trim() || "unknown",
       source: fact.source,
@@ -1966,11 +2065,17 @@ export function insightsTokens(
     botId?: string | null;
     source?: InsightsSourceFilter | null;
     split?: "model" | "source" | "bot" | null;
+    /** Optional earlier start for the daily trend series only (at least a 7-day chart window). */
+    trendFrom?: number | null;
   },
 ): InsightsTokensResponse {
   const index = buildIndex(world);
   const range = periodOf(query.from, query.to);
   const previousRange = { from: range.previousFrom, to: range.previousTo };
+  const trendRange = trendPeriodOf(range, query.trendFrom);
+  const trendPreviousRange = trendRange
+    ? { from: trendRange.previousFrom, to: trendRange.previousTo }
+    : null;
   const filters: InsightsFilters = { botId: query.botId ?? null, source: query.source ?? "all" };
   const runModels = runModelsByRun(world);
   const runOutput = runOutputByRun(world);
@@ -2123,8 +2228,9 @@ export function insightsTokens(
       infoBySessionKey.set(info.sessionKey, info);
     }
   }
-  const callsInRange = validSpeedCalls(world, index, range, filters);
-  const callsPrevious = validSpeedCalls(world, index, previousRange, filters);
+  const paired = callOutputTokens(world);
+  const callsInRange = validSpeedCalls(world, index, range, filters, paired);
+  const callsPrevious = validSpeedCalls(world, index, previousRange, filters, paired);
   const sessionCalls = new Map<string, number[]>();
   for (const call of callsInRange) {
     const info = call.fact.run.sessionKey
@@ -2274,6 +2380,7 @@ export function insightsTokens(
     "Token 取自内核每次模型调用的 usage，按本地自然日归档；未归属 Bot 的 Token 单列不计入合计。",
     "调用级 Tok/S 自模型调用埋点上线起开始统计，历史调用不回填、不估算。",
     "轮次吞吐 = 该次运行输出 token 之和 ÷ 运行耗时，含工具执行等待，历史数据可用。",
+    "输出速度 = 输出 token 之和 ÷ 吐字耗时之和（单次调用耗时减去首字等待），与 harness 输入框下方的 Tok/S 同口径，不含首字等待与工具执行。",
   ];
   if (summary.total > 0 && !summary.priced)
     notes.push("模型未返回计费金额，费用显示为「未计价」。");
@@ -2296,8 +2403,14 @@ export function insightsTokens(
     summary,
     previous,
     sessions: sessionCount,
-    series,
-    previousSeries,
+    series:
+      trendRange && trendPreviousRange
+        ? collectTokenDays(world, index, trendRange, filters, runModels)
+        : series,
+    previousSeries:
+      trendRange && trendPreviousRange
+        ? collectTokenDays(world, index, trendPreviousRange, filters, runModels)
+        : previousSeries,
     byModel,
     bySource,
     otherBreakdown,
@@ -2312,8 +2425,22 @@ export function insightsTokens(
         hasData: callSpeeds.length > 0,
       },
       runs: runSpeedOf(runOutput, inRange),
-      series: speedSeriesOf(range.from, range.to, callsInRange),
-      previousSeries: speedSeriesOf(previousRange.from, previousRange.to, callsPrevious),
+      output: outputSpeedOf(callsInRange),
+      series: trendRange
+        ? speedSeriesOf(
+            trendRange.from,
+            trendRange.to,
+            validSpeedCalls(world, index, trendRange, filters, paired),
+          )
+        : speedSeriesOf(range.from, range.to, callsInRange),
+      previousSeries:
+        trendRange && trendPreviousRange
+          ? speedSeriesOf(
+              trendPreviousRange.from,
+              trendPreviousRange.to,
+              validSpeedCalls(world, index, trendPreviousRange, filters, paired),
+            )
+          : speedSeriesOf(previousRange.from, previousRange.to, callsPrevious),
       byModel: speedByModel,
       bySource: speedBySource,
     },
@@ -2435,11 +2562,14 @@ export function insightsTools(
     source?: InsightsSourceFilter | null;
     /** Override for deterministic tests. */
     now?: number;
+    /** Optional earlier start for the daily trend series only (at least a 7-day chart window). */
+    trendFrom?: number | null;
   },
 ): InsightsToolsResponse {
   const index = buildIndex(world);
   const range = periodOf(query.from, query.to);
   const previousRange = { from: range.previousFrom, to: range.previousTo };
+  const trendRange = trendPeriodOf(range, query.trendFrom);
   const filters: InsightsFilters = { botId: query.botId ?? null, source: query.source ?? "all" };
   const now = query.now ?? Date.now();
   const catalog = world.catalog;
@@ -2456,7 +2586,10 @@ export function insightsTools(
   const summary = toolsSummaryFrom(aggregate, durations, inRange);
   const previous = toolsSummaryFrom(previousAggregate, previousDurations, previousFacts);
   const merged = mergeByTool(aggregate);
-  const days = minutesDays(range.from, range.to);
+  const trendAggregate = trendRange
+    ? aggregateTools(world, index, trendRange, filters)
+    : aggregate;
+  const days = minutesDays(trendRange ? trendRange.from : range.from, range.to);
 
   const trendTools = [...merged.values()]
     .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool))
@@ -2474,7 +2607,7 @@ export function insightsTools(
     let calls = 0;
     let failed = 0;
     let topSum = 0;
-    for (const row of aggregate.values()) {
+    for (const row of trendAggregate.values()) {
       const dayEntry = row.days.get(entry.day);
       if (!dayEntry) continue;
       calls += dayEntry.calls;

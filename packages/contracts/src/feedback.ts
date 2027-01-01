@@ -41,15 +41,21 @@ export type FeedbackReasonOption = (typeof FEEDBACK_REASON_OPTIONS)[number];
 
 export const FEEDBACK_NOTE_MAX_LENGTH = 2000;
 
+/** What a reader meant by an up vote; absent (or praise) is plain thanks. */
+export const FEEDBACK_INTENTS = ["praise", "method", "preference"] as const;
+export const FeedbackIntentSchema = z.enum(FEEDBACK_INTENTS);
+export type FeedbackIntent = z.infer<typeof FeedbackIntentSchema>;
+
 /**
  * One reader's verdict on one message; `null` withdraws it, which is how a thumbs-up is
- * taken back. The note is only meaningful on a down vote.
+ * taken back. The note explains a down vote, or adds a line to a "I like this" up vote.
  */
 export const MessageFeedbackInputSchema = z.object({
   messageId: Id,
   sentiment: FeedbackSentimentSchema.nullable(),
   reasons: z.array(FeedbackReasonSchema).max(FEEDBACK_REASONS.length).default([]),
   note: z.string().trim().max(FEEDBACK_NOTE_MAX_LENGTH).optional(),
+  intent: FeedbackIntentSchema.optional(),
 });
 export type MessageFeedbackInput = z.infer<typeof MessageFeedbackInputSchema>;
 

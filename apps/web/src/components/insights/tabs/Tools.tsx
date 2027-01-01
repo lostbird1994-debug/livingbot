@@ -1,4 +1,6 @@
-import { Search } from "lucide-react";
+import { t } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { ChevronDown, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type {
   InsightsRareTool,
@@ -7,6 +9,7 @@ import type {
   InsightsToolsResponse,
 } from "../../../../../../packages/workbench/src/contracts";
 import {
+  formatDayInput,
   formatDelta,
   formatDuration,
   formatExact,
@@ -21,40 +24,31 @@ import {
   Badge,
   BoardCard,
   BoardNotes,
+  DonutChart,
+  EmptyAction,
   EmptyState,
   Segmented,
   Sparkline,
   StackedBars,
   StatStrip,
   seriesColor,
-  TOOL_CATEGORY_META,
+  toolCategoryColor,
+  toolCategoryMeta,
   TooltipRow,
   TooltipTitle,
-  toolCategoryColor,
 } from "../board";
+import { useStickyState } from "../../../lib/insights-sticky";
 import type { TabContext } from "./shared";
-import { insightsParams, MetricCell, selectSort, TabState, useInsightsData } from "./shared";
+import { insightsParams, MetricCell, selectSort, TabState, trendParams, useInsightsData } from "./shared";
 
 type ToolSort = "calls" | "failureRate" | "duration" | "recent";
-
-const TOOL_SORT_OPTIONS: { key: ToolSort; label: string }[] = [
-  { key: "calls", label: "调用次数" },
-  { key: "failureRate", label: "失败率" },
-  { key: "duration", label: "平均耗时" },
-  { key: "recent", label: "最近使用" },
-];
-
-const TREND_MODES: { key: "tools" | "categories"; label: string }[] = [
-  { key: "tools", label: "按工具" },
-  { key: "categories", label: "按类别" },
-];
 
 const RARE_PREVIEW = 8;
 
 export function ToolsTab({ ctx }: { ctx: TabContext }) {
   const query = useInsightsData<InsightsToolsResponse>(
-    ["insights", "tools", ctx.from, ctx.to, ctx.botId ?? "", ctx.source],
-    `/api/insights/tools?${insightsParams(ctx.from, ctx.to, ctx.botId, ctx.source)}`,
+    ["insights", "tools", ctx.from, ctx.to, ctx.botId ?? "", ctx.source, ctx.trendFrom ?? 0],
+    `/api/insights/tools?${insightsParams(ctx.from, ctx.to, ctx.botId, ctx.source, trendParams(ctx.trendFrom))}`,
   );
   const tools = query.data;
   return (
@@ -63,12 +57,19 @@ export function ToolsTab({ ctx }: { ctx: TabContext }) {
 }
 
 function ToolsContent({ tools, ctx }: { tools: InsightsToolsResponse; ctx: TabContext }) {
-  const [category, setCategory] = useState<InsightsToolCategory | null>(null);
-  const [trendMode, setTrendMode] = useState<"tools" | "categories">("tools");
+  const { t } = useLingui();
+  const [category, setCategory] = useStickyState<InsightsToolCategory | null>(
+    "tools.category",
+    null,
+  );
+  const [trendMode, setTrendMode] = useStickyState<"tools" | "categories">(
+    "tools.trendMode",
+    "tools",
+  );
   const [search, setSearch] = useState(ctx.toolQuery ?? "");
-  const [sort, setSort] = useState<ToolSort>("calls");
+  const [sort, setSort] = useStickyState<ToolSort>("tools.sort", "calls");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useStickyState<boolean>("tools.showAll", false);
 
   useEffect(() => {
     if (ctx.toolQuery !== null) {
@@ -85,20 +86,34 @@ function ToolsContent({ tools, ctx }: { tools: InsightsToolsResponse; ctx: TabCo
     options: { unit?: "value" | "ratio"; higherIsBetter?: boolean | null } = {},
   ) => (ctx.compare ? formatDelta(current, prev, options) : null);
 
+  const sortOptions: { key: ToolSort; label: string }[] = [
+    { key: "calls", label: t`Calls` },
+    { key: "failureRate", label: t`Failure rate` },
+    { key: "duration", label: t`Avg duration` },
+    { key: "recent", label: t`Last used` },
+  ];
+
+  const trendModes: { key: "tools" | "categories"; label: string }[] = [
+    { key: "tools", label: t`By tool` },
+    { key: "categories", label: t`By category` },
+  ];
+
+  const categoryMeta = toolCategoryMeta();
+
   const stats: StatItem[] = [
     {
       key: "calls",
-      label: "工具调用次数",
+      label: t`Tool calls`,
       value: formatInteger(summary.calls),
-      valueTitle: `${formatExact(summary.calls)} 次`,
-      sub: "按 toolCallId 去重",
+      valueTitle: t`${formatExact(summary.calls)} calls`,
+      sub: t`Deduplicated by toolCallId`,
       delta: delta(summary.calls, previous.calls),
     },
     {
       key: "failed",
-      label: "失败次数",
+      label: t`Failures`,
       value: formatInteger(summary.failed),
-      sub: `失败率 ${formatPercent(summary.failureRate)}`,
+      sub: t`Failure rate ${formatPercent(summary.failureRate)}`,
       delta: delta(summary.failureRate, previous.failureRate, {
         unit: "ratio",
         higherIsBetter: false,
@@ -106,38 +121,38 @@ function ToolsContent({ tools, ctx }: { tools: InsightsToolsResponse; ctx: TabCo
     },
     {
       key: "toolCount",
-      label: "涉及工具数",
+      label: t`Tools involved`,
       value: formatInteger(summary.toolCount),
-      sub: `库存 ${formatInteger(tools.catalog.tools)} 个工具`,
+      sub: t`${formatInteger(tools.catalog.tools)} tools installed`,
       delta: delta(summary.toolCount, previous.toolCount),
     },
     {
       key: "avgPerRun",
-      label: "平均每次运行工具数",
+      label: t`Avg tools per run`,
       value: summary.avgToolsPerRun.toFixed(1),
-      sub: "工具调用 ÷ 全部运行",
+      sub: t`Tool calls ÷ all runs`,
       delta: delta(summary.avgToolsPerRun, previous.avgToolsPerRun),
     },
     {
       key: "runsWithTools",
-      label: "有工具调用的运行占比",
+      label: t`Runs that called tools`,
       value: formatPercent(summary.runsWithToolsShare),
-      sub: `有工具运行的占比`,
+      sub: t`Share of runs with tool use`,
       delta: delta(summary.runsWithToolsShare, previous.runsWithToolsShare, {
         unit: "ratio",
       }),
     },
     {
       key: "duration",
-      label: "平均每次调用耗时",
+      label: t`Avg duration per call`,
       value:
         summary.durationSamples > 0 && summary.avgDurationMs !== null
           ? formatDuration(summary.avgDurationMs)
           : "—",
       sub:
         summary.durationSamples > 0
-          ? `${formatInteger(summary.durationSamples)} 个耗时样本`
-          : "耗时自 12-21 起采集",
+          ? t`${formatInteger(summary.durationSamples)} duration samples`
+          : t`Duration collected since 12-21`,
     },
   ];
 
@@ -177,73 +192,113 @@ function ToolsContent({ tools, ctx }: { tools: InsightsToolsResponse; ctx: TabCo
 
   return (
     <div className="space-y-4">
-      <StatStrip items={stats} />
+      <StatStrip items={stats} deltaTitle={ctx.compareLabel} />
 
       <BoardCard
-        title="工具类别构成"
+        title={t`Tool categories`}
         subtitle={
           category
-            ? `已按「${toolCategoryLabel(category)}」筛选排行，再点一次取消`
-            : "点击类别筛选下方工具排行"
+            ? t`Filtered by “${toolCategoryLabel(category)}” below; click again to clear`
+            : t`Click a category to filter the tool ranking below`
         }
       >
-        <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-          <button
-            type="button"
-            aria-pressed={category === null}
-            onClick={() => setCategory(null)}
-            className={`board-focusable rounded-xl border border-border px-3 py-2.5 text-left text-xs transition-colors hover:bg-[var(--board-hover)] ${
-              category === null ? "bg-[var(--board-active-bg)]" : ""
-            }`}
-          >
-            <span className="block text-[11px] text-muted-foreground">全部类别</span>
-            <span className="mt-1 block text-lg leading-6 font-semibold tabular-nums">
-              {formatInteger(summary.calls)}
-            </span>
-            <span className="mt-0.5 block text-[11px] text-muted-foreground">
-              {formatInteger(summary.toolCount)} 个工具 · 失败率{" "}
-              {formatPercent(summary.failureRate)}
-            </span>
-          </button>
-          {TOOL_CATEGORY_META.map((meta) => {
-            const row = tools.byCategory.find((entry) => entry.category === meta.key);
-            const calls = row?.calls ?? 0;
-            const active = category === meta.key;
-            return (
-              <button
-                key={meta.key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setCategory(active ? null : meta.key)}
-                className={`board-focusable rounded-xl border border-border px-3 py-2.5 text-left text-xs transition-colors hover:bg-[var(--board-hover)] ${
-                  active ? "bg-[var(--board-active-bg)] ring-1 ring-[var(--board-series-1)]" : ""
-                }`}
-              >
-                <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                  <span
-                    className="size-2 shrink-0 rounded-sm"
-                    style={{ background: meta.color }}
-                    aria-hidden="true"
-                  />
-                  {meta.label}
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          <div className="flex justify-center sm:w-[196px] sm:shrink-0">
+            <DonutChart
+              slices={categoryMeta.map((meta) => ({
+                key: meta.key,
+                label: meta.label,
+                value: tools.byCategory.find((entry) => entry.category === meta.key)?.calls ?? 0,
+                color: meta.color,
+              }))}
+              ariaLabel={t`Tool calls by category, ${formatInteger(summary.calls)} calls in total`}
+              centerValue={formatInteger(summary.calls)}
+              centerLabel={category ? toolCategoryLabel(category) : t`calls`}
+              formatValue={(value) => t`${formatInteger(value)} calls`}
+              selectedKey={category}
+              onSelect={(key) =>
+                setCategory((current) => (current === key ? null : (key as InsightsToolCategory)))
+              }
+              emptyText={t`No tool calls in this range`}
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              aria-pressed={category === null}
+              onClick={() => setCategory(null)}
+              className={`board-focusable block w-full rounded-lg px-2 py-1.5 text-left text-xs transition-colors hover:bg-[var(--board-hover)] ${
+                category === null ? "bg-[var(--board-active-bg)]" : ""
+              }`}
+            >
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="font-medium">{t`All categories`}</span>
+                <span className="shrink-0 tabular-nums text-muted-foreground">
+                  <span className="text-foreground">
+                    {t`${formatInteger(summary.calls)} calls`}
+                  </span>
                 </span>
-                <span className="mt-1 block text-lg leading-6 font-semibold tabular-nums">
-                  {formatInteger(calls)}
-                </span>
-                <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                  占比 {formatPercent(row?.share ?? 0)} · 失败 {formatInteger(row?.failed ?? 0)}
-                </span>
-              </button>
-            );
-          })}
+              </span>
+              <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                {t`${formatInteger(summary.toolCount)} tools · Failure rate ${formatPercent(summary.failureRate)}`}
+              </span>
+            </button>
+            <ul className="mt-0.5 space-y-0.5">
+              {categoryMeta.map((meta) => {
+                const row = tools.byCategory.find((entry) => entry.category === meta.key);
+                const calls = row?.calls ?? 0;
+                const active = category === meta.key;
+                return (
+                  <li key={meta.key}>
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setCategory(active ? null : meta.key)}
+                      className={`board-focusable block w-full rounded-lg px-2 py-1.5 text-left text-xs transition-colors hover:bg-[var(--board-hover)] ${
+                        active ? "bg-[var(--board-active-bg)]" : ""
+                      }`}
+                    >
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className="size-2 shrink-0 rounded-[2px]"
+                            style={{ background: meta.color }}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate font-medium">{meta.label}</span>
+                        </span>
+                        <span className="shrink-0 tabular-nums text-muted-foreground">
+                          <span className="text-foreground">
+                            {t`${formatInteger(calls)} calls`}
+                          </span>{" "}
+                          · {formatPercent(row?.share ?? 0)}
+                        </span>
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                        {t`Failed ${formatInteger(row?.failed ?? 0)}`}
+                        {calls > 0
+                          ? t` · Failure rate ${formatPercent((row?.failed ?? 0) / calls)}`
+                          : ""}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         </div>
       </BoardCard>
 
-      <TrendCard tools={tools} mode={trendMode} onModeChange={setTrendMode} />
+      <TrendCard
+        tools={tools}
+        mode={trendMode}
+        onModeChange={setTrendMode}
+        firstDay={formatDayInput(ctx.from)}
+        lastDay={formatDayInput(ctx.to - 1)}
+      />
 
       <BoardCard
-        title="工具排行榜"
-        subtitle="点击任一行展开该工具的 Bot 分布"
+        title={t`Tool ranking`}
         action={
           <div className="flex flex-wrap items-center gap-1.5">
             <label className="relative">
@@ -255,29 +310,39 @@ function ToolsContent({ tools, ctx }: { tools: InsightsToolsResponse; ctx: TabCo
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="搜索工具名 / 别名"
-                aria-label="搜索工具"
+                placeholder={t`Search tool name / alias`}
+                aria-label={t`Search tools`}
                 className="board-input w-40 pl-7 text-xs sm:w-48"
               />
             </label>
-            {selectSort("工具排序", sort, TOOL_SORT_OPTIONS, setSort)}
+            {selectSort(t`Sort tools`, sort, sortOptions, setSort)}
           </div>
         }
       >
         {tools.tools.length === 0 ? (
-          <EmptyState title="所选区间没有工具调用" compact />
+          <EmptyState
+            title={t`No tool calls in this range`}
+            compact
+            action={
+              <EmptyAction onClick={() => ctx.setRange("30d")}>{t`Switch to last 30 days`}</EmptyAction>
+            }
+          />
         ) : visibleTools.length === 0 ? (
-          <EmptyState title="没有匹配的工具" hint="换个关键词，或清除类别筛选再试试" compact />
+          <EmptyState
+            title={t`No matching tools`}
+            hint={t`Try another keyword, or clear the category filter`}
+            compact
+          />
         ) : (
           <>
-            <div className="hidden grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_repeat(4,minmax(0,0.7fr))_72px] gap-x-3 px-1 pb-1 text-[10px] text-faint-foreground lg:grid">
-              <span>工具</span>
-              <span>调用次数与占比</span>
-              <span>失败率</span>
-              <span>平均耗时</span>
-              <span>使用 Bot</span>
-              <span>最近使用</span>
-              <span>趋势</span>
+            <div className="hidden grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_repeat(4,minmax(0,0.7fr))_72px] gap-x-3 px-1 pb-1 text-[11px] text-muted-foreground lg:grid">
+              <span>{t`Tool`}</span>
+              <span>{t`Calls & share`}</span>
+              <span>{t`Failure rate`}</span>
+              <span>{t`Avg duration`}</span>
+              <span>{t`Bots using it`}</span>
+              <span>{t`Last used`}</span>
+              <span>{t`Trend`}</span>
             </div>
             <ul className="divide-y divide-border/60">
               {shown.map((row) => {
@@ -297,6 +362,12 @@ function ToolsContent({ tools, ctx }: { tools: InsightsToolsResponse; ctx: TabCo
                           <Badge color={toolCategoryColor(row.category)}>
                             {toolCategoryLabel(row.category)}
                           </Badge>
+                          <ChevronDown
+                            className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${
+                              open ? "rotate-180" : ""
+                            }`}
+                            aria-hidden="true"
+                          />
                         </span>
                         <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                           {row.tool}
@@ -306,7 +377,7 @@ function ToolsContent({ tools, ctx }: { tools: InsightsToolsResponse; ctx: TabCo
                       </span>
                       <span className="min-w-0">
                         <span className="block text-[11px] text-muted-foreground lg:hidden">
-                          调用次数与占比
+                          {t`Calls & share`}
                         </span>
                         <span className="block truncate tabular-nums">
                           <span className="font-medium">{formatInteger(row.calls)}</span>{" "}
@@ -329,45 +400,47 @@ function ToolsContent({ tools, ctx }: { tools: InsightsToolsResponse; ctx: TabCo
                         </span>
                       </span>
                       <MetricCell
-                        label="失败率"
+                        label={t`Failure rate`}
                         value={
                           <span
                             className={row.failed > 0 ? "text-destructive" : undefined}
-                            title={`失败 ${formatInteger(row.failed)} 次`}
+                            title={t`${formatInteger(row.failed)} failures`}
                           >
                             {formatPercent(row.failureRate)}
                           </span>
                         }
                       />
                       <MetricCell
-                        label="平均耗时"
+                        label={t`Avg duration`}
                         value={
                           row.avgDurationMs !== null && row.durationSamples > 0
                             ? formatDuration(row.avgDurationMs)
                             : "—"
                         }
                       />
-                      <MetricCell label="使用 Bot" value={formatInteger(row.botCount)} />
-                      <MetricCell label="最近使用" value={relativeTime(row.lastAt, ctx.now)} />
+                      <MetricCell label={t`Bots using it`} value={formatInteger(row.botCount)} />
+                      <MetricCell label={t`Last used`} value={relativeTime(row.lastAt, ctx.now)} />
                       <span className="hidden justify-self-end lg:block">
                         <Sparkline
                           values={trendValues}
-                          ariaLabel={`${row.alias || row.tool} 每日调用趋势`}
+                          ariaLabel={t`Daily call trend for ${row.alias || row.tool}`}
                         />
                       </span>
                     </button>
                     {open ? (
                       <div className="mb-2 rounded-xl border border-border p-2.5 text-[11px]">
                         <div className="mb-1.5 flex flex-wrap justify-between gap-2 text-muted-foreground">
-                          <span>Bot 分布（共 {formatInteger(row.botCount)} 个）</span>
+                          <span>
+                            {t`Bot breakdown (${formatInteger(row.botCount)} bots)`}
+                          </span>
                           <span>
                             {row.durationSamples > 0
-                              ? `耗时样本 ${formatInteger(row.durationSamples)} 次 · 平均 ${formatDuration(row.avgDurationMs)}`
-                              : "暂无耗时埋点样本"}
+                              ? t`${formatInteger(row.durationSamples)} duration samples · Avg ${formatDuration(row.avgDurationMs)}`
+                              : t`No duration samples yet`}
                           </span>
                         </div>
                         {row.bots.length === 0 ? (
-                          <p className="text-muted-foreground">暂无 Bot 分布数据</p>
+                          <p className="text-muted-foreground">{t`No bot breakdown data`}</p>
                         ) : (
                           <ul className="space-y-1.5">
                             {row.bots.map((bot) => {
@@ -381,9 +454,9 @@ function ToolsContent({ tools, ctx }: { tools: InsightsToolsResponse; ctx: TabCo
                                     <span className="flex items-baseline justify-between gap-2">
                                       <span className="truncate">{bot.botName}</span>
                                       <span className="shrink-0 tabular-nums">
-                                        {formatInteger(bot.calls)} 次
+                                        {t`${formatInteger(bot.calls)} calls`}
                                         {bot.failed > 0
-                                          ? ` · 失败 ${formatInteger(bot.failed)}`
+                                          ? t` · ${formatInteger(bot.failed)} failed`
                                           : ""}
                                       </span>
                                     </span>
@@ -421,7 +494,7 @@ function ToolsContent({ tools, ctx }: { tools: InsightsToolsResponse; ctx: TabCo
                 onClick={() => setShowAll(true)}
                 className="board-focusable mt-3 w-full rounded-lg border border-border py-2 text-xs text-muted-foreground hover:bg-[var(--board-hover)] hover:text-foreground"
               >
-                展开全部 {formatInteger(visibleTools.length)} 个工具
+                {t`Show all ${formatInteger(visibleTools.length)} tools`}
               </button>
             ) : null}
             {showAll && visibleTools.length > 12 && !search.trim() ? (
@@ -430,7 +503,7 @@ function ToolsContent({ tools, ctx }: { tools: InsightsToolsResponse; ctx: TabCo
                 onClick={() => setShowAll(false)}
                 className="board-focusable mt-3 w-full rounded-lg border border-border py-2 text-xs text-muted-foreground hover:bg-[var(--board-hover)] hover:text-foreground"
               >
-                收起，只看前 12 个
+                {t`Collapse to the first 12`}
               </button>
             ) : null}
           </>
@@ -452,11 +525,21 @@ function TrendCard({
   tools,
   mode,
   onModeChange,
+  firstDay,
+  lastDay,
 }: {
   tools: InsightsToolsResponse;
   mode: "tools" | "categories";
   onModeChange: (mode: "tools" | "categories") => void;
+  firstDay: string;
+  lastDay: string;
 }) {
+  const { t } = useLingui();
+  const trendModes: { key: "tools" | "categories"; label: string }[] = [
+    { key: "tools", label: t`By tool` },
+    { key: "categories", label: t`By category` },
+  ];
+  const categoryMeta = toolCategoryMeta();
   const buckets = tools.series.map((point) => ({ key: point.day, label: shortDay(point.day) }));
   const values: Record<string, Record<string, number>> = {};
   const series =
@@ -468,10 +551,10 @@ function TrendCard({
             color: seriesColor(index),
           })),
           ...(tools.series.some((point) => point.other > 0)
-            ? [{ key: "__other__", label: "其他", color: "var(--board-series-3)" }]
+            ? [{ key: "__other__", label: t`Other`, color: "var(--board-series-3)" }]
             : []),
         ]
-      : TOOL_CATEGORY_META.map((meta) => ({
+      : categoryMeta.map((meta) => ({
           key: meta.key,
           label: meta.label,
           color: meta.color,
@@ -484,19 +567,23 @@ function TrendCard({
       values[point.day] = row;
     } else {
       const row: Record<string, number> = {};
-      for (const meta of TOOL_CATEGORY_META) row[meta.key] = point.categories?.[meta.key] ?? 0;
+      for (const meta of categoryMeta) row[meta.key] = point.categories?.[meta.key] ?? 0;
       values[point.day] = row;
     }
   }
   const totalCalls = tools.summary.calls;
   return (
     <BoardCard
-      title="每日工具调用趋势"
-      subtitle={`${mode === "tools" ? "Top 5 工具 + 其他" : "按四类工具"}堆叠；悬浮查看当日明细`}
+      title={t`Daily tool call trend`}
+      subtitle={
+        mode === "tools"
+          ? t`Stacked: top 5 tools + Other; faded bars sit outside the selected range and are for context only`
+          : t`Stacked by the four tool categories; faded bars sit outside the selected range and are for context only`
+      }
       action={
         <Segmented
-          label="趋势拆分"
-          options={TREND_MODES}
+          label={t`Trend split`}
+          options={trendModes}
           value={mode}
           onChange={onModeChange}
           variant="text"
@@ -507,10 +594,11 @@ function TrendCard({
         buckets={buckets}
         series={series}
         values={values}
-        formatValue={(value) => `${formatInteger(value)} 次`}
+        formatValue={(value) => t`${formatInteger(value)} calls`}
         formatAxis={(value) => formatInteger(value)}
-        ariaLabel="每日工具调用趋势堆叠图"
-        emptyText="所选区间没有工具调用"
+        ariaLabel={t`Daily tool calls, stacked`}
+        emptyText={t`No tool calls in this range`}
+        dimmed={(key) => key < firstDay || key > lastDay}
         tooltip={(bucket) => {
           const point = tools.series.find((entry) => entry.day === bucket.key);
           if (!point) return bucket.label;
@@ -525,15 +613,14 @@ function TrendCard({
                   value={formatInteger(values[point.day]?.[entry.key] ?? 0)}
                 />
               ))}
-              <TooltipRow label="合计" value={`${formatInteger(point.calls)} 次`} />
-              <TooltipRow label="失败" value={`${formatInteger(point.failed)} 次`} />
+              <TooltipRow label={t`Total`} value={t`${formatInteger(point.calls)} calls`} />
+              <TooltipRow label={t`Failed`} value={t`${formatInteger(point.failed)} calls`} />
             </>
           );
         }}
       />
       <p className="mt-2 text-[11px] text-muted-foreground">
-        所选区间共 {formatInteger(totalCalls)} 次调用；按 toolCallId 去重，分发壳 `dispatch_action`
-        不单独计数。
+        {t`${formatInteger(totalCalls)} calls in this range; deduplicated by toolCallId, the dispatch shell \`dispatch_action\` is not counted separately.`}
       </p>
     </BoardCard>
   );
@@ -552,6 +639,7 @@ function RareGroup({
   emptyText: string;
   renderMeta: (item: InsightsRareTool) => string;
 }) {
+  const { t } = useLingui();
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? items : items.slice(0, RARE_PREVIEW);
   return (
@@ -598,7 +686,7 @@ function RareGroup({
               onClick={() => setExpanded((value) => !value)}
               className="board-focusable mt-2 w-full rounded-lg py-1 text-[11px] text-muted-foreground hover:bg-[var(--board-hover)] hover:text-foreground"
             >
-              {expanded ? "收起" : `展开全部 ${formatInteger(items.length)} 个`}
+              {expanded ? t`Show less` : t`Show all ${formatInteger(items.length)}`}
             </button>
           ) : null}
         </>
@@ -616,6 +704,7 @@ function RareTools({
   catalog: InsightsToolsResponse["catalog"];
   now: number;
 }) {
+  const { t } = useLingui();
   const [neverSearch, setNeverSearch] = useState("");
   const [neverExpanded, setNeverExpanded] = useState(false);
   const keyword = neverSearch.trim().toLowerCase();
@@ -632,17 +721,17 @@ function RareTools({
 
   return (
     <BoardCard
-      title="冷门工具专区"
-      subtitle={`库存：工具 ${formatInteger(catalog.tools)} · 连接器 ${formatInteger(
+      title={t`Rarely used tools`}
+      subtitle={t`Installed: ${formatInteger(catalog.tools)} tools · ${formatInteger(
         catalog.connectors,
-      )} · 技能 ${formatInteger(catalog.skills)}（技能在「共享能力」页统计）`}
+      )} connectors · ${formatInteger(catalog.skills)} skills (skills are counted on the Shared abilities tab)`}
     >
       <div className="grid gap-3 lg:grid-cols-3">
         <div className="min-w-0 rounded-xl border border-border p-3">
           <div className="flex items-baseline justify-between gap-2">
-            <h3 className="text-xs font-medium">从未使用</h3>
+            <h3 className="text-xs font-medium">{t`Never used`}</h3>
             <span className="text-[11px] text-muted-foreground">
-              {formatInteger(rare.never.length)} 个 · 所选区间 0 次
+              {t`${formatInteger(rare.never.length)} tools · 0 calls in this range`}
             </span>
           </div>
           {rare.never.length > 0 ? (
@@ -655,15 +744,17 @@ function RareTools({
                 type="search"
                 value={neverSearch}
                 onChange={(event) => setNeverSearch(event.target.value)}
-                placeholder="搜索未用工具"
-                aria-label="搜索从未使用的工具"
+                placeholder={t`Search unused tools`}
+                aria-label={t`Search never-used tools`}
                 className="board-input w-full pl-7 text-[11px]"
               />
             </label>
           ) : null}
           {neverMatched.length === 0 ? (
             <p className="py-3 text-xs text-muted-foreground">
-              {rare.never.length === 0 ? "所有已安装工具都在本期被使用过" : "没有匹配的工具"}
+              {rare.never.length === 0
+                ? t`Every installed tool was used in this period`
+                : t`No matching tools`}
             </p>
           ) : (
             <>
@@ -699,34 +790,35 @@ function RareTools({
                   onClick={() => setNeverExpanded((value) => !value)}
                   className="board-focusable mt-2 w-full rounded-lg py-1 text-[11px] text-muted-foreground hover:bg-[var(--board-hover)] hover:text-foreground"
                 >
-                  {neverExpanded ? "收起" : `展开全部 ${formatInteger(neverMatched.length)} 个`}
+                  {neverExpanded
+                    ? t`Show less`
+                    : t`Show all ${formatInteger(neverMatched.length)}`}
                 </button>
               ) : null}
             </>
           )}
         </div>
         <RareGroup
-          title="偶尔使用"
-          subtitle={`${formatInteger(rare.seldom.length)} 个 · 1–5 次`}
+          title={t`Used occasionally`}
+          subtitle={t`${formatInteger(rare.seldom.length)} tools · 1–5 calls`}
           items={rare.seldom}
-          emptyText="没有偶尔使用的工具"
-          renderMeta={(item) => `${formatInteger(item.calls)} 次`}
+          emptyText={t`No occasionally used tools`}
+          renderMeta={(item) => t`${formatInteger(item.calls)} calls`}
         />
         <RareGroup
-          title="长期未用"
-          subtitle={`${formatInteger(rare.stale.length)} 个 · 超过 30 天未使用`}
+          title={t`Long unused`}
+          subtitle={t`${formatInteger(rare.stale.length)} tools · not used for 30+ days`}
           items={rare.stale}
-          emptyText="没有长期未用的工具"
+          emptyText={t`No long-unused tools`}
           renderMeta={(item) =>
             item.daysSince !== null
-              ? `${formatInteger(item.daysSince)} 天前`
+              ? t`${formatInteger(item.daysSince)} days ago`
               : relativeTime(item.lastAt, now)
           }
         />
       </div>
       <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-        「从未使用」按所选时间范围统计；「长期未用」按全历史最后一次使用时间计算（超过 30
-        天）；「偶尔使用」为本期 1–5 次。
+        {t`“Never used” counts the selected range; “Long unused” looks at the last use across all history (over 30 days); “Used occasionally” means 1–5 calls this period.`}
       </p>
     </BoardCard>
   );

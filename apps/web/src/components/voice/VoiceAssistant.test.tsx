@@ -7,44 +7,28 @@ import { writeBotVoicePreferences } from "../../lib/voice-assistant-pref";
 import { VoiceAssistant } from "./VoiceAssistant";
 
 const fake = vi.hoisted(() => ({
-  start: vi.fn(),
-  stop: vi.fn(),
-  setTargets: vi.fn(),
-  setPaused: vi.fn(),
+  configure: vi.fn(),
+  subscribe: vi.fn(),
+  emitWake: null as ((event: { type: "wake"; word: string }) => void) | null,
   startCall: vi.fn(),
-  endCall: vi.fn(),
-  toggleMute: vi.fn(),
   call: null as any,
-  options: null as any,
-  intercept: null as any,
   announce: vi.fn(() => true),
   get: vi.fn(),
   prepare: vi.fn(),
-  bridge: undefined as any,
 }));
 vi.mock("../../lib/call-session", () => ({
   startCall: fake.startCall,
-  endCall: fake.endCall,
-  toggleMute: fake.toggleMute,
   useCallSession: () => fake.call,
   getSnapshot: () => fake.call,
-  interceptCallWake: (handler: unknown) => {
-    fake.intercept = handler;
-    return () => {
-      fake.intercept = null;
-    };
-  },
 }));
-vi.mock("../../lib/wake-listener", () => ({
-  WakeListener: class {
-    start = fake.start;
-    stop = fake.stop;
-    setTargets = fake.setTargets;
-    setPaused = fake.setPaused;
-  },
+vi.mock("../../lib/voice-wake", () => ({
+  configureVoiceWake: fake.configure,
+  subscribeVoiceWake: (
+    handler: (event: { type: "wake"; word: string }) => void,
+    signal: AbortSignal,
+  ) => fake.subscribe(handler, signal),
 }));
 vi.mock("../../lib/space-rpc", () => ({ useSpaceRpc: () => client }));
-vi.mock("../../lib/desktop", () => ({ desktopBridge: () => fake.bridge }));
 vi.mock("../../lib/tts", () => ({
   speaker: { subscribe: () => () => undefined, isSpeaking: () => false },
 }));
@@ -53,7 +37,11 @@ vi.mock("../../lib/announcer", async (original) => ({
   ...(await original<typeof import("../../lib/announcer")>()),
   announcer: { announce: fake.announce, clear: vi.fn(), setBlockedCheck: vi.fn() },
 }));
-vi.mock("@livingbot/ui-web", () => ({ Button: ({children, variant: _variant, size: _size, ...props}: any) => <button {...props}>{children}</button> }));
+vi.mock("@livingbot/ui-web", () => ({
+  Button: ({ children, variant: _variant, size: _size, ...props }: any) => (
+    <button {...props}>{children}</button>
+  ),
+}));
 const client = { threads: { get: fake.get }, voice: { prepare: fake.prepare } };
 let root: ReturnType<typeof createRoot>;
 let host: HTMLDivElement;
@@ -69,10 +57,9 @@ const bot = (id = "a", patch: Partial<Bot> = {}) =>
     updatedAt: "1",
     ...patch,
   }) as Bot;
-const wake = () =>
-  window.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", altKey: true }));
 const prefs = (id: string, wakeEnabled = true, notifyEnabled = false) =>
   writeBotVoicePreferences(id, { wakeEnabled, notifyEnabled, aliases: [] });
+const settle = (ms = 180) => new Promise((resolve) => setTimeout(resolve, ms));
 async function render(bots: Bot[], activeBotId?: string) {
   await act(async () => root.render(<VoiceAssistant bots={bots} activeBotId={activeBotId} />));
 }
@@ -80,13 +67,18 @@ async function render(bots: Bot[], activeBotId?: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   fake.call = null;
-  fake.bridge = undefined;
+  fake.emitWake = null;
   localStorage.clear();
-  fake.start.mockImplementation(async (options) => {
-    fake.options = options;
-    options.onReady?.();
-    return true;
-  });
+  fake.configure.mockResolvedValue({ state: "listening", words: [] });
+  fake.subscribe.mockImplementation(
+    async (handler: (event: { type: "wake"; word: string }) => void, signal: AbortSignal) => {
+      fake.emitWake = handler;
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) resolve();
+        else signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    },
+  );
   fake.announce.mockReturnValue(true);
   fake.get.mockResolvedValue({ run: null, messages: [] });
   fake.prepare.mockResolvedValue({ ready: true, utterances: ["检查完成，请查看结果"] });
@@ -101,76 +93,47 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-it("keeps the mic closed until explicitly entered and only targets enabled bots", async () => {
+it("publishes enabled bots to the local listener and wakes them straight into a realtime call", async () => {
   prefs("a");
   await render([bot(), bot("b")]);
-  expect(fake.start).not.toHaveBeenCalled();
-  await act(async () => wake());
-  expect(fake.start.mock.calls[0]?.[1]).toEqual([
-    { id: "a", name: "阿蓝 | 财务助手", aliases: [] },
-  ]);
-  expect(host.textContent).toContain("等待呼唤");
-  await act(async () => wake());
-  expect(host.querySelector("[aria-label='语音模式']")).toBeNull();
-  expect(fake.stop).toHaveBeenCalled();
-});
-
-it("stays in voice mode after the old six-second expiry and allows name switching in a call", async () => {
-  vi.useFakeTimers();
-  prefs("a");
-  prefs("b");
-  await render([bot(), bot("b")]);
-  await act(async () => wake());
-  await act(async () => vi.advanceTimersByTimeAsync(10_000));
-  expect(host.textContent).toContain("等待呼唤");
-  await act(async () => fake.options.onWake({ bot: { id: "a" }, rest: "核对账目" }));
-  expect(fake.startCall).toHaveBeenLastCalledWith(
-    expect.objectContaining({ botId: "a", firstUtterance: "核对账目" }),
-  );
-  await act(async () => {
-    expect(fake.intercept("小雨，帮我查邮件", "a")).toBeNull();
+  await act(async () => settle());
+  expect(fake.configure).toHaveBeenLastCalledWith({
+    bots: [{ id: "a", name: "阿蓝 | 财务助手", aliases: [] }],
+    paused: false,
   });
-  expect(fake.startCall).toHaveBeenLastCalledWith(
-    expect.objectContaining({ botId: "b", firstUtterance: "帮我查邮件" }),
-  );
-  expect(fake.intercept("请把结果发给小雨", "a")).toBe("请把结果发给小雨");
-});
+  expect(host.textContent).toBe("");
 
-it("does not double toggle a registered desktop shortcut", async () => {
-  prefs("a");
-  let onCommand: (action: string) => void = () => undefined;
-  fake.bridge = {
-    voice: {
-      connect: async () => ({ registered: true }),
-      onCommand: (handler: typeof onCommand) => {
-        onCommand = handler;
-        return () => undefined;
-      },
-      update: vi.fn(async () => undefined),
-      reveal: vi.fn(async () => undefined),
-    },
-  };
-  await render([bot()]);
-  await act(async () => {
-    onCommand("toggle");
-    wake();
-  });
-  expect(host.textContent).toContain("等待呼唤");
-  await act(async () => onCommand("toggle"));
+  // A local wake hit alone starts that Bot's full-duplex realtime call and shows no standby panel.
+  await act(async () => fake.emitWake?.({ type: "wake", word: "阿蓝" }));
+  expect(fake.startCall).toHaveBeenLastCalledWith(
+    expect.objectContaining({ botId: "a", realtime: true, firstUtterance: "" }),
+  );
   expect(host.textContent).toBe("");
 });
 
-it("shows a microphone/recognition error and supports retry without changing bot preferences", async () => {
+it("pauses the listener and ignores wake hits while a call owns the microphone", async () => {
   prefs("a");
+  fake.call = { botId: "a", botName: "阿蓝 | 财务助手", phase: "listening", engine: "realtime" };
   await render([bot()]);
-  await act(async () => wake());
-  await act(async () => fake.options.onError("识别服务不可用"));
-  expect(host.textContent).toContain("识别服务不可用");
+  await act(async () => settle());
+  expect(fake.configure).toHaveBeenLastCalledWith(expect.objectContaining({ paused: true }));
+  await act(async () => fake.emitWake?.({ type: "wake", word: "阿蓝" }));
+  expect(fake.startCall).not.toHaveBeenCalled();
+});
+
+it("shows a listener error and supports retry without changing bot preferences", async () => {
+  prefs("a");
+  fake.configure.mockResolvedValue({ state: "error", words: [], error: "模型不可用" });
+  await render([bot()]);
+  await act(async () => settle());
+  expect(host.textContent).toContain("模型不可用");
   const retry = [...host.querySelectorAll("button")].find(
     (button) => button.textContent === "重试",
   );
+  fake.configure.mockClear();
   await act(async () => retry!.click());
-  expect(fake.start).toHaveBeenCalledTimes(2);
+  await act(async () => settle());
+  expect(fake.configure).toHaveBeenCalledTimes(1);
 });
 
 it("notifies a completed reply once using the AI summary instead of the original text", async () => {
@@ -214,14 +177,10 @@ it("suppresses notifications for the visible conversation and for bots that did 
   expect(fake.announce).not.toHaveBeenCalled();
 });
 
-it("drops notifications throughout voice mode, including while waiting for a wake name", async () => {
+it("drops notifications while a voice call is running", async () => {
   prefs("a", true, true);
   await render([bot()]);
-  await act(async () => wake());
-  fake.get.mockResolvedValue({
-    run: null,
-    messages: [{ id: "new-reply", role: "bot", blocks: [{ kind: "text", text: "任务完成。" }] }],
-  });
+  fake.call = { botId: "a", botName: "阿蓝 | 财务助手", phase: "listening", engine: "realtime" };
   await render([bot("a", { updatedAt: "2", preview: "完成" })]);
   expect(fake.prepare).not.toHaveBeenCalled();
   expect(fake.announce).not.toHaveBeenCalled();

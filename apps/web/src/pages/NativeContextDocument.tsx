@@ -9,8 +9,6 @@ const labels = {
   "SOUL.md": "性格",
   "USER.md": "用户身份",
   "MEMORY.md": "记忆",
-  "TOOLS.md": "工具说明",
-  "HEARTBEAT.md": "定期检查",
   "BOOTSTRAP.md": "初始化引导",
 } as const;
 const knownDocument = (name: string): name is keyof typeof labels => Object.hasOwn(labels, name);

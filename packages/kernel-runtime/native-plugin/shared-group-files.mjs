@@ -96,7 +96,6 @@ export function registerSharedGroupFiles(api, target, token) {
   const policyCache = new Map();
   // "Allow for this session" lives only in this process: one set of tool categories
   // per shared-group session key, cleared on restart and never persisted.
-  const sessionGrants = new Map();
 
   async function fetchPolicy(agentId, sessionKey, runId) {
     const cached = policyCache.get(sessionKey);
@@ -134,21 +133,7 @@ export function registerSharedGroupFiles(api, target, token) {
     }
   }
 
-  function grantFor(sessionKey) {
-    let set = sessionGrants.get(sessionKey);
-    if (!set) {
-      set = new Set();
-      sessionGrants.set(sessionKey, set);
-      if (sessionGrants.size > 200) {
-        const oldest = sessionGrants.keys().next().value;
-        if (oldest !== undefined) sessionGrants.delete(oldest);
-      }
-    }
-    return set;
-  }
-
-  function approvalRequest(sessionKey, decision) {
-    const category = decision.category ?? "unknown";
+  function approvalRequest(decision) {
     return {
       title: String(decision.title ?? "").slice(0, 80),
       description: String(decision.description ?? "").slice(0, 512),
@@ -156,16 +141,15 @@ export function registerSharedGroupFiles(api, target, token) {
       timeoutMs: 120_000,
       timeoutReason:
         "群主在 2 分钟内没有处理这个审批，操作已取消。请直接告诉用户这次操作需要审批但尚未处理，等用户回复后再继续，不要重试或改用其它工具。",
-      allowedDecisions: ["allow-once", "allow-always", "deny"],
+      // A shared session is used by every group member; persistent approval here would
+      // transfer one person's permission to later requests from everyone else.
+      allowedDecisions: ["allow-once", "deny"],
       pluginId: "livingbot",
-      onResolution(resolved) {
-        if (resolved === "allow-always") grantFor(sessionKey).add(category);
-      },
     };
   }
 
   function approvalPayload(sessionKey, decision) {
-    const request = approvalRequest(sessionKey, decision);
+    const request = approvalRequest(decision);
     return {
       ...(decision.params ? { params: decision.params } : {}),
       requireApproval: {
@@ -257,7 +241,7 @@ export function registerSharedGroupFiles(api, target, token) {
       };
       const blocked = nonInteractiveBlock(context);
       if (blocked) return blocked;
-      const request = approvalRequest(sessionKey, decision);
+      const request = approvalRequest(decision);
       return {
         requireApproval: {
           title: decision.title.slice(0, 80),
@@ -347,9 +331,6 @@ export function registerSharedGroupFiles(api, target, token) {
       ) {
         const blocked = nonInteractiveBlock(context);
         if (blocked) return blocked;
-        if (sessionGrants.get(sessionKey)?.has("exec-app")) {
-          return { params: { ...execParams, command: wrapped } };
-        }
         reportAudit(target, token, {
           sessionKey,
           agentId,
@@ -391,12 +372,9 @@ export function registerSharedGroupFiles(api, target, token) {
       return { block: true, blockReason: decision.reason };
     }
     if (decision.action === "approve") {
-      if (sessionGrants.get(sessionKey)?.has(decision.category)) {
-        return decision.params ? { params: decision.params } : undefined;
-      }
       const blocked = nonInteractiveBlock(context);
       if (blocked) return blocked;
-      const request = approvalRequest(sessionKey, decision);
+      const request = approvalRequest(decision);
       return {
         ...(decision.params ? { params: decision.params } : {}),
         requireApproval: {

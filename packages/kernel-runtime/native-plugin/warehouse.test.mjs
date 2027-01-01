@@ -63,8 +63,9 @@ test("registers seven tools and refuses a missing invocation context", () => {
     runId: "r",
     assertInvocationCurrent() {},
   });
-  // Propose covers both organize and deep explore, where only source and guide are mandatory.
+  // Propose only needs source and guide to be mandatory; the rest are filled when changed.
   assert.deepEqual(propose.parameters.required, ["source", "guide"]);
+  assert.equal(propose.parameters.properties.report, undefined);
   const guide = api.tools.get("warehouse_guide").create({
     agentId: "a",
     sessionKey: "s",

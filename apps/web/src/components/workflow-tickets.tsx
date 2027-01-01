@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
+import type { ReactNode, Ref } from "react";
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 
 /**
  * Shared shell for fixed workflows shown at the top-right of the chat header (down-vote feedback,
@@ -161,9 +161,13 @@ export function WorkflowPanelShell({
   subtitle,
   loaded,
   stale,
+  toolbar,
   chips,
   footer,
   onClose,
+  bodyRef,
+  bodyClassName,
+  bodyTestId,
   children,
 }: {
   ariaLabel: string;
@@ -173,9 +177,14 @@ export function WorkflowPanelShell({
   subtitle?: ReactNode;
   loaded: boolean;
   stale: boolean;
+  /** Fixed area between the header and the scrolling body (tabs, search, back bar). */
+  toolbar?: ReactNode;
   chips?: ReactNode;
   footer?: ReactNode;
   onClose: () => void;
+  bodyRef?: Ref<HTMLDivElement>;
+  bodyClassName?: string;
+  bodyTestId?: string;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -249,8 +258,15 @@ export function WorkflowPanelShell({
           {t`暂时连不上，正在继续重试…`}
         </div>
       ) : null}
+      {toolbar}
       {chips}
-      <div className="flex-1 space-y-3 overflow-y-auto px-3.5 py-3">{children}</div>
+      <div
+        ref={bodyRef}
+        data-testid={bodyTestId}
+        className={`flex-1 overflow-y-auto px-3.5 py-3 ${bodyClassName ?? "space-y-3"}`}
+      >
+        {children}
+      </div>
       {footer ? (
         <div className="flex justify-end border-t border-border px-3.5 py-2.5">{footer}</div>
       ) : null}

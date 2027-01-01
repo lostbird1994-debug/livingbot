@@ -1,5 +1,6 @@
 import type {
   AppBootstrap,
+  BotActivity,
   FeedbackReason,
   Group,
   MessageBlock,
@@ -18,6 +19,7 @@ import {
   CreateBotInput,
   CreateGroupInput,
   GroupSchema,
+  pickBotActivity,
   readSpaceRules,
   resolveBotAvatarSet,
   SPACE_RULES_PREFERENCE,
@@ -47,16 +49,19 @@ import { useEffect, useRef, useState } from "react";
 import type {
   Artifact,
   Conversation,
-  FeedbackLetter,
-  FeedbackTicket,
   DesignReview,
   DesignReviewLetter,
+  FeedbackLetter,
+  FeedbackTicket,
   Interaction,
   InteractionAnswer,
   Message,
   Run as NativeRun,
   PeerLetter,
   Task,
+  UpvoteIntent,
+  UpvoteListRow,
+  UpvoteRecord,
 } from "../../../../packages/workbench/src/contracts";
 import { isQuietAssistantMessage } from "../../../../packages/workbench/src/reply-content";
 import type { Routine as NativeRoutine } from "../../../../packages/workbench/src/routines";
@@ -123,6 +128,7 @@ export async function localVoiceHeaders(headers?: HeadersInit): Promise<Headers>
 
 let pending: Promise<Connection | null> | undefined;
 let resolved: Connection | null = null;
+let shellCursor: number | undefined;
 const interactions = new Map<string, Interaction>();
 const HISTORY_CACHE_SIZE = 24;
 /** Newest messages fetched with one snapshot; older ones arrive a page at a time. */
@@ -144,6 +150,47 @@ type LocalHistoryDelta = Pick<LocalHistory, "messages" | "cursor"> & {
   removedMessageIds?: string[];
 };
 const histories = new Map<string, { value?: LocalHistory; pending?: Promise<LocalHistory> }>();
+type RunsPageSnapshot = {
+  bots: LocalBot[];
+  tasks: Task[];
+  runs: NativeRun[];
+  conversations: Conversation[];
+  activity?: Record<
+    string,
+    {
+      startedAt?: number;
+      completedAt?: number;
+      summary?: string;
+      error?: string;
+      origin?: "manual" | "routine" | "idle_review" | "delegation";
+      routineName?: string;
+      artifacts?: string[];
+      usage?: {
+        input: number;
+        output: number;
+        cacheRead: number;
+        cacheWrite: number;
+        reasoning: number;
+        total: number;
+        calls: number;
+        toolCalls: number;
+      };
+      retryable?: boolean;
+    }
+  >;
+};
+// Share only concurrent active/recent reads. A journal refresh must never see a prior page.
+const runsPages = new WeakMap<Connection, Promise<RunsPageSnapshot>>();
+function loadRunsPage(connection: Connection): Promise<RunsPageSnapshot> {
+  const shared = runsPages.get(connection);
+  if (shared) return shared;
+  const pending = request<RunsPageSnapshot>(connection, "/api/runs?limit=200").finally(() => {
+    if (runsPages.get(connection) === pending) runsPages.delete(connection);
+  });
+  runsPages.set(connection, pending);
+  return pending;
+}
+
 /** Target resolutions kept briefly, so one switch does not re-ask for the whole inventory. */
 const resolvedTargets = new Map<string, { at: number; value: ResolvedTarget }>();
 const TARGET_CACHE_MS = 30_000;
@@ -338,6 +385,8 @@ export function adoptConnection(connection: Connection): void {
 
 export function forgetConnection(): void {
   disposeLocalEventHub();
+  if (resolved) runsPages.delete(resolved);
+  shellCursor = undefined;
   resolved = null;
   pending = undefined;
   interactions.clear();
@@ -515,6 +564,127 @@ export async function localFeedbackTicketAction(
   );
 }
 
+/** One compact row of the feedback record list (see `FeedbackTickets.listPage`). */
+export type LocalFeedbackTicketRow = Pick<
+  FeedbackTicket,
+  | "id"
+  | "messageId"
+  | "conversationId"
+  | "botId"
+  | "botName"
+  | "adminBotId"
+  | "adminBotName"
+  | "noSecondReview"
+  | "reasons"
+  | "note"
+  | "stage"
+  | "outcome"
+  | "awaiting"
+  | "allowUnverified"
+  | "round"
+  | "reworkCount"
+  | "createdAt"
+  | "updatedAt"
+  | "closedAt"
+> & { botColor?: string; changesCount: number };
+
+export type LocalFeedbackTicketPage = {
+  items: LocalFeedbackTicketRow[];
+  counts: { total: number; active: number; closed: number };
+  nextCursor?: string;
+};
+
+/** Paged, searchable feedback tickets; active rows always come back whole. */
+export async function localFeedbackTicketsPage(options: {
+  status?: "all" | "active" | "closed";
+  botId?: string;
+  q?: string;
+  cursor?: string;
+  limit?: number;
+}): Promise<LocalFeedbackTicketPage> {
+  const connection = await localConnection();
+  if (!connection) return { items: [], counts: { total: 0, active: 0, closed: 0 } };
+  const query = new URLSearchParams();
+  if (options.status) query.set("status", options.status);
+  if (options.botId) query.set("botId", options.botId);
+  if (options.q) query.set("q", options.q);
+  if (options.cursor) query.set("cursor", options.cursor);
+  if (options.limit) query.set("limit", String(options.limit));
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  const result = await request<Partial<LocalFeedbackTicketPage>>(
+    connection,
+    `/api/feedback-tickets${suffix}`,
+  );
+  return {
+    items: result.items ?? [],
+    counts: result.counts ?? { total: 0, active: 0, closed: 0 },
+    ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+  };
+}
+
+/** Full detail of one feedback ticket (letters, log, file snapshots). */
+export async function localFeedbackTicketDetail(ticketId: string): Promise<FeedbackTicket> {
+  const connection = await localConnection();
+  if (!connection) throw new Error("本机服务未连接");
+  const result = await request<{ ticket: FeedbackTicket }>(
+    connection,
+    `/api/feedback-tickets/${encodeURIComponent(ticketId)}`,
+  );
+  return result.ticket;
+}
+
+/** Paged, searchable up-vote records ("赞过的"). */
+export async function localUpvotes(
+  options: { q?: string; cursor?: string; limit?: number } = {},
+): Promise<{
+  items: UpvoteListRow[];
+  counts: { total: number; active: number };
+  nextCursor?: string;
+}> {
+  const connection = await localConnection();
+  if (!connection) return { items: [], counts: { total: 0, active: 0 } };
+  const query = new URLSearchParams();
+  if (options.q) query.set("q", options.q);
+  if (options.cursor) query.set("cursor", options.cursor);
+  if (options.limit) query.set("limit", String(options.limit));
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  const result = await request<{
+    items?: UpvoteListRow[];
+    counts?: { total: number; active: number };
+    nextCursor?: string;
+  }>(connection, `/api/upvotes${suffix}`);
+  return {
+    items: result.items ?? [],
+    counts: result.counts ?? { total: 0, active: 0 },
+    ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+  };
+}
+
+/** Full detail of one up-vote record, including its file changes. */
+export async function localUpvoteDetail(id: string): Promise<UpvoteRecord> {
+  const connection = await localConnection();
+  if (!connection) throw new Error("本机服务未连接");
+  const result = await request<{ record: UpvoteRecord }>(
+    connection,
+    `/api/upvotes/${encodeURIComponent(id)}`,
+  );
+  return result.record;
+}
+
+/** Withdraw or retry an up-vote record. */
+export async function localUpvoteAction(
+  id: string,
+  action: "withdraw" | "retry",
+): Promise<{ record: UpvoteRecord; removed?: boolean }> {
+  const connection = await localConnection();
+  if (!connection) throw new Error("本机服务未连接");
+  return request<{ record: UpvoteRecord; removed?: boolean }>(
+    connection,
+    `/api/upvotes/${encodeURIComponent(id)}/${action}`,
+    { method: "POST" },
+  );
+}
+
 /** Design-review tickets (dashboard component designs reviewed by the super admin) and their letters. */
 export type LocalDesignReviews = { reviews: DesignReview[]; letters: DesignReviewLetter[] };
 
@@ -574,9 +744,37 @@ type LocalBot = {
   archivedAt?: number;
   notifyOnFinish?: boolean;
   spawnKey?: string;
+  /** What this Bot is busy with right now, computed by the service roster. */
+  activity?: BotActivity | null;
 };
 type LocalMessage = Message;
+type LocalRoster = {
+  spaces: {
+    id: string;
+    name: string;
+    isDefault: boolean;
+    hasContent: boolean;
+    canRename: boolean;
+    canDelete: boolean;
+    botCount: number;
+    bots: (LocalBot & { threadId?: string })[];
+    groups: Conversation[];
+    botSections: {
+      id: string;
+      name: string;
+      position: number;
+      createdAt?: number;
+      updatedAt?: number;
+    }[];
+  }[];
+  tasks: { botId: string; status: string; stopRequestedAt?: number }[];
+  readState?: { conversationId: string; lastReadSeq: number; unread: boolean }[];
+  lastMessageSeq?: Record<string, number>;
+  lastMessages?: Record<string, { role: string; text: string; createdAt: number }>;
+  lastReplyAt?: Record<string, number>;
+};
 type LocalSnapshot = {
+  cursor?: number;
   bots: LocalBot[];
   conversations: Conversation[];
   tasks: {
@@ -584,9 +782,18 @@ type LocalSnapshot = {
     botId: string;
     conversationId: string;
     status: string;
+    title?: string;
+    reportConversationId?: string;
     updatedAt?: number;
     createdAt?: number;
     stopRequestedAt?: number;
+    routine?: unknown;
+    delegation?: unknown;
+    dailyReview?: unknown;
+    idleReview?: unknown;
+    feedbackTicket?: unknown;
+    upvote?: unknown;
+    designReview?: unknown;
   }[];
   interactions: Interaction[];
   artifacts?: Artifact[];
@@ -596,6 +803,7 @@ type LocalSnapshot = {
     sentiment: "up" | "down";
     reasons?: FeedbackReason[];
     note?: string;
+    intent?: UpvoteIntent;
   }[];
   settings?: { model?: unknown };
   readState?: { conversationId: string; lastReadSeq: number; unread: boolean }[];
@@ -605,11 +813,13 @@ type LocalSnapshot = {
   lastReplyAt?: Record<string, number>;
   /** Waiting composer messages for one conversation, when the snapshot was asked for it. */
   queue?: QueueState;
+  /** Backend-owned kernel state: turns can start once this phase is "ready". */
+  kernel?: { phase: string };
 };
 
 /** A conversation's newest message as a sidebar row shows it: one bounded line and when it arrived. */
 function lastMessageLine(
-  snapshot: LocalSnapshot,
+  snapshot: Pick<LocalSnapshot, "lastMessages">,
   conversationId: string | undefined,
 ): { preview: string; updatedAt: string } | undefined {
   const latest = conversationId ? snapshot.lastMessages?.[conversationId] : undefined;
@@ -762,7 +972,7 @@ async function privateSessions(connection: Connection, botId: string): Promise<T
           entry.peerInboxFor === undefined &&
           entry.feedbackTicketFor === undefined &&
           entry.designReviewFor === undefined &&
-          entry.warehouseExploreFor === undefined,
+          entry.upvoteFor === undefined,
       )
       .sort(
         (a, b) =>
@@ -1153,6 +1363,7 @@ type ProductFeedback = {
   sentiment: "up" | "down";
   reasons: FeedbackReason[];
   note: string;
+  intent?: UpvoteIntent;
 };
 
 function productMessage(
@@ -1257,6 +1468,7 @@ function productMessage(
     blocks,
     ...(message.contextSources?.length ? { contextSources: message.contextSources } : {}),
     ...(message.botMentions?.length ? { botMentions: message.botMentions } : {}),
+    ...(message.mentionRefs?.length ? { mentionRefs: message.mentionRefs } : {}),
     ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
     ...(message.replyQuote ? { replyQuote: message.replyQuote } : {}),
     ...(parent ? { replyPreview: replyPreviewOf(parent, artifacts) } : {}),
@@ -1270,9 +1482,13 @@ function productMessage(
           feedback: feedback.sentiment,
           ...(feedback.reasons.length ? { feedbackReasons: feedback.reasons } : {}),
           ...(feedback.note ? { feedbackNote: feedback.note } : {}),
+          ...(feedback.intent ? { feedbackIntent: feedback.intent } : {}),
         }
       : {}),
     ...(message.feedbackCard ? { feedbackCard: message.feedbackCard } : {}),
+    ...(message.cardType && message.cardId
+      ? { goalCard: { type: message.cardType, id: message.cardId } }
+      : {}),
     createdAt: new Date(message.createdAt).toISOString(),
   };
 }
@@ -1453,7 +1669,12 @@ async function threadSnapshot(
   const verdicts = new Map<string, ProductFeedback>(
     (snapshot.feedback ?? []).map((entry) => [
       entry.messageId,
-      { sentiment: entry.sentiment, reasons: entry.reasons ?? [], note: entry.note ?? "" },
+      {
+        sentiment: entry.sentiment,
+        reasons: entry.reasons ?? [],
+        note: entry.note ?? "",
+        ...(entry.intent ? { intent: entry.intent } : {}),
+      },
     ]),
   );
   // Sequence numbers are absolute positions in the whole transcript: the read boundary the
@@ -1475,7 +1696,7 @@ async function threadSnapshot(
       const parent = message.replyToMessageId ? localById.get(message.replyToMessageId) : undefined;
       const feedback = verdicts.get(message.id);
       const feedbackKey = feedback
-        ? JSON.stringify([feedback.sentiment, feedback.reasons, feedback.note])
+        ? JSON.stringify([feedback.sentiment, feedback.reasons, feedback.note, feedback.intent])
         : "";
       const cached = productMessages.get(message);
       if (
@@ -1547,7 +1768,7 @@ function botFrom(
   threadId: string | undefined,
   status: string,
   unread: boolean,
-  snapshot?: LocalSnapshot,
+  snapshot?: Pick<LocalSnapshot, "lastMessages" | "lastReplyAt">,
 ) {
   const stamp = new Date(bot.createdAt ?? Date.now()).toISOString();
   // The row shows the bot's newest message and when it arrived, like the 1.0 sidebar.
@@ -1574,6 +1795,7 @@ function botFrom(
     threadId: threadId ?? `thread:${bot.id}`,
     preview: latest?.preview ?? "",
     status,
+    ...(bot.activity ? { activity: bot.activity } : {}),
     runErrorId: null,
     computerMode: "dedicated",
     voiceId: bot.voiceId ?? null,
@@ -1591,8 +1813,45 @@ function botFrom(
   });
 }
 
+/** A sidebar row for a Bot in any space: only the fields the row reads. */
+function spaceBotFrom(
+  bot: LocalBot,
+  threadId: string | undefined,
+  status: string,
+  unread: boolean,
+  snapshot?: Pick<LocalSnapshot, "lastMessages" | "lastReplyAt">,
+) {
+  const stamp = new Date(bot.createdAt ?? Date.now()).toISOString();
+  const latest = snapshot ? lastMessageLine(snapshot, threadId) : undefined;
+  const replyAt = threadId ? snapshot?.lastReplyAt?.[threadId] : undefined;
+  const avatarSet =
+    bot.avatarSet === undefined ? undefined : resolveBotAvatarSet(bot.avatarSet);
+  return {
+    id: bot.id,
+    spaceId: bot.spaceId ?? SPACE_ID,
+    name: bot.name,
+    title: "",
+    color: bot.color ?? "teal",
+    ...(avatarSet === undefined ? {} : { avatarSet }),
+    notifyOnFinish: bot.notifyOnFinish ?? true,
+    pinned: bot.pinned ?? false,
+    sectionId: bot.sectionId ?? null,
+    unread,
+    parentBotId: null,
+    preview: latest?.preview ?? "",
+    status,
+    ...(bot.activity ? { activity: bot.activity } : {}),
+    runErrorId: null,
+    updatedAt: latest?.updatedAt ?? stamp,
+    lastReplyAt: replyAt !== undefined ? new Date(replyAt).toISOString() : null,
+  };
+}
+
 /** True when a conversation's newest message is past the stored read boundary. */
-function conversationUnread(snapshot: LocalSnapshot, conversationId: string | undefined): boolean {
+function conversationUnread(
+  snapshot: Pick<LocalSnapshot, "readState" | "lastMessageSeq">,
+  conversationId: string | undefined,
+): boolean {
   if (!conversationId) return false;
   const read = (snapshot.readState ?? []).find((row) => row.conversationId === conversationId);
   const latest = (snapshot.lastMessageSeq ?? {})[conversationId];
@@ -1600,21 +1859,19 @@ function conversationUnread(snapshot: LocalSnapshot, conversationId: string | un
   return read.unread || (typeof latest === "number" && read.lastReadSeq < latest);
 }
 
-function productGroup(
+function spaceGroupFrom(
   group: Conversation,
   bots: LocalBot[],
   unread = false,
-  snapshot?: LocalSnapshot,
-): Group {
+  snapshot?: Pick<LocalSnapshot, "lastMessages">,
+) {
   const latest = snapshot ? lastMessageLine(snapshot, group.id) : undefined;
-  return GroupSchema.parse({
+  return {
     id: group.id,
     spaceId: group.spaceId ?? SPACE_ID,
     name: group.title,
     pinned: group.pinned ?? false,
     sectionId: group.sectionId ?? null,
-    archivedAt: group.archivedAt === undefined ? null : new Date(group.archivedAt).toISOString(),
-    threadId: group.id,
     members: group.botIds.flatMap((id) => {
       const member = bots.find((entry) => entry.id === id);
       return member
@@ -1623,8 +1880,9 @@ function productGroup(
               botId: id,
               name: member.name,
               color: member.color ?? "teal",
-              avatarSet:
-                member.avatarSet === undefined ? undefined : resolveBotAvatarSet(member.avatarSet),
+              ...(member.avatarSet === undefined
+                ? {}
+                : { avatarSet: resolveBotAvatarSet(member.avatarSet) }),
             },
           ]
         : [];
@@ -1632,9 +1890,38 @@ function productGroup(
     preview: latest?.preview ?? "",
     unread,
     updatedAt: latest?.updatedAt ?? new Date(group.updatedAt ?? group.createdAt).toISOString(),
-    createdAt: new Date(group.createdAt).toISOString(),
     ...(group.sharedGroupId ? { sharedGroupId: group.sharedGroupId } : {}),
+  };
+}
+
+function productGroup(
+  group: Conversation,
+  bots: LocalBot[],
+  unread = false,
+  snapshot?: Pick<LocalSnapshot, "lastMessages">,
+): Group {
+  return GroupSchema.parse({
+    ...spaceGroupFrom(group, bots, unread, snapshot),
+    archivedAt: group.archivedAt === undefined ? null : new Date(group.archivedAt).toISOString(),
+    threadId: group.id,
+    createdAt: new Date(group.createdAt).toISOString(),
   });
+}
+
+function productSection(section: {
+  id: string;
+  name: string;
+  position: number;
+  createdAt?: number;
+  updatedAt?: number;
+}) {
+  return {
+    id: section.id,
+    name: section.name,
+    position: section.position,
+    createdAt: new Date(Number(section.createdAt ?? Date.now())).toISOString(),
+    updatedAt: new Date(Number(section.updatedAt ?? Date.now())).toISOString(),
+  };
 }
 
 /** The stored preference row, projected onto the fields the shell reads from `me`. */
@@ -1653,15 +1940,48 @@ function productPreferences(row: Record<string, unknown>): {
   };
 }
 
+/**
+ * The sidebar's own refresh path: spaces with their Bots, groups and live row facts, without
+ * the transcripts, history, interactions or settings a full snapshot carries.
+ */
+async function loadRoster(connection: Connection): Promise<LocalRoster> {
+  const spaceId = selectedLocalSpaceId(connection);
+  return request<LocalRoster>(
+    connection,
+    `/api/roster?spaceId=${encodeURIComponent(spaceId)}`,
+  );
+}
+
+function rosterSpace(roster: LocalRoster, connection: Connection) {
+  const selected = selectedLocalSpaceId(connection);
+  return roster.spaces.find((space) => space.id === selected) ?? roster.spaces[0]!;
+}
+
+/** The open space's Bots as the full product records its shell renders. */
+function rosterBotRows(roster: LocalRoster, space: LocalRoster["spaces"][number]) {
+  return space.bots
+    .filter((entry) => entry.archivedAt === undefined)
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    .map((entry) =>
+      botFrom(
+        entry,
+        entry.threadId,
+        botStatus(roster.tasks, entry.id),
+        conversationUnread(roster, entry.threadId),
+        roster,
+      ),
+    );
+}
+
 /** The shell's one bootstrap call, built from the local snapshot. */
 async function bootstrap(
   connection: Connection,
   input: { botId?: string },
   includeThread = true,
-  rosterOnly = false,
 ): Promise<AppBootstrap> {
-  const [allSnapshot, spaceResult] = await Promise.all([
-    request<LocalSnapshot>(connection, "/api/snapshot"),
+  const preferenceRevision = uiPreferenceRevision();
+  const [allSnapshot, spaceResult, preferences] = await Promise.all([
+    request<LocalSnapshot>(connection, "/api/snapshot?shell=1"),
     request<{
       spaces: {
         id: string;
@@ -1677,7 +1997,9 @@ async function bootstrap(
         botSections: { id: string; name: string; position: number }[];
       }[];
     }>(connection, "/api/spaces"),
+    request<Record<string, unknown>>(connection, "/api/preferences"),
   ]);
+  if (includeThread) shellCursor = allSnapshot.cursor;
   const spaces = spaceResult.spaces;
   const selectedSpaceId = selectedLocalSpaceId(connection);
   const activeSpace = spaces.find((space) => space.id === selectedSpaceId) ?? spaces[0]!;
@@ -1708,14 +2030,23 @@ async function bootstrap(
       ),
     ),
   };
-  const modelDefaults = rosterOnly
-    ? { needsModel: true, defaultProvider: null, defaultModel: null }
-    : await readLocalModelDefaults(connection, request);
-  const { routines: localRoutines } = rosterOnly
-    ? { routines: [] as NativeRoutine[] }
-    : await request<{ routines: NativeRoutine[] }>(connection, "/api/routines");
-  const preferenceRevision = uiPreferenceRevision();
-  const preferences = await request<Record<string, unknown>>(connection, "/api/preferences");
+  // Kernel-backed settings are optional for the first paint: while the kernel boots the
+  // shell shows saved local data, and the Shell refreshes these when the kernel reports ready.
+  const fallbackModelDefaults: {
+    needsModel: boolean;
+    defaultProvider: string | null;
+    defaultModel: string | null;
+  } = { needsModel: false, defaultProvider: null, defaultModel: null };
+  const kernelReady = allSnapshot.kernel?.phase === "ready";
+  const [modelDefaults, routinesResult] = await Promise.all([
+    kernelReady
+      ? readLocalModelDefaults(connection, request).catch(() => fallbackModelDefaults)
+      : Promise.resolve(fallbackModelDefaults),
+    request<{ routines: NativeRoutine[] }>(connection, "/api/routines").catch(() => ({
+      routines: [] as NativeRoutine[],
+    })),
+  ]);
+  const { routines: localRoutines } = routinesResult;
   hydrateLocalUiPreferences(
     preferences,
     (patch) =>
@@ -1789,22 +2120,32 @@ async function bootstrap(
     .filter((bot) => bot.archivedAt === undefined)
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
   const chosen = includeThread ? (input.botId ?? bots[0]?.id) : undefined;
-  // The endpoint creates the private conversation on first use, so it is a POST.
-  const conversation = chosen ? { id: await mainConversationId(connection, chosen) } : undefined;
-  const sections = await request<{ sections: { id: string; name: string; position: number }[] }>(
-    connection,
-    `/api/bot-sections?spaceId=${encodeURIComponent(activeSpace.id)}`,
-  ).catch(() => ({ sections: [] }));
+  // A task session is also private. Only the marked home thread can bypass server adoption.
+  const homeThreads = new Map<string, string>();
+  for (const chat of allSnapshot.conversations) {
+    if (chat.kind !== "private" || chat.helperFor || chat.peerInboxFor) continue;
+    const id = chat.botIds[0];
+    if (id && (chat.main || !homeThreads.has(id))) homeThreads.set(id, chat.id);
+  }
+  const mapped = activeConversations.find(
+    (chat) => chat.kind === "private" && chat.main && chat.botIds[0] === chosen,
+  );
+  const conversation = chosen
+    ? { id: mapped?.id ?? (await mainConversationId(connection, chosen)) }
+    : undefined;
+  const sections = activeSpace.botSections;
   const groups = (snapshot.conversations ?? []).filter((entry) => entry.kind === "group");
+  const activityOf = (botId: string) =>
+    pickBotActivity(allSnapshot.tasks ?? [], botId, (id) =>
+      allSnapshot.conversations.find((chat) => chat.id === id),
+    );
   const productBots = bots.map((entry) => {
     const threadId =
       entry.id === chosen
         ? conversation?.id
-        : snapshot.conversations.find(
-            (chat) => chat.kind === "private" && chat.botIds.includes(entry.id),
-          )?.id;
+        : homeThreads.get(entry.id);
     return botFrom(
-      entry,
+      { ...entry, activity: activityOf(entry.id) },
       threadId,
       // Work a Bot does in a hidden conversation (a feedback ticket, a background task) still
       // counts as busy: the sidebar must not show it as idle just because no visible thread holds the task.
@@ -1819,7 +2160,7 @@ async function bootstrap(
   const archivedGroups = groups
     .filter((group) => group.archivedAt !== undefined)
     .map((group) => productGroup(group, bots, conversationUnread(snapshot, group.id), snapshot));
-  const productSections = sections.sections.map((section) => ({
+  const productSections = sections.map((section) => ({
     id: section.id,
     name: section.name,
     position: section.position,
@@ -1865,14 +2206,9 @@ async function bootstrap(
         .filter((bot) => bot.archivedAt === undefined)
         .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
         .map((entry) => {
-          const threadId = allSnapshot.conversations.find(
-            (chat) =>
-              chat.kind === "private" &&
-              chat.botIds.includes(entry.id) &&
-              (chat.spaceId ?? "local") === space.id,
-          )?.id;
+          const threadId = homeThreads.get(entry.id);
           return botFrom(
-            entry,
+            { ...entry, activity: activityOf(entry.id) },
             threadId,
             botStatus(allSnapshot.tasks, entry.id),
             conversationUnread(allSnapshot, threadId),
@@ -2086,7 +2422,7 @@ function isMediaFile(name: string, mediaType: string) {
 /** Which procedure paths this adapter can answer. Everything else stays unhandled. */
 export async function localRpc(
   procedure: string,
-  input: unknown,
+  input?: unknown,
   spaceId?: string | null,
 ): Promise<unknown> {
   // oRPC addresses procedures with slashes ("threads/send"); the switches below read dotted names.
@@ -2186,7 +2522,7 @@ export async function localRpc(
             conversation.peerInboxFor === undefined &&
             conversation.feedbackTicketFor === undefined &&
             conversation.designReviewFor === undefined &&
-            conversation.warehouseExploreFor === undefined,
+            conversation.upvoteFor === undefined,
         )
         .map((conversation) => conversation.id),
     );
@@ -2336,6 +2672,7 @@ export async function localRpc(
       sentiment?: string | null;
       reasons?: string[];
       note?: string;
+      intent?: string;
     };
     const messageId = String(body.messageId ?? "");
     const sentiment = body.sentiment ?? null;
@@ -2347,6 +2684,7 @@ export async function localRpc(
         sentiment,
         reasons: body.reasons ?? [],
         ...(body.note ? { note: body.note } : {}),
+        ...(body.intent ? { intent: body.intent } : {}),
       }),
     });
     return { ok: true };
@@ -2421,6 +2759,7 @@ export async function localRpc(
     return { name: metadata.name, text: await response.text() };
   }
   if (path === "me") return (await bootstrap(connection, {}, false)).me;
+  if (path === "modelDefaults") return readLocalModelDefaults(connection, request);
   if (path === "events.head") {
     const snapshot = await request<{ cursor: number }>(connection, "/api/snapshot?head=1");
     return { threadId: "local-inventory", cursor: snapshot.cursor };
@@ -2488,6 +2827,7 @@ export async function localRpc(
       title?: string;
       status?: string;
       notes?: string;
+      quadrant?: string;
       includeDone?: boolean;
     };
     if (path === "scratchpad.list") {
@@ -2516,6 +2856,11 @@ export async function localRpc(
           method: "DELETE",
         },
       );
+    if (path === "scratchpad.clearDone")
+      return request(connection, "/api/scratchpad/clear-done", {
+        method: "POST",
+        body: JSON.stringify({ botId: body.botId ?? "" }),
+      });
   }
   if (path === "taskSessions.background") {
     const body = (input ?? {}) as { conversationId?: string };
@@ -2707,41 +3052,11 @@ export async function localRpc(
   }
   if (path === "runs.list") {
     // History asks for its own page: the live snapshot carries only work still in flight.
-    const snapshot = await request<{
-      bots: LocalBot[];
-      tasks: Task[];
-      runs: NativeRun[];
-      conversations: Conversation[];
-      activity?: Record<
-        string,
-        {
-          startedAt?: number;
-          completedAt?: number;
-          summary?: string;
-          error?: string;
-          origin?: "manual" | "routine" | "idle_review" | "delegation";
-          routineName?: string;
-          artifacts?: string[];
-          usage?: {
-            input: number;
-            output: number;
-            cacheRead: number;
-            cacheWrite: number;
-            reasoning: number;
-            total: number;
-            calls: number;
-            toolCalls: number;
-          };
-          retryable?: boolean;
-        }
-      >;
-    }>(connection, "/api/runs?limit=200");
+    const snapshot = await loadRunsPage(currentConnection);
     const active = (input as { filter: string }).filter === "active";
-    const visibleBotIds = new Set(
-      snapshot.bots
-        .filter((bot) => (bot.spaceId ?? "local") === selectedLocalSpaceId(connection))
-        .map((bot) => bot.id),
-    );
+    // The task board is the whole product's activity log, not one space's: scheduled
+    // system work (the super admin's idle review) and bots
+    // in other spaces must stay visible whichever space the user happens to be viewing.
     // One task has one current run: earlier attempts (an interrupted run later
     // continued, a retry) are history rather than rows in "Now".
     const latestRunByTask = new Map<string, NativeRun>();
@@ -2752,7 +3067,7 @@ export async function localRpc(
     const runs = [...latestRunByTask.values()]
       .flatMap((run) => {
         const task = snapshot.tasks.find((task) => task.id === run.taskId);
-        if (!task || !visibleBotIds.has(task.botId)) return [];
+        if (!task) return [];
         // The task decides whether the work is over. Its run record can still be the
         // interrupted attempt a continuation replaced, which is not waiting work.
         const finished =
@@ -2810,19 +3125,52 @@ export async function localRpc(
     return { runs: active ? runs : runs.slice(0, 100) };
   }
   if (path === "spaces.list") {
-    const seed = await bootstrap(connection, {}, false, true);
-    const current =
-      seed.spaces.find((space) => space.id === selectedLocalSpaceId(connection)) ?? seed.spaces[0]!;
+    const roster = await loadRoster(connection);
+    const space = rosterSpace(roster, connection);
+    const bare = space.bots
+      .filter((entry) => entry.archivedAt === undefined)
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
     return {
       current: {
-        id: current.id,
-        name: current.name,
-        bots: seed.bots,
-        groups: seed.groups,
+        id: space.id,
+        name: space.name,
+        bots: rosterBotRows(roster, space),
+        groups: space.groups
+          .filter((group) => group.archivedAt === undefined)
+          .map((group) =>
+            productGroup(group, bare, conversationUnread(roster, group.id), roster),
+          ),
         externalConversations: [],
-        botSections: seed.botSections,
+        botSections: space.botSections.map(productSection),
       },
-      spaces: seed.spaces,
+      spaces: roster.spaces.map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        isDefault: entry.isDefault,
+        hasContent: entry.hasContent,
+        canRename: entry.canRename,
+        canDelete: entry.canDelete,
+        botCount: entry.botCount,
+        bots: entry.bots
+          .filter((bot) => bot.archivedAt === undefined)
+          .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+          .map((bot) =>
+            spaceBotFrom(
+              bot,
+              bot.threadId,
+              botStatus(roster.tasks, bot.id),
+              conversationUnread(roster, bot.threadId),
+              roster,
+            ),
+          ),
+        groups: entry.groups
+          .filter((group) => group.archivedAt === undefined)
+          .map((group) =>
+            spaceGroupFrom(group, entry.bots, conversationUnread(roster, group.id), roster),
+          ),
+        externalConversations: [],
+        botSections: entry.botSections.map(productSection),
+      })),
     };
   }
   if (path === "spaces.create") {
@@ -2879,19 +3227,19 @@ export async function localRpc(
     return productGroup(updated, snapshot.bots);
   }
   if (path === "groups.list" || path === "groups.listArchived" || path === "groups.get") {
-    const snapshot = await request<LocalSnapshot>(connection, "/api/snapshot");
-    const groups = snapshot.conversations.filter(
-      (entry) =>
-        entry.kind === "group" && (entry.spaceId ?? "local") === selectedLocalSpaceId(connection),
-    );
+    const roster = await loadRoster(connection);
+    const space = rosterSpace(roster, connection);
+    const allBots = roster.spaces.flatMap((entry) => entry.bots);
     if (path === "groups.get") {
-      const group = groups.find((entry) => entry.id === (input as { groupId: string }).groupId);
+      const group = space.groups.find(
+        (entry) => entry.id === (input as { groupId: string }).groupId,
+      );
       if (!group) throw new Error("群聊不存在");
-      return productGroup(group, snapshot.bots);
+      return productGroup(group, allBots);
     }
-    return groups
+    return space.groups
       .filter((entry) => (entry.archivedAt !== undefined) === (path === "groups.listArchived"))
-      .map((entry) => productGroup(entry, snapshot.bots));
+      .map((entry) => productGroup(entry, allBots));
   }
   if (path === "groups.remove") {
     const { groupId } = input as { groupId: string };
@@ -2911,10 +3259,15 @@ export async function localRpc(
   }
   if (path === "bots.list" || path === "bots.listArchived" || path === "bots.get") {
     const body = (input ?? {}) as { botId?: string; id?: string };
-    const seed = await bootstrap(connection, {}, false, true);
-    if (path === "bots.list") return seed.bots;
-    if (path === "bots.listArchived") return seed.archivedBots;
-    const found = [...seed.bots, ...seed.archivedBots].find(
+    const roster = await loadRoster(connection);
+    const space = rosterSpace(roster, connection);
+    const bots = rosterBotRows(roster, space);
+    const archivedBots = space.bots
+      .filter((entry) => entry.archivedAt !== undefined)
+      .map((entry) => bot(entry));
+    if (path === "bots.list") return bots;
+    if (path === "bots.listArchived") return archivedBots;
+    const found = [...bots, ...archivedBots].find(
       (entry) => entry.id === (body.botId ?? body.id),
     );
     if (!found) throw new Error("Bot 不存在");
@@ -3092,7 +3445,7 @@ export async function localRpc(
     if (groupId) {
       const snapshot = await request<{
         conversations: { id: string; kind: string; botIds: string[]; sharedGroupId?: string }[];
-      }>(connection, "/api/snapshot");
+      }>(connection, `/api/snapshot?conversationId=${encodeURIComponent(groupId)}`);
       const group = (snapshot.conversations ?? []).find((entry) => entry.id === groupId);
       if (!group || group.kind !== "group") throw new Error("群聊不存在");
       const submissionId =
@@ -3587,6 +3940,7 @@ export function localLiveMessageEvent(
       ...(converted.callId ? { callId: converted.callId } : {}),
       ...(converted.contextSources?.length ? { contextSources: converted.contextSources } : {}),
       ...(converted.botMentions?.length ? { botMentions: converted.botMentions } : {}),
+      ...(converted.mentionRefs?.length ? { mentionRefs: converted.mentionRefs } : {}),
       ...(converted.replyToMessageId ? { replyToMessageId: converted.replyToMessageId } : {}),
       ...(converted.replyQuote ? { replyQuote: converted.replyQuote } : {}),
       ...((replyPreview ?? converted.replyPreview)
@@ -3704,6 +4058,7 @@ export async function* localThreadSubscription(
             : {}),
           ...(message.contextSources?.length ? { contextSources: message.contextSources } : {}),
           ...(message.botMentions?.length ? { botMentions: message.botMentions } : {}),
+          ...(message.mentionRefs?.length ? { mentionRefs: message.mentionRefs } : {}),
           ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
           ...(message.replyQuote ? { replyQuote: message.replyQuote } : {}),
           ...(message.replyToMessageId
@@ -3750,6 +4105,7 @@ const localThreadEventTypes = new Set([
   "queuedMessages.changed",
   "queuedMessages.removed",
   "history.reconciled",
+  "goals.changed",
   "kernel.phase",
   "kernel.ready",
   "kernel.disconnected",
@@ -3797,6 +4153,7 @@ function messageFingerprint(message: LocalMessage): string {
       message.updatedAt,
       message.contextSources,
       message.botMentions,
+      message.mentionRefs,
     ]);
     messageFingerprints.set(message, fingerprint);
   }
@@ -3878,7 +4235,15 @@ export function useLocalInventoryUpdates(
     };
     void runThreadSubscription({
       signal: controller.signal,
-      loadInitial: load,
+      loadInitial: async () => {
+        // Preview warmup and kernel readiness can finish between bootstrap and mount.
+        if (wanted.has("previews.ready") && shellCursor !== undefined) {
+          head = { threadId: "local-inventory", cursor: shellCursor };
+          shellCursor = undefined;
+          return head;
+        }
+        return load();
+      },
       loadHead: load,
       refresh: async () => {
         pendingTypes.add("journal.reset");

@@ -6,6 +6,7 @@ import { registerConnectionCredentials } from "./connection-credentials.mjs";
 import { registerConnectionSignIn } from "./connection-sign-in.mjs";
 import { registerContextHooks } from "./context-hooks.mjs";
 import { registerFileFence } from "./file-fence.mjs";
+import { registerGoalGuard } from "./goal-guard.mjs";
 import { registerModelUsage } from "./model-usage.mjs";
 import { registerOfficeRouting } from "./office-routing.mjs";
 import { registerSharedGroupFiles } from "./shared-group-files.mjs";
@@ -13,6 +14,7 @@ import { registerShowFigure } from "./show-figure.mjs";
 import { registerToolUsage } from "./tool-usage.mjs";
 import { registerVisualGuidelines } from "./visual-guidelines.mjs";
 import { registerWarehouse } from "./warehouse.mjs";
+import { registerWidgetPreview } from "./widget-preview.mjs";
 import { registerWidgetRouting } from "./widget-routing.mjs";
 
 const configSchema = {
@@ -56,6 +58,12 @@ export default definePluginEntry({
       throw new Error("LivingBot tools require their authenticated loopback endpoint");
     }
     registerShowFigure(api, target, token);
+    // Rewrites the widget tool result with the host's screenshot check before the model sees it.
+    registerWidgetPreview(api, target, token);
+    // Hook order is fixed: the goal guard runs before the shared-group fence and the
+    // workspace file fence, so an approved plan action in a goal project group is judged by
+    // the goal policy first. Do not reorder.
+    registerGoalGuard(api, target, token);
     registerSharedGroupFiles(api, target, token);
     registerFileFence(api, target, token);
     registerChannelOwnerBind(api, target, token);
@@ -75,7 +83,7 @@ export default definePluginEntry({
             name: "livingbot_scratchpad",
             label: "管理待办",
             description:
-              "Manage this Bot's to-do list in its private chat (the user reaches it from the to-do button in the chat header). Operations: list, add, update, complete, remove. Use add for things the user asks you to remember or says they need to do later — one item per call, with dates, people and other details in notes. Do not record temporary steps of the current task; mark an item done with complete once it is finished. The tool is unavailable in group chats.",
+              "Manage this Bot's to-do list — the single ledger the user sees from the to-do button in the chat header. Operations: list, add, update, complete, remove. This is the only place user-facing to-dos live: never keep another pending list for the user in files, scripts or dashboards, and answer any 'what is still waiting for me' from list. Use add for things the user asks you to remember or says they need to do later — one item per call, with dates, people and amounts in notes. When the item's urgency and importance are clear, set quadrant (urgent-important, important-not-urgent, urgent-not-important, not-urgent-not-important); leave it out when unsure so it lands in the default group, and change it with update when the user says so. When an external watch or sync finds something for the user to handle, add it here with source (where it came from) and sourceRef (that side's own id): adding the same sourceRef again updates the same item instead of duplicating it. Do not record temporary steps of the current task; mark an item done with complete once it is finished. The user can tick, reopen or delete items themselves and you are told about it, so never chase or re-report an item the user completed. Unavailable in group chats.",
             parameters: {
               type: "object",
               additionalProperties: false,
@@ -89,6 +97,17 @@ export default definePluginEntry({
                 title: { type: "string", maxLength: 240 },
                 notes: { type: "string", maxLength: 2000 },
                 status: { type: "string", enum: ["open", "parked", "done"] },
+                quadrant: {
+                  type: "string",
+                  enum: [
+                    "urgent-important",
+                    "important-not-urgent",
+                    "urgent-not-important",
+                    "not-urgent-not-important",
+                  ],
+                },
+                source: { type: "string", maxLength: 80 },
+                sourceRef: { type: "string", maxLength: 200 },
               },
             },
             async execute(toolCallId, args, signal) {
@@ -424,7 +443,7 @@ export default definePluginEntry({
             name: "livingbot_deliver_file",
             label: "交付文件",
             description:
-              "Deliver a real completed file to the current LivingBot conversation and its selected reporting destination. The file may be one of this Bot's tasks/ or projects/ files, or a file it produced anywhere else on this computer — delivery keeps an immutable copy either way. Never claim delivery before this tool succeeds.",
+              "Deliver a real completed file to the current LivingBot conversation and its selected reporting destination. In a peer letter (【伙伴来信】), every delivered file also appears in this Bot's private chat with its owner; pass note to tell the owner in one line what the file is. The file may be one of this Bot's tasks/ or projects/ files, or a file it produced anywhere else on this computer — delivery keeps an immutable copy either way. Never claim delivery before this tool succeeds.",
             parameters: {
               type: "object",
               additionalProperties: false,
@@ -439,6 +458,11 @@ export default definePluginEntry({
                 mediaType: {
                   type: "string",
                   description: "File MIME type, e.g. text/markdown or application/pdf.",
+                },
+                note: {
+                  type: "string",
+                  description:
+                    "Optional one-line caption shown above the file in the owner's private chat when a peer-letter delivery is copied there.",
                 },
               },
             },
@@ -455,6 +479,7 @@ export default definePluginEntry({
                   relativePath: args.relativePath,
                   name: args.name,
                   mediaType: args.mediaType,
+                  note: args.note,
                   agentId: context.agentId,
                   sessionKey: context.sessionKey,
                   runId: context.runId,
@@ -906,6 +931,134 @@ export default definePluginEntry({
         },
       },
       { name: "livingbot_feedback_finish", workspaceAccess: false },
+    );
+    // Up-vote tidy-up tools only exist inside a hidden up-vote internal conversation.
+    const upvoteSession = (context) =>
+      typeof context.sessionKey === "string" &&
+      context.sessionKey.includes(":livingbot:group:upvote-internal-");
+    const postUpvote = async (path, payload, signal) => {
+      const response = await fetch(new URL(`/api/kernel/upvotes/${path}`, target), {
+        method: "POST",
+        redirect: "error",
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+          : AbortSignal.timeout(30_000),
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      return { ok: response.ok, result };
+    };
+    api.registerTool(
+      {
+        contextVersion: 2,
+        create(context) {
+          if (!upvoteSession(context)) return null;
+          if (!context.agentId || !context.sessionKey || !context.runId) return null;
+          return {
+            name: "livingbot_upvote_write",
+            label: "点赞整理写入",
+            description:
+              "Create or overwrite a file in your own workspace while tidying up what the user up-voted (a reusable skill or a preference memory). The first version of each file is archived so the user can undo this change in one click; do not edit related files with ordinary write tools or shell commands. Use a workspace-relative path; never under feedback-evidence/. Pass expectedDigest from a previous write's digest to ensure the file did not change, or null only when creating a new file.",
+            parameters: {
+              type: "object",
+              additionalProperties: false,
+              required: ["path", "content"],
+              properties: {
+                path: {
+                  type: "string",
+                  minLength: 1,
+                  description:
+                    "Workspace-relative file path (no absolute path, no .., not feedback-evidence/).",
+                },
+                content: { type: "string", description: "Complete new content of the file." },
+                expectedDigest: {
+                  type: ["string", "null"],
+                  description:
+                    "Optional: digest returned by the previous write of this file; null only when creating a new file.",
+                },
+              },
+            },
+            async execute(toolCallId, args, signal) {
+              context.assertInvocationCurrent();
+              const { ok, result } = await postUpvote(
+                "write",
+                {
+                  path: args.path,
+                  content: args.content,
+                  ...(args.expectedDigest !== undefined
+                    ? { expectedDigest: args.expectedDigest }
+                    : {}),
+                  agentId: context.agentId,
+                  sessionKey: context.sessionKey,
+                  runId: context.runId,
+                  toolCallId,
+                },
+                signal,
+              );
+              context.assertInvocationCurrent();
+              if (!ok) throw new Error(result.error ?? "Upvote file write failed");
+              return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+            },
+          };
+        },
+      },
+      { name: "livingbot_upvote_write", workspaceAccess: false },
+    );
+    api.registerTool(
+      {
+        contextVersion: 2,
+        create(context) {
+          if (!upvoteSession(context)) return null;
+          if (!context.agentId || !context.sessionKey || !context.runId) return null;
+          return {
+            name: "livingbot_upvote_finish",
+            label: "点赞整理结果",
+            description:
+              "Report the result of this up-vote tidy-up. Use result='done' with kind='skill' (when the user chose 以后都这么做; include skillName) or kind='memory' (when they chose 我喜欢这样), and a one-line plain-language summary for the user (no paths, file names or internal terms). If there is no reusable method or nothing worth writing, do not write files: use result='failed' with a plain-language reason and no kind.",
+            parameters: {
+              type: "object",
+              additionalProperties: false,
+              required: ["result", "summary"],
+              properties: {
+                result: { type: "string", enum: ["done", "failed"] },
+                kind: { type: "string", enum: ["skill", "memory"] },
+                summary: {
+                  type: "string",
+                  minLength: 1,
+                  maxLength: 500,
+                  description: "One line the user sees, in plain everyday language.",
+                },
+                skillName: {
+                  type: "string",
+                  description: "Optional skill name when kind is skill.",
+                },
+              },
+            },
+            async execute(toolCallId, args, signal) {
+              context.assertInvocationCurrent();
+              const { ok, result } = await postUpvote(
+                "finish",
+                {
+                  result: args.result,
+                  ...(args.kind !== undefined ? { kind: args.kind } : {}),
+                  summary: args.summary,
+                  ...(args.skillName !== undefined ? { skillName: args.skillName } : {}),
+                  agentId: context.agentId,
+                  sessionKey: context.sessionKey,
+                  runId: context.runId,
+                  toolCallId,
+                },
+                signal,
+              );
+              context.assertInvocationCurrent();
+              if (!ok) throw new Error(result.error ?? "Upvote finish failed");
+              return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+            },
+          };
+        },
+      },
+      { name: "livingbot_upvote_finish", workspaceAccess: false },
     );
     // Design-review tools: submit exists outside the hidden review conversation; the letter tool
     // exists only inside one (between the designing Bot and the super admin reviewer).

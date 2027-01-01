@@ -11,7 +11,7 @@ import {
   freeBotName,
   templateIdentity,
 } from "@livingbot/contracts";
-import { COMPANION_AVATAR_COUNT } from "@livingbot/core";
+import { COMPANION_AVATARS } from "@livingbot/core";
 import {
   BOT_AVATAR_COLORS,
   BotAvatar,
@@ -27,17 +27,22 @@ import {
   PopoverContent,
   PopoverTrigger,
   parseBotAvatar,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
 } from "@livingbot/ui-web";
 import { CornerDownLeft, LayoutTemplate, LoaderCircle, Pencil } from "lucide-react";
 import type { CSSProperties } from "react";
 import { useRef, useState } from "react";
 import { errorText } from "../../lib/user-error";
-import { BotLookPicker } from "./avatar-studio-popover";
+import { BotAvatarUploadArea, BotLookPicker } from "./avatar-studio-popover";
 import { BotTemplateParts } from "./bot-template-parts";
 
 /** A random starting character; the user can pick another one in the look picker. */
 function randomMateSuffix(): string {
-  return `::mate_${Math.floor(Math.random() * COMPANION_AVATAR_COUNT)}`;
+  const character = COMPANION_AVATARS[Math.floor(Math.random() * COMPANION_AVATARS.length)]!;
+  return `::mate_${character.code}`;
 }
 
 function pick<T>(options: readonly T[]): T {
@@ -90,10 +95,13 @@ export function CreateBotDialog({
   const [name, setName] = useState(initialName);
   const [purpose, setPurpose] = useState(initialPurpose);
   const [lookOpen, setLookOpen] = useState(false);
+  const [lookTab, setLookTab] = useState<"bot" | "upload">("bot");
   const [look, setLook] = useState(
     () => `${template?.color ?? pick(BOT_AVATAR_COLORS)}${randomMateSuffix()}`,
   );
-  const lookColor = parseBotAvatar(look).color;
+  const parsedLook = parseBotAvatar(look);
+  // Uploaded images have no palette colour; use a neutral band/backdrop instead of the orange fallback.
+  const lookColor = parsedLook.isImage ? "#8A94A0" : parsedLook.color;
   const [lookDirty, setLookDirty] = useState(false);
   const [kept, setKept] = useState<ReadonlySet<BotTemplateSkill>>(
     () => new Set(template?.skills ?? []),
@@ -369,13 +377,39 @@ export function CreateBotDialog({
                         </span>
                       </PopoverTrigger>
                       <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-3">
-                        <BotLookPicker
-                          value={look}
-                          onChange={(value) => {
-                            setLookDirty(true);
-                            setLook(value);
-                          }}
-                        />
+                        <Tabs
+                          value={lookTab}
+                          onValueChange={(next) => setLookTab(next as "bot" | "upload")}
+                          className="gap-3"
+                        >
+                          <TabsList className="w-full">
+                            <TabsTrigger value="bot" className="flex-1 text-xs">
+                              造型
+                            </TabsTrigger>
+                            <TabsTrigger value="upload" className="flex-1 text-xs">
+                              本地上传
+                            </TabsTrigger>
+                          </TabsList>
+                          <TabsContent value="bot">
+                            <BotLookPicker
+                              value={look}
+                              onChange={(value) => {
+                                setLookDirty(true);
+                                setLook(value);
+                              }}
+                            />
+                          </TabsContent>
+                          <TabsContent value="upload">
+                            <BotAvatarUploadArea
+                              onPick={(next) => {
+                                setLookDirty(true);
+                                setLook(next);
+                                setLookTab("bot");
+                                setLookOpen(false);
+                              }}
+                            />
+                          </TabsContent>
+                        </Tabs>
                       </PopoverContent>
                     </Popover>
                     <div className="min-w-0 flex-1">

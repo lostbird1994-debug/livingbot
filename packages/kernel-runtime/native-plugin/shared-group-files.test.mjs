@@ -126,12 +126,11 @@ test("outside reads, browsers and unknown tools require approval with bounded di
     assert.equal(approval.severity, "warning");
     assert.equal(approval.timeoutMs, 120_000);
     assert.equal(approval.pluginId, "livingbot");
-    assert.deepEqual(approval.allowedDecisions, ["allow-once", "allow-always", "deny"]);
+    assert.deepEqual(approval.allowedDecisions, ["allow-once", "deny"]);
     assert.ok(approval.title.length <= 80);
     assert.ok(approval.description.length <= 512);
     assert.match(approval.title, /小助手/);
     assert.match(approval.description, /测试群/);
-    assert.equal(typeof approval.onResolution, "function");
 
     const browser = await f.call("browser", { params: { url: "https://example.com" } });
     assert.ok(browser.requireApproval);
@@ -144,26 +143,13 @@ test("outside reads, browsers and unknown tools require approval with bounded di
   }
 });
 
-test("allow-always remembers the category for this session only", async () => {
+test("shared-group approvals cannot be remembered for the shared session", async () => {
   const f = fixture();
   try {
-    const first = await f.call("browser", { params: { url: "https://example.com" } });
-    assert.ok(first.requireApproval);
-    first.requireApproval.onResolution("allow-always");
-    assert.equal(await f.call("browser", { params: { url: "https://other.example" } }), undefined);
-    // A different category still asks.
-    const read = await f.call("read", { params: { path: join(f.policy.workspace, "..", "outside", "secret.txt") } });
-    assert.ok(read.requireApproval);
-    // Another session does not inherit the grant.
-    const otherSession = await f.call("browser", {
-      params: { url: "https://example.com" },
-      context: { sessionKey: "agent:helper:livingbot:shared:group-1:bot-1:e1" },
-    });
-    assert.ok(otherSession.requireApproval);
-    // allow-once does not create a grant.
-    read.requireApproval.onResolution("allow-once");
-    const again = await f.call("read", { params: { path: join(f.policy.workspace, "..", "outside", "secret.txt") } });
-    assert.ok(again.requireApproval);
+    const approval = await f.call("browser", { params: { url: "https://example.com" } });
+    assert.deepEqual(approval.requireApproval.allowedDecisions, ["allow-once", "deny"]);
+    approval.requireApproval.onResolution?.("allow-once");
+    assert.ok((await f.call("browser", { params: { url: "https://example.com" } })).requireApproval);
   } finally {
     f.restore();
   }
@@ -213,16 +199,6 @@ test("restart-resume runs get a clear block instead of an approval that cannot b
     assert.ok(user.requireApproval);
     assert.match(user.requireApproval.timeoutReason, /2 分钟/);
 
-    // An existing session grant still applies to a resume run without prompting.
-    const granted = await f.call("browser", {
-      params: { url: "https://example.com" },
-      context: { trigger: "user" },
-    });
-    granted.requireApproval.onResolution("allow-always");
-    assert.equal(await f.call("browser", {
-      params: { url: "https://example.com" },
-      context: { trigger: "event" },
-    }), undefined);
   } finally {
     f.restore();
   }

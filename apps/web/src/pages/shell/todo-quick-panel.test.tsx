@@ -8,7 +8,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const rpcMock = vi.hoisted(() => ({
-  scratchpad: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() },
+  scratchpad: {
+    list: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    remove: vi.fn(),
+    clearDone: vi.fn(),
+  },
 }));
 
 vi.mock("../../lib/rpc", () => ({
@@ -118,6 +124,7 @@ afterEach(() => {
   rpcMock.scratchpad.create.mockReset();
   rpcMock.scratchpad.update.mockReset();
   rpcMock.scratchpad.remove.mockReset();
+  rpcMock.scratchpad.clearDone.mockReset();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
@@ -232,19 +239,29 @@ it("deletes an item and can bring it back from the toast", async () => {
   }
 });
 
-it("expands a note, closes on Escape and puts focus back on the trigger", async () => {
+it("expands a row to show its date and note, closes on Escape and puts focus back on the trigger", async () => {
+  const stamp = new Date().toISOString();
   rpcMock.scratchpad.list.mockResolvedValue([
-    workItem("n", "寄合同", { notes: "顺丰到付，寄出后把单号发群里" }),
+    workItem("n", "寄合同", { notes: "顺丰到付，寄出后把单号发群里", createdAt: stamp }),
+    workItem("m", "给物业回电话", { createdAt: stamp }),
   ]);
   const view = await mount(true);
   try {
-    const notes = view.container.querySelector<HTMLElement>(".lb-todo-item-notes")!;
-    expect(notes.hidden).toBe(true);
-    const toggle = view.container.querySelector<HTMLButtonElement>(".lb-todo-note-toggle")!;
+    expect(view.container.querySelector(".lb-todo-item-notes")).toBeNull();
+    expect(view.container.querySelector(".lb-todo-date")).toBeNull();
+    const toggle = view.container.querySelector<HTMLButtonElement>(".lb-todo-row-toggle")!;
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     await click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(notes.hidden).toBe(false);
+    expect(view.container.querySelector(".lb-todo-item-notes")?.textContent).toBe(
+      "顺丰到付，寄出后把单号发群里",
+    );
+    expect(view.container.querySelector(".lb-todo-date")?.textContent).toBe("今天");
+
+    // Even a row without a note reveals its record date when it expands.
+    const second = view.container.querySelectorAll<HTMLButtonElement>(".lb-todo-row-toggle")[1]!;
+    await click(second);
+    expect(view.container.querySelectorAll(".lb-todo-date")[1]?.textContent).toBe("今天");
 
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -254,10 +271,89 @@ it("expands a note, closes on Escape and puts focus back on the trigger", async 
 
     await click(view.trigger());
     expect(view.popover().classList.contains("lb-todo-open")).toBe(true);
+    // Closing resets the board: expanded rows fold back up.
+    expect(view.container.querySelector(".lb-todo-item-notes")).toBeNull();
     await act(async () => {
       document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     });
     expect(view.popover().classList.contains("lb-todo-open")).toBe(false);
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("groups open items by quadrant and lets the dot move one to another quadrant", async () => {
+  rpcMock.scratchpad.list.mockResolvedValue([
+    workItem("a", "不急的整理", { quadrant: "not-urgent-not-important" }),
+    workItem("b", "明天交的材料", { quadrant: "urgent-important" }),
+    workItem("c", "安排体检", { quadrant: "important-not-urgent" }),
+  ]);
+  rpcMock.scratchpad.update.mockImplementation(async (input) => ({
+    ...workItem(input.itemId, "安排体检", { quadrant: input.quadrant }),
+  }));
+  const view = await mount(true);
+  try {
+    const headings = [...view.container.querySelectorAll(".lb-todo-group-title")].map(
+      (node) => node.textContent,
+    );
+    expect(headings).toEqual(["紧急重要", "重要不紧急", "不重要不紧急"]);
+
+    const edge = view.container.querySelector<HTMLButtonElement>(
+      '.lb-todo-edge[aria-label^="象限：不重要不紧急"]',
+    )!;
+    await click(edge);
+    const options = [...view.container.querySelectorAll<HTMLButtonElement>(".lb-todo-qoption")];
+    expect(options.map((node) => node.textContent)).toEqual([
+      "紧急重要",
+      "重要不紧急",
+      "紧急不重要",
+      "不重要不紧急",
+    ]);
+    await click(options[0]!);
+    await flush();
+    expect(rpcMock.scratchpad.update).toHaveBeenCalledWith({
+      itemId: "a",
+      quadrant: "urgent-important",
+    });
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("clears completed items only after an explicit confirmation", async () => {
+  rpcMock.scratchpad.list
+    .mockResolvedValueOnce([
+      workItem("a", "还在的事"),
+      workItem("d", "办完的事", { status: "done" }),
+    ])
+    .mockResolvedValue([workItem("a", "还在的事")]);
+  rpcMock.scratchpad.clearDone.mockResolvedValue({ ok: true, cleared: 1 });
+  const view = await mount(true);
+  try {
+    const clear = view.container.querySelector<HTMLButtonElement>(".lb-todo-clear")!;
+    expect(clear.textContent).toBe("清空已完成");
+    await click(clear);
+    expect(rpcMock.scratchpad.clearDone).not.toHaveBeenCalled();
+    expect(view.container.textContent).toContain("清空 1 条？");
+    await click(view.container.querySelector<HTMLButtonElement>(".lb-todo-clear-yes")!);
+    await flush();
+    expect(rpcMock.scratchpad.clearDone).toHaveBeenCalledWith({ botId: "bot-1" });
+    expect(view.container.querySelector(".lb-todo-done-group")).toBeNull();
+    expect(view.container.querySelector(".lb-todo-toast")?.textContent).toContain("已清空 1 条已完成");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("offers click-to-dictate next to the add field", async () => {
+  rpcMock.scratchpad.list.mockResolvedValue([]);
+  const view = await mount(true);
+  try {
+    const mic = view.container.querySelector<HTMLButtonElement>(
+      '[data-testid="todo-dictation-toggle"]',
+    )!;
+    expect(mic.getAttribute("aria-label")).toBe("语音输入");
+    expect(mic.getAttribute("aria-pressed")).toBe("false");
   } finally {
     await view.unmount();
   }

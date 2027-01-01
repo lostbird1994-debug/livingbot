@@ -1,7 +1,12 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@livingbot/contracts";
-import { COMPANION_AVATARS, companionAvatarIndex } from "@livingbot/core";
+import {
+  COMPANION_AVATARS,
+  companionAvatarAt,
+  companionAvatarIndex,
+  companionAvatarsInDisplayOrder,
+} from "@livingbot/core";
 import {
   BOT_AVATAR_COLORS,
   BotAvatar,
@@ -26,8 +31,9 @@ import type { ClipboardEvent, DragEvent } from "react";
 import { useRef, useState } from "react";
 
 /**
- * The sixteen companion animals and the color row for a bot's look. The grid shows every
- * character; `identity` tells the picker which one is this bot's own when nothing is pinned.
+ * The companion cast and the color row for a bot's look. The grid shows every character in
+ * display order; `identity` tells the picker which one is this bot's own when nothing is pinned.
+ * Display order is visual only — pins store each character's stable code.
  */
 export function BotLookPicker({
   value,
@@ -40,27 +46,31 @@ export function BotLookPicker({
 }) {
   const parsed = parseBotAvatar(value);
   const currentColor = parsed.color || DEFAULT_BOT_AVATAR_COLOR;
-  const currentIndex =
-    parsed.companionIndex ?? companionAvatarIndex(identity || parsed.color || "preview");
+  const pinnedCode = parsed.companionCode;
+  const ownCharacter = companionAvatarAt(
+    companionAvatarIndex(identity || parsed.color || "preview"),
+  );
 
   function selectColor(color: string) {
-    onChange(
-      parsed.companionIndex === undefined ? color : `${color}::mate_${parsed.companionIndex}`,
-    );
+    onChange(pinnedCode === undefined ? color : `${color}::mate_${pinnedCode}`);
   }
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-4 place-items-center gap-2">
-        {COMPANION_AVATARS.map((character, index) => (
+        {companionAvatarsInDisplayOrder().map((character) => (
           <BotShapePreview
             key={character.id}
             identity={identity}
-            characterIndex={index}
+            characterIndex={COMPANION_AVATARS.indexOf(character)}
             label={character.species}
             color={currentColor}
-            selected={currentIndex === index}
-            onClick={() => onChange(`${currentColor}::mate_${index}`)}
+            selected={
+              pinnedCode === undefined
+                ? character.id === ownCharacter.id
+                : character.code === pinnedCode
+            }
+            onClick={() => onChange(`${currentColor}::mate_${character.code}`)}
           />
         ))}
       </div>
@@ -88,6 +98,105 @@ export function BotLookPicker({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Reads a picked image, center-crops it to a 256px circle-friendly square, and hands back a webp data URL. */
+export function readBotAvatarFile(file: File, onDone: (dataUrl: string) => void) {
+  if (!file.type.startsWith("image/")) return;
+  const reader = new FileReader();
+  reader.onload = (event) => {
+    const src = event.target?.result as string;
+    if (!src) return;
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      const targetSize = 256;
+      canvas.width = targetSize;
+      canvas.height = targetSize;
+      if (!ctx) return;
+
+      ctx.beginPath();
+      ctx.arc(targetSize / 2, targetSize / 2, targetSize / 2, 0, Math.PI * 2);
+      ctx.clip();
+
+      const minDim = Math.min(img.width, img.height);
+      const sx = (img.width - minDim) / 2;
+      const sy = (img.height - minDim) / 2;
+      ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, targetSize, targetSize);
+
+      onDone(canvas.toDataURL("image/webp", 0.9));
+    };
+    img.src = src;
+  };
+  reader.readAsDataURL(file);
+}
+
+/** Drop zone / file picker / paste target shared by the avatar studio and the new-bot dialog. */
+export function BotAvatarUploadArea({ onPick }: { onPick: (dataUrl: string) => void }) {
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  function handleDrop(event: DragEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    setDragOver(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file) readBotAvatarFile(file, onPick);
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLButtonElement>) {
+    const items = event.clipboardData?.items;
+    if (!items) return;
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (!item?.type.startsWith("image/")) continue;
+      const file = item.getAsFile();
+      if (file) {
+        readBotAvatarFile(file, onPick);
+        break;
+      }
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={t`Image upload area`}
+      onDragOver={(event) => {
+        event.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={handleDrop}
+      onPaste={handlePaste}
+      onClick={() => fileInputRef.current?.click()}
+      className={`flex w-full flex-col items-center justify-center rounded-xl border border-dashed p-6 text-center transition-colors ${
+        dragOver
+          ? "border-primary bg-primary/10"
+          : "border-border bg-muted hover:border-foreground/30"
+      }`}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) readBotAvatarFile(file, onPick);
+        }}
+      />
+      <div className="mb-2 grid size-10 place-items-center rounded-full bg-secondary text-muted-foreground">
+        <Upload size={18} strokeWidth={1.8} />
+      </div>
+      <p className="text-[12.5px] font-medium text-muted-foreground">
+        <Trans>Drag, drop, or paste an image</Trans>
+      </p>
+      <span className="mt-3 rounded-lg bg-secondary px-3 py-1.5 text-xs font-medium text-foreground">
+        <Trans>Choose file</Trans>
+      </span>
+    </button>
   );
 }
 
@@ -124,65 +233,10 @@ export function AvatarStudioPopover({
     onOpenChange?.(next);
   };
   const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
-  const [dragOver, setDragOver] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   function restoreDefaultAvatar() {
     const next = defaultBotAvatarValue(value);
     if (next !== value) onChange(next);
-  }
-
-  function processImageFile(file: File) {
-    if (!file.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const src = event.target?.result as string;
-      if (!src) return;
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        const ctx = canvas.getContext("2d");
-        const targetSize = 256;
-        canvas.width = targetSize;
-        canvas.height = targetSize;
-        if (!ctx) return;
-
-        ctx.beginPath();
-        ctx.arc(targetSize / 2, targetSize / 2, targetSize / 2, 0, Math.PI * 2);
-        ctx.clip();
-
-        const minDim = Math.min(img.width, img.height);
-        const sx = (img.width - minDim) / 2;
-        const sy = (img.height - minDim) / 2;
-        ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, targetSize, targetSize);
-
-        onChange(canvas.toDataURL("image/webp", 0.9));
-        setOpen(false);
-      };
-      img.src = src;
-    };
-    reader.readAsDataURL(file);
-  }
-
-  function handleDrop(event: DragEvent<HTMLButtonElement>) {
-    event.preventDefault();
-    setDragOver(false);
-    const file = event.dataTransfer.files?.[0];
-    if (file) processImageFile(file);
-  }
-
-  function handlePaste(event: ClipboardEvent<HTMLButtonElement>) {
-    const items = event.clipboardData?.items;
-    if (!items) return;
-    for (let index = 0; index < items.length; index += 1) {
-      const item = items[index];
-      if (!item?.type.startsWith("image/")) continue;
-      const file = item.getAsFile();
-      if (file) {
-        processImageFile(file);
-        break;
-      }
-    }
   }
 
   return (
@@ -278,43 +332,12 @@ export function AvatarStudioPopover({
               />
             </TabsContent>
             <TabsContent value="upload">
-              <button
-                type="button"
-                aria-label={t`Image upload area`}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  setDragOver(true);
+              <BotAvatarUploadArea
+                onPick={(next) => {
+                  onChange(next);
+                  setOpen(false);
                 }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={handleDrop}
-                onPaste={handlePaste}
-                onClick={() => fileInputRef.current?.click()}
-                className={`flex w-full flex-col items-center justify-center rounded-xl border border-dashed p-6 text-center transition-colors ${
-                  dragOver
-                    ? "border-primary bg-primary/10"
-                    : "border-border bg-muted hover:border-foreground/30"
-                }`}
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) processImageFile(file);
-                  }}
-                />
-                <div className="mb-2 grid size-10 place-items-center rounded-full bg-secondary text-muted-foreground">
-                  <Upload size={18} strokeWidth={1.8} />
-                </div>
-                <p className="text-[12.5px] font-medium text-muted-foreground">
-                  <Trans>Drag, drop, or paste an image</Trans>
-                </p>
-                <span className="mt-3 rounded-lg bg-secondary px-3 py-1.5 text-xs font-medium text-foreground">
-                  <Trans>Choose file</Trans>
-                </span>
-              </button>
+              />
             </TabsContent>
           </Tabs>
 

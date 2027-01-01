@@ -303,9 +303,7 @@ export class EngineProjector {
         ["completed", "failed"].includes(current.state) &&
         !room?.sharedGroupId &&
         // A letter wake in a Bot's hidden inbox answers its sender itself; no toast.
-        !room?.peerInboxFor &&
-        // Warehouse deep explore reports through the source card, never a toast.
-        !room?.warehouseExploreFor
+        !room?.peerInboxFor
       ) {
         this.store.notifyResult(task.id, run.id, task.reportConversationId === task.conversationId ? message.id : `report:${task.id}`);
       }
@@ -326,10 +324,19 @@ export class EngineProjector {
     // to the child task already recorded for that exact session key.
     const helper = this.store.list<Task>("tasks", -1).find((task) => task.delegation?.sessionKey === sessionKey);
     const adopted = this.store.ensureRun(payload.runId as string, sessionKey, generation, helper?.id);
-    if (adopted && helper && frame.event === "agent" && object(payload.data).phase === "start") {
-      this.store.updateTask(helper.id, "running");
+    if (adopted) {
+      if (helper && frame.event === "agent" && object(payload.data).phase === "start") {
+        this.store.updateTask(helper.id, "running");
+      }
+      return adopted;
     }
-    return adopted;
+    if (helper) return undefined;
+    // A turn the kernel resumed on its own has no submission; adopt it when its session is
+    // plainly owned and idle, otherwise the frame stays retained for a later owner. A replayed
+    // historical chat frame carries the old reply's timestamp and is never a new turn.
+    const message = object(payload.message);
+    const originAt = frame.event === "chat" && typeof message.timestamp === "number" ? message.timestamp : undefined;
+    return this.store.adoptContinuation(payload.runId as string, sessionKey, generation, originAt);
   }
 
   replayPending(runId: string): void {

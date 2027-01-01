@@ -11,7 +11,11 @@ export {
 } from "./bot-avatar.js";
 export type { BotAvatarActivitySource } from "./bot-avatar-activity.js";
 export { BotAvatarActivityProvider } from "./bot-avatar-activity.js";
-export { CompanionAvatar, type CompanionAvatarProps } from "./companion-avatar.js";
+export {
+  CompanionAvatar,
+  type CompanionAvatarProps,
+  type CompanionAvatarState,
+} from "./companion-avatar.js";
 export * from "./components/ui/alert-dialog.js";
 export * from "./components/ui/badge.js";
 export * from "./components/ui/button.js";

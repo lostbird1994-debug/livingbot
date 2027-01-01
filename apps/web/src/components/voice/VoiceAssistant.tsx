@@ -1,17 +1,13 @@
 import type { Bot } from "@livingbot/contracts";
 import { Button } from "@livingbot/ui-web";
-import { Mic, MicOff, X } from "lucide-react";
+import { MicOff } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { announcementLine, announcer } from "../../lib/announcer";
 import {
-  endCall,
   getSnapshot as getCallSnapshot,
-  interceptCallWake,
   startCall,
-  toggleMute,
   useCallSession,
 } from "../../lib/call-session";
-import { desktopBridge } from "../../lib/desktop";
 import { dictation } from "../../lib/dictation";
 import { useSpaceRpc } from "../../lib/space-rpc";
 import { speaker } from "../../lib/tts";
@@ -20,8 +16,10 @@ import {
   subscribeVoiceAssistantPrefs,
   voicePreferencesRevision,
 } from "../../lib/voice-assistant-pref";
-import { type WakeHit, WakeListener } from "../../lib/wake-listener";
-import { matchWake } from "../../lib/wake-word";
+import { configureVoiceWake, subscribeVoiceWake, type VoiceWakeStatus } from "../../lib/voice-wake";
+import { type WakeMatch, type WakeTarget, matchWake } from "../../lib/wake-word";
+
+type WakeHit = WakeMatch<WakeTarget>;
 
 /** A run that is still the bot's own work; the moment it ends is worth hearing about. */
 const ACTIVE_RUN = new Set(["queued", "running", "leased"]);
@@ -32,20 +30,18 @@ type Flag = { status: string; preview: string; updatedAt: string; enabled: boole
  * The two things a voice assistant does when nobody is talking to it: it listens for its own
  * name, and it says the one message that matters.
  *
- * Mounted once by the shell and rendering almost nothing. The microphone only opens when the
- * user turned the ear on for this device, and it closes the instant a call begins, because the
- * call owns the microphone from then on.
+ * Mounted once by the shell. The local listener is always armed for the Bots that turned on
+ * "允许语音唤醒", and it pauses the instant a call, dictation or the Bot's own voice needs the
+ * microphone. A wake hit starts a normal call; there is no separate standby panel or shortcut.
  */
 export function VoiceAssistant({
   bots,
   activeBotId,
-  transcribe,
   onWake,
 }: {
   bots: Bot[];
   /** The bot whose chat is on screen: its own news is not read out while you look at it. */
   activeBotId?: string | null;
-  transcribe?: boolean;
   onWake?: (botId: string) => void;
 }) {
   const rpc = useSpaceRpc();
@@ -55,22 +51,15 @@ export function VoiceAssistant({
     voicePreferencesRevision,
     () => 0,
   );
-  const [active, setActive] = useState(false);
-  const [muted, setMuted] = useState(false);
   const [restart, setRestart] = useState(0);
-  const [shortcutWarning, setShortcutWarning] = useState("");
-  const [armed, setArmed] = useState(false);
-  const [trouble, setTrouble] = useState<string | null>(null);
-  const [heard, setHeard] = useState("");
-  const listener = useRef<WakeListener | null>(null);
+  const [wakeStatus, setWakeStatus] = useState<VoiceWakeStatus | null>(null);
+  const [speaking, setSpeaking] = useState(false);
+  const [dictating, setDictating] = useState(false);
+
   const botsRef = useRef(bots);
   botsRef.current = bots;
   const wakeHandler = useRef(onWake);
   wakeHandler.current = onWake;
-  const transcribeRef = useRef(transcribe);
-  transcribeRef.current = transcribe;
-  const activeRef = useRef(active);
-  activeRef.current = active;
   const viewing = useRef(activeBotId);
   viewing.current = activeBotId;
   const callRef = useRef(call);
@@ -83,180 +72,93 @@ export function VoiceAssistant({
         name: bot.name,
         aliases: readBotVoicePreferences(bot.id).aliases,
       }));
-  const enabledIds = bots
-    .filter((bot) => !bot.archivedAt && readBotVoicePreferences(bot.id).wakeEnabled)
-    .map((bot) => bot.id)
-    .join(",");
   const startBot = (hit: WakeHit) => {
-    if (!activeRef.current) return;
     const bot = botsRef.current.find((item) => item.id === hit.bot.id);
     if (!bot) return;
-    listener.current?.stop();
-    setHeard("");
-    setTrouble(null);
+    // Same full-duplex call the Call button starts; the wake remainder is the first turn.
     startCall({
       botId: bot.id,
       botName: bot.name,
       botColor: bot.color,
       botAvatarSet: bot.avatarSet,
-      transcribe: transcribeRef.current,
-      instant: true,
-      voiceMode: true,
+      realtime: true,
       firstUtterance: hit.rest,
     });
     wakeHandler.current?.(bot.id);
-    void desktopBridge()?.voice?.reveal();
   };
   const startBotRef = useRef(startBot);
   startBotRef.current = startBot;
-  const command = useRef((_action: "toggle" | "exit" | "mute") => undefined as void);
-  command.current = (action) => {
-    if (action === "mute") {
-      if (callRef.current) toggleMute();
-      else setMuted((value) => !value);
-      return;
-    }
-    const next = action === "exit" ? false : !activeRef.current;
-    activeRef.current = next;
-    if (next) announcer.clear();
-    if (!next) {
-      listener.current?.stop();
-      // Hiding the desktop window disarms wake-word listening, but must not hang up
-      // an active full-duplex realtime call. The call owns its microphone session.
-      if (callRef.current && callRef.current.engine !== "realtime") endCall();
-    }
-    setActive(next);
-    setMuted(false);
-    setHeard("");
-    setTrouble(null);
-  };
 
-  // The listener outlives renders: it is created once per arming and reads the roster live.
+  // Tell the backend which Bots want a wake word (and pause it while the mic belongs to a call,
+  // dictation or the Bot's own voice). Listening starts as soon as any Bot has "允许语音唤醒" on.
+  const wakePaused = Boolean(call) || speaking || dictating;
+  const wakePausedRef = useRef(wakePaused);
+  wakePausedRef.current = wakePaused;
+  const lastConfig = useRef("");
   useEffect(() => {
-    if (!active || muted || call || !enabledIds) {
-      setArmed(false);
-      setHeard("");
-      return;
-    }
-    const ear = new WakeListener();
-    listener.current = ear;
+    const bots = targets();
+    const key = `${JSON.stringify(bots)}\u0000${wakePaused}\u0000${restart}`;
+    if (key === lastConfig.current) return;
+    lastConfig.current = key;
     let cancelled = false;
-    void ear
-      .start(
-        {
-          onWake: (hit: WakeHit) => {
-            if (cancelled) return;
-            setArmed(false);
-            startBotRef.current(hit);
-          },
-          onHeard: (text) => {
-            if (!cancelled) setHeard(text);
-          },
-          onError: (message) => {
-            if (cancelled) return;
-            setTrouble(message);
-            setArmed(false);
-          },
-          onReady: () => {
-            if (!cancelled) {
-              setArmed(true);
-              setTrouble(null);
-            }
-          },
-        },
-        targets(),
-      )
-      .then((started) => {
-        if (cancelled) {
-          ear.stop();
-          return;
-        }
-        if (!started) setArmed(false);
+    const timer = setTimeout(() => {
+      void configureVoiceWake({ bots, paused: wakePaused }).then((status) => {
+        if (!cancelled && status) setWakeStatus(status);
       });
+    }, 120);
     return () => {
       cancelled = true;
-      ear.stop();
-      if (listener.current === ear) listener.current = null;
+      clearTimeout(timer);
     };
-  }, [active, muted, Boolean(call), enabledIds, restart]);
+  }, [bots, prefsRevision, wakePaused, restart]);
 
-  // Desktop owns the system shortcut. Never also toggle from the renderer for the same press.
+  // Own playback and the caller's dictation make the mic useless as ears: anything heard then is
+  // the app talking to itself.
   useEffect(() => {
-    const voice = desktopBridge()?.voice;
-    let registered = Boolean(voice);
-    let cancelled = false;
-    const off = voice?.onCommand((action) => command.current(action));
-    if (voice)
-      void voice
-        .connect()
-        .then((result) => {
-          if (cancelled) return;
-          registered = result.registered;
-          if (!registered)
-            setShortcutWarning(
-              "全局快捷键 ⌥ Space 被占用；可在窗口内使用，请关闭冲突的快捷键后重启。",
-            );
-        })
-        .catch(() => {
-          if (!cancelled) setShortcutWarning("无法注册全局语音快捷键；请重启桌面应用。");
-        });
-    else if (desktopBridge())
-      setShortcutWarning("当前桌面版本尚不支持全局语音快捷键，需要更新桌面应用。");
-    const onKey = (event: KeyboardEvent) => {
-      if (event.repeat) return;
-      if (event.code !== "Space" || !event.altKey || event.metaKey || event.ctrlKey) return;
-      event.preventDefault();
-      if (!registered) command.current("toggle");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      cancelled = true;
-      off?.();
-      window.removeEventListener("keydown", onKey);
-    };
-  }, []);
-
-  useEffect(
-    () =>
-      interceptCallWake((text, botId) => {
-        if (!activeRef.current) return text;
-        const hit = matchWake(text, targets());
-        if (!hit) return text;
-        if (hit.bot.id === botId) return hit.rest;
-        startBotRef.current(hit);
-        return null;
-      }),
-    [],
-  );
-
-  // Renaming a bot, or creating one, re-aims the ear without re-opening the microphone.
-  useEffect(() => {
-    listener.current?.setTargets(targets());
-  }, [bots, prefsRevision]);
-
-  // Its own voice, the caller's dictation, and a live call all make the microphone useless
-  // as ears: anything heard then is the app talking to itself.
-  useEffect(() => {
-    if (!armed) return;
-    let speaking = false;
-    let dictating = false;
-    const apply = () => listener.current?.setPaused(speaking || dictating || Boolean(call));
     const offSpeaker = speaker.subscribe((snapshot) => {
-      speaking = snapshot.status !== "idle";
-      apply();
+      setSpeaking(snapshot.status !== "idle");
     });
     const offDictation = dictation.subscribe((snapshot) => {
-      dictating = snapshot.status === "listening";
-      apply();
+      setDictating(snapshot.status === "listening");
     });
     return () => {
       offSpeaker();
       offDictation();
     };
-  }, [armed, call]);
+  }, []);
+
+  // The backend's local listener outlives renders; a wake hit starts that Bot's call directly.
+  // A wake call is just a call: once it is hung up nothing lingers on screen.
+  useEffect(() => {
+    const controller = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const connect = async () => {
+      while (!controller.signal.aborted) {
+        try {
+          await subscribeVoiceWake((event) => {
+            if (controller.signal.aborted || wakePausedRef.current || callRef.current) return;
+            const hit = matchWake(event.word, targets());
+            if (!hit) return;
+            startBotRef.current(hit);
+          }, controller.signal);
+        } catch {
+          // Backend restarted or unreachable: try again shortly.
+        }
+        if (controller.signal.aborted) return;
+        await new Promise<void>((resolve) => {
+          retry = setTimeout(resolve, 1500);
+        });
+      }
+    };
+    void connect();
+    return () => {
+      controller.abort();
+      if (retry) clearTimeout(retry);
+    };
+  }, []);
 
   useEffect(() => {
-    announcer.setBlockedCheck(() => activeRef.current || Boolean(getCallSnapshot()));
+    announcer.setBlockedCheck(() => Boolean(getCallSnapshot()));
     return () => {
       announcer.clear();
       announcer.setBlockedCheck(() => true);
@@ -301,7 +203,6 @@ export function VoiceAssistant({
           document.visibilityState === "visible" &&
           document.hasFocus()
         ) &&
-        !activeRef.current &&
         !getCallSnapshot();
       const request = (requests.current.get(bot.id) ?? 0) + 1;
       requests.current.set(bot.id, request);
@@ -354,86 +255,34 @@ export function VoiceAssistant({
     seen.current = next;
   }, [bots, prefsRevision, rpc]);
 
-  const isMuted = call?.muted ?? muted;
-  const label = trouble
-    ? "语音连接失败"
-    : isMuted
-      ? "语音已静音"
-      : call
-        ? `${call.botName} · ${
-            {
-              ringing: "正在连接",
-              listening: "正在听你说",
-              thinking: "执行中",
-              speaking: "正在回复",
-            }[call.phase]
-          }`
-        : !enabledIds
-          ? "尚未启用语音唤醒"
-          : armed
-            ? "等待呼唤"
-            : "正在连接语音";
-  const detail =
-    trouble ??
-    (call?.heard ||
-      heard ||
-      call?.caption ||
-      (!enabledIds ? "到机器人高级页开启“允许语音唤醒”" : "喊机器人名字或别名；⌥ Space 退出"));
-  useEffect(() => {
-    void desktopBridge()?.voice?.update({ active, label, detail, muted: isMuted });
-  }, [active, label, detail, isMuted]);
-  useEffect(
-    () => () => {
-      void desktopBridge()?.voice?.update({ active: false, label: "", detail: "", muted: false });
-    },
-    [],
-  );
+  const trouble =
+    wakeStatus?.state === "error" || wakeStatus?.state === "unavailable"
+      ? (wakeStatus.error ?? "语音唤醒不可用")
+      : null;
 
-  if (!active) return null;
+  // The only surface left: when the wake listener cannot run, say so where the user can retry.
+  if (!trouble) return null;
 
   return (
     <section
-      data-testid="voice-wake-armed"
-      aria-label="语音模式"
+      data-testid="voice-wake-error"
+      aria-label="语音唤醒"
       className="fixed bottom-4 start-4 z-[60] flex max-w-96 items-center gap-3 rounded-2xl border border-border bg-card/95 p-3 shadow-sm backdrop-blur"
     >
-      {isMuted ? (
-        <MicOff className="size-5 text-muted-foreground" />
-      ) : (
-        <Mic className="size-5 text-success" />
-      )}
+      <MicOff className="size-5 text-destructive" />
       <div className="min-w-0" role="status">
-        <p className="truncate text-sm">{label}</p>
-        <p className="truncate text-xs text-muted-foreground">{detail}</p>
-        {shortcutWarning ? <p className="text-xs text-destructive">{shortcutWarning}</p> : null}
+        <p className="truncate text-sm">语音唤醒失败</p>
+        <p className="truncate text-xs text-muted-foreground">{trouble}</p>
       </div>
-      {trouble ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            setTrouble(null);
-            setRestart((value) => value + 1);
-          }}
-        >
-          重试
-        </Button>
-      ) : null}
       <Button
-        size="icon-sm"
+        size="sm"
         variant="ghost"
-        aria-label={isMuted ? "继续语音" : "静音"}
-        onClick={() => command.current("mute")}
+        onClick={() => {
+          lastConfig.current = "";
+          setRestart((value) => value + 1);
+        }}
       >
-        {isMuted ? <Mic className="size-4" /> : <MicOff className="size-4" />}
-      </Button>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label="退出语音模式"
-        onClick={() => command.current("exit")}
-      >
-        <X className="size-4" />
+        重试
       </Button>
     </section>
   );

@@ -157,6 +157,65 @@ describe("resolveComposerSendPlan", () => {
     expect(plan.isNoOp).toBe(false);
   });
 
+  it("keeps the @routine token in the message bubble while still running the routine", () => {
+    const plan = resolveComposerSendPlan({
+      text: "@Digest 做一下统计",
+      mentions: [{ kind: "routine", id: "r1", name: "Digest" }],
+      hasAttachments: false,
+    });
+    expect(plan.shouldSend).toBe(true);
+    expect(plan.shouldRunRoutines).toBe(true);
+    expect(plan.routineIds).toEqual(["r1"]);
+    expect(plan.trimmed).toBe("@Digest 做一下统计");
+  });
+
+  it("keeps the @connector token visible and carries the connector mention", () => {
+    const plan = resolveComposerSendPlan({
+      text: "@Gmail 查一下今天的邮件",
+      mentions: [
+        {
+          kind: "connector",
+          id: "c1",
+          name: "Gmail",
+          authStatus: "connected",
+          connectionId: "c1",
+        },
+      ],
+      hasAttachments: false,
+    });
+    expect(plan.shouldSend).toBe(true);
+    expect(plan.trimmed).toBe("@Gmail 查一下今天的邮件");
+    expect(plan.mentionPayload).toEqual([{ kind: "connector", id: "c1", name: "Gmail" }]);
+  });
+
+  it("sends a connector-only chip as a message", () => {
+    const plan = resolveComposerSendPlan({
+      text: "@Gmail",
+      mentions: [
+        {
+          kind: "connector",
+          id: "c1",
+          name: "Gmail",
+          authStatus: "connected",
+          connectionId: "c1",
+        },
+      ],
+      hasAttachments: false,
+    });
+    expect(plan.shouldSend).toBe(true);
+    expect(plan.trimmed).toBe("@Gmail");
+  });
+
+  it("does not post a bubble for a bare @routine chip", () => {
+    const plan = resolveComposerSendPlan({
+      text: "@Digest",
+      mentions: [{ kind: "routine", id: "r1", name: "Digest" }],
+      hasAttachments: false,
+    });
+    expect(plan.shouldSend).toBe(false);
+    expect(plan.shouldRunRoutines).toBe(true);
+  });
+
   it("opens another group from inside a group thread", () => {
     const plan = resolveComposerSendPlan({
       text: "@Other",
@@ -206,7 +265,7 @@ describe("partition and payload", () => {
       ]),
     ).toEqual([
       { kind: "bot", id: "b1" },
-      { kind: "connector", id: "c1" },
+      { kind: "connector", id: "c1", name: "Gmail" },
     ]);
   });
 });
@@ -282,7 +341,7 @@ describe("workspace file references", () => {
     ).toBe("just chat");
   });
 
-  it("keeps file chips out of the API payload and appends their paths to the sent text", () => {
+  it("carries file chips as mentions so the bubble can mark them", () => {
     const plan = resolveComposerSendPlan({
       text: "summarize @docs/plan.md please",
       mentions: [
@@ -294,7 +353,9 @@ describe("workspace file references", () => {
     expect(plan.trimmed).toBe(
       'summarize @docs/plan.md please\n\nReferenced workspace paths (relative to your workspace): "docs/plan.md".',
     );
-    expect(plan.mentionPayload).toEqual([]);
+    expect(plan.mentionPayload).toEqual([
+      { kind: "file", id: "docs/plan.md", name: "docs/plan.md", fileKind: "file" },
+    ]);
   });
 
   it("partitions file and source mentions separately", () => {
@@ -337,7 +398,7 @@ describe("output references", () => {
     ).toBe("just chat");
   });
 
-  it("appends output references when resolving a send and keeps artifact chips out of the payload", () => {
+  it("appends output references when resolving a send and carries artifact chips as mentions", () => {
     const plan = resolveComposerSendPlan({
       text: "看看 @季度报告.pdf",
       mentions: [
@@ -355,7 +416,9 @@ describe("output references", () => {
     expect(plan.trimmed).toBe(
       '看看 @季度报告.pdf\n\nReferenced outputs from 产出 (files delivered in earlier turns; paths are relative to your workspace): "季度报告.pdf" → "tasks/t1/deliveries/art-1/季度报告.pdf".',
     );
-    expect(plan.mentionPayload).toEqual([]);
+    expect(plan.mentionPayload).toEqual([
+      { kind: "artifact", id: "art-1", name: "季度报告.pdf", mimeType: "application/pdf" },
+    ]);
     expect(partitionComposerMentions([{ kind: "artifact", id: "art-1", name: "季度报告.pdf" }]).artifacts)
       .toHaveLength(1);
   });

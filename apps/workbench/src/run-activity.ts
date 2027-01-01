@@ -57,21 +57,10 @@ function replyArtifacts(messages: Message[]): string[] {
   return names;
 }
 
-function tokenUsage(runIds: readonly string[], input: {
-  bots: Bot[];
-  kernelStateRoot?: string;
-  cacheFile?: string;
-}): Map<string, RunActivityUsage> {
+export function readRunUsage(kernelStateRoot: string, cacheFile: string): Map<string, RunActivityUsage> {
   const result = new Map<string, RunActivityUsage>();
-  if (!input.kernelStateRoot || runIds.length === 0) return result;
-  const wanted = new Set(runIds);
-  const snapshot = loadInsightKernel({
-    kernelStateRoot: input.kernelStateRoot,
-    bots: input.bots,
-    cacheFile: input.cacheFile,
-  });
+  const snapshot = loadInsightKernel({ kernelStateRoot, bots: [], cacheFile, readOnlyCache: true });
   for (const row of snapshot.runs) {
-    if (!wanted.has(row.runId)) continue;
     const usage = result.get(row.runId) ?? {
       input: 0,
       output: 0,
@@ -110,26 +99,16 @@ export function describeRunActivity(input: {
   runs: Run[];
   tasks: Task[];
   bots: Bot[];
-  kernelStateRoot?: string;
-  cacheFile?: string;
+  usageByRun?: ReadonlyMap<string, RunActivityUsage>;
 }): Record<string, RunActivityMeta> {
-  const { store, runs, tasks, bots } = input;
+  const { store, runs, tasks } = input;
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const routineNames = new Map(
     store.list<Routine>("routines", -1).map((routine) => [routine.id, routine.name]),
   );
-  const usageByRun = tokenUsage(
-    runs.map((run) => run.id),
-    { bots, kernelStateRoot: input.kernelStateRoot, cacheFile: input.cacheFile },
-  );
-  const messagesByConversation = new Map<string, Message[]>();
-  const messagesOf = (conversationId: string): Message[] => {
-    const cached = messagesByConversation.get(conversationId);
-    if (cached) return cached;
-    const messages = store.messages(conversationId);
-    messagesByConversation.set(conversationId, messages);
-    return messages;
-  };
+  const messagesByConversation = store.messagesForTasks(tasks.map((task) => task.id));
+  const messagesOf = (conversationId: string): Message[] =>
+    messagesByConversation.get(conversationId) ?? [];
   const result: Record<string, RunActivityMeta> = {};
   for (const run of runs) {
     const task = taskById.get(run.taskId);
@@ -158,16 +137,15 @@ export function describeRunActivity(input: {
       const artifacts = replyArtifacts(messages);
       if (artifacts.length > 0) meta.artifacts = artifacts;
       if (task.error) meta.error = task.error;
-      const conversation = store.get<Conversation>("conversations", task.conversationId);
       if (
         task.status === "failed" &&
-        conversation?.kind === "private" &&
+        store.get<Conversation>("conversations", task.conversationId)?.kind === "private" &&
         messages.some((message) => message.removedAt === undefined)
       ) {
         meta.retryable = true;
       }
     }
-    const usage = usageByRun.get(run.id);
+    const usage = input.usageByRun?.get(run.id);
     if (hasUsage(usage)) meta.usage = usage;
     result[run.id] = meta;
   }

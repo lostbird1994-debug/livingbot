@@ -14,7 +14,10 @@ const { createRendererDiagnostics } = require("./renderer-diagnostics.cjs");
 const { createOfficePreview } = require("./office-preview.cjs");
 const { fork, spawn } = require("node:child_process");
 const { createSystemSpeech } = require("./system-speech.cjs");
-const { installVoiceMode } = require("./voice-mode.cjs");
+const { createBackendReady } = require("./backend-ready.cjs");
+const { createStartupTiming } = require("./startup-timing.cjs");
+const timing = createStartupTiming("main");
+timing.mark("main-entry");
 const {
   mkdirSync,
   openSync,
@@ -40,14 +43,17 @@ app.setName("LivingBot 2");
 const smokeIndex = process.argv.indexOf("--smoke-root");
 const smokeRoot = smokeIndex >= 0 ? process.argv[smokeIndex + 1] : undefined;
 if (smokeIndex >= 0 && (!smokeRoot || !isAbsolute(smokeRoot))) app.exit(1);
-const dataRoot = smokeRoot || app.getPath("userData");
+// A visible isolated profile for startup timing and desktop acceptance. Unlike --smoke-root
+// the window is shown normally; data still stays inside the given directory.
+const isolatedIndex = process.argv.indexOf("--isolated-root");
+const isolatedRoot = isolatedIndex >= 0 ? process.argv[isolatedIndex + 1] : undefined;
+if (isolatedIndex >= 0 && (!isolatedRoot || !isAbsolute(isolatedRoot))) app.exit(1);
+const dataRoot = smokeRoot || isolatedRoot || app.getPath("userData");
 app.setPath("userData", dataRoot);
 let child;
 let window;
 let connection;
 let officePreview;
-// The shortcut, its floating panel and the state they mirror; installed once a window exists.
-let voiceMode;
 // Where http(s) links handed to the shell end up; the page picks, the shell acts.
 let linkOpenMode = "system";
 // A shared-group approval is waiting for the owner: keep nudging until they look.
@@ -204,8 +210,6 @@ if (!app.requestSingleInstanceLock()) {
     window?.focus();
   });
   app.on("before-quit", (event) => {
-    // The shortcut outlives a hidden window, so it must go with the process.
-    voiceMode?.dispose();
     if (stopped || !child) return;
     event.preventDefault();
     if (stopping) return;
@@ -219,11 +223,27 @@ if (!app.requestSingleInstanceLock()) {
     if (window && !window.isDestroyed()) window.destroy();
     if (child.connected) child.send({ type: "stop" });
     else child.kill("SIGTERM");
-    // Leave the kernel time to persist its queue and final writes.
+    // Leave the kernel time to persist its queue and final writes, but never let a
+    // stuck backend keep the shell alive after its window is gone.
+    const deadline = setTimeout(() => {
+      if (child.exitCode === null) child.kill("SIGKILL");
+      stopped = true;
+      app.exit(exitCode);
+    }, 12_000);
     void backendExited.then(() => {
+      clearTimeout(deadline);
       stopped = true;
       app.exit(exitCode);
     });
+  });
+  // A logout, `kill` or a closed terminal must take the backend with the shell.
+  const quitOnSignal = () => {
+    if (stopping) app.exit(exitCode);
+    else app.quit();
+  };
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, quitOnSignal);
+  process.on("exit", () => {
+    if (child && child.exitCode === null) child.kill("SIGKILL");
   });
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
@@ -292,7 +312,38 @@ function isWebUrl(value) {
   return target?.protocol === "https:" || target?.protocol === "http:";
 }
 
+/** Records when the shell paints and when the current conversation accepts typing. */
+async function watchRendererReady(target, marks) {
+  const deadline = Date.now() + 30_000;
+  let shell = false;
+  let composer = false;
+  while (Date.now() < deadline && !composer) {
+    if (target.isDestroyed()) return;
+    let state;
+    try {
+      state = await target.webContents.executeJavaScript(`(() => {
+        const root = Boolean(document.querySelector('[data-testid="shell-root"][data-ready="true"]'));
+        const field = document.querySelector('[data-testid="composer-field"] textarea');
+        return { root, composer: Boolean(field && !field.disabled && !field.readOnly) };
+      })()`);
+    } catch {
+      state = undefined;
+    }
+    if (state?.root && !shell) {
+      shell = true;
+      marks.mark("shell-ready");
+    }
+    if (state?.root && state?.composer && !composer) {
+      composer = true;
+      marks.mark("composer-ready");
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
 async function start() {
+  timing.mark("app-ready");
   const resources = process.resourcesPath;
   const runtime = join(resources, "runtime");
   // A checked-out UI in the data directory wins over the bundled copy: editing the bundle
@@ -322,10 +373,18 @@ async function start() {
       execPath: join(resources, "bin/node"),
       execArgv: [],
       stdio: ["ignore", output, output, "ipc"],
-      env: { PATH: process.env.PATH, LANG: process.env.LANG, TMPDIR: process.env.TMPDIR },
+      env: {
+        PATH: process.env.PATH,
+        LANG: process.env.LANG,
+        TMPDIR: process.env.TMPDIR,
+        ...(process.env.LIVINGBOT_TIMING_FILE
+          ? { LIVINGBOT_TIMING_FILE: process.env.LIVINGBOT_TIMING_FILE }
+          : {}),
+      },
     },
   );
   closeSync(output);
+  timing.mark("backend-spawned");
   backendExited = new Promise((resolve) => {
     child.once("exit", (code) => {
       setActiveTasks(0);
@@ -339,41 +398,32 @@ async function start() {
       }
     });
   });
-  const ready = await new Promise((resolve, reject) => {
-    child.on("message", (message) => {
-      if (message?.type === "active-tasks") setActiveTasks(message.count);
-      if (message?.type === "result-notification" && !smokeRoot && !stopping)
-        desktopNotices.receive(message);
-      if (message?.type === "failed") reject(new Error("Backend startup failed"));
-      if (message?.type !== "ready") return;
-      try {
-        const origin = new URL(message.origin);
-        if (
-          origin.protocol !== "http:" ||
-          origin.hostname !== "127.0.0.1" ||
-          typeof message.token !== "string" ||
-          message.token.length < 32
-        )
-          throw new Error("Invalid local service");
-        resolve({ origin: origin.origin, token: message.token });
-      } catch (error) {
-        reject(error);
-      }
-    });
-    child.once("error", reject);
-    child.once("exit", () => reject(new Error("Backend exited")));
+  const readiness = createBackendReady();
+  child.on("message", (message) => {
+    if (message?.type === "active-tasks") setActiveTasks(message.count);
+    if (message?.type === "result-notification" && !smokeRoot && !stopping)
+      desktopNotices.receive(message);
+    if (message?.type === "ui-ready") timing.mark("ipc-ui-ready");
+    if (message?.type === "ready") timing.mark("ipc-full-ready");
+    readiness.receive(message);
   });
+  child.once("error", readiness.fail);
+  child.once("exit", () => readiness.fail(new Error("Backend exited")));
+  // Older backends only send `ready`; it then satisfies both stages.
+  const ready = await readiness.uiReady;
+  timing.mark("ui-ready-received");
   connection = ready;
   let smokeReceipt;
   let smokeNotification;
   if (smokeRoot) {
-    const headers = { authorization: `Bearer ${ready.token}` };
-    const snapshot = await fetch(`${ready.origin}/api/snapshot`, { headers }).then((result) => {
+    const full = await readiness.fullReady;
+    const headers = { authorization: `Bearer ${full.token}` };
+    const snapshot = await fetch(`${full.origin}/api/snapshot`, { headers }).then((result) => {
       if (!result.ok) throw new Error("Snapshot unavailable");
       return result.json();
     });
-    const web = await fetch(ready.origin);
-    const settings = await fetch(`${ready.origin}/api/model-settings`, { headers });
+    const web = await fetch(full.origin);
+    const settings = await fetch(`${full.origin}/api/model-settings`, { headers });
     if (!web.ok || !settings.ok || snapshot.kernel.phase !== "ready")
       throw new Error("Smoke acceptance failed");
     smokeReceipt = {
@@ -607,6 +657,7 @@ async function start() {
       webviewTag: true,
     },
   });
+  timing.mark("window-created");
   // Reuse the 1.0 macOS close-to-hide behavior: routines and the kernel keep
   // running; Dock activation restores the existing frontend. Explicit Quit
   // still follows the normal durable backend shutdown above.
@@ -684,41 +735,22 @@ async function start() {
       );
     },
   );
-  // Voice mode belongs to the shell: the page asks for the shortcut, and this process owns the
-  // key, the panel, and the window the panel describes. Smoke mode shows no UI, so it skips this.
-  if (!smokeRoot) {
-    const ownsAppFrame = (event) => {
-      if (!window || window.isDestroyed()) return false;
-      if (event.sender !== window.webContents) return false;
-      if (event.senderFrame !== window.webContents.mainFrame) return false;
-      try {
-        return new URL(event.senderFrame.url).origin === ready.origin;
-      } catch {
-        return false;
-      }
-    };
-    voiceMode = installVoiceMode({
-      window: () => (window && !window.isDestroyed() ? window : null),
-      authorize: ownsAppFrame,
-    });
-    // Closing on macOS hides the window; leaving the microphone open behind it would be a
-    // voice assistant nobody can see, so hiding ends voice mode and takes the panel with it.
-    window.on("hide", () => {
-      if (window && !window.isDestroyed()) window.webContents.send("desktop.voice.command", "exit");
-      voiceMode?.reset();
-    });
-    window.on("closed", () => voiceMode?.reset());
-  }
   if (!smokeRoot) {
     window.once("ready-to-show", () => {
+      timing.mark("ready-to-show");
       window.show();
-      if (mac) {
+      timing.mark("window-show");
+      // An isolated timing run never asks for system permissions.
+      if (mac && !isolatedRoot) {
         askForAccessibilityAtLaunch();
         askForScreenRecordingAtLaunch();
       }
     });
   }
+  timing.mark("load-start");
   await window.loadURL(ready.origin);
+  timing.mark("load-finished");
+  if (timing.enabled && !smokeRoot) void watchRendererReady(window, timing);
   if (smokeRoot) {
     const renderer = await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
       const observer = new MutationObserver(check);

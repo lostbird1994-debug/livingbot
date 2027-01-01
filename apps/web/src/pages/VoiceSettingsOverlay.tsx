@@ -665,7 +665,7 @@ export function VoiceSettingsOverlay({
       {loadingBlock}
       {statusMessages}
       <p className="mb-2 text-xs text-muted-foreground">
-        按 ⌥ Space 开启或退出持续语音模式。桌面版支持在其他软件中使用。
+        直接喊 Bot 的名字即可叫醒它开始通话。
         唤醒与朗读的开关在下面统一设置，每个 Bot 也可以单独改；完成后通知在「通知」页设置。
       </p>
       <VoiceSection
@@ -706,7 +706,7 @@ export function VoiceSettingsOverlay({
       {loadingBlock}
       {statusMessages}
       <p className="mb-6 text-xs text-muted-foreground">
-        按 ⌥ Space 开启或退出持续语音模式。桌面版支持在其他软件中使用。
+        直接喊 Bot 的名字即可叫醒它开始通话。
         唤醒、通知与朗读的开关可在每个 Bot 的语音设置里单独修改。
       </p>
       {speakSettings}

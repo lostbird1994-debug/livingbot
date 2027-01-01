@@ -27,15 +27,37 @@ export class Abilities {
     };
   }
 
+  /**
+   * The shared inventory as last saved by {@link listShared}. Reads only the local store, so a
+   * screen that merely shows skill names never asks the kernel to scan its whole tool catalog.
+   * It is display data only: actual execution permissions are still checked by the kernel.
+   */
+  listSharedCached(): Ability[] {
+    const saved = this.store.get<{ id: string; ids: string[] }>("settings", "shared-methods");
+    const ids = saved && new Set(saved.ids);
+    return this.store.list<Ability>("abilities", -1).filter((ability) =>
+      ability.id.startsWith("native:global:") && (!ids || ability.kind !== "method" || ids.has(ability.id)));
+  }
+
+  async listSharedMethods(): Promise<Ability[]> {
+    if (!this.provider.readSharedMethods) return this.listSharedCached().filter((item) => item.kind === "method");
+    return this.saveShared(await this.provider.readSharedMethods());
+  }
+
   async listShared(): Promise<Ability[]> {
     if (!this.provider.readGlobal) throw new Error("Native shared capability management is unavailable");
     const known = this.store.list<Ability>("abilities").flatMap((ability) => {
       const capability = this.sharedCapability(ability);
       return capability ? [capability] : [];
     });
-    const capabilities = await this.provider.readGlobal(known);
+    return this.saveShared(await this.provider.readGlobal(known));
+  }
+
+  private saveShared(capabilities: KernelCapability[]): Ability[] {
     const botIds = this.store.list<Bot>("bots").map((bot) => bot.id);
-    const uses = this.store.toolInvocationsSince(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const uses = capabilities.some((item) => item.kind === "tool")
+      ? this.store.toolInvocationsSince(Date.now() - 30 * 24 * 60 * 60 * 1000)
+      : new Map<string, number>();
     const abilities = capabilities.map((capability): Ability => {
       const { enabled, ready, manageable, reason } = capability;
       const sharedAccess = { enabled, ready, manageable, ...(reason ? { reason } : {}) };
@@ -62,6 +84,7 @@ export class Abilities {
     });
     this.store.transaction(() => {
       for (const ability of abilities) this.store.put("abilities", ability);
+      this.store.put("settings", { id: "shared-methods", ids: abilities.filter((item) => item.kind === "method").map((item) => item.id) });
     });
     return abilities;
   }
@@ -218,7 +241,7 @@ export class Abilities {
           enabled: capability.enabled, ready: capability.ready, manageable: capability.manageable,
           ...(capability.reason ? { reason: capability.reason } : {}),
         } };
-        const botIds = Object.keys(access).filter((key) => access[key].enabled);
+        const botIds = Object.keys(access).filter((key) => access[key]?.enabled);
         return this.store.put<Ability>("abilities", {
           id, name: capability.name, description: capability.description, kind: capability.kind,
           source: capability.source, version: "native", permissions: [], access,

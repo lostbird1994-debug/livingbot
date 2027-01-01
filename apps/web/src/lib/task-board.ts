@@ -96,6 +96,14 @@ export function formatClock(at: number | string | null | undefined): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** Local wall-clock time with seconds, `HH:mm:ss`, for "last updated" stamps. */
+export function formatClockSeconds(at: number | null | undefined): string {
+  if (at === null || at === undefined || !Number.isFinite(at)) return "";
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
 /** Live elapsed time while a run is going, `m:ss` (or `h:mm:ss` past an hour). */
 export function formatElapsed(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -133,6 +141,19 @@ export function runEndClock(
 ): string {
   if (!isActiveRun(run.status) && run.completedAt) return formatClock(run.completedAt);
   return formatClock(run.startedAt ?? run.completedAt);
+}
+
+/** How long a finished run took, e.g. `2m05s`; empty while it is still going or unknown. */
+export function runDurationText(
+  run: Pick<RunActivityRow, "status" | "startedAt" | "completedAt">,
+): string {
+  if (isActiveRun(run.status) || !run.startedAt || !run.completedAt) return "";
+  const startedAt = Date.parse(run.startedAt);
+  const completedAt = Date.parse(run.completedAt);
+  if (!Number.isFinite(startedAt) || !Number.isFinite(completedAt) || completedAt < startedAt) {
+    return "";
+  }
+  return formatDuration(completedAt - startedAt);
 }
 
 /**
@@ -294,40 +315,49 @@ export function outcomeDuration(startedAt: number | null, completedAt: number | 
   return formatDuration(completedAt - startedAt);
 }
 
-export type RoutineDayGroup = {
+export type RoutineDayGroup<T = RoutineOverviewEntry> = {
   key: string;
   label: string;
-  entries: RoutineOverviewEntry[];
+  entries: T[];
+};
+
+/** What ordering a routine timeline needs, shared by the task board and the @ picker. */
+export type RoutineOrderEntry = {
+  enabled: boolean;
+  nextRunAt: number | null;
+  botName?: string;
+  name: string;
+  running?: boolean;
 };
 
 /**
  * Orders routines for the timeline: enabled routines with a known next run first, grouped by
  * the local day they will next run, then routines that are idle-only, unscheduled or disabled.
  */
-export function groupRoutinesByNextRun(
-  entries: RoutineOverviewEntry[],
+export function groupRoutinesByNextRun<T extends RoutineOrderEntry>(
+  entries: T[],
   now = new Date(),
-): { scheduled: RoutineDayGroup[]; unscheduled: RoutineOverviewEntry[] } {
-  const scheduled: RoutineOverviewEntry[] = [];
-  const unscheduled: RoutineOverviewEntry[] = [];
+): { scheduled: RoutineDayGroup<T>[]; unscheduled: T[] } {
+  const scheduled: T[] = [];
+  const unscheduled: T[] = [];
   for (const entry of entries) {
     if (entry.enabled && entry.nextRunAt !== null) scheduled.push(entry);
     else unscheduled.push(entry);
   }
-  const byTimeThenName = (a: RoutineOverviewEntry, b: RoutineOverviewEntry) =>
+  const byTimeThenName = (a: T, b: T) =>
     (a.nextRunAt ?? 0) - (b.nextRunAt ?? 0) ||
-    a.botName.localeCompare(b.botName) ||
+    (a.botName ?? "").localeCompare(b.botName ?? "") ||
     a.name.localeCompare(b.name);
   scheduled.sort(byTimeThenName);
   unscheduled.sort((a, b) => {
     return (
-      Number(b.running) - Number(a.running) ||
+      Number(Boolean(b.running)) - Number(Boolean(a.running)) ||
       Number(b.enabled) - Number(a.enabled) ||
-      a.botName.localeCompare(b.botName) ||
+      (a.botName ?? "").localeCompare(b.botName ?? "") ||
       a.name.localeCompare(b.name)
     );
   });
-  const groups = new Map<string, RoutineOverviewEntry[]>();
+  const groups = new Map<string, T[]>();
   for (const entry of scheduled) {
     const key = runDayKey(new Date(entry.nextRunAt!).toISOString());
     const list = groups.get(key) ?? [];

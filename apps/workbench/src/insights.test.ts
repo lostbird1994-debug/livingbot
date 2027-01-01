@@ -24,6 +24,7 @@ import {
   insightsTokens,
   insightsTools,
   loadInsightsWorld,
+  outputSpeedOf,
   periodOf,
 } from "./insights.ts";
 import { buildInsightsCatalog } from "./insights-catalog.ts";
@@ -500,6 +501,9 @@ test("bot and routine detail reuse the same metrics and the routine inherits its
   assert.equal(botDetail.routines[0]!.name, "日报");
   assert.equal(botDetail.metrics.tokens.total, 11);
   assert.equal(botDetail.metrics.tokens.priced, true);
+  // No recorded model calls: output speed reports an empty pool, never an estimate.
+  assert.deepEqual(botDetail.outputSpeed, { speed: null, outputTokens: 0, decodeMs: 0, n: 0 });
+  assert.equal(botDetail.series[0]!.outputSpeed, null);
 
   const routineDetail = insightsDetail(world, "routine", "rt1", {
     from: base - HOUR,
@@ -641,6 +645,31 @@ test("summary day focus narrows breakdown and aux to one calendar day inside the
 const DAY_KEY = "2026-12-10";
 const DAY_FROM = dayBounds(DAY_KEY)!.from;
 const DAY_TO = dayBounds(DAY_KEY)!.to;
+
+test("trendFrom pads only the daily series, leaving metrics and shares on the selected range", () => {
+  const world = v2World();
+  const trendFrom = DAY_FROM - 6 * 24 * 60 * 60_000;
+  const plain = insightsSummary(world, { from: DAY_FROM, to: DAY_TO });
+  const padded = insightsSummary(world, { from: DAY_FROM, to: DAY_TO, trendFrom });
+  assert.equal(plain.series.length, 1);
+  assert.equal(padded.series.length, 7);
+  assert.equal(padded.series[6]!.day, DAY_KEY);
+  assert.equal(padded.series[6]!.runs, plain.series[0]!.runs);
+  assert.equal(padded.previousSeries.length, 7);
+  // Headline numbers still describe the selected day only.
+  assert.equal(padded.metrics.runs, plain.metrics.runs);
+  assert.equal(padded.metrics.tokens.total, plain.metrics.tokens.total);
+  assert.equal(padded.breakdown[0]!.metrics.runs, plain.breakdown[0]!.metrics.runs);
+
+  const plainTokens = insightsTokens(world, { from: DAY_FROM, to: DAY_TO });
+  const paddedTokens = insightsTokens(world, { from: DAY_FROM, to: DAY_TO, trendFrom });
+  assert.equal(paddedTokens.series.length, 7);
+  assert.equal(paddedTokens.previousSeries.length, 7);
+  assert.equal(paddedTokens.speed.series.length, 7);
+  assert.equal(paddedTokens.summary.total, plainTokens.summary.total);
+  // An earlier trendFrom than the widget asks for is still ignored when coalesced as invalid.
+  assert.equal(paddedTokens.summary.calls, plainTokens.summary.calls);
+});
 
 function usage(overrides: Partial<Record<string, number>> = {}) {
   return {
@@ -1168,9 +1197,25 @@ test("summary exposes bySource, byModel, toolSummary and run-level throughput", 
     runsWithTools: 3,
   });
   assert.deepEqual(summary.runSpeed, { p50: 3, p90: 3.8, n: 3 });
+  // Generation-phase speed pools output tokens over (duration − time to first byte);
+  // calls without a first-byte timestamp are left out of the pool.
+  assert.deepEqual(summary.outputSpeed, {
+    speed: (16 / 900) * 1000,
+    outputTokens: 16,
+    decodeMs: 900,
+    n: 2,
+  });
+  // Breakdown rows carry their own run-level throughput for the card/table speed column.
+  for (const row of summary.breakdown) {
+    assert.equal(typeof row.runSpeed.p50, "number");
+    assert.ok(row.runSpeed.n > 0);
+  }
+  assert.ok(summary.breakdown.length > 0);
   const day = summary.series[0]!;
   assert.equal(day.runSpeedP50, 3);
   assert.equal(day.runSpeedN, 3);
+  assert.equal(day.outputSpeed, (16 / 900) * 1000);
+  assert.equal(day.outputSpeedN, 2);
   assert.equal(day.sources.chat.completed, 1);
   assert.equal(day.sources.routine.runs, 1);
   assert.equal(day.sources.delegation.runs, 1);
@@ -1736,6 +1781,14 @@ test("call-level Tok/S pairs recorded call durations with per-call transcript ou
   ];
   const tokens = insightsTokens(world, { from: DAY_FROM, to: DAY_TO });
   assert.deepEqual(tokens.speed.calls, { p50: 250, p90: 290, n: 2, ttfbP50: 300, hasData: true });
+  // Pooled generation-phase speed: 300 tokens over 1000ms − 300ms first-byte wait;
+  // the second call has no first-byte timestamp and stays out of the pool.
+  assert.deepEqual(tokens.speed.output, {
+    speed: (300 / 700) * 1000,
+    outputTokens: 300,
+    decodeMs: 700,
+    n: 1,
+  });
   assert.deepEqual(
     tokens.speed.byModel.map((row) => [row.model, row.calls, row.p50, row.ttfbP50]),
     [
@@ -1782,5 +1835,43 @@ test("call-level Tok/S pairs recorded call durations with per-call transcript ou
     n: 0,
     ttfbP50: null,
     hasData: false,
+  });
+});
+
+test("output speed pools tokens over decode time and ignores calls without a first-byte time", () => {
+  assert.deepEqual(
+    outputSpeedOf([
+      { outputTokens: 100, decodeMs: 1000 },
+      { outputTokens: 300, decodeMs: 2000 },
+      { outputTokens: 50, decodeMs: null },
+      { outputTokens: 0, decodeMs: 500 },
+    ]),
+    { speed: (400 / 3000) * 1000, outputTokens: 400, decodeMs: 3000, n: 2 },
+  );
+  assert.deepEqual(outputSpeedOf([{ outputTokens: 10, decodeMs: null }]), {
+    speed: null,
+    outputTokens: 0,
+    decodeMs: 0,
+    n: 0,
+  });
+
+  // Detail scopes output speed to the target: a routine sees only its own calls,
+  // while its Bot sees every call the Bot made.
+  const world = v2World();
+  const routine = insightsDetail(world, "routine", "rt1", { from: DAY_FROM, to: DAY_TO });
+  assert.ok(routine);
+  assert.deepEqual(routine.outputSpeed, {
+    speed: (6 / 300) * 1000,
+    outputTokens: 6,
+    decodeMs: 300,
+    n: 1,
+  });
+  const botDetail = insightsDetail(world, "bot", "b1", { from: DAY_FROM, to: DAY_TO });
+  assert.ok(botDetail);
+  assert.deepEqual(botDetail.outputSpeed, {
+    speed: (16 / 900) * 1000,
+    outputTokens: 16,
+    decodeMs: 900,
+    n: 2,
   });
 });

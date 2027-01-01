@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LivingBot 手机版 · 界面设计稿</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --ink: #1c1c1c;
+    --ink-2: rgba(28,28,28,.68);
+    --ink-3: rgba(28,28,28,.62);
+    --line: rgba(28,28,28,.10);
+    --surface: #f2f2f2;
+    --surface-2: #f7f7f7;
+    --blue: #0b6dd3;
+    --green: #10ab61;
+    --amber-bg: #fff3df;
+    --amber: #855000;
+    --red: #c82834;
+    --page: #e9e9e7;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Segoe UI", sans-serif;
+  }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    font-family: var(--font);
+    background: var(--page);
+    color: var(--ink);
+    padding: 48px 24px 80px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page-head { max-width: 860px; margin: 0 auto 40px; }
+  .page-head h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+  .page-head p { margin-top: 6px; font-size: 14px; line-height: 1.6; color: rgba(28,28,28,.62); }
+
+  .stage {
+    max-width: 880px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(2, 390px);
+    gap: 56px 48px;
+    justify-content: center;
+    align-items: start;
+  }
+  .shot h2 { font-size: 14px; font-weight: 500; margin-top: 14px; color: var(--ink); }
+  .shot p { font-size: 13px; line-height: 1.55; color: rgba(28,28,28,.56); margin-top: 2px; }
+
+  .phone {
+    width: 390px;
+    height: 844px;
+    background: #fff;
+    border-radius: 44px;
+    border: 1px solid rgba(0,0,0,.10);
+    box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 12px 32px rgba(0,0,0,.07);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .statusbar {
+    height: 50px;
+    flex: none;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 0 26px 6px;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: .01em;
+  }
+  .statusbar svg { display: block; }
+  .screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  .large-title-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 20px 8px;
+  }
+  .large-title-row h1 { font-size: 30px; font-weight: 600; letter-spacing: -.02em; }
+  .icon-btn {
+    width: 36px; height: 36px; border: 0; background: none; color: var(--ink);
+    display: grid; place-items: center; border-radius: 50%;
+  }
+
+  .approval-banner {
+    margin: 6px 16px 8px;
+    display: flex; align-items: center; gap: 10px;
+    background: var(--amber-bg);
+    color: var(--amber);
+    border-radius: 14px;
+    padding: 11px 14px;
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .approval-banner .grow { flex: 1; min-width: 0; }
+  .approval-banner strong { font-weight: 600; }
+  .approval-banner .chev { font-size: 18px; color: inherit; opacity: .6; line-height: 1; }
+  .amber-dot { width: 8px; height: 8px; border-radius: 50%; background: #d98a00; flex: none; }
+
+  .chat-list { list-style: none; padding: 4px 0 0; flex: 1; overflow: hidden; }
+  .chat-row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 20px;
+    position: relative;
+  }
+  .chat-row + .chat-row::before {
+    content: ""; position: absolute; top: 0; left: 76px; right: 0;
+    height: 1px; background: var(--line);
+  }
+  .avatar {
+    width: 44px; height: 44px; flex: none;
+    border-radius: 14px;
+    display: grid; place-items: center;
+    font-size: 18px; font-weight: 600; color: #fff;
+    background: var(--ink);
+  }
+  .avatar.g2 { background: #4a4a4a; }
+  .avatar.g3 { background: #6e6e6e; }
+  .chat-main { flex: 1; min-width: 0; }
+  .chat-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .chat-name { font-size: 16px; font-weight: 600; letter-spacing: -.005em; }
+  .chat-time { font-size: 12px; color: var(--ink-3); flex: none; }
+  .chat-preview {
+    margin-top: 3px;
+    font-size: 14px; line-height: 1.35; color: var(--ink-2);
+    display: flex; align-items: center; gap: 6px;
+    white-space: nowrap; overflow: hidden;
+  }
+  .chat-preview .text { overflow: hidden; text-overflow: ellipsis; }
+  .work-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--green); flex: none;
+    animation: breathe 1.8s ease-in-out infinite;
+  }
+  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .28; } }
+  .wait-dot { width: 7px; height: 7px; border-radius: 50%; background: #d98a00; flex: none; }
+  .unread-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--blue); flex: none; }
+
+  .tabbar {
+    flex: none;
+    border-top: 1px solid var(--line);
+    display: flex;
+    padding: 6px 0 26px;
+    background: #fff;
+    position: relative;
+  }
+  .tab {
+    flex: 1;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    font-size: 10px; line-height: 1.2; color: var(--ink-3);
+  }
+  .tab.active { color: var(--ink); font-weight: 500; }
+  .tab svg { display: block; }
+
+  .home-bar {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    width: 134px; height: 5px; border-radius: 3px; background: var(--ink);
+  }
+
+  .nav-bar {
+    flex: none;
+    display: flex; align-items: center; gap: 8px;
+    padding: 4px 12px 10px;
+    min-height: 52px;
+  }
+  .nav-back {
+    width: 36px; height: 36px; border: 0; background: none; color: var(--ink);
+    display: grid; place-items: center;
+  }
+  .nav-title { font-size: 17px; font-weight: 600; letter-spacing: -.005em; }
+  .nav-spacer { flex: 1; }
+  .nav-more {
+    width: 36px; height: 36px; border: 0; background: none; color: var(--ink-2);
+    display: grid; place-items: center;
+  }
+  .chat-identity { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+  .avatar.sm { width: 34px; height: 34px; border-radius: 11px; font-size: 15px; }
+  .identity-text { min-width: 0; }
+  .identity-name { font-size: 16px; font-weight: 600; line-height: 1.25; }
+  .identity-state {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 12px; color: var(--ink-2); margin-top: 1px; line-height: 1.3;
+  }
+
+  .messages { flex: 1; min-height: 0; padding: 10px 16px 6px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+  .day-sep { text-align: center; font-size: 12px; color: var(--ink-3); padding: 4px 0 2px; }
+  .msg { max-width: 78%; font-size: 15px; line-height: 1.45; padding: 10px 14px; word-break: keep-all; overflow-wrap: anywhere; }
+  .msg.user {
+    align-self: flex-end;
+    background: var(--ink); color: #fff;
+    border-radius: 20px 20px 6px 20px;
+  }
+  .msg.bot {
+    align-self: flex-start;
+    background: var(--surface); color: var(--ink);
+    border-radius: 20px 20px 20px 6px;
+  }
+  .tool-row {
+    align-self: flex-start;
+    display: flex; align-items: center; gap: 7px;
+    font-size: 12px; color: var(--ink-3);
+    padding: 0 4px;
+  }
+  .tool-row svg { flex: none; }
+  .typing {
+    align-self: flex-start;
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; color: var(--ink-2);
+    padding: 0 4px;
+  }
+  .typing .dots { display: flex; gap: 3px; }
+  .typing .dots i {
+    width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3);
+    animation: bounce 1.2s ease-in-out infinite;
+  }
+  .typing .dots i:nth-child(2) { animation-delay: .15s; }
+  .typing .dots i:nth-child(3) { animation-delay: .3s; }
+  @keyframes bounce { 0%, 60%, 100% { opacity: .35; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
+
+  .composer { flex: none; padding: 8px 14px 4px; display: flex; align-items: center; gap: 10px; }
+  .composer .round {
+    width: 38px; height: 38px; flex: none; border-radius: 50%;
+    border: 1px solid var(--line); background: #fff; color: var(--ink-2);
+    display: grid; place-items: center;
+  }
+  .composer .field {
+    flex: 1; height: 40px; border-radius: 20px;
+    background: var(--surface);
+    display: flex; align-items: center; padding: 0 16px;
+    font-size: 15px; color: var(--ink-3);
+  }
+  .composer .send {
+    width: 38px; height: 38px; flex: none; border-radius: 50%;
+    border: 0; background: var(--ink); color: #fff;
+    display: grid; place-items: center;
+  }
+
+  .approval-body { flex: 1; padding: 14px 20px 0; display: flex; flex-direction: column; }
+  .approval-kicker { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-2); }
+  .approval-headline { font-size: 23px; font-weight: 600; line-height: 1.25; letter-spacing: -.015em; margin-top: 14px; white-space: nowrap; }
+  .approval-why { font-size: 15px; line-height: 1.55; color: var(--ink-2); margin-top: 10px; word-break: keep-all; overflow-wrap: anywhere; }
+  .approval-path {
+    margin-top: 16px; padding: 13px 14px;
+    background: var(--surface-2);
+    border-radius: 12px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 13px; line-height: 1.5; color: var(--ink);
+    word-break: break-all;
+  }
+  .approval-path .dim { color: var(--ink-3); }
+  .timer {
+    margin-top: 16px;
+    background: var(--amber-bg);
+    border-radius: 12px;
+    padding: 10px 14px;
+  }
+  .timer-row { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--amber); font-weight: 500; }
+  .timer-track { height: 3px; border-radius: 2px; background: rgba(133,80,0,.16); margin-top: 8px; overflow: hidden; }
+  .timer-fill { width: 34%; height: 100%; background: #c97d00; border-radius: 2px; }
+
+  .approval-actions {
+    margin-top: auto;
+    padding: 0 0 30px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .approval-actions .timer { margin: 0 0 4px; }
+  .btn {
+    height: 52px; border-radius: 15px; border: 0;
+    font-family: inherit; font-size: 16px; font-weight: 600;
+    display: grid; place-items: center;
+  }
+  .btn.primary { background: var(--ink); color: #fff; }
+  .btn.secondary { background: var(--surface); color: var(--ink); font-weight: 500; }
+  .btn.text-red { background: none; color: var(--red); font-weight: 500; height: 44px; }
+
+  .segmented {
+    display: flex; gap: 0; margin: 2px 20px 14px;
+    background: var(--surface); border-radius: 11px; padding: 3px;
+  }
+  .segmented span {
+    flex: 1; text-align: center; font-size: 13.5px; font-weight: 500;
+    padding: 7px 0; border-radius: 9px; color: var(--ink-2);
+  }
+  .segmented .on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+  .task-scroll { flex: 1; min-height: 0; overflow: hidden; padding: 0 20px; }
+  .section-label { font-size: 12px; font-weight: 500; color: var(--ink-3); letter-spacing: .01em; margin: 6px 2px 8px; }
+  .task-card {
+    background: var(--surface-2);
+    border-radius: 16px;
+    padding: 14px 16px 14px;
+  }
+  .task-title { font-size: 16px; font-weight: 600; letter-spacing: -.005em; line-height: 1.35; }
+  .task-owner { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 13px; color: var(--ink-2); }
+  .task-owner .avatar.mini { width: 20px; height: 20px; border-radius: 6px; font-size: 10px; }
+  .task-steps { margin-top: 14px; }
+  .task-steps-row { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink-2); }
+  .progress { height: 4px; border-radius: 2px; background: rgba(28,28,28,.10); margin-top: 8px; overflow: hidden; }
+  .progress > i { display: block; width: 60%; height: 100%; border-radius: 2px; background: var(--ink); }
+  .task-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+  .task-used { font-size: 12.5px; color: var(--ink-3); }
+  .link-danger { font-size: 13.5px; font-weight: 500; color: var(--red); background: none; border: 0; font-family: inherit; }
+
+  .routine-list { list-style: none; margin-top: 2px; }
+  .routine-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 13px 2px;
+    border-bottom: 1px solid var(--line);
+  }
+  .routine-row:last-child { border-bottom: 0; }
+  .routine-name { font-size: 15px; line-height: 1.35; }
+  .routine-when { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
+  .switch { width: 44px; height: 27px; border-radius: 14px; background: var(--ink); position: relative; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 2px; right: 2px; width: 23px; height: 23px; border-radius: 50%; background: #fff; }
+  .done-row { display: flex; align-items: center; gap: 8px; padding: 11px 2px; font-size: 14px; color: var(--ink-2); border-bottom: 1px solid var(--line); }
+  .done-row:last-child { border-bottom: 0; }
+  .done-row .ok { color: var(--ink-3); font-size: 12px; margin-left: auto; flex: none; }
+
+  @media (max-width: 880px) {
+    body { padding: 24px 12px 56px; }
+    .stage { grid-template-columns: 390px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="page-head">
+  <h1>LivingBot 手机版 · 界面设计稿</h1>
+  <p>定位是随身遥控器：看谁在干活、回一句话、点一个审批、瞄一眼任务。四屏，390 × 844 竖屏，沿用桌面端的设计令牌（墨黑正文、浅灰表面、蓝色只给状态、绿色只给「正在干活」）。</p>
+</header>
+
+<main class="stage">
+
+  <!-- 1 · 会话 -->
+  <section class="shot">
+    <div class="phone">
+      <div class="statusbar">
+        <span>14:02</span>
+        <span>
+          <svg width="66" height="13" viewBox="0 0 66 13" fill="none" aria-hidden="true">
+            <rect x="0" y="8" width="3" height="5" rx="1" fill="#1c1c1c"/>
+            <rect x="5" y="6" width="3" height="7" rx="1" fill="#1c1c1c"/>
+            <rect x="10" y="3.5" width="3" height="9.5" rx="1" fill="#1c1c1c"/>
+            <rect x="15" y="1" width="3" height="12" rx="1" fill="#1c1c1c"/>
+            <path d="M24 4.4c2.1-2 5.7-2 7.8 0" stroke="#1c1c1c" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M26 7.2c1.1-1 3.4-1 4.5 0" stroke="#1c1c1c" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="28.2" cy="10.4" r="1.1" fill="#1c1c1c"/>
+            <rect x="42" y="2.2" width="19" height="8.6" rx="2.4" stroke="#1c1c1c" stroke-opacity=".45" fill="none"/>
+            <rect x="44" y="4.2" width="12" height="4.6" rx="1.2" fill="#1c1c1c"/>
+            <path d="M62.5 4.8v3.6c.8-.3 1.3-1 1.3-1.8s-.5-1.5-1.3-1.8z" fill="#1c1c1c" fill-opacity=".45"/>
+          </svg>
+        </span>
+      </div>
+
+      <div class="screen">
+        <div class="large-title-row">
+          <h1>会话</h1>
+          <button class="icon-btn" aria-label="搜索">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="9" cy="9" r="5.6"/><path d="M13.4 13.4L17 17"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="approval-banner">
+          <span class="amber-dot"></span>
+          <span class="grow"><strong>Captain</strong> 在等一个审批</span>
+          <span class="chev">›</span>
+        </div>
+
+        <ul class="chat-list">
+          <li class="chat-row">
+            <div class="avatar">C</div>
+            <div class="chat-main">
+              <div class="chat-top"><span class="chat-name">Captain</span><span class="chat-time">14:02</span></div>
+              <div class="chat-preview"><span class="wait-dot"></span><span class="text">想读 预算表.xlsx，等你决定</span></div>
+            </div>
+          </li>
+          <li class="chat-row">
+            <div class="avatar g2">研</div>
+            <div class="chat-main">
+              <div class="chat-top">
+                <span class="chat-name">研究助手</span>
+                <span class="unread-dot" aria-label="有未读"></span>
+                <span class="chat-time">13:58</span>
+              </div>
+              <div class="chat-preview"><span class="work-dot"></span><span class="text">正在写第 2 份周报…</span></div>
+            </div>
+          </li>
+          <li class="chat-row">
+            <div class="avatar g3">满</div>
+            <div class="chat-main">
+              <div class="chat-top"><span class="chat-name">小满</span><span class="chat-time">昨天</span></div>
+              <div class="chat-preview"><span class="text">明天的会议改到 10 点，已经通知过了</span></div>
+            </div>
+          </li>
+          <li class="chat-row">
+            <div class="avatar g2">复</div>
+            <div class="chat-main">
+              <div class="chat-top"><span class="chat-name">复盘</span><span class="chat-time">昨天</span></div>
+              <div class="chat-preview"><span class="text">今天的复盘写完了，没有新结论</span></div>
+            </div>
+          </li>
+          <li class="chat-row">
+            <div class="avatar g3">验</div>
+            <div class="chat-main">
+              <div class="chat-top"><span class="chat-name">验收测试员</span><span class="chat-time">12/30</span></div>
+              <div class="chat-preview"><span class="text">4 个技能都跑通了</span></div>
+            </div>
+          </li>
+        </ul>
+
+        <nav class="tabbar">
+          <span class="tab active">
+            <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 6.2A2.2 2.2 0 0 1 6.2 4h9.6A2.2 2.2 0 0 1 18 6.2v6.6a2.2 2.2 0 0 1-2.2 2.2H9.4L5.6 17.8V15H6.2A2.2 2.2 0 0 1 4 12.8z"/>
+            </svg>
+            会话
+          </span>
+          <span class="tab">
+            <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="4" width="14" height="14" rx="3.2"/>
+              <path d="M8 9h6M8 12.5h4"/>
+            </svg>
+            任务
+          </span>
+        </nav>
+        <span class="home-bar"></span>
+      </div>
+    </div>
+    <h2>① 会话</h2>
+    <p>最上面一条琥珀色提示，是唯一会打断你的东西；等审批的 Bot 用琥珀点、正在干活的用绿点，一眼分清它是在等你还是在自己忙。</p>
+  </section>
+
+  <!-- 2 · 聊天 -->
+  <section class="shot">
+    <div class="phone">
+      <div class="statusbar">
+        <span>14:02</span>
+        <span>
+          <svg width="66" height="13" viewBox="0 0 66 13" fill="none" aria-hidden="true">
+            <rect x="0" y="8" width="3" height="5" rx="1" fill="#1c1c1c"/>
+            <rect x="5" y="6" width="3" height="7" rx="1" fill="#1c1c1c"/>
+            <rect x="10" y="3.5" width="3" height="9.5" rx="1" fill="#1c1c1c"/>
+            <rect x="15" y="1" width="3" height="12" rx="1" fill="#1c1c1c"/>
+            <path d="M24 4.4c2.1-2 5.7-2 7.8 0" stroke="#1c1c1c" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M26 7.2c1.1-1 3.4-1 4.5 0" stroke="#1c1c1c" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="28.2" cy="10.4" r="1.1" fill="#1c1c1c"/>
+            <rect x="42" y="2.2" width="19" height="8.6" rx="2.4" stroke="#1c1c1c" stroke-opacity=".45" fill="none"/>
+            <rect x="44" y="4.2" width="12" height="4.6" rx="1.2" fill="#1c1c1c"/>
+            <path d="M62.5 4.8v3.6c.8-.3 1.3-1 1.3-1.8s-.5-1.5-1.3-1.8z" fill="#1c1c1c" fill-opacity=".45"/>
+          </svg>
+        </span>
+      </div>
+
+      <div class="screen">
+        <div class="nav-bar">
+          <button class="nav-back" aria-label="返回">
+            <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13.5 5l-6 6 6 6"/>
+            </svg>
+          </button>
+          <div class="chat-identity">
+            <div class="avatar sm">C</div>
+            <div class="identity-text">
+              <div class="identity-name">Captain</div>
+              <div class="identity-state"><span class="work-dot"></span>正在标出差额</div>
+            </div>
+          </div>
+          <button class="nav-more" aria-label="更多">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <circle cx="4.5" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="15.5" cy="10" r="1.6"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="messages">
+          <div class="day-sep">今天 14:02</div>
+          <div class="msg user">帮我把这周的排期理一下，顺手对一遍预算表</div>
+          <div class="msg bot">好，我先看排期，再对预算表。</div>
+          <div class="tool-row">
+            <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 2.2h4.6l2.4 2.4V10.8H3z"/><path d="M7.6 2.2v2.4H10"/>
+            </svg>
+            已读取 2 个文件 · 用时 34 秒
+          </div>
+          <div class="msg bot">排期理好了。<span style="white-space:nowrap">预算表第 2 页</span>有个数对不上：餐费比实际报销多了 320。</div>
+          <div class="typing">
+            <span class="dots"><i></i><i></i><i></i></span>
+            正在把差额标出来
+          </div>
+        </div>
+
+        <div class="composer">
+          <button class="round" aria-label="添加附件">
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M9 4v10M4 9h10"/>
+            </svg>
+          </button>
+          <div class="field">给 Captain 发消息</div>
+          <button class="send" aria-label="发送">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 13V3.8M4 7.8L8 3.6l4 4.2"/>
+            </svg>
+          </button>
+        </div>
+        <span class="home-bar"></span>
+      </div>
+    </div>
+    <h2>② 聊天</h2>
+    <p>只有三样东西：它做了什么（一行淡字）、它说了什么（气泡）、它还在不在干（顶栏绿点）。用户气泡是墨黑，和桌面端一致。</p>
+  </section>
+
+  <!-- 3 · 审批 -->
+  <section class="shot">
+    <div class="phone">
+      <div class="statusbar">
+        <span>14:02</span>
+        <span>
+          <svg width="66" height="13" viewBox="0 0 66 13" fill="none" aria-hidden="true">
+            <rect x="0" y="8" width="3" height="5" rx="1" fill="#1c1c1c"/>
+            <rect x="5" y="6" width="3" height="7" rx="1" fill="#1c1c1c"/>
+            <rect x="10" y="3.5" width="3" height="9.5" rx="1" fill="#1c1c1c"/>
+            <rect x="15" y="1" width="3" height="12" rx="1" fill="#1c1c1c"/>
+            <path d="M24 4.4c2.1-2 5.7-2 7.8 0" stroke="#1c1c1c" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M26 7.2c1.1-1 3.4-1 4.5 0" stroke="#1c1c1c" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="28.2" cy="10.4" r="1.1" fill="#1c1c1c"/>
+            <rect x="42" y="2.2" width="19" height="8.6" rx="2.4" stroke="#1c1c1c" stroke-opacity=".45" fill="none"/>
+            <rect x="44" y="4.2" width="12" height="4.6" rx="1.2" fill="#1c1c1c"/>
+            <path d="M62.5 4.8v3.6c.8-.3 1.3-1 1.3-1.8s-.5-1.5-1.3-1.8z" fill="#1c1c1c" fill-opacity=".45"/>
+          </svg>
+        </span>
+      </div>
+
+      <div class="screen">
+        <div class="nav-bar">
+          <button class="nav-back" aria-label="返回">
+            <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13.5 5l-6 6 6 6"/>
+            </svg>
+          </button>
+          <span class="nav-title">审批</span>
+        </div>
+
+        <div class="approval-body">
+          <div class="approval-kicker">
+            <div class="avatar sm">C</div>
+            <span>Captain 在处理「整理这周排期」时请求访问</span>
+          </div>
+
+          <h2 class="approval-headline">读取桌面上的预算表.xlsx</h2>
+          <p class="approval-why">它要把预算表和排期里的数字对一遍。批一次只会放行这一次；换别的文件会重新问。</p>
+
+          <div class="approval-path">
+            <span class="dim">~/Desktop/</span>预算表.xlsx
+          </div>
+
+          <div class="approval-actions">
+            <div class="timer">
+              <div class="timer-row">
+                <span>等你决定</span>
+                <span>还剩 1 分 42 秒</span>
+              </div>
+              <div class="timer-track"><div class="timer-fill"></div></div>
+            </div>
+
+            <button class="btn primary">允许一次</button>
+            <button class="btn secondary">始终允许 Captain 读桌面</button>
+            <button class="btn text-red">拒绝</button>
+          </div>
+        </div>
+        <span class="home-bar"></span>
+      </div>
+    </div>
+    <h2>③ 审批</h2>
+    <p>整屏只回答三个问题：谁、要碰什么、还剩多久。三个选项按风险从低到高排，拒绝放最下面、红字。</p>
+  </section>
+
+  <!-- 4 · 任务 -->
+  <section class="shot">
+    <div class="phone">
+      <div class="statusbar">
+        <span>14:02</span>
+        <span>
+          <svg width="66" height="13" viewBox="0 0 66 13" fill="none" aria-hidden="true">
+            <rect x="0" y="8" width="3" height="5" rx="1" fill="#1c1c1c"/>
+            <rect x="5" y="6" width="3" height="7" rx="1" fill="#1c1c1c"/>
+            <rect x="10" y="3.5" width="3" height="9.5" rx="1" fill="#1c1c1c"/>
+            <rect x="15" y="1" width="3" height="12" rx="1" fill="#1c1c1c"/>
+            <path d="M24 4.4c2.1-2 5.7-2 7.8 0" stroke="#1c1c1c" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M26 7.2c1.1-1 3.4-1 4.5 0" stroke="#1c1c1c" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="28.2" cy="10.4" r="1.1" fill="#1c1c1c"/>
+            <rect x="42" y="2.2" width="19" height="8.6" rx="2.4" stroke="#1c1c1c" stroke-opacity=".45" fill="none"/>
+            <rect x="44" y="4.2" width="12" height="4.6" rx="1.2" fill="#1c1c1c"/>
+            <path d="M62.5 4.8v3.6c.8-.3 1.3-1 1.3-1.8s-.5-1.5-1.3-1.8z" fill="#1c1c1c" fill-opacity=".45"/>
+          </svg>
+        </span>
+      </div>
+
+      <div class="screen">
+        <div class="large-title-row">
+          <h1>任务</h1>
+        </div>
+
+        <div class="task-scroll">
+          <div class="section-label">正在运行</div>
+          <div class="task-card">
+            <div class="task-title">整理 12 月发票，生成汇总表</div>
+            <div class="task-owner">
+              <div class="avatar mini g3">满</div>
+              <span>小满 · 第 3 步 / 共 5 步</span>
+            </div>
+            <div class="task-steps">
+              <div class="task-steps-row">
+                <span>正在读第 3 张收据</span>
+                <span>60%</span>
+              </div>
+              <div class="progress"><i></i></div>
+            </div>
+            <div class="task-foot">
+              <span class="task-used">已用 1 分 12 秒</span>
+              <button class="link-danger">取消</button>
+            </div>
+          </div>
+
+          <div class="section-label" style="margin-top:22px">定时</div>
+          <ul class="routine-list">
+            <li class="routine-row">
+              <div>
+                <div class="routine-name">生成昨日复盘</div>
+                <div class="routine-when">每天 08:30</div>
+              </div>
+              <span class="switch" role="switch" aria-checked="true" aria-label="生成昨日复盘"></span>
+            </li>
+            <li class="routine-row">
+              <div>
+                <div class="routine-name">提醒交房租</div>
+                <div class="routine-when">每月 1 日 10:00</div>
+              </div>
+              <span class="switch" role="switch" aria-checked="true" aria-label="提醒交房租"></span>
+            </li>
+          </ul>
+
+          <div class="section-label" style="margin-top:22px">今天完成</div>
+          <div class="done-row">
+            <span>改好周报并发到飞书</span>
+            <span class="ok">14:01</span>
+          </div>
+          <div class="done-row">
+            <span>对账：11 月流水</span>
+            <span class="ok">11:40</span>
+          </div>
+        </div>
+
+        <nav class="tabbar">
+          <span class="tab">
+            <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 6.2A2.2 2.2 0 0 1 6.2 4h9.6A2.2 2.2 0 0 1 18 6.2v6.6a2.2 2.2 0 0 1-2.2 2.2H9.4L5.6 17.8V15H6.2A2.2 2.2 0 0 1 4 12.8z"/>
+            </svg>
+            会话
+          </span>
+          <span class="tab active">
+            <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="4" width="14" height="14" rx="3.2"/>
+              <path d="M8 9h6M8 12.5h4"/>
+            </svg>
+            任务
+          </span>
+        </nav>
+        <span class="home-bar"></span>
+      </div>
+    </div>
+    <h2>④ 任务</h2>
+    <p>三段从上到下按「要你看的 → 后台的 → 过去的」排：谁在跑、跑到哪一步、还要多久；取消是唯一的红色。</p>
+  </section>
+
+</main>
+
+</body>
+</html>

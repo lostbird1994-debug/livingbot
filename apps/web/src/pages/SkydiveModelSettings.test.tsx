@@ -339,7 +339,7 @@ describe("SkydiveModelSettings", () => {
         method: "POST",
         body: { wake: { enabled: true, word: "Sky", idleTimeoutS: 30 } },
       });
-      expect(wake.textContent).toContain("已保存，正在待机监听");
+      expect(wake.textContent).toContain("LivingBot 正在后台监听");
     } finally {
       await view.close();
     }

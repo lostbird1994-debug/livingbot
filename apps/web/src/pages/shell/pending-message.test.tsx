@@ -211,6 +211,23 @@ it("waits without a spinner: the message itself is the sign it was taken", () =>
   expect(container.querySelector("[data-slot='spinner']")).toBeNull();
 });
 
+it("draws a non-Bot @ reference as a pill before the message lands", () => {
+  const send = pending({
+    text: "@月度非经常性损益统计 执行一次",
+    attachments: [],
+    request: {
+      target: { botId: "bot-1" },
+      imageHandling: "confirm",
+      mentions: [{ kind: "routine", id: "r1", name: "月度非经常性损益统计" }],
+    },
+  });
+  act(() => root.render(<PendingMessage send={send} />));
+  const pill = container.querySelector("[data-testid='pending-message-bubble'] [data-testid='mention-ref']");
+  expect(pill?.getAttribute("data-mention-kind")).toBe("routine");
+  expect(pill?.textContent).toBe("@月度非经常性损益统计");
+  expect(pill?.querySelector(".lucide-clock")).not.toBeNull();
+});
+
 it("shows quoted warehouse sources and an @Bot mention while the message is still sending", () => {
   const onOpenBot = vi.fn();
   const send = pending({

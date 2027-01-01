@@ -2,7 +2,7 @@ import type { Bot, ScratchpadItem, ScratchpadQuadrant } from "@livingbot/contrac
 import { fetchFresh, writeSaved } from "@livingbot/core/query";
 import { BotAvatar, cn } from "@livingbot/ui-web";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Info, Plus, Search, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Plus, Search, Trash2 } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { TODO_QUADRANT_LABELS, formatTodoDate } from "../../components/todo-board";
@@ -10,13 +10,13 @@ import { useLocalJournalRefresh } from "../../lib/local-workbench";
 import { useSpaceQueries } from "../../lib/query";
 import { useSpaceRpc } from "../../lib/space-rpc";
 import {
-  countBotRecordedTodos,
   countOpenTodosByBot,
   filterTodos,
   groupTodosByQuadrant,
   normalizeTodoQuadrant,
   sortTodos,
 } from "../../lib/task-todos";
+import { FilterMenu } from "./filter-menu";
 
 type TodoBot = Pick<Bot, "id" | "name" | "color" | "avatarSet">;
 
@@ -24,29 +24,25 @@ export type TaskTodosHandle = { refresh: () => Promise<void> };
 
 export type TaskTodosSummary = { open: number; done: number };
 
-const QUADS: { key: ScratchpadQuadrant; name: string; hint: string; empty: string }[] = [
+const QUADS: { key: ScratchpadQuadrant; name: string; empty: string }[] = [
   {
     key: "urgent-important",
     name: TODO_QUADRANT_LABELS["urgent-important"],
-    hint: "马上做",
     empty: "现在没有必须马上处理的事",
   },
   {
     key: "important-not-urgent",
     name: TODO_QUADRANT_LABELS["important-not-urgent"],
-    hint: "排进日程",
     empty: "暂时没有需要提前安排的",
   },
   {
     key: "urgent-not-important",
     name: TODO_QUADRANT_LABELS["urgent-not-important"],
-    hint: "能交出去就交",
     empty: "没有催着要办的杂事",
   },
   {
     key: "not-urgent-not-important",
     name: TODO_QUADRANT_LABELS["not-urgent-not-important"],
-    hint: "有空再说",
     empty: "干干净净",
   },
 ];
@@ -191,7 +187,6 @@ export const TaskTodosPanel = forwardRef<
   const visibleDone = filterTodos(doneScoped, facet);
   const matchedDone = visibleDone.length;
   const openCounts = countOpenTodosByBot(openItems);
-  const botRecordedCount = countBotRecordedTodos(openItems);
   const heroNeeded = itemsLoaded && openItems.length === 0 && !searchTerm && botFilter === null;
   const chipBots = roster.filter((bot) => {
     const total = items.filter((item) => item.botId === bot.id).length;
@@ -744,34 +739,21 @@ export const TaskTodosPanel = forwardRef<
   }
 
   return (
-    <div className="lb-qt">
+    <div className="lb-qt lb-qt-todos">
       <div className="lb-qt-bar">
-        <div className="lb-qt-chips" role="group" aria-label="按 Bot 筛选待办">
-          <button
-            type="button"
-            className="lb-qt-chip"
-            aria-pressed={botFilter === null}
-            onClick={() => setBotFilter(null)}
-          >
-            全部
-            <span className="lb-qt-num">{openItems.length}</span>
-          </button>
-          {chipBots.map((bot) => (
-            <button
-              key={bot.id}
-              type="button"
-              className="lb-qt-chip"
-              aria-pressed={botFilter === bot.id}
-              onClick={() => setBotFilter(bot.id)}
-            >
-              <span className="lb-qt-chip-av" aria-hidden="true">
-                <BotAvatar color={bot.color} avatarSet={bot.avatarSet} identity={bot.id} size={18} />
-              </span>
-              {bot.name}
-              <span className="lb-qt-num">{openCounts.get(bot.id) ?? 0}</span>
-            </button>
-          ))}
-        </div>
+        <FilterMenu
+          label="按 Bot 筛选待办"
+          allLabel="全部 Bot"
+          total={openItems.length}
+          value={botFilter}
+          onChange={setBotFilter}
+          options={chipBots.map((bot) => ({
+            value: bot.id,
+            label: bot.name,
+            bot,
+            count: openCounts.get(bot.id) ?? 0,
+          }))}
+        />
         <div className="lb-qt-bar-right">
           <label className="lb-qt-search">
             <Search size={13} strokeWidth={1.8} aria-hidden="true" />
@@ -817,6 +799,7 @@ export const TaskTodosPanel = forwardRef<
         </div>
       ) : (
         <>
+          {searchTerm || botFilter !== null ? (
           <div className="lb-qt-status">
             {searchTerm ? (
               <>
@@ -859,30 +842,9 @@ export const TaskTodosPanel = forwardRef<
                   看全部
                 </button>
               </>
-            ) : (
-              <>
-                <span>
-                  未完成 <b>{openItems.length}</b> 件
-                </span>
-                {botRecordedCount > 0 ? (
-                  <>
-                    <span className="lb-qt-sep" aria-hidden="true">
-                      ·
-                    </span>
-                    <span>
-                      其中 <b>{botRecordedCount}</b> 件来自 Bot 的记录
-                    </span>
-                  </>
-                ) : null}
-                <span className="lb-qt-sep" aria-hidden="true">
-                  ·
-                </span>
-                <span>
-                  按 <code>⌘⇧T</code> 可随时快速记一条
-                </span>
-              </>
-            )}
+            ) : null}
           </div>
+          ) : null}
 
           {heroNeeded ? (
             <div className="lb-qt-hero">
@@ -944,7 +906,6 @@ export const TaskTodosPanel = forwardRef<
                 >
                   <div className="lb-qt-qhead">
                     <span className="lb-qt-qtag">{quad.name}</span>
-                    <span className="lb-qt-qhint">{quad.hint}</span>
                     <span className="lb-qt-qspacer" />
                     <span className="lb-qt-qcount" aria-label={`${list.length} 件`}>
                       {list.length}
@@ -1069,13 +1030,6 @@ export const TaskTodosPanel = forwardRef<
           </div>
         </>
       )}
-
-      <div className="lb-qt-legend">
-        <Info size={14} strokeWidth={1.7} aria-hidden="true" />
-        <span>
-          待办是你和 Bot 共用的一本账：在聊天里说「记一下…」，Bot 会记进对应象限；你勾掉的事，它不会再催。左侧色条点一下或直接拖动卡片，都能改象限。
-        </span>
-      </div>
 
       {error ? (
         <div role="alert" className="lb-qt-error">

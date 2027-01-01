@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { Routine } from "@livingbot/contracts";
 import type { CronLabels } from "@livingbot/core";
-import { formatCron, isOneShotRoutineCron, localizedClock } from "@livingbot/core";
+import { chinaWorkdayTimes, formatCron, isOneShotRoutineCron, localizedClock } from "@livingbot/core";
 
 /** Cadence buckets the task list groups by, most frequent first. */
 export const ROUTINE_SCHEDULE_GROUPS = ["daily", "weekly", "monthly", "usage", "other"] as const;
@@ -67,6 +67,15 @@ function weekdaysOf(field: string): Set<number> | null {
 }
 
 function cadenceOf(cron: string, labels: CronLabels, locale: string): Cadence | null {
+  const chinaWorkday = chinaWorkdayTimes(cron);
+  if (chinaWorkday) {
+    return {
+      group: "weekly",
+      slot: 0,
+      at: Math.min(...chinaWorkday.map((time) => time.hour * 3600 + time.minute * 60)),
+      detail: formatCron(cron, labels),
+    };
+  }
   const fields = clockFields(cron);
   if (!fields) return null;
   const { clock, at, day, dow } = fields;

@@ -1,15 +1,11 @@
 import type { AppContract, ProductEvent } from "@livingbot/contracts";
-import { CLIENT_BUILD_HEADER, formatClientBuild } from "@livingbot/contracts";
 import { displayIdentityEvent, displayIdentityResult } from "@livingbot/core";
-import { clientCorrelationHeaders, responseCorrelation } from "@livingbot/logging/monitoring";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ContractRouterClient } from "@orpc/contract";
 import { localConnection, localRpc, localThreadSubscription } from "./local-workbench";
-import { CLIENT_BUILD } from "./client-build";
 import { i18n } from "./i18n";
 import { identityLabels } from "./identity-display";
-import { reportClientError } from "./monitoring";
 
 const SPACE_STORAGE_KEY = "livingbot:space-id";
 
@@ -74,87 +70,49 @@ const link = new RPCLink<RpcClientContext>({
     const request = new Request(input, init);
     const spaceId =
       options.context.spaceId === undefined ? selectedSpaceId() : options.context.spaceId;
-    const correlation = clientCorrelationHeaders();
-    const headers = withSpaceHeaders(request.headers, spaceId);
-    if (CLIENT_BUILD) headers.set(CLIENT_BUILD_HEADER, formatClientBuild("web", CLIENT_BUILD));
-    for (const [key, value] of Object.entries(correlation)) headers.set(key, value);
-    // A local desktop service answers the shell's procedures itself; anything it
-    // does not implement fails locally because there is no remote API behind it.
-    const local = await localConnection().catch(() => null);
-    if (local) {
-      const procedure = new URL(request.url).pathname.replace(/^\/rpc\/?/, "");
-      if (procedure) {
-        try {
-          const url = new URL(request.url);
-          const payload = request.method === "GET"
-            ? (() => {
-                const data = url.searchParams.get("data");
-                return data ? JSON.parse(data) as unknown : undefined;
-              })()
-            : request.body ? await request.clone().json().catch(() => undefined) : undefined;
-          const output = await localRpc(procedure, (payload as { json?: unknown } | undefined)?.json ?? payload, spaceId);
-          const body = JSON.stringify({ json: output });
-          return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          // In local mode there is no remote API behind /rpc: report the gap instead of
-          // pretending a request to a server that does not exist succeeded.
-          return new Response(JSON.stringify({ json: { defined: false, code: "LOCAL_UNSUPPORTED", status: 501, message } }),
-            { status: 501, headers: { "content-type": "application/json" } });
-        }
-      }
-    }
-    let response: Response;
+    const procedure = new URL(request.url).pathname.replace(/^\/rpc\/?/, "");
+    if (!procedure) throw new Error("无效的接口路径");
+    // The desktop service is the only API: every procedure is answered by the local
+    // service, and anything it does not implement fails with LOCAL_UNSUPPORTED.
+    const url = new URL(request.url);
+    const payload =
+      request.method === "GET"
+        ? (() => {
+            const data = url.searchParams.get("data");
+            return data ? (JSON.parse(data) as unknown) : undefined;
+          })()
+        : request.body
+          ? await request.clone().json().catch(() => undefined)
+          : undefined;
+    let reply: Response;
     try {
-      response = await fetch(request, {
-        headers,
-        credentials: "include",
-        // Keep cancellation attached directly to fetch rather than only a cloned Request.
-        signal: options.signal,
+      const output = await localRpc(
+        procedure,
+        (payload as { json?: unknown } | undefined)?.json ?? payload,
+        spaceId,
+      );
+      reply = new Response(JSON.stringify({ json: output }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
       });
     } catch (error) {
-      if (!options.signal?.aborted)
-        reportClientError(error, "rpc.transport", responseCorrelation(new Headers(correlation)));
-      throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      reply = new Response(
+        JSON.stringify({ json: { defined: false, code: "LOCAL_UNSUPPORTED", status: 501, message } }),
+        { status: 501, headers: { "content-type": "application/json" } },
+      );
     }
-    // Server exceptions are reported by the API; do not report every HTTP failure twice.
-    recheckSessionOnUnauthorized(response.status);
-    if (response.status === 401 && spaceId && spaceId === selectedSpaceId())
-      void leaveUnavailableSpace(spaceId);
-    for (const listener of responseListeners) listener(response);
-    return response;
+    for (const listener of responseListeners) listener(reply);
+    return reply;
   },
 });
 
 /**
- * Kept as the single place a 401 is observed before callers react. Local mode has no hosted
- * session to recheck: the local service is the only authority behind the app.
+ * Kept as the single place a 401 is observed before callers react. The local
+ * service is the only authority behind the app, so there is no hosted session to recheck.
  */
 export function recheckSessionOnUnauthorized(status: number): void {
   void status;
-}
-
-let leavingSpace: Promise<void> | null = null;
-
-/**
- * The server answers 401 when the selected space is no longer one of the user's, for instance
- * after they are removed from it, and every request would keep failing. Ask without a space which
- * spaces the user has; if the selected one is not among them, reload into their default space.
- */
-export function leaveUnavailableSpace(spaceId: string): Promise<void> {
-  leavingSpace ??= (async () => {
-    try {
-      const { spaces } = await rpc.spaces.list(undefined, { context: { spaceId: null } });
-      if (spaces.some((space) => space.id === spaceId) || selectedSpaceId() !== spaceId) return;
-      clearSpaceSelection();
-      window.location.reload();
-    } catch {
-      // Signed out or unreachable: leave the selection for the next request to try again.
-    } finally {
-      leavingSpace = null;
-    }
-  })();
-  return leavingSpace;
 }
 
 export type RpcClient = ContractRouterClient<AppContract, RpcClientContext>;

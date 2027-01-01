@@ -71,7 +71,7 @@ export function SlashPicker({
         id={id}
         role="listbox"
         aria-label={t`Skills`}
-        className="max-h-[304px] overflow-y-auto overscroll-contain p-1"
+        className="rk-thin-scroll max-h-[304px] overflow-y-auto overscroll-contain p-1"
       >
         {skills.map((skill, index) => {
           const highlighted = index === activeIndex;

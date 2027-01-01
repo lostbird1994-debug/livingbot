@@ -135,17 +135,15 @@ describe("OpenClaw files by purpose", () => {
       "",
       "Read `memory/YYYY-MM-DD.md` for today.",
       "",
-      "## 💓 Heartbeats - Be Proactive",
+      "## Standing rule",
       "",
-      "Check HEARTBEAT.md when polled.",
+      "Keep replies short.",
     ].join("\n");
     expect(openClawRuntimeMentions(custom)).toEqual([
       "First Run",
       "BOOTSTRAP.md",
       "Session Startup",
       "memory/YYYY-MM-DD.md",
-      "💓 Heartbeats - Be Proactive",
-      "HEARTBEAT.md",
     ]);
     const result = plan([{ path: "workspace/AGENTS.md", content: custom }]);
     expect(result.instructions[0]).toMatchObject({ stock: false, content: custom });

@@ -3,6 +3,7 @@ import type {
   Bot,
   ComputerStatus,
   ContextSourceRef,
+  FeedbackIntent,
   FeedbackReason,
   FeedbackSentiment,
   LoginFieldInput,
@@ -483,6 +484,7 @@ export function useComposerActions({
       sentiment: FeedbackSentiment | null,
       reasons: FeedbackReason[],
       note: string,
+      intent?: FeedbackIntent,
     ): Promise<FeedbackSubmitResult> => {
       const botId = activeBotId.current;
       const groupId = activeGroupId.current;
@@ -494,6 +496,7 @@ export function useComposerActions({
           sentiment,
           reasons,
           ...(note ? { note } : {}),
+          ...(intent ? { intent } : {}),
         });
         return { ok: true };
       } catch (error) {

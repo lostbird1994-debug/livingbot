@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { botTemplate } from "@livingbot/contracts";
-import { companionAvatarAt } from "@livingbot/core";
+import { companionAvatarForCode } from "@livingbot/core";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -123,7 +123,7 @@ describe("CreateBotDialog", () => {
     expect(created?.id).toBeUndefined();
     expect(created?.color).toMatch(/::mate_\d+$/);
     const pinned = Number(created!.color.split("::mate_")[1]);
-    expect(companionAvatarAt(pinned).id).toBe(previewCharacter);
+    expect(companionAvatarForCode(pinned)?.id).toBe(previewCharacter);
   });
 
   it("sends the typed identity as instructions", async () => {
@@ -209,6 +209,67 @@ describe("CreateBotDialog", () => {
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "companion", personaId: "ache", name: "阿澈" }),
     );
+  });
+
+  it("uploads a local image as the new bot's avatar", async () => {
+    const uploaded = "data:image/webp;base64,UklGRg==";
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    const originalToDataURL = HTMLCanvasElement.prototype.toDataURL;
+    const originalFileReader = globalThis.FileReader;
+    const originalImage = globalThis.Image;
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      beginPath: () => undefined,
+      arc: () => undefined,
+      clip: () => undefined,
+      drawImage: () => undefined,
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.toDataURL = vi.fn(() => uploaded);
+    class FakeFileReader {
+      onload: ((event: { target: { result: string } }) => void) | null = null;
+      result: string | null = null;
+      readAsDataURL() {
+        this.result = "data:image/png;base64,AAAA";
+        this.onload?.({ target: { result: this.result } });
+      }
+    }
+    class FakeImage {
+      onload: (() => void) | null = null;
+      width = 512;
+      height = 512;
+      set src(_value: string) {
+        this.onload?.();
+      }
+    }
+    globalThis.FileReader = FakeFileReader as unknown as typeof FileReader;
+    globalThis.Image = FakeImage as unknown as typeof Image;
+    try {
+      const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
+      await render(onCreate);
+      await enterWork();
+      await typeInto(nameInput(), "Scout");
+      await click(button("更换头像"));
+      const uploadTab = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+        (tab) => tab.textContent?.trim() === "本地上传",
+      );
+      expect(uploadTab).toBeDefined();
+      await click(uploadTab!);
+      const area = document.querySelector<HTMLButtonElement>('[aria-label="Image upload area"]');
+      expect(area).not.toBeNull();
+      const fileInput = area!.querySelector<HTMLInputElement>('input[type="file"]')!;
+      expect(fileInput.accept).toBe("image/*");
+      const file = new File([new Uint8Array([1, 2, 3])], "avatar.png", { type: "image/png" });
+      Object.defineProperty(fileInput, "files", { value: [file] });
+      await act(async () => {
+        fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await click(document.querySelector<HTMLButtonElement>('[data-testid="create-bot-submit"]')!);
+      expect(onCreate.mock.lastCall?.[0]?.color).toBe(uploaded);
+    } finally {
+      HTMLCanvasElement.prototype.getContext = originalGetContext;
+      HTMLCanvasElement.prototype.toDataURL = originalToDataURL;
+      globalThis.FileReader = originalFileReader;
+      globalThis.Image = originalImage;
+    }
   });
 
   it("creates a companion from a random persona", async () => {

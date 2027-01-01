@@ -1,4 +1,11 @@
 import { Cron, CronDate } from "croner";
+import {
+  chinaWorkdayCron,
+  chinaWorkdayTimes,
+  isChinaWorkdayCron,
+  nextChinaWorkdayRun,
+  parseChinaWorkdayCron,
+} from "./china-workdays.js";
 
 const WEEKDAYS = "1-5";
 const WEEKDAY_NAMES = [
@@ -35,6 +42,7 @@ export const CRON_FREQS = [
   "Every hour",
   "Every day",
   "Weekdays",
+  "ChinaWorkdays",
   "Every week",
   "Every month",
   "Interval",
@@ -96,6 +104,7 @@ export function cronFromPreset(input: CronPresetInput): string {
   }
   const { hour, minute } = parseClock(input.time ?? "9:00 AM");
   if (input.freq === "Weekdays") return `${minute} ${hour} * * ${WEEKDAYS}`;
+  if (input.freq === "ChinaWorkdays") return chinaWorkdayCron(hour, minute);
   if (input.freq === "Every week") return `${minute} ${hour} * * 1`;
   if (input.freq === "Every month") return `${minute} ${hour} 1 * *`;
   return `${minute} ${hour} * * *`;
@@ -106,6 +115,14 @@ export function presetFromCron(cron: string): CronPreset {
   const trimmed = cron.trim();
   if (isOneShotRoutineCron(trimmed)) {
     return { ...base, freq: "Advanced", cron: ONCE_ROUTINE_CRON };
+  }
+  const chinaWorkday = parseChinaWorkdayCron(trimmed);
+  if (chinaWorkday) {
+    return {
+      ...base,
+      freq: "ChinaWorkdays",
+      time: formatClock(chinaWorkday.hour, chinaWorkday.minute),
+    };
   }
   const parts = trimmed.split(/\s+/);
   if (parts.length < 5) {
@@ -172,6 +189,8 @@ export type CronLabels = {
   cron: string;
   everyDay: string;
   weekdays: string;
+  /** Statutory working days in mainland China, including make-up weekends and skipping holidays. */
+  chinaWorkdays: string;
   weekends: string;
   everyMonday: string;
   monthly: string;
@@ -195,6 +214,7 @@ export const ENGLISH_CRON_LABELS: CronLabels = {
   cron: "Cron",
   everyDay: "Every day",
   weekdays: "Weekdays",
+  chinaWorkdays: "China workdays",
   weekends: "Weekends",
   everyMonday: "Every Monday",
   monthly: "Monthly",
@@ -266,6 +286,9 @@ export function describeCronPreset(
   if (preset.freq === "Weekdays") {
     return { lead: labels.weekdays, detail: labels.atTime(preset.time) };
   }
+  if (preset.freq === "ChinaWorkdays") {
+    return { lead: labels.chinaWorkdays, detail: labels.atTime(preset.time) };
+  }
   if (preset.freq === "Every week") {
     return { lead: labels.everyMonday, detail: labels.atTime(preset.time) };
   }
@@ -285,7 +308,34 @@ export function formatSchedule(
 
 export function formatCron(cron: string, labels: CronLabels = ENGLISH_CRON_LABELS): string {
   if (isOneShotRoutineCron(cron)) return labels.oneTime;
+  const workday = chinaWorkdayTimes(cron);
+  if (workday && workday.length > 1) {
+    return `${labels.chinaWorkdays} ${formatChinaWorkdayTimes(workday)}`;
+  }
   return describeCronFields(cron, labels) ?? formatSchedule(presetFromCron(cron), labels);
+}
+
+// Runs on the same step read as ranges: "10:00–11:40, 13:00–17:40"; two or fewer times list directly.
+function formatChinaWorkdayTimes(times: readonly { hour: number; minute: number }[]): string {
+  const minuteOfDay = [...new Set(times.map((time) => time.hour * 60 + time.minute))].sort((a, b) => a - b);
+  const clock = (value: number) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
+  const parts: string[] = [];
+  let index = 0;
+  while (index < minuteOfDay.length) {
+    const start = index;
+    let end = index;
+    let step = 0;
+    while (end + 1 < minuteOfDay.length) {
+      const gap = minuteOfDay[end + 1]! - minuteOfDay[end]!;
+      if (end === start) step = gap;
+      else if (gap !== step) break;
+      end += 1;
+    }
+    if (end - start >= 2) parts.push(`${clock(minuteOfDay[start]!)}–${clock(minuteOfDay[end]!)}`);
+    else for (let cursor = start; cursor <= end; cursor += 1) parts.push(clock(minuteOfDay[cursor]!));
+    index = end + 1;
+  }
+  return parts.join(", ");
 }
 
 // Shapes the editor presets can't represent (they open as "Advanced"), so
@@ -366,6 +416,9 @@ export function resolveRoutineNextRunAt(
 export function nextCronDate(cron: string, from: Date, timezone = "UTC"): Date {
   if (isOneShotRoutineCron(cron)) {
     throw new Error("nextCronDate does not apply to one-shot routines");
+  }
+  if (isChinaWorkdayCron(cron)) {
+    return nextChinaWorkdayRun(cron, timezone, undefined, from);
   }
   if (cron.trim().split(/\s+/).length !== 5) {
     throw new RangeError("Cron expressions must contain five fields");

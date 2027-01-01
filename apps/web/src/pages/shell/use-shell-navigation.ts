@@ -62,7 +62,8 @@ export function useShellNavigation(blocked = false) {
         workspaceView(searchParamsRef.current.get("view")) ||
         pathnameRef.current === "/app" ||
         pathnameRef.current.startsWith("/app/artifacts") ||
-        pathnameRef.current.startsWith("/app/insights")
+        pathnameRef.current.startsWith("/app/insights") ||
+        pathnameRef.current.startsWith("/app/goals")
       )
         return;
       return guardedNavigate(

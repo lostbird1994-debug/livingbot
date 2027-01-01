@@ -1,3 +1,5 @@
+import { useLingui } from "@lingui/react/macro";
+
 export function Segmented<T extends string>({
   options,
   value,
@@ -30,7 +32,7 @@ export function Segmented<T extends string>({
               type="button"
               aria-pressed={active}
               onClick={() => onChange(option.key)}
-              className={`board-focusable relative px-0.5 pb-1 text-[11px] leading-4 whitespace-nowrap transition-colors ${
+              className={`board-focusable relative inline-flex min-h-7 items-center px-1.5 py-1.5 text-[11px] leading-4 whitespace-nowrap transition-colors ${
                 active ? "font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -38,7 +40,7 @@ export function Segmented<T extends string>({
               {active ? (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-x-0 bottom-0 h-[2px] rounded-full"
+                  className="absolute inset-x-1 bottom-0 h-[2px] rounded-full"
                   style={{ background: "var(--board-tab-indicator)" }}
                 />
               ) : null}
@@ -62,7 +64,7 @@ export function Segmented<T extends string>({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(option.key)}
-            className={`board-focusable rounded-[7px] px-2.5 py-[5px] text-[11px] leading-4 whitespace-nowrap transition-colors ${
+            className={`board-focusable inline-flex min-h-7 items-center rounded-[7px] px-3 py-1.5 text-[11px] leading-4 whitespace-nowrap transition-colors ${
               active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
             }`}
             style={
@@ -91,9 +93,10 @@ export function LegendChips({
   hidden: Set<string>;
   onToggle: (key: string) => void;
 }) {
+  const { t } = useLingui();
   return (
     <fieldset
-      aria-label="图例"
+      aria-label={t`Legend`}
       className="m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-0 p-0"
     >
       {items.map((item) => {
@@ -104,7 +107,7 @@ export function LegendChips({
             type="button"
             aria-pressed={!off}
             onClick={() => onToggle(item.key)}
-            className={`board-focusable inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[11px] transition-opacity ${
+            className={`board-focusable inline-flex min-h-7 items-center gap-1.5 rounded-full px-2 py-1.5 text-[11px] transition-opacity ${
               off ? "opacity-40 line-through" : ""
             }`}
           >

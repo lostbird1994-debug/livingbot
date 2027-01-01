@@ -292,19 +292,10 @@ export type CardStatusInfo = { label: string; tone: CardTone };
  */
 export function cardStatusInfo(source: WarehouseSource): CardStatusInfo {
   const organize = source.organize;
-  const explore = organize?.explore;
   if (organize?.status === "organizing") return { label: "整理中", tone: "busy" };
   if (organize?.proposal && (organize.status === "review" || organize.status === "failed")) {
     return { label: "待确认", tone: "attention" };
   }
-  if (explore?.status === "waiting" && explore.pendingQuestion) {
-    return { label: "等你回答", tone: "attention" };
-  }
-  if (explore?.status === "review") return { label: "探索待采用", tone: "attention" };
-  if (explore?.status === "running" || explore?.status === "waiting") {
-    return { label: "探索中", tone: "busy" };
-  }
-  if (explore?.status === "failed") return { label: "探索没完成", tone: "attention" };
   if (source.status === "scanning") return { label: "正在建立目录", tone: "busy" };
   if (source.status === "idle") return { label: "还没建立目录", tone: "attention" };
   if (source.status === "missing") return { label: "找不到原件", tone: "attention" };

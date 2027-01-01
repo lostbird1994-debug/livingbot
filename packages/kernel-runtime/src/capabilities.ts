@@ -31,6 +31,7 @@ export interface CapabilityProvider {
   /** Applies one conversation's web search switch to its native session. */
   prepareWebSearch?(agentId: string, sessionKey: string, enabled: boolean): Promise<void>;
   refreshMethods?(agentId: string): Promise<void>;
+  readSharedMethods?(): Promise<KernelCapability[]>;
   readGlobal?(known?: KernelCapability[]): Promise<KernelCapability[]>;
   refreshGlobal?(skillDirectories?: string[]): Promise<void>;
   setGlobalEnabled?(capability: KernelCapability, enabled: boolean): Promise<void>;
@@ -124,6 +125,7 @@ const toolLabels: Record<string, string> = {
   livingbot_conversations: "回顾对话", livingbot_deliver_file: "交付文件", livingbot_report_privately: "私聊汇报",
   livingbot_assign_group: "分派群内工作", livingbot_message_bot: "给伙伴 Bot 发消息", livingbot_background: "后台任务",
   livingbot_feedback_letter: "反馈处理通信", livingbot_feedback_write: "反馈修复写入", livingbot_feedback_finish: "反馈结案交付",
+  livingbot_upvote_write: "点赞整理写入", livingbot_upvote_finish: "点赞整理结果",
   livingbot_ask_user: "向通话中的用户提问",
   call_user: "语音来电", end_call: "结束通话",
 };
@@ -143,12 +145,55 @@ export class OpenClawCapabilities implements CapabilityProvider {
   }
 
   private async globalAgent(): Promise<string> {
-    const snapshot = await this.gateway.request<RecordValue>("config.get", {});
+    return this.defaultAgent(await this.gateway.request<RecordValue>("config.get", {}));
+  }
+
+  private defaultAgent(snapshot: RecordValue): string {
     const entries = object(object(snapshot.config).agents);
     const agents = Object.entries(object(entries.entries));
     const agent = agents.find(([, value]) => object(value).default === true) ?? agents[0];
     if (!agent) throw new Error("No kernel agent is configured");
     return agent[0];
+  }
+
+  async readSharedMethods(): Promise<KernelCapability[]> {
+    const snapshot = await this.gateway.request<RecordValue>("config.get", {});
+    const agentId = this.defaultAgent(snapshot);
+    const skills = await this.gateway.request<RecordValue>("skills.status", { agentId });
+    return this.methods(skills, snapshot, agentId, true);
+  }
+
+  private methods(skills: RecordValue, snapshot: RecordValue, agentId: string, global: boolean): KernelCapability[] {
+    const result: KernelCapability[] = [];
+    for (const skill of rows(skills.skills)) {
+      const name = text(skill.name);
+      if (!name) continue;
+      const blocked = skill.disabled === true || skill.blockedByAllowlist === true;
+      const source = text(skill.source);
+      const localSkill = source === "openclaw-workspace" || source === "agents-skills-project";
+      const sharedRoots = strings(object(object(object(snapshot.config).skills).load).extraDirs)
+        .filter((root) => shareableRoot(object(snapshot.config), root));
+      const unshared = global && (source === "openclaw-workshop" || localSkill &&
+        !sharedRoots.some((root) => isAbsolute(root) && text(skill.baseDir) && containsPath(root, text(skill.baseDir))));
+      if (unshared) continue;
+      const enabled = !blocked && (global || skill.blockedByAgentFilter !== true);
+      const missing = object(skill.missing);
+      result.push({
+        id: global ? `skill:${text(skill.skillKey) || name}` :
+          `skill:${text(skill.source)}:${name}${skill.bundled === true ? "" : `:${agentId}`}`,
+        name: methodLabels[name] ?? name, description: text(skill.description), kind: "method", source: text(skill.source),
+        enabled, ready: enabled && skill.eligible === true && skill.blockedByAgentFilter !== true,
+        manageable: global ? !unshared && skill.blockedByAllowlist !== true : !blocked,
+        ...(unshared ? { reason: "此技能尚未加入公共目录，请刷新" } :
+          !enabled ? { reason: blocked ? "已被公共策略停用" : "未为这位伙伴启用" } :
+          skill.blockedByAgentFilter === true ? { reason: "原有伙伴策略限制了技能使用" } :
+          skill.eligible !== true ? { reason: strings(missing.env).length ? "需要连接账号或配置凭据" : "需要完成本机配置" } : {}),
+        nativeName: name, nativeKind: "skill", skillKey: text(skill.skillKey) || name,
+        nativeSource: text(skill.source), nativeDescription: text(skill.description), bundled: skill.bundled === true,
+        ...(global ? { global: true } : {}),
+      });
+    }
+    return result;
   }
 
   async readGlobal(known: KernelCapability[] = []): Promise<KernelCapability[]> {
@@ -305,34 +350,7 @@ export class OpenClawCapabilities implements CapabilityProvider {
         nativeName: name, nativeKind: "service", nativeSource: "mcp", ...(global ? { global: true } : {}),
       });
     }
-    for (const skill of rows(skills.skills)) {
-      const name = text(skill.name);
-      if (!name) continue;
-      const blocked = skill.disabled === true || skill.blockedByAllowlist === true;
-      const source = text(skill.source);
-      const localSkill = source === "openclaw-workspace" || source === "agents-skills-project";
-      const sharedRoots = strings(object(object(object(snapshot.config).skills).load).extraDirs)
-        .filter((root) => shareableRoot(object(snapshot.config), root));
-      const unshared = global && (source === "openclaw-workshop" || localSkill &&
-        !sharedRoots.some((root) => isAbsolute(root) && text(skill.baseDir) && containsPath(root, text(skill.baseDir))));
-      if (unshared) continue;
-      const enabled = !blocked && (global || skill.blockedByAgentFilter !== true);
-      const missing = object(skill.missing);
-      result.push({
-        id: global ? `skill:${text(skill.skillKey) || name}` :
-          `skill:${text(skill.source)}:${name}${skill.bundled === true ? "" : `:${agentId}`}`,
-        name: methodLabels[name] ?? name, description: text(skill.description), kind: "method", source: text(skill.source),
-        enabled, ready: enabled && skill.eligible === true && skill.blockedByAgentFilter !== true,
-        manageable: global ? !unshared && skill.blockedByAllowlist !== true : !blocked,
-        ...(unshared ? { reason: "此技能尚未加入公共目录，请刷新" } :
-          !enabled ? { reason: blocked ? "已被公共策略停用" : "未为这位伙伴启用" } :
-          skill.blockedByAgentFilter === true ? { reason: "原有伙伴策略限制了技能使用" } :
-          skill.eligible !== true ? { reason: strings(missing.env).length ? "需要连接账号或配置凭据" : "需要完成本机配置" } : {}),
-        nativeName: name, nativeKind: "skill", skillKey: text(skill.skillKey) || name,
-        nativeSource: text(skill.source), nativeDescription: text(skill.description), bundled: skill.bundled === true,
-        ...(global ? { global: true } : {}),
-      });
-    }
+    result.push(...this.methods(skills, snapshot, agentId, global));
     const allTools = new Map<string, RecordValue>();
     for (const group of rows(catalog.groups)) for (const entry of rows(group.tools)) allTools.set(text(entry.id), entry);
     for (const entry of activeTools) allTools.set(text(entry.id), entry);

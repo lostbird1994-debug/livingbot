@@ -15,7 +15,7 @@ type Props = {
 /**
  * Voice wake hand-off for MiniSkydive: while on standby the mic only listens for the wake word
  * on-device; calling it resumes normal listening (optionally with the command in the same breath).
- * When MiniSkydive itself is closed, LivingBot keeps listening for the wake word and opens it.
+ * LivingBot's local listener always owns the wake word and hands over by opening MiniSkydive.
  *
  * Every control applies on its own: flipping the switch saves at once, and the two fields save
  * when they lose focus, so nothing waits behind a separate save button.
@@ -61,9 +61,7 @@ export function SkydiveWakeSettings({ view, onView }: Props) {
       setNotice(
         !result.wake.enabled
           ? "已关闭语音唤醒"
-          : result.backendAlive
-            ? `已保存，正在待机监听「${result.wake.word}」`
-            : `已保存，LivingBot 正在后台监听「${result.wake.word}」`,
+          : `已保存，LivingBot 正在后台监听「${result.wake.word}」`,
       );
     } catch (cause) {
       if (id !== seq.current) return;
@@ -77,7 +75,7 @@ export function SkydiveWakeSettings({ view, onView }: Props) {
     <SettingsGroup title="语音唤醒">
       <SettingsRow
         label="语音唤醒（叫名字才开始听）"
-        description="待机时麦克风只在本机监听唤醒词，不上传云端、不执行任务；没开 Mini Skydive 时由 LivingBot 负责听，叫到唤醒词后自动打开它并切回正常聆听。"
+        description="由 LivingBot 在本机离线监听唤醒词，不上传云端、不执行任务；叫到唤醒词后自动打开 Mini Skydive 并切回正常聆听。"
         control={
           <Switch
             id="skydive-wake-enabled"
@@ -99,7 +97,7 @@ export function SkydiveWakeSettings({ view, onView }: Props) {
       )}
       {enabled && view.backendAlive && (
         <p className="pb-3 text-xs text-muted-foreground">
-          Mini Skydive 正在待机监听。麦克风指示器会亮：它只在本机离线识别唤醒词，不上传云端。
+          LivingBot 正在后台监听（已接管 Mini Skydive 的唤醒）；麦克风指示器会亮：只在本机离线识别唤醒词，不上传云端。
         </p>
       )}
       {enabled && (

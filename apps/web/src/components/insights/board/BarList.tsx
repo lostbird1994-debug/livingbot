@@ -1,3 +1,5 @@
+import { useLingui } from "@lingui/react/macro";
+import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatPercent } from "../../../lib/insights-format";
 
@@ -21,7 +23,7 @@ export type BarRow = {
 
 export function BarList({
   rows,
-  emptyText = "暂无数据",
+  emptyText,
   showShare = true,
   onRowClickLabel,
 }: {
@@ -31,7 +33,9 @@ export function BarList({
   /** Accessible hint appended to clickable rows. */
   onRowClickLabel?: string;
 }) {
-  if (!rows.length) return <p className="py-4 text-sm text-muted-foreground">{emptyText}</p>;
+  const { t } = useLingui();
+  if (!rows.length)
+    return <p className="py-4 text-sm text-muted-foreground">{emptyText ?? t`No data yet`}</p>;
   const peak = Math.max(1, ...rows.map((row) => row.value));
   return (
     <ul className="space-y-2.5">
@@ -57,6 +61,9 @@ export function BarList({
                   <span className="text-[11px]">{formatPercent(row.share)}</span>
                 ) : null}
                 {row.trailing}
+                {row.onClick ? (
+                  <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+                ) : null}
               </span>
             </span>
             <span
@@ -69,7 +76,7 @@ export function BarList({
                 style={{
                   width: `${pct.toFixed(1)}%`,
                   background: row.color ?? "var(--board-series-1)",
-                  animationDelay: `${Math.min(index, 10) * 45}ms`,
+                  animationDelay: `${Math.min(index, 10) * 12}ms`,
                 }}
               />
             </span>

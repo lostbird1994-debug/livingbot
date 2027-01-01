@@ -158,6 +158,8 @@ export function useComposerMentions({
               crons: routine.crons,
               botId: routine.botId,
               botName: routine.botName,
+              nextRunAt: routine.nextRunAt,
+              active: routine.active,
             })),
         connectors: inGroup ? [] : mentionConnectors,
         cronLabels: cronLabels(i18n.locale),

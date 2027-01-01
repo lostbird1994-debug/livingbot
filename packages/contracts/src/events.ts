@@ -565,6 +565,34 @@ export const ContextSourceRefSchema = z.object({
 });
 export type ContextSourceRef = z.infer<typeof ContextSourceRefSchema>;
 
+/** A non-Bot object the composer picked with @ (a routine, connector, file, output…). */
+export const MentionRefSchema = z.object({
+  kind: z.enum(["routine", "connector", "file", "artifact", "everyone"]),
+  id: z.string().optional(),
+  name: z.string(),
+  /** Workspace file chips: whether the referenced path is a file or a folder. */
+  fileKind: z.enum(["file", "dir"]).optional(),
+  /** Output (产出) chips: MIME type used to pick the file-type icon. */
+  mimeType: z.string().optional(),
+});
+export type MentionRef = z.infer<typeof MentionRefSchema>;
+
+export const GoalCardKindSchema = z.enum([
+  "brief",
+  "plan",
+  "action",
+  "acceptance",
+  "recruitment",
+  "escalation",
+  "budget",
+  "report",
+  "draft",
+  "opened",
+]);
+export type GoalCardKind = z.infer<typeof GoalCardKindSchema>;
+export const GoalCardRefSchema = z.object({ type: GoalCardKindSchema, id: z.string() });
+export type GoalCardRef = z.infer<typeof GoalCardRefSchema>;
+
 export const ThreadMessageSchema = z.object({
   taskResult: TaskResultSchema.optional(),
   id: Id,
@@ -578,6 +606,8 @@ export const ThreadMessageSchema = z.object({
   contextSources: z.array(ContextSourceRefSchema).optional(),
   /** Bots this message named with @, drawn as mentions in its bubble. */
   botMentions: z.array(z.object({ id: Id, name: z.string() })).optional(),
+  /** Other objects this message named with @ (routine, connector, file, output), drawn as pills. */
+  mentionRefs: z.array(MentionRefSchema).optional(),
   botId: Id.optional(),
   replyToMessageId: Id.optional(),
   replyQuote: z.string().optional(),
@@ -598,11 +628,15 @@ export const ThreadMessageSchema = z.object({
   callId: z.string().optional(),
   /** The reader's own verdict, so a reply they rated comes back still rated. */
   feedback: FeedbackSentimentSchema.optional(),
+  /** What an up vote asked for, so the little options strip reopens with it selected. */
+  feedbackIntent: z.enum(["praise", "method", "preference"]).optional(),
   /** The reasons and note a thumbs-down carried, so reopening the panel shows them again. */
   feedbackReasons: z.array(FeedbackReasonSchema).optional(),
   feedbackNote: z.string().optional(),
   /** Structured diagram delivered with a feedback-ticket resolution. */
   feedbackCard: FeedbackCardSchema.optional(),
+  /** Goal card row in a project group: the card kind and the record id it points at. */
+  goalCard: GoalCardRefSchema.optional(),
   createdAt: z.string(),
 });
 export type ThreadMessage = z.infer<typeof ThreadMessageSchema>;

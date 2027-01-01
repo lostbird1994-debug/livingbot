@@ -5,7 +5,9 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BarList } from "./BarList";
+import { BigStats } from "./BigStat";
 import { Badge, BoardCard, BoardNotes, SubBar } from "./Card";
+import { DonutChart } from "./DonutChart";
 import { BoardSkeleton, EmptyState, TabError } from "./EmptyState";
 import { HeatMap } from "./HeatMap";
 import { LineChart } from "./LineChart";
@@ -13,7 +15,20 @@ import { LegendChips, Segmented } from "./Segmented";
 import { Sparkline } from "./Sparkline";
 import { StackedBars } from "./StackedBars";
 import { StatStrip } from "./StatStrip";
+import { TrendChart } from "./TrendChart";
 import { resolveBoardTheme, seriesColor, toolCategoryColor, watchBoardTheme } from "./theme";
+
+vi.mock("@lingui/core/macro", () => ({
+  t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
+}));
+
+vi.mock("@lingui/react/macro", () => ({
+  Trans: ({ children }: { children: React.ReactNode }) => children,
+  useLingui: () => ({
+    t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values),
+    i18n: { locale: "en" },
+  }),
+}));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -198,6 +213,151 @@ describe("charts", () => {
     expect(el.querySelectorAll("rect[fill='green']").length).toBeGreaterThanOrEqual(2);
   });
 
+  it("StackedBars fades out-of-range bars and ignores clicks on them", async () => {
+    const onSelect = vi.fn();
+    const el = await render(
+      <StackedBars
+        ariaLabel="每日运行趋势"
+        buckets={[
+          { key: "d1", label: "12-19" },
+          { key: "d2", label: "12-20" },
+          { key: "d3", label: "12-21" },
+        ]}
+        series={[{ key: "completed", label: "完成", color: "green" }]}
+        values={{ d1: { completed: 2 }, d2: { completed: 5 }, d3: { completed: 3 } }}
+        dimmed={(key) => key !== "d3"}
+        onSelect={onSelect}
+      />,
+    );
+    const groups = el.querySelectorAll("g.board-bar-group");
+    expect(groups[0]?.getAttribute("opacity")).toBe("0.32");
+    expect(groups[2]?.getAttribute("opacity")).toBe("1");
+    const hits = el.querySelectorAll('rect[role="button"]');
+    expect(hits[0]?.getAttribute("aria-disabled")).toBe("true");
+    expect(hits[2]?.getAttribute("aria-disabled")).toBeNull();
+    await act(async () =>
+      (hits[0] as SVGRectElement).dispatchEvent(new MouseEvent("click", { bubbles: true })),
+    );
+    expect(onSelect).not.toHaveBeenCalled();
+    await act(async () =>
+      (hits[2] as SVGRectElement).dispatchEvent(new MouseEvent("click", { bubbles: true })),
+    );
+    expect(onSelect).toHaveBeenCalledWith("d3");
+  });
+
+  it("LineChart highlights a focus band and dims labels outside it", async () => {
+    const el = await render(
+      <LineChart
+        ariaLabel="趋势"
+        labels={["12-18", "12-19", "12-20", "12-21"]}
+        series={[{ key: "a", label: "A", color: "teal", values: [10, 20, 30, 40] }]}
+        focusRange={{ from: 3, to: 3 }}
+      />,
+    );
+    const band = el.querySelector("rect.board-fade-in");
+    expect(band).not.toBeNull();
+    expect(Number(band?.getAttribute("width"))).toBeGreaterThan(0);
+  });
+
+  it("DonutChart draws slices, shows hover details and selects sectors", async () => {
+    const onSelect = vi.fn();
+    const el = await render(
+      <DonutChart
+        ariaLabel="来源构成"
+        slices={[
+          { key: "chat", label: "普通对话", value: 60, color: "var(--board-series-1)" },
+          { key: "routine", label: "定时任务", value: 40, color: "var(--board-series-2)" },
+        ]}
+        centerValue="100"
+        centerLabel="次运行"
+        formatValue={(value) => `${value} 次`}
+        onSelect={onSelect}
+      />,
+    );
+    expect(el.querySelector('svg[aria-label="来源构成"]')).not.toBeNull();
+    const paths = el.querySelectorAll("path");
+    expect(paths).toHaveLength(2);
+    expect(el.textContent).toContain("100");
+    expect(el.textContent).toContain("次运行");
+    await act(async () => {
+      paths[1]?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    expect(el.textContent).toContain("定时任务");
+    expect(el.textContent).toContain("40 次");
+    await act(async () => {
+      paths[1]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onSelect).toHaveBeenCalledWith("routine");
+  });
+
+  it("DonutChart shows the empty text when every slice is zero", async () => {
+    const el = await render(
+      <DonutChart
+        ariaLabel="来源构成"
+        slices={[{ key: "chat", label: "普通对话", value: 0, color: "red" }]}
+        emptyText="所选区间没有运行"
+      />,
+    );
+    expect(el.textContent).toContain("所选区间没有运行");
+  });
+
+  it("BigStats shows headline values with unit, hint, trend and delta", async () => {
+    const el = await render(
+      <BigStats
+        items={[
+          {
+            key: "speed",
+            label: "速度",
+            value: "42.3",
+            unit: "Tok/S",
+            hint: "轮次吞吐中位",
+            sub: "首响 P50 1.2s",
+            trend: {
+              points: [
+                { label: "12-25", value: 30 },
+                { label: "12-26", value: null },
+                { label: "12-27", value: 42 },
+              ],
+              format: (value) => value.toFixed(1),
+              unit: "Tok/S",
+              valueLabel: "轮次吞吐中位",
+              emptyLabel: "无已完成运行",
+            },
+            trendLabel: "每日速度",
+          },
+          {
+            key: "spend",
+            label: "消耗",
+            value: "1.2 万",
+            unit: "Token",
+            delta: { text: "较上期 ↑ 20%", direction: "up", tone: "bad" },
+          },
+        ]}
+      />,
+    );
+    expect(el.textContent).toContain("速度");
+    expect(el.textContent).toContain("42.3");
+    expect(el.textContent).toContain("Tok/S");
+    expect(el.querySelector('[title="轮次吞吐中位"]')).not.toBeNull();
+    expect(el.querySelector('svg[aria-label="每日速度"]')).not.toBeNull();
+    expect(el.textContent).toContain("12-27");
+    expect(el.textContent).toContain("42.0");
+    const hits = el.querySelectorAll('svg[aria-label="每日速度"] [role="button"]');
+    expect(hits).toHaveLength(3);
+    await act(async () => {
+      hits[2]?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    expect(el.textContent).toContain("轮次吞吐中位");
+    expect(el.textContent).toContain("42.0 Tok/S");
+    await act(async () => {
+      hits[1]?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    expect(el.textContent).toContain("无已完成运行");
+    expect(el.textContent).toContain("较上期 ↑ 20%");
+    const delta = el.querySelector(".board-delta") as HTMLElement | null;
+    expect(delta?.style.color).toBe("var(--board-danger)");
+  });
+
   it("StackedBars shows an empty message when all values are zero", async () => {
     const el = await render(
       <StackedBars
@@ -207,7 +367,7 @@ describe("charts", () => {
         values={{ d1: { completed: 0 } }}
       />,
     );
-    expect(el.textContent).toContain("所选区间没有数据");
+    expect(el.textContent).toContain("No data in this range");
   });
 
   it("LineChart breaks lines on nulls and renders tooltip on hover", async () => {
@@ -241,7 +401,7 @@ describe("charts", () => {
         series={[{ key: "a", label: "A", color: "red", values: [null] }]}
       />,
     );
-    expect(el.textContent).toContain("所选区间没有数据");
+    expect(el.textContent).toContain("No data in this range");
   });
 
   it("HeatMap renders 365 cells, reports selection and shows custom tooltip", async () => {
@@ -274,7 +434,39 @@ describe("charts", () => {
 
   it("HeatMap handles an empty day list", async () => {
     const el = await render(<HeatMap days={[]} metricLabel="运行" />);
-    expect(el.textContent).toContain("暂无活动数据");
+    expect(el.textContent).toContain("No activity data yet");
+  });
+
+  it("TrendChart labels every point, breaks the line on gaps and shows a hover tooltip", async () => {
+    const el = await render(
+      <TrendChart
+        ariaLabel="每日速度"
+        points={[
+          { label: "12-23", value: 20 },
+          { label: "12-24", value: 15 },
+          { label: "12-25", value: null },
+          { label: "12-26", value: 30 },
+          { label: "12-27", value: 25 },
+        ]}
+        formatValue={(value) => `${value.toFixed(1)}`}
+        unit="Tok/S"
+        valueLabel="轮次吞吐中位"
+        emptyLabel="无已完成运行"
+      />,
+    );
+    expect(el.querySelectorAll("polyline")).toHaveLength(2);
+    expect(el.textContent).toContain("20.0");
+    expect(el.textContent).toContain("15.0");
+    expect(el.textContent).toContain("30.0");
+    expect(el.textContent).toContain("25.0");
+    const hits = el.querySelectorAll('[role="button"]');
+    expect(hits).toHaveLength(5);
+    expect(hits[2]?.getAttribute("aria-label")).toContain("无已完成运行");
+    await act(async () => {
+      hits[0]?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    expect(el.textContent).toContain("12-23");
+    expect(el.textContent).toContain("20.0 Tok/S");
   });
 
   it("Sparkline returns nothing for empty series and draws a dot for one point", async () => {
@@ -303,9 +495,9 @@ describe("cards and states", () => {
     expect(el.textContent).toContain("卡片");
     expect(el.textContent).toContain("口径二");
     expect(el.textContent).toContain("成功");
-    expect(el.querySelector('[role="status"]')?.textContent).toContain("正在加载运行数据");
+    expect(el.querySelector('[role="status"]')?.textContent).toContain("Loading run data…");
     expect(el.textContent).toContain("还没有数据");
     expect(el.querySelector('[role="alert"]')?.textContent).toBe("加载失败");
-    expect(el.textContent).toContain("重试");
+    expect(el.textContent).toContain("Retry");
   });
 });

@@ -22,6 +22,7 @@ import type { BotsSidebarDensity } from "../../lib/bots-sidebar-density-pref";
 import { useComposerDraftMarks } from "../../lib/composer-draft";
 import {
   compactRosterStatusLabel,
+  rosterActivityLabel,
   rosterHasUndismissedRunError,
   rosterWorkStatusLabel,
 } from "../../lib/roster-status";
@@ -306,8 +307,16 @@ export function SidebarRoster({
                   (item.kind === "bot" && !inGroup && active?.id === item.chat.id) ||
                   (item.kind === "group" && inGroup && activeGroup?.id === item.chat.id);
                 const compact = botsSidebarDensity === "compact";
+                // A running Bot says what it is doing (a routine, a subtask, a group) rather
+                // than a bare "Working…", which left the reader guessing.
+                const activityLabel =
+                  item.kind === "bot" && item.chat.status === "running"
+                    ? rosterActivityLabel(item.chat.activity)
+                    : null;
                 const workStatusLabel =
-                  item.kind === "bot" ? rosterWorkStatusLabel(item.chat.status) : null;
+                  item.kind === "bot"
+                    ? (activityLabel ?? rosterWorkStatusLabel(item.chat.status))
+                    : null;
                 const rowError =
                   item.kind === "bot" &&
                   (rosterHasUndismissedRunError(item.chat.runErrorId, dismissedRunErrorIds) ||
@@ -316,7 +325,7 @@ export function SidebarRoster({
                   (compact || mini) && item.kind === "bot"
                     ? rowError
                       ? t`Error`
-                      : compactRosterStatusLabel(item.chat.status)
+                      : (activityLabel ?? compactRosterStatusLabel(item.chat.status))
                     : null;
                 const workingLine = workStatusLabel;
                 const rosterLine = compact
@@ -601,7 +610,7 @@ export function SidebarRoster({
                                     ? item.chat.status
                                     : undefined
                               }
-                              className={`mt-0.5 flex items-center gap-1 text-caption ${
+                              className={`mt-0.5 flex min-w-0 items-center gap-1 text-caption ${
                                 rowError
                                   ? "font-medium text-destructive"
                                   : workingLine
@@ -610,7 +619,7 @@ export function SidebarRoster({
                               }`}
                             >
                               {rowError ? <CircleAlert size={12} aria-hidden="true" /> : null}
-                              <span>{compactStatusLabel}</span>
+                              <span className="truncate">{compactStatusLabel}</span>
                             </div>
                           ) : null
                         ) : (

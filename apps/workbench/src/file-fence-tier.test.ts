@@ -2,23 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { classifyTier } from "./file-fence.ts";
 
-test("desktop and local turns are owner; explicit automation triggers win", () => {
-  assert.equal(classifyTier(undefined, undefined), "owner");
-  assert.equal(classifyTier(undefined, "user"), "owner");
-  assert.equal(classifyTier({ channel: "desktop" }, "user"), "owner");
-  assert.equal(classifyTier({ channel: "webchat" }, "user"), "owner");
-  assert.equal(classifyTier({ channel: "local" }, "user"), "owner");
-  assert.equal(classifyTier({ channel: "webchat", senderIsOwner: false }, "user"), "external");
-  assert.equal(classifyTier(undefined, "cron"), "automation");
-  assert.equal(classifyTier({ channel: "feishu", senderIsOwner: true }, "heartbeat"), "automation");
-  assert.equal(classifyTier({ channel: "desktop" }, "auto-continue"), "automation");
+test("private, local and non-group automation turns are unrestricted", () => {
+  assert.equal(classifyTier(undefined, undefined, "agent:helper:explicit:livingbot-1"), "owner");
+  assert.equal(classifyTier({ channel: "feishu", senderIsOwner: false }, "user", "agent:helper:direct:feishu:peer"), "owner");
+  assert.equal(classifyTier(undefined, "cron", "agent:helper:cron:job"), "automation");
+  assert.equal(classifyTier({ channel: "wecom", senderIsOwner: false }, "user", "agent:helper:wecom:group:1"), "owner");
 });
 
-test("chat channels default to external and only a verified owner keeps the owner tier", () => {
-  assert.equal(classifyTier({ channel: "feishu", senderId: "ou_1", senderIsOwner: false }, "user"), "external");
-  assert.equal(classifyTier({ channel: "feishu", senderId: "ou_1" }, "user"), "external");
-  assert.equal(classifyTier({ channel: "wecom", senderId: "u1" }, "user"), "external");
-  assert.equal(classifyTier({ channel: "qqbot", senderId: "u1", senderIsOwner: true }, "user"), "owner");
-  assert.equal(classifyTier({ channel: "feishu", senderId: "ou_1", senderIsOwner: true }, "user"), "owner");
-  assert.equal(classifyTier({ channel: "Feishu", senderIsOwner: false }, undefined), "external");
+test("group requests and their continuations stay fenced unless the requester is the owner", () => {
+  const key = "agent:helper:feishu:group:oc_group1";
+  assert.equal(classifyTier({ channel: "feishu", senderIsOwner: false }, "user", key), "external");
+  assert.equal(classifyTier({ channel: "feishu", senderIsOwner: false }, "auto-continue", key), "external");
+  assert.equal(classifyTier(undefined, "auto-continue", key), "external");
+  assert.equal(classifyTier({ channel: "feishu", senderIsOwner: true }, "user", key), "owner");
+  assert.equal(
+    classifyTier({ channel: "feishu", senderIsOwner: false }, "event", "agent:helper:livingbot:shared:group-1:bot-1:e10"),
+    "external",
+  );
 });

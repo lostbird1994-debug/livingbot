@@ -1011,6 +1011,8 @@ export function loadInsightKernel(input: {
   to?: number;
   /** Optional JSON file that keeps per-agent aggregates across process restarts. */
   cacheFile?: string;
+  /** The task-board worker shares the saved cache as a reader, never a second writer. */
+  readOnlyCache?: boolean;
 }): InsightsKernelSnapshot {
   const snapshot = emptyKernelSnapshot();
   const { kernelStateRoot, bots, from, to, cacheFile } = input;
@@ -1167,7 +1169,7 @@ export function loadInsightKernel(input: {
       pruned = true;
     }
   }
-  if (cacheFile && (changed || pruned)) persistCache(cacheFile, agentsDir);
+  if (!input.readOnlyCache && cacheFile && (changed || pruned)) persistCache(cacheFile, agentsDir);
 
   snapshot.tokenDays.sort(
     (a, b) =>

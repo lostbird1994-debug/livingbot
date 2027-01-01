@@ -1,8 +1,15 @@
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { launchWorkbench } from "../../workbench/src/main.ts";
 import { watchResultNotifications } from "./result-events.mjs";
 
+const require = createRequire(import.meta.url);
+const { createStartupTiming } = require("./startup-timing.cjs");
+const timing = createStartupTiming("backend");
+timing.mark("backend-entry");
+
+const startup = new AbortController();
 let instance;
 let closing;
 let detachNotifications;
@@ -47,8 +54,11 @@ function watchActiveTasks(store) {
   publishActiveTasks();
   return () => store.off("event", onEvent);
 }
+// A shutdown that waits on a stuck child must not keep the backend alive after the shell is gone.
+const STOP_GRACE_MS = 10_000;
 async function stop() {
   if (closing) return closing;
+  const deadline = setTimeout(() => process.exit(0), STOP_GRACE_MS);
   closing = (async () => {
     detachNotifications?.();
     detachActiveTasks?.();
@@ -56,8 +66,11 @@ async function stop() {
     reportedActiveTasks = 0;
     sendToParent({ type: "active-tasks", count: 0 });
     if (instance) await instance.close();
+    else startup.abort();
     if (process.connected) process.disconnect?.();
   })();
+  const clear = () => clearTimeout(deadline);
+  void closing.then(clear, clear);
   return closing;
 }
 process.on("message", (message) => {
@@ -67,12 +80,15 @@ process.on("message", (message) => {
     });
 });
 process.once("SIGTERM", () => {
+  if (closing) process.exit(0);
   void stop();
 });
 process.once("SIGINT", () => {
+  if (closing) process.exit(0);
   void stop();
 });
 process.once("disconnect", () => {
+  if (!closing && !instance) process.exitCode = 1;
   void stop();
 });
 
@@ -80,15 +96,27 @@ try {
   const [root, kernelEntry, webRoot, qwenAudioRoot] = process.argv.slice(2);
   if (!process.send || !root || !kernelEntry || !webRoot)
     throw new Error("Desktop backend requires its parent");
+  let uiReadySent = false;
+  timing.mark("launch-start");
   instance = await launchWorkbench({
     root,
+    startupSignal: startup.signal,
+    onStartupMark: timing.enabled ? (event) => timing.mark(event) : undefined,
     nodeExecutable: process.execPath,
     kernelEntry,
     webRoot,
     // Real-time voice calls need the qwen-audio-agent runtime beside the web
     // assets; without it (older or minimal bundles) calls stay off.
     ...(qwenAudioRoot ? { qwenAudio: { runtimeRoot: qwenAudioRoot } } : {}),
+    // The local service is up: open the window now instead of holding it behind kernel startup.
+    onUiReady(service) {
+      if (uiReadySent) return;
+      uiReadySent = true;
+      timing.mark("ui-ready");
+      sendToParent({ type: "ui-ready", origin: service.origin, token: service.token });
+    },
   });
+  timing.mark("launch-returned");
   if (closing || !process.connected) {
     await instance.close();
   } else {
@@ -98,11 +126,14 @@ try {
     });
     // Start watching before reporting ready: a turn queued during startup still counts.
     detachActiveTasks = watchActiveTasks(instance.store);
+    timing.mark("full-ready");
     sendToParent({ type: "ready", origin: instance.url, token });
   }
 } catch (error) {
-  console.error(error);
-  sendToParent({ type: "failed" });
-  await stop().catch(() => {});
-  process.exitCode = 1;
+  if (!startup.signal.aborted) {
+    console.error(error);
+    sendToParent({ type: "failed" });
+    await stop().catch(() => {});
+    process.exitCode = 1;
+  }
 }

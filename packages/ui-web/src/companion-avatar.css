@@ -1,7 +1,9 @@
 /*
- * Companion avatar artwork: sixteen hand-drawn animals.
- * States: calm idle (breathe + blink + a slow tail), working (think dots, pupils up),
- * and each character's own celebration on hover / press / `data-mood="happy"`.
+ * Companion avatar artwork: ten hand-drawn characters.
+ * Each avatar wears one `data-state`: idle (breathe + blink), listening,
+ * thinking (think dots), speaking, sleeping, or happy (hover / press while idle,
+ * explicit state, or `data-mood="happy"`). Every character draws these states in
+ * its own way: a jaw that chatters, ears that listen, a sleepy face with z z z.
  * Motion is pure CSS transforms so the whole cast works offline and in SSR.
  */
 
@@ -30,6 +32,12 @@
   transform-origin: center bottom;
 }
 
+/* 可开合的下巴：从嘴的顶边（铰链）往下张合 */
+.livingbot-companion-avatar .lbc-jaw {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+}
+
 .livingbot-companion-avatar .lbc-tail {
   transform-box: fill-box;
   transform-origin: 10% 90%;
@@ -45,16 +53,6 @@
 }
 .livingbot-companion-avatar .lbc-wing-r {
   transform-origin: 15% 10%;
-}
-
-.livingbot-companion-avatar .lbc-flipper {
-  transform-box: fill-box;
-}
-.livingbot-companion-avatar .lbc-flipper-l {
-  transform-origin: 80% 8%;
-}
-.livingbot-companion-avatar .lbc-flipper-r {
-  transform-origin: 20% 8%;
 }
 
 .livingbot-companion-avatar .lbc-ear-l,
@@ -73,7 +71,8 @@
   transition: transform 180ms ease;
 }
 
-.livingbot-companion-avatar .lbc-eyes-happy {
+.livingbot-companion-avatar .lbc-eyes-happy,
+.livingbot-companion-avatar .lbc-eyes-closed {
   display: none;
 }
 
@@ -93,58 +92,47 @@
   transform-origin: center;
 }
 
-.livingbot-companion-avatar .lbc-ripple {
+.livingbot-companion-avatar .lbc-zzz {
   opacity: 0;
-  transition: opacity 350ms ease;
+  transition: opacity 250ms ease;
 }
-.livingbot-companion-avatar .lbc-ripple ellipse {
-  transform-box: view-box;
-  transform-origin: 110px 198px;
-}
-
-.livingbot-companion-avatar .lbc-yuzu,
-.livingbot-companion-avatar .lbc-pouch,
-.livingbot-companion-avatar .lbc-bamboo,
-.livingbot-companion-avatar .lbc-throat,
-.livingbot-companion-avatar .lbc-cheek,
-.livingbot-companion-avatar .lbc-seed,
-.livingbot-companion-avatar .lbc-spikes,
-.livingbot-companion-avatar .lbc-berry,
-.livingbot-companion-avatar .lbc-plates,
-.livingbot-companion-avatar .lbc-spout,
-.livingbot-companion-avatar .lbc-starfish {
+.livingbot-companion-avatar .lbc-zzz text {
   transform-box: fill-box;
   transform-origin: center;
 }
 
-.livingbot-companion-avatar .lbc-yuzu {
-  animation: lbc-yuzu-bob 4.2s ease-in-out infinite;
+.livingbot-companion-avatar .lbc-pouch,
+.livingbot-companion-avatar .lbc-throat,
+.livingbot-companion-avatar .lbc-plates,
+.livingbot-companion-avatar .lbc-jack-glow,
+.livingbot-companion-avatar .lbc-mask-spark,
+.livingbot-companion-avatar .lbc-mask-tear {
+  transform-box: fill-box;
+  transform-origin: center;
 }
+
 .livingbot-companion-avatar .lbc-pouch {
   transform-origin: 30% 0%;
 }
-.livingbot-companion-avatar .lbc-bamboo {
-  transform-origin: 8% 100%;
-}
-.livingbot-companion-avatar .lbc-spikes {
-  transform-origin: 50% 80%;
-}
 
-/* Effects stay hidden until the character celebrates. */
-.livingbot-companion-avatar .lbc-fx {
+/* Effects stay hidden until the character celebrates; state-only cues stay hidden until their state. */
+.livingbot-companion-avatar .lbc-fx,
+.livingbot-companion-avatar .lbc-hear,
+.livingbot-companion-avatar .lbc-talk {
   opacity: 0;
 }
 .livingbot-companion-avatar .lbc-fx-meow,
-.livingbot-companion-avatar .lbc-fx-woof,
 .livingbot-companion-avatar .lbc-fx-roar,
 .livingbot-companion-avatar .lbc-fx-note,
 .livingbot-companion-avatar .lbc-fx-fish,
 .livingbot-companion-avatar .lbc-fx-heart,
 .livingbot-companion-avatar .lbc-fx-spark,
-.livingbot-companion-avatar .lbc-fx-snow,
 .livingbot-companion-avatar .lbc-fx-bubble,
-.livingbot-companion-avatar .lbc-fx-leaf,
-.livingbot-companion-avatar .lbc-fx-petal {
+.livingbot-companion-avatar .lbc-fx-petal,
+.livingbot-companion-avatar .lbc-hear,
+.livingbot-companion-avatar .lbc-talk,
+.livingbot-companion-avatar .lbc-hear path,
+.livingbot-companion-avatar .lbc-talk path {
   transform-box: fill-box;
   transform-origin: center;
 }
@@ -159,13 +147,55 @@
   transform-origin: 88px 161px;
 }
 
+/* ---------- shared state cues: hear waves, talk arcs, sleepy eyes, z z z ---------- */
+
+.livingbot-companion-avatar[data-state="listening"] .lbc-hear {
+  opacity: 1;
+}
+.livingbot-companion-avatar[data-state="listening"] .lbc-hear path {
+  animation: lbc-hear-wave 1.45s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-state="listening"] .lbc-hear path:nth-child(2) {
+  animation-delay: 180ms;
+}
+.livingbot-companion-avatar[data-state="listening"] .lbc-hear path:nth-child(3) {
+  animation-delay: 360ms;
+}
+.livingbot-companion-avatar[data-state="speaking"] .lbc-talk {
+  opacity: 1;
+}
+.livingbot-companion-avatar[data-state="speaking"] .lbc-talk path {
+  animation: lbc-talk-arc 680ms ease-out infinite;
+}
+.livingbot-companion-avatar[data-state="speaking"] .lbc-talk path:nth-child(2) {
+  animation-delay: 240ms;
+}
+.livingbot-companion-avatar[data-state="sleeping"] .lbc-eyes-open {
+  display: none;
+}
+.livingbot-companion-avatar[data-state="sleeping"] .lbc-eyes-closed {
+  display: inline;
+}
+.livingbot-companion-avatar[data-state="sleeping"] .lbc-zzz {
+  opacity: 1;
+}
+.livingbot-companion-avatar[data-state="sleeping"] .lbc-zzz text {
+  animation: lbc-zzz-float 2.4s ease-out infinite;
+}
+.livingbot-companion-avatar[data-state="sleeping"] .lbc-zzz text:nth-child(2) {
+  animation-delay: 500ms;
+}
+.livingbot-companion-avatar[data-state="sleeping"] .lbc-zzz text:nth-child(3) {
+  animation-delay: 1000ms;
+}
+
 /* ---------- per-character idle tempo ---------- */
 
 .livingbot-companion-avatar[data-character="cat"] {
   --lbc-breathe: 3.6s;
   --lbc-blink: 5.2s;
 }
-.livingbot-companion-avatar[data-character="capybara"] {
+.livingbot-companion-avatar[data-character="pumpkin"] {
   --lbc-breathe: 4.6s;
   --lbc-blink: 6.4s;
 }
@@ -177,15 +207,6 @@
   --lbc-breathe: 3.8s;
   --lbc-blink: 5.6s;
 }
-.livingbot-companion-avatar[data-character="panda"] {
-  --lbc-breathe: 4s;
-  --lbc-blink: 5.8s;
-}
-.livingbot-companion-avatar[data-character="shiba"] {
-  --lbc-breathe: 2.9s;
-  --lbc-blink: 4.4s;
-  --lbc-wag: 2s;
-}
 .livingbot-companion-avatar[data-character="rabbit"] {
   --lbc-breathe: 3.2s;
   --lbc-blink: 4.6s;
@@ -195,33 +216,17 @@
   --lbc-breathe: 3.6s;
   --lbc-blink: 5s;
 }
-.livingbot-companion-avatar[data-character="penguin"] {
-  --lbc-breathe: 3.3s;
-  --lbc-blink: 5.2s;
-}
 .livingbot-companion-avatar[data-character="fox"] {
   --lbc-breathe: 3.5s;
   --lbc-blink: 5.2s;
 }
-.livingbot-companion-avatar[data-character="hamster"] {
-  --lbc-breathe: 3.1s;
-  --lbc-blink: 4.8s;
+.livingbot-companion-avatar[data-character="mickey"] {
+  --lbc-breathe: 3.2s;
+  --lbc-blink: 4.6s;
 }
-.livingbot-companion-avatar[data-character="koala"] {
-  --lbc-breathe: 5s;
-  --lbc-blink: 7s;
-}
-.livingbot-companion-avatar[data-character="seal"] {
-  --lbc-breathe: 3.4s;
-  --lbc-blink: 5.4s;
-}
-.livingbot-companion-avatar[data-character="hedgehog"] {
-  --lbc-breathe: 3.8s;
+.livingbot-companion-avatar[data-character="pierrot"] {
+  --lbc-breathe: 4.2s;
   --lbc-blink: 5.6s;
-}
-.livingbot-companion-avatar[data-character="whale"] {
-  --lbc-breathe: 4s;
-  --lbc-blink: 6s;
 }
 .livingbot-companion-avatar[data-character="dino"] {
   --lbc-breathe: 3.3s;
@@ -231,197 +236,454 @@
 .livingbot-companion-avatar[data-character="dino"] .lbc-tail {
   transform-origin: 92% 76%;
 }
+.livingbot-companion-avatar[data-character="rabbit"] .lbc-bunny {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.livingbot-companion-avatar[data-character="mickey"] .lbc-mickey-glove-l {
+  transform-box: fill-box;
+  transform-origin: 80% 10%;
+}
+
+/* ---------- 南瓜灯 · pumpkin: warm sway, inner glow ---------- */
+.livingbot-companion-avatar[data-character="pumpkin"] .lbc-body {
+  transform-origin: 110px 196px;
+  animation-name: lbc-jack-sway;
+  animation-duration: 5.2s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+.livingbot-companion-avatar[data-character="pumpkin"] .lbc-jack-glow {
+  animation: lbc-jack-glow 2.6s ease-in-out infinite;
+  animation-delay: var(--lbc-phase, 0s);
+}
+.livingbot-companion-avatar[data-character="pumpkin"] .lbc-jack-face-happy {
+  display: none;
+}
+.livingbot-companion-avatar[data-character="pumpkin"] .lbc-jack-face-sleep {
+  display: none;
+}
+.livingbot-companion-avatar[data-character="pumpkin"] .lbc-jack-spark {
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+
+/* ---------- 皮埃罗 · pierrot: soft float, tear drift ---------- */
+.livingbot-companion-avatar[data-character="pierrot"] .lbc-body {
+  transform-origin: 110px 112px;
+  animation-name: lbc-mask-float;
+  animation-duration: 6.2s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+.livingbot-companion-avatar[data-character="pierrot"] .lbc-mask-tear {
+  animation: lbc-mask-tear-drift 4s ease-in-out infinite;
+  animation-delay: var(--lbc-phase, 0s);
+}
+.livingbot-companion-avatar[data-character="pierrot"] .lbc-mask-spark {
+  display: none;
+}
+
+/* ---------- 米奇 · mickey: bouncy wave, white gloves wiggle ---------- */
+.livingbot-companion-avatar[data-character="mickey"] .lbc-mickey-glove-r {
+  transform-box: fill-box;
+  transform-origin: 25% 90%;
+  animation: lbc-mickey-wave 2.1s ease-in-out infinite;
+  animation-delay: var(--lbc-phase, 0s);
+}
 
 /* ---------- working: think dots and a glance up ---------- */
 
-.livingbot-companion-avatar[data-working="true"] .lbc-think {
+.livingbot-companion-avatar[data-state="thinking"] .lbc-think {
   opacity: 1;
 }
-.livingbot-companion-avatar[data-working="true"] .lbc-think circle {
+.livingbot-companion-avatar[data-state="thinking"] .lbc-think circle {
   animation: lbc-think-pulse 1.05s ease-in-out infinite;
 }
-.livingbot-companion-avatar[data-working="true"] .lbc-think circle:nth-child(2) {
+.livingbot-companion-avatar[data-state="thinking"] .lbc-think circle:nth-child(2) {
   animation-delay: 140ms;
 }
-.livingbot-companion-avatar[data-working="true"] .lbc-think circle:nth-child(3) {
+.livingbot-companion-avatar[data-state="thinking"] .lbc-think circle:nth-child(3) {
   animation-delay: 280ms;
 }
-.livingbot-companion-avatar[data-working="true"] .lbc-pupil {
+.livingbot-companion-avatar[data-state="thinking"] .lbc-pupil {
   transform: translate(1.5px, -3px);
 }
 
 /* ---------- happy: shared expression swap ---------- */
 
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-eyes-open {
+.livingbot-companion-avatar:is(
+  [data-state="idle"]:hover,
+  [data-state="idle"]:active,
+  [data-state="happy"],
+  [data-mood="happy"]
+) .lbc-eyes-open {
   display: none;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-eyes-happy {
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-eyes-happy {
   display: inline;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-m-smile {
-  display: none;
-}
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-m-big {
-  display: inline;
-}
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx {
-  opacity: 1;
-}
-
-/* 卡布 and 阿懒 keep their soft smile while celebrating. */
-.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
-.lbc-m-smile,
-.livingbot-companion-avatar[data-character="koala"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-m-smile {
+  display: none;
+}
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-m-big {
   display: inline;
 }
-.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-m-big,
-.livingbot-companion-avatar[data-character="koala"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-m-big {
-  display: none;
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx {
+  opacity: 1;
 }
 
 /* ---------- 麻薯 · cat: nuzzle, ear wiggle, 喵~ ---------- */
-.livingbot-companion-avatar[data-character="cat"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
+.livingbot-companion-avatar[data-character="cat"]:is(
+  [data-state="idle"]:hover,
+  [data-state="idle"]:active,
+  [data-state="happy"],
+  [data-mood="happy"]
+) .lbc-body {
   animation: lbc-cat-nuzzle 720ms ease-in-out infinite;
 }
-.livingbot-companion-avatar[data-character="cat"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="cat"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-tail {
   animation-duration: 400ms;
 }
-.livingbot-companion-avatar[data-character="cat"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="cat"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-ears {
   animation: lbc-ear-wiggle 450ms ease-in-out infinite;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-meow,
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-roar,
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-woof {
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx-meow,
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx-roar {
   animation: lbc-meow-float 1.2s ease-out infinite;
 }
 
-/* ---------- 卡布 · capybara: slow nod, yuzu rock, hot-spring rings ---------- */
-.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
-  animation: lbc-capy-nod 1.7s ease-in-out infinite;
+/* ---------- 南瓜灯 · pumpkin: sparkles up, grin widens ---------- */
+.livingbot-companion-avatar[data-character="pumpkin"]:is(
+  [data-state="idle"]:hover,
+  [data-state="idle"]:active,
+  [data-state="happy"],
+  [data-mood="happy"]
+) .lbc-body {
+  animation-duration: 2.2s;
 }
-.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-yuzu {
-  animation: lbc-yuzu-rock 900ms ease-in-out infinite;
+.livingbot-companion-avatar[data-character="pumpkin"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-jack-face-calm {
+  display: none;
 }
-.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-ripple {
+.livingbot-companion-avatar[data-character="pumpkin"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-jack-face-happy {
+  display: inline;
+}
+.livingbot-companion-avatar[data-character="pumpkin"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-jack-spark {
   opacity: 1;
-}
-.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-ripple
-  ellipse {
-  animation: lbc-ripple-out 1.9s ease-out infinite;
-}
-.livingbot-companion-avatar[data-character="capybara"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-ripple
-  ellipse:nth-child(2) {
-  animation-delay: 950ms;
+  animation: lbc-jack-sparkle 1.5s ease-in-out infinite;
 }
 
 /* ---------- 咕咕 · owl: hop, wing flap, music note, sparkles ---------- */
-.livingbot-companion-avatar[data-character="owl"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
+.livingbot-companion-avatar[data-character="owl"]:is(
+  [data-state="idle"]:hover,
+  [data-state="idle"]:active,
+  [data-state="happy"],
+  [data-mood="happy"]
+) .lbc-body {
   animation: lbc-owl-hop 500ms ease-in-out infinite;
 }
-.livingbot-companion-avatar[data-character="owl"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="owl"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-wing {
   animation-duration: 260ms;
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
   animation-direction: alternate;
 }
-.livingbot-companion-avatar[data-character="owl"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="owl"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-wing-l {
   animation-name: lbc-flap-l;
 }
-.livingbot-companion-avatar[data-character="owl"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="owl"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-wing-r {
   animation-name: lbc-flap-r;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-note {
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx-note {
   animation: lbc-note-float 1.1s ease-out infinite;
 }
 
-/* ---------- 阿鹈 · pelican: laugh, pouch jiggle, fish jumps out ---------- */
-.livingbot-companion-avatar[data-character="pelican"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
+/* ---------- 阿鹈 · pelican: one pose per state ---------- */
+
+.livingbot-companion-avatar[data-character="pelican"] .lbc-wing {
+  transform-origin: 85% 10%;
+}
+/* 整个下喙 + 喉囊绕喙根开合 */
+.livingbot-companion-avatar[data-character="pelican"] .lbc-jaw {
+  transform-box: view-box;
+  transform-origin: 126px 99px;
+}
+
+/* 空闲：身子呼吸，喉囊跟着慢慢鼓一点 */
+.livingbot-companion-avatar[data-character="pelican"] .lbc-pouch {
+  animation: lbc-pel-idle-breathe 3.8s ease-in-out infinite;
+  animation-delay: var(--lbc-phase, 0s);
+}
+
+/* 开心：仰头大笑，兜子一抖一抖，蹦出一条鱼 */
+.livingbot-companion-avatar[data-character="pelican"]:is(
+  [data-state="idle"]:hover,
+  [data-state="idle"]:active,
+  [data-state="happy"],
+  [data-mood="happy"]
+) .lbc-body {
   animation: lbc-pel-laugh 480ms ease-in-out infinite alternate;
 }
-.livingbot-companion-avatar[data-character="pelican"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="pelican"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-pouch {
   animation: lbc-pouch-jiggle 300ms ease-in-out infinite alternate;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-fish {
+.livingbot-companion-avatar[data-character="pelican"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-jaw {
+  animation: lbc-pel-laugh-jaw 260ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx-fish {
   animation: lbc-fish-jump 950ms ease-out infinite;
 }
 
-/* ---------- 团团 · panda: rolls side to side hugging bamboo ---------- */
-.livingbot-companion-avatar[data-character="panda"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
-  animation: lbc-panda-roll 1.05s ease-in-out infinite;
+/* 听你说：身子凑过去，眼睛睁大，冠羽竖起来，翅膀抬到耳边，左边飘来声波 */
+.livingbot-companion-avatar[data-character="pelican"][data-state="listening"] .lbc-body {
+  animation: lbc-pel-listen 2.9s ease-in-out infinite;
 }
-.livingbot-companion-avatar[data-character="panda"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-bamboo {
-  animation: lbc-bamboo-sway 550ms ease-in-out infinite alternate;
+.livingbot-companion-avatar[data-character="pelican"][data-state="listening"] .lbc-ears {
+  animation: lbc-pel-crest-perk 1.7s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="listening"] .lbc-eye-open {
+  animation: none;
+  transform: scale(1.16);
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="listening"] .lbc-pupil {
+  transform: translate(-3px, -1px);
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="listening"] .lbc-wing {
+  animation: lbc-pel-wing-listen 1.45s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="listening"] .lbc-hear {
+  opacity: 1;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="listening"] .lbc-hear path {
+  animation: lbc-pel-hear-wave 1.45s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="listening"]
+  .lbc-hear
+  path:nth-child(2) {
+  animation-delay: 180ms;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="listening"]
+  .lbc-hear
+  path:nth-child(3) {
+  animation-delay: 360ms;
 }
 
-/* ---------- 阿柴 · shiba: zoomie jump, fast tail, perked ears, 汪! ---------- */
-.livingbot-companion-avatar[data-character="shiba"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
-  animation: lbc-shiba-jump 620ms ease-in-out infinite;
+/* 思考中：眼睛瞟向右上，身子慢慢歪着琢磨，翅膀抬起来挠头，思考泡泡由公共规则点亮 */
+.livingbot-companion-avatar[data-character="pelican"][data-state="thinking"] .lbc-body {
+  animation: lbc-pel-ponder 4.4s ease-in-out infinite;
 }
-.livingbot-companion-avatar[data-character="shiba"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-tail {
-  animation: lbc-tail-fast 220ms ease-in-out infinite alternate;
+.livingbot-companion-avatar[data-character="pelican"][data-state="thinking"] .lbc-pupil {
+  transform: translate(2px, -3.5px);
 }
-.livingbot-companion-avatar[data-character="shiba"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-ears {
-  animation: lbc-ear-perk 320ms ease-in-out infinite alternate;
+.livingbot-companion-avatar[data-character="pelican"][data-state="thinking"] .lbc-wing {
+  animation: lbc-pel-wing-think 1.5s ease-in-out infinite alternate;
+}
+
+/* 说话：下喙和喉囊一句一句开合，身子点头，嘴边弹出小声波 */
+.livingbot-companion-avatar[data-character="pelican"][data-state="speaking"] .lbc-body {
+  animation: lbc-pel-talk-bob 600ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="speaking"] .lbc-jaw {
+  animation: lbc-pel-chatter 340ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="speaking"] .lbc-wing {
+  animation: lbc-pel-wing-talk 600ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="speaking"] .lbc-talk {
+  opacity: 1;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="speaking"] .lbc-talk path {
+  animation: lbc-pel-talk-arc 680ms ease-out infinite;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="speaking"]
+  .lbc-talk
+  path:nth-child(2) {
+  animation-delay: 240ms;
+}
+
+/* 打盹：闭上眼睛，脑袋垂下来慢慢晃，兜子跟着呼吸起伏，飘出 z z z */
+.livingbot-companion-avatar[data-character="pelican"][data-state="sleeping"] .lbc-eyes-open {
+  display: none;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="sleeping"] .lbc-eyes-closed {
+  display: inline;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="sleeping"] .lbc-body {
+  animation: lbc-pel-doze 5s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="sleeping"] .lbc-pouch {
+  animation: lbc-pel-sleep-breath 5s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="sleeping"] .lbc-zzz {
+  opacity: 1;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="sleeping"] .lbc-zzz text {
+  animation: lbc-pel-zzz 2.4s ease-out infinite;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="sleeping"]
+  .lbc-zzz
+  text:nth-child(2) {
+  animation-delay: 500ms;
+}
+.livingbot-companion-avatar[data-character="pelican"][data-state="sleeping"]
+  .lbc-zzz
+  text:nth-child(3) {
+  animation-delay: 1000ms;
 }
 
 /* ---------- 雪球 · rabbit: peeks out of a box, double hop, ears flop, hearts ---------- */
-.livingbot-companion-avatar[data-character="rabbit"]:is(:hover, :active, [data-mood="happy"])
-.lbc-bunny {
+.livingbot-companion-avatar[data-character="rabbit"]:is(
+  [data-state="idle"]:hover,
+  [data-state="idle"]:active,
+  [data-state="happy"],
+  [data-mood="happy"]
+) .lbc-bunny {
   animation: lbc-rabbit-hop 780ms ease-in-out infinite;
 }
-.livingbot-companion-avatar[data-character="rabbit"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="rabbit"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-ear-l {
   animation: lbc-ear-flop-l 550ms ease-in-out infinite alternate;
 }
-.livingbot-companion-avatar[data-character="rabbit"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="rabbit"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-ear-r {
   animation: lbc-ear-flop-r 550ms ease-in-out infinite alternate;
 }
 
 /* ---------- 阿呱 · frog: croaks, throat sac puffs, bubbles rise ---------- */
-.livingbot-companion-avatar[data-character="frog"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
+.livingbot-companion-avatar[data-character="frog"]:is(
+  [data-state="idle"]:hover,
+  [data-state="idle"]:active,
+  [data-state="happy"],
+  [data-mood="happy"]
+) .lbc-body {
   animation: lbc-frog-croak 800ms ease-in-out infinite;
 }
-.livingbot-companion-avatar[data-character="frog"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="frog"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-throat {
   animation: lbc-throat-puff 800ms ease-in-out infinite;
-}
-
-/* ---------- 墨墨 · penguin: waddle, flippers out, snowflakes ---------- */
-.livingbot-companion-avatar[data-character="penguin"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
-  animation: lbc-penguin-waddle 620ms ease-in-out infinite alternate;
-}
-.livingbot-companion-avatar[data-character="penguin"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-flipper-l {
-  animation: lbc-flipper-out-l 320ms ease-in-out infinite alternate;
-}
-.livingbot-companion-avatar[data-character="penguin"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-flipper-r {
-  animation: lbc-flipper-out-r 320ms ease-in-out infinite alternate;
 }
 
 /* ---------- 狐狸 · fox: spirit sways, tails fan out, lantern rocks, petals drift ---------- */
@@ -436,154 +698,739 @@
   animation: lbc-lantern-rest 3.6s ease-in-out infinite alternate;
   animation-delay: var(--lbc-phase, 0s);
 }
-.livingbot-companion-avatar[data-character="fox"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
+.livingbot-companion-avatar[data-character="fox"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-body {
   animation: lbc-fox-sway 1.5s ease-in-out infinite;
 }
-.livingbot-companion-avatar[data-character="fox"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="fox"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-fox-tail-1 {
   animation: lbc-fox-fan-a 900ms ease-in-out infinite alternate;
 }
-.livingbot-companion-avatar[data-character="fox"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="fox"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-fox-tail-2 {
   animation: lbc-fox-fan-b 900ms ease-in-out 120ms infinite alternate;
 }
-.livingbot-companion-avatar[data-character="fox"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="fox"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-lantern {
   animation: lbc-lantern-swing 1.1s ease-in-out infinite alternate;
 }
-.livingbot-companion-avatar[data-character="fox"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="fox"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-glow {
   animation: lbc-glow-pulse 900ms ease-in-out infinite alternate;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-petal {
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx-petal {
   animation: lbc-petal-fall 2.4s ease-in-out infinite;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-petal-2 {
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx-petal-2 {
   animation-delay: 800ms;
 }
 
-/* ---------- 泡芙 · hamster: wiggles, cheeks puff, seed pops up ---------- */
-.livingbot-companion-avatar[data-character="hamster"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
-  animation: lbc-hamster-wiggle 340ms ease-in-out infinite alternate;
+/* ---------- 米奇 · mickey: hops, waves fast, ears wiggle, sparkles ---------- */
+.livingbot-companion-avatar[data-character="mickey"]:is(
+  [data-state="idle"]:hover,
+  [data-state="idle"]:active,
+  [data-state="happy"],
+  [data-mood="happy"]
+) .lbc-body {
+  animation: lbc-mickey-hop 520ms ease-in-out infinite;
 }
-.livingbot-companion-avatar[data-character="hamster"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-cheek {
-  animation: lbc-cheek-puff 500ms ease-in-out infinite;
-}
-.livingbot-companion-avatar[data-character="hamster"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-seed {
-  animation: lbc-seed-pop 1s ease-out infinite;
-}
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-leaf {
-  animation: lbc-leaf-drift 1.8s ease-out infinite;
-}
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-leaf-2 {
-  animation-delay: 500ms;
-}
-
-/* ---------- 阿懒 · koala: cozy sway, ears wiggle, eucalyptus drifts ---------- */
-.livingbot-companion-avatar[data-character="koala"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
-  animation: lbc-koala-sway 1.6s ease-in-out infinite;
-}
-.livingbot-companion-avatar[data-character="koala"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="mickey"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-ears {
-  animation: lbc-ear-wiggle 1.2s ease-in-out infinite;
+  animation: lbc-ear-wiggle 460ms ease-in-out infinite;
 }
-
-/* ---------- 海盐 · seal: bounces, claps flippers, bubbles ---------- */
-.livingbot-companion-avatar[data-character="seal"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
-  animation: lbc-seal-bounce 620ms ease-in-out infinite;
+.livingbot-companion-avatar[data-character="mickey"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-mickey-glove-r {
+  animation: lbc-mickey-wave-fast 300ms ease-in-out infinite alternate;
 }
-.livingbot-companion-avatar[data-character="seal"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-flipper-l {
-  animation: lbc-flipper-clap-l 320ms ease-in-out infinite alternate;
-}
-.livingbot-companion-avatar[data-character="seal"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-flipper-r {
-  animation: lbc-flipper-clap-r 320ms ease-in-out infinite alternate;
-}
-.livingbot-companion-avatar[data-character="seal"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-starfish {
-  animation: lbc-starfish-wiggle 400ms ease-in-out infinite alternate;
-}
-
-/* ---------- 小莓 · hedgehog: shy curl, spikes quiver, berry bobs ---------- */
-.livingbot-companion-avatar[data-character="hedgehog"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
-  animation: lbc-hedgehog-curl 900ms ease-in-out infinite;
-}
-.livingbot-companion-avatar[data-character="hedgehog"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-spikes {
-  animation: lbc-quiver 350ms ease-in-out infinite alternate;
-}
-.livingbot-companion-avatar[data-character="hedgehog"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-berry {
-  animation: lbc-berry-wobble 500ms ease-in-out infinite;
-}
-
-/* ---------- 鲸鲸 · whale: bobs, tail flaps, spout sprays ---------- */
-.livingbot-companion-avatar[data-character="whale"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
-  animation: lbc-whale-bob 1s ease-in-out infinite;
-}
-.livingbot-companion-avatar[data-character="whale"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="mickey"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-tail {
-  animation: lbc-whale-tail 420ms ease-in-out infinite alternate;
+  animation: lbc-tail-fast 280ms ease-in-out infinite alternate;
 }
-.livingbot-companion-avatar[data-character="whale"]:is(:hover, :active, [data-mood="happy"])
-  .lbc-spout {
-  transform-origin: 50% 100%;
-  animation: lbc-spout-spray 1.05s ease-out infinite;
+
+/* ---------- 皮埃罗 · pierrot: tear falls, sparkles up ---------- */
+.livingbot-companion-avatar[data-character="pierrot"]:is(
+  [data-state="idle"]:hover,
+  [data-state="idle"]:active,
+  [data-state="happy"],
+  [data-mood="happy"]
+) .lbc-body {
+  animation-duration: 2.4s;
+}
+.livingbot-companion-avatar[data-character="pierrot"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-mask-tear {
+  animation: lbc-mask-tear-fall 1.2s ease-in infinite;
+}
+.livingbot-companion-avatar[data-character="pierrot"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-mask-spark {
+  display: inline;
 }
 
 /* ---------- 小古 · dino: stomping hop, tail thump, crest perks, 嗷~ ---------- */
-.livingbot-companion-avatar[data-character="dino"]:is(:hover, :active, [data-mood="happy"])
-.lbc-body {
+.livingbot-companion-avatar[data-character="dino"]:is(
+  [data-state="idle"]:hover,
+  [data-state="idle"]:active,
+  [data-state="happy"],
+  [data-mood="happy"]
+) .lbc-body {
   animation: lbc-dino-hop 560ms ease-in-out infinite;
 }
-.livingbot-companion-avatar[data-character="dino"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="dino"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-tail {
   animation: lbc-tail-fast 260ms ease-in-out infinite alternate;
 }
-.livingbot-companion-avatar[data-character="dino"]:is(:hover, :active, [data-mood="happy"])
+.livingbot-companion-avatar[data-character="dino"]:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
   .lbc-plates {
   animation: lbc-plates-perk 300ms ease-in-out infinite alternate;
 }
 
+/* ---------- 麻薯 · cat: one pose per state ---------- */
+
+/* 听你说：身子凑向左边，两只耳朵竖起来，金瞳睁圆，尾巴定住慢慢摇 */
+.livingbot-companion-avatar[data-character="cat"][data-state="listening"] .lbc-body {
+  animation: lbc-cat-listen 2.9s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="cat"][data-state="listening"] .lbc-ears {
+  animation: lbc-cat-ear-perk 1.7s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="cat"][data-state="listening"] .lbc-eye-open {
+  animation: none;
+  transform: scale(1.16);
+}
+.livingbot-companion-avatar[data-character="cat"][data-state="listening"] .lbc-pupil {
+  transform: translate(-3.5px, -1px);
+}
+.livingbot-companion-avatar[data-character="cat"][data-state="listening"] .lbc-tail {
+  animation-duration: 4.4s;
+}
+
+/* 思考：歪着脑袋慢慢晃，耳朵一抽一抽，尾巴尖轻点 */
+.livingbot-companion-avatar[data-character="cat"][data-state="thinking"] .lbc-body {
+  animation: lbc-cat-ponder 4.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="cat"][data-state="thinking"] .lbc-ears {
+  animation: lbc-cat-ear-perk 2.6s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="cat"][data-state="thinking"] .lbc-tail {
+  animation-duration: 3.4s;
+}
+
+/* 说话：嘴巴一开一合，尾巴翘着晃，耳朵跟着抖 */
+.livingbot-companion-avatar[data-character="cat"][data-state="speaking"] .lbc-body {
+  animation: lbc-cat-talk 620ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="cat"][data-state="speaking"] .lbc-jaw {
+  animation: lbc-jaw-chatter 300ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="cat"][data-state="speaking"] .lbc-ears {
+  animation: lbc-cat-ear-talk 620ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="cat"][data-state="speaking"] .lbc-tail {
+  animation-duration: 1.1s;
+}
+
+/* 打盹：蜷成一团往下沉，耳朵放平贴着脑袋，尾巴慢慢卷回来 */
+.livingbot-companion-avatar[data-character="cat"][data-state="sleeping"] .lbc-body {
+  animation: lbc-cat-doze 5.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="cat"][data-state="sleeping"] .lbc-ears {
+  animation: lbc-cat-ear-sleep 5.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="cat"][data-state="sleeping"] .lbc-tail {
+  animation-duration: 6s;
+}
+
+/* ---------- 南瓜灯 · pumpkin: one pose per state ---------- */
+
+/* 听你说：放慢摇摆，整个人侧向左边，肚子里的光稳稳亮起来 */
+.livingbot-companion-avatar[data-character="pumpkin"][data-state="listening"] .lbc-body {
+  animation: lbc-jack-listen 3s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pumpkin"][data-state="listening"] .lbc-jack-glow {
+  animation: lbc-jack-glow-listen 1.4s ease-in-out infinite;
+  animation-delay: 0s;
+}
+
+/* 思考：慢悠悠左右琢磨，火光忽明忽暗像在琢磨主意 */
+.livingbot-companion-avatar[data-character="pumpkin"][data-state="thinking"] .lbc-body {
+  animation: lbc-jack-ponder 4.6s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pumpkin"][data-state="thinking"] .lbc-jack-glow {
+  animation: lbc-jack-glow-think 1.9s ease-in-out infinite;
+  animation-delay: 0s;
+}
+
+/* 说话：南瓜嘴一张一合，火光一跳一跳，身子跟着点头 */
+.livingbot-companion-avatar[data-character="pumpkin"][data-state="speaking"] .lbc-body {
+  animation: lbc-jack-talk 640ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pumpkin"][data-state="speaking"] .lbc-jaw {
+  animation: lbc-jaw-chatter 320ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="pumpkin"][data-state="speaking"] .lbc-jack-glow {
+  animation: lbc-jack-glow-talk 640ms ease-in-out infinite alternate;
+  animation-delay: 0s;
+}
+
+/* 打盹：换成瞌睡脸，火光弱下去慢慢呼吸 */
+.livingbot-companion-avatar[data-character="pumpkin"][data-state="sleeping"] .lbc-jack-face-calm,
+.livingbot-companion-avatar[data-character="pumpkin"][data-state="sleeping"] .lbc-jack-face-happy {
+  display: none;
+}
+.livingbot-companion-avatar[data-character="pumpkin"][data-state="sleeping"] .lbc-jack-face-sleep {
+  display: inline;
+}
+.livingbot-companion-avatar[data-character="pumpkin"][data-state="sleeping"] .lbc-body {
+  animation: lbc-jack-doze 5.4s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pumpkin"][data-state="sleeping"] .lbc-jack-glow {
+  animation: lbc-jack-glow-sleep 5.4s ease-in-out infinite;
+  animation-delay: 0s;
+}
+
+/* ---------- 咕咕 · owl: one pose per state ---------- */
+
+/* 听你说：耳羽立起来，翅膀收紧，大眼睛睁圆，眼镜歪头听 */
+.livingbot-companion-avatar[data-character="owl"][data-state="listening"] .lbc-body {
+  animation: lbc-owl-listen 2.8s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="listening"] .lbc-ears {
+  animation: lbc-owl-ear-perk 1.7s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="listening"] .lbc-eye-open {
+  animation: none;
+  transform: scale(1.14);
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="listening"] .lbc-pupil {
+  transform: translate(-3px, -1px);
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="listening"] .lbc-wing-l {
+  transform: rotate(6deg);
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="listening"] .lbc-wing-r {
+  transform: rotate(-6deg);
+}
+
+/* 思考：脑袋一歪一歪，两只翅膀收在身侧慢慢倒腾 */
+.livingbot-companion-avatar[data-character="owl"][data-state="thinking"] .lbc-body {
+  animation: lbc-owl-ponder 4.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="thinking"] .lbc-wing-l {
+  animation: lbc-owl-wing-fold-l 1.6s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="thinking"] .lbc-wing-r {
+  animation: lbc-owl-wing-fold-r 1.6s ease-in-out infinite alternate;
+}
+
+/* 说话：喙一开一合，两只翅膀跟着句子轻轻扇动 */
+.livingbot-companion-avatar[data-character="owl"][data-state="speaking"] .lbc-body {
+  animation: lbc-owl-talk 600ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="speaking"] .lbc-jaw {
+  animation: lbc-jaw-chatter 290ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="speaking"] .lbc-wing-l {
+  animation: lbc-owl-wing-talk-l 600ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="speaking"] .lbc-wing-r {
+  animation: lbc-owl-wing-talk-r 600ms ease-in-out infinite alternate;
+}
+
+/* 打盹：闭上眼，耳羽耷拉下来，翅膀收拢，身子慢慢晃 */
+.livingbot-companion-avatar[data-character="owl"][data-state="sleeping"] .lbc-body {
+  animation: lbc-owl-doze 5s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="sleeping"] .lbc-ears {
+  animation: lbc-owl-ear-droop 5s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="sleeping"] .lbc-wing-l {
+  transform: rotate(8deg);
+}
+.livingbot-companion-avatar[data-character="owl"][data-state="sleeping"] .lbc-wing-r {
+  transform: rotate(-8deg);
+}
+
+/* ---------- 雪球 · rabbit: one pose per state ---------- */
+
+/* 听你说：从箱子里探高一点，两只长耳轮流转向左边，眼睛睁圆 */
+.livingbot-companion-avatar[data-character="rabbit"][data-state="listening"] .lbc-bunny {
+  animation: lbc-rabbit-listen 2.8s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="rabbit"][data-state="listening"] .lbc-ear-l {
+  animation: lbc-rabbit-ear-listen-l 1.7s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="rabbit"][data-state="listening"] .lbc-ear-r {
+  animation: lbc-rabbit-ear-listen-r 1.9s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="rabbit"][data-state="listening"] .lbc-eye-open {
+  animation: none;
+  transform: scale(1.16);
+}
+.livingbot-companion-avatar[data-character="rabbit"][data-state="listening"] .lbc-pupil {
+  transform: translate(-3px, -1px);
+}
+
+/* 思考：一只耳朵立着一只耳朵垂着，脑袋歪向一边 */
+.livingbot-companion-avatar[data-character="rabbit"][data-state="thinking"] .lbc-bunny {
+  animation: lbc-rabbit-ponder 4.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="rabbit"][data-state="thinking"] .lbc-ear-l {
+  animation: lbc-rabbit-ear-think-l 2.4s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="rabbit"][data-state="thinking"] .lbc-ear-r {
+  animation: lbc-rabbit-ear-think-r 2.4s ease-in-out infinite alternate;
+}
+
+/* 说话：从箱子里一探一探地点头，嘴巴开合，两只耳朵跟着轻轻蹦 */
+.livingbot-companion-avatar[data-character="rabbit"][data-state="speaking"] .lbc-bunny {
+  animation: lbc-rabbit-talk 620ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="rabbit"][data-state="speaking"] .lbc-jaw {
+  animation: lbc-jaw-chatter 300ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="rabbit"][data-state="speaking"] .lbc-ear-l {
+  animation: lbc-rabbit-ear-talk 620ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="rabbit"][data-state="speaking"] .lbc-ear-r {
+  animation: lbc-rabbit-ear-talk 620ms ease-in-out 310ms infinite alternate;
+}
+
+/* 打盹：缩回箱子里，两只长耳朵垂下来搭在箱子边，慢慢呼吸 */
+.livingbot-companion-avatar[data-character="rabbit"][data-state="sleeping"] .lbc-bunny {
+  animation: lbc-rabbit-doze 5s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="rabbit"][data-state="sleeping"] .lbc-ear-l {
+  animation: lbc-rabbit-ear-sleep-l 5s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="rabbit"][data-state="sleeping"] .lbc-ear-r {
+  animation: lbc-rabbit-ear-sleep-r 5s ease-in-out infinite;
+}
+
+/* ---------- 阿呱 · frog: one pose per state ---------- */
+
+/* 听你说：身子凑向左边，眼睛睁大，喉囊轻轻屏住 */
+.livingbot-companion-avatar[data-character="frog"][data-state="listening"] .lbc-body {
+  animation: lbc-frog-listen 2.9s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="frog"][data-state="listening"] .lbc-eye-open {
+  animation: none;
+  transform: scale(1.14);
+}
+.livingbot-companion-avatar[data-character="frog"][data-state="listening"] .lbc-pupil {
+  transform: translate(-3px, -1px);
+}
+.livingbot-companion-avatar[data-character="frog"][data-state="listening"] .lbc-throat {
+  animation: lbc-frog-throat-listen 2.9s ease-in-out infinite;
+}
+
+/* 思考：歪着脑袋，喉囊一鼓一瘪像在咕哝 */
+.livingbot-companion-avatar[data-character="frog"][data-state="thinking"] .lbc-body {
+  animation: lbc-frog-ponder 4.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="frog"][data-state="thinking"] .lbc-throat {
+  animation: lbc-frog-throat-think 2.1s ease-in-out infinite;
+}
+
+/* 说话：嘴巴一张一合，喉囊一鼓一鼓跟着出声，身子一起点头 */
+.livingbot-companion-avatar[data-character="frog"][data-state="speaking"] .lbc-body {
+  animation: lbc-frog-talk 580ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="frog"][data-state="speaking"] .lbc-jaw {
+  animation: lbc-jaw-chatter 290ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="frog"][data-state="speaking"] .lbc-throat {
+  animation: lbc-frog-throat-talk 580ms ease-in-out infinite;
+}
+
+/* 打盹：眼睛闭成两道弯，身子一鼓一鼓慢慢呼吸，喉囊跟着起伏 */
+.livingbot-companion-avatar[data-character="frog"][data-state="sleeping"] .lbc-body {
+  animation: lbc-frog-doze 5.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="frog"][data-state="sleeping"] .lbc-throat {
+  animation: lbc-frog-throat-sleep 5.2s ease-in-out infinite;
+}
+
+/* ---------- 狐狸 · fox: one pose per state ---------- */
+
+/* 听你说：两只尖耳转向左边，狭长眼睛睁圆，尾巴收拢安静下来，提灯微微提起 */
+.livingbot-companion-avatar[data-character="fox"][data-state="listening"] .lbc-body {
+  animation: lbc-fox-listen 3s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="listening"] .lbc-ear-l {
+  animation: lbc-fox-ear-listen-l 1.8s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="listening"] .lbc-ear-r {
+  animation: lbc-fox-ear-listen-r 2s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="listening"] .lbc-eye-open {
+  animation: none;
+  transform: scale(1.22);
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="listening"] .lbc-pupil {
+  transform: translate(-3px, 0);
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="listening"] .lbc-fox-tail {
+  animation-duration: 6.4s;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="listening"] .lbc-lantern {
+  animation: lbc-fox-lantern-listen 2.4s ease-in-out infinite alternate;
+}
+
+/* 思考：身子慢慢歪着琢磨，耳朵轻转，两条尾巴一盘一绕，灯火暗下来 */
+.livingbot-companion-avatar[data-character="fox"][data-state="thinking"] .lbc-body {
+  animation: lbc-fox-ponder 4.4s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="thinking"] .lbc-ear-l {
+  animation: lbc-fox-ear-think 2.2s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="thinking"] .lbc-fox-tail-1 {
+  animation: lbc-fox-tail-think-a 2.8s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="thinking"] .lbc-fox-tail-2 {
+  animation: lbc-fox-tail-think-b 3.2s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="thinking"] .lbc-glow {
+  animation: lbc-glow-dim 3.4s ease-in-out infinite alternate;
+}
+
+/* 说话：嘴巴开合，两条尾巴轻轻扫动，提灯跟着晃 */
+.livingbot-companion-avatar[data-character="fox"][data-state="speaking"] .lbc-body {
+  animation: lbc-fox-talk 640ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="speaking"] .lbc-jaw {
+  animation: lbc-jaw-chatter 310ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="speaking"] .lbc-fox-tail-1 {
+  animation: lbc-fox-tail-talk-a 760ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="speaking"] .lbc-fox-tail-2 {
+  animation: lbc-fox-tail-talk-b 760ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="speaking"] .lbc-lantern {
+  animation: lbc-lantern-swing 900ms ease-in-out infinite alternate;
+}
+
+/* 打盹：闭上独眼，双耳垂下来，尾巴收到身后慢慢起伏，提灯垂着微光 */
+.livingbot-companion-avatar[data-character="fox"][data-state="sleeping"] .lbc-body {
+  animation: lbc-fox-doze 5.4s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="sleeping"] .lbc-ear-l {
+  transform: rotate(-16deg);
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="sleeping"] .lbc-ear-r {
+  transform: rotate(-12deg);
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="sleeping"] .lbc-fox-tail {
+  animation: lbc-fox-tail-sleep 5.4s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="sleeping"] .lbc-lantern {
+  animation: lbc-lantern-sleep 5.4s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="fox"][data-state="sleeping"] .lbc-glow {
+  animation: lbc-glow-sleep 5.4s ease-in-out infinite;
+}
+
+/* ---------- 米奇 · mickey: one pose per state ---------- */
+
+/* 听你说：身子凑向左边，大耳朵竖起来，举起的手套停在耳侧 */
+.livingbot-companion-avatar[data-character="mickey"][data-state="listening"] .lbc-body {
+  animation: lbc-mickey-listen 2.9s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="listening"] .lbc-ears {
+  animation: lbc-mickey-ear-perk 1.8s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="listening"] .lbc-eye-open {
+  animation: none;
+  transform: scale(1.14);
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="listening"] .lbc-pupil {
+  transform: translate(-3px, -1px);
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="listening"] .lbc-mickey-glove-r {
+  animation: lbc-mickey-glove-listen 1.9s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="listening"] .lbc-tail {
+  animation-duration: 4.6s;
+}
+
+/* 思考：歪着脑袋，两只大耳朵左右轻轻晃，手套放慢摇摆 */
+.livingbot-companion-avatar[data-character="mickey"][data-state="thinking"] .lbc-body {
+  animation: lbc-mickey-ponder 4.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="thinking"] .lbc-ears {
+  animation: lbc-mickey-ear-think 2.4s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="thinking"] .lbc-mickey-glove-r {
+  animation: lbc-mickey-glove-think 1.8s ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="thinking"] .lbc-tail {
+  animation-duration: 4.2s;
+}
+
+/* 说话：嘴巴一开一合，两只白手套跟着比划 */
+.livingbot-companion-avatar[data-character="mickey"][data-state="speaking"] .lbc-body {
+  animation: lbc-mickey-talk 620ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="speaking"] .lbc-jaw {
+  animation: lbc-jaw-chatter 300ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="speaking"] .lbc-mickey-glove-r {
+  animation: lbc-mickey-glove-talk 620ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="speaking"] .lbc-mickey-glove-l {
+  animation: lbc-mickey-glove-l-talk 620ms ease-in-out 200ms infinite alternate;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="speaking"] .lbc-tail {
+  animation-duration: 1.2s;
+}
+
+/* 打盹：闭上眼睛，举起的手套放下来垂在身侧，耳朵和尾巴都慢下来 */
+.livingbot-companion-avatar[data-character="mickey"][data-state="sleeping"] .lbc-body {
+  animation: lbc-mickey-doze 5.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="sleeping"] .lbc-ears {
+  animation: lbc-mickey-ear-sleep 5.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="sleeping"] .lbc-mickey-glove-r {
+  animation: lbc-mickey-glove-sleep 5.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="mickey"][data-state="sleeping"] .lbc-tail {
+  animation-duration: 5.6s;
+}
+
+/* ---------- 皮埃罗 · pierrot: one pose per state ---------- */
+
+/* 听你说：面具慢慢侧过去，眼睛睁大，泪滴停在眼角，蓝星不再闪 */
+.livingbot-companion-avatar[data-character="pierrot"][data-state="listening"] .lbc-body {
+  animation: lbc-mask-listen 3.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pierrot"][data-state="listening"] .lbc-eye-open {
+  animation: none;
+  transform: scale(1.12);
+}
+.livingbot-companion-avatar[data-character="pierrot"][data-state="listening"] .lbc-pupil {
+  transform: translate(-3px, 0);
+}
+.livingbot-companion-avatar[data-character="pierrot"][data-state="listening"] .lbc-mask-tear {
+  animation: lbc-mask-tear-hold 2.4s ease-in-out infinite;
+}
+
+/* 思考：面具一边飘一边歪，泪滴慢慢晃，眼睛上瞟 */
+.livingbot-companion-avatar[data-character="pierrot"][data-state="thinking"] .lbc-body {
+  animation: lbc-mask-ponder 4.6s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pierrot"][data-state="thinking"] .lbc-mask-tear {
+  animation: lbc-mask-tear-hold 3.6s ease-in-out infinite;
+}
+
+/* 说话：红嘴一张一合，面具跟着句子轻轻起伏，泪滴一颤一颤 */
+.livingbot-companion-avatar[data-character="pierrot"][data-state="speaking"] .lbc-body {
+  animation: lbc-mask-talk 640ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pierrot"][data-state="speaking"] .lbc-jaw {
+  animation: lbc-jaw-chatter 310ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="pierrot"][data-state="speaking"] .lbc-mask-tear {
+  animation: lbc-mask-tear-hold 1.2s ease-in-out infinite;
+}
+
+/* 打盹：眼睛闭成两道弯，贝雷帽歪在一边，泪滴停住，面具缓缓起伏 */
+.livingbot-companion-avatar[data-character="pierrot"][data-state="sleeping"] .lbc-body {
+  animation: lbc-mask-doze 5.4s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="pierrot"][data-state="sleeping"] .lbc-mask-tear {
+  animation: none;
+}
+
+/* ---------- 小古 · dino: one pose per state ---------- */
+
+/* 听你说：背板竖起来，身子凑向左边，独眼瞪圆，尾巴停下来 */
+.livingbot-companion-avatar[data-character="dino"][data-state="listening"] .lbc-body {
+  animation: lbc-dino-listen 2.9s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="dino"][data-state="listening"] .lbc-plates {
+  animation: lbc-dino-plates-listen 1.7s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="dino"][data-state="listening"] .lbc-eye-open {
+  animation: none;
+  transform: scale(1.18);
+}
+.livingbot-companion-avatar[data-character="dino"][data-state="listening"] .lbc-pupil {
+  transform: translate(-3px, -1px);
+}
+.livingbot-companion-avatar[data-character="dino"][data-state="listening"] .lbc-tail {
+  animation-duration: 5s;
+}
+
+/* 思考：大脑袋慢慢歪着琢磨，背板一耸一耸，尾巴慢扫 */
+.livingbot-companion-avatar[data-character="dino"][data-state="thinking"] .lbc-body {
+  animation: lbc-dino-ponder 4.4s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="dino"][data-state="thinking"] .lbc-plates {
+  animation: lbc-dino-plates-think 2.2s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="dino"][data-state="thinking"] .lbc-tail {
+  animation-duration: 3.8s;
+}
+
+/* 说话：下颌一张一合，背板跟着抖，尾巴甩起来 */
+.livingbot-companion-avatar[data-character="dino"][data-state="speaking"] .lbc-body {
+  animation: lbc-dino-talk 640ms ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="dino"][data-state="speaking"] .lbc-jaw {
+  animation: lbc-jaw-chatter 300ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="dino"][data-state="speaking"] .lbc-plates {
+  animation: lbc-dino-plates-talk 320ms ease-in-out infinite alternate;
+}
+.livingbot-companion-avatar[data-character="dino"][data-state="speaking"] .lbc-tail {
+  animation-duration: 1.3s;
+}
+
+/* 打盹：独眼闭上，背板放平，胖身子一起一伏，尾巴慢慢垂下来 */
+.livingbot-companion-avatar[data-character="dino"][data-state="sleeping"] .lbc-body {
+  animation: lbc-dino-doze 5.4s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="dino"][data-state="sleeping"] .lbc-plates {
+  animation: lbc-dino-plates-sleep 5.4s ease-in-out infinite;
+}
+.livingbot-companion-avatar[data-character="dino"][data-state="sleeping"] .lbc-tail {
+  animation-duration: 6.4s;
+}
+
 /* ---------- shared celebration effects ---------- */
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-spark {
+.livingbot-companion-avatar:is(
+  [data-state="idle"]:hover,
+  [data-state="idle"]:active,
+  [data-state="happy"],
+  [data-mood="happy"]
+) .lbc-fx-spark {
   animation: lbc-twinkle 700ms ease-in-out infinite alternate;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-spark-2 {
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx-spark-2 {
   animation-delay: 250ms;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-heart {
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx-heart {
   animation: lbc-heart-float 1.4s ease-out infinite;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-heart-2 {
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx-heart-2 {
   animation-delay: 400ms;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-bubble {
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx-bubble {
   animation: lbc-bubble-rise 1.7s ease-out infinite;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-bubble-2 {
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx-bubble-2 {
   animation-delay: 500ms;
 }
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-bubble-3 {
+.livingbot-companion-avatar:is(
+    [data-state="idle"]:hover,
+    [data-state="idle"]:active,
+    [data-state="happy"],
+    [data-mood="happy"]
+  )
+  .lbc-fx-bubble-3 {
   animation-delay: 900ms;
-}
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-snow {
-  animation: lbc-snow-fall 1.4s ease-in-out infinite;
-}
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-snow-2 {
-  animation-delay: 300ms;
-}
-.livingbot-companion-avatar:is(:hover, :active, [data-mood="happy"]) .lbc-fx-snow-3 {
-  animation-delay: 600ms;
 }
 
 /* ---------- keyframes: shared ---------- */
@@ -671,34 +1518,6 @@
   }
 }
 
-@keyframes lbc-snow-fall {
-  0% {
-    opacity: 0;
-    transform: translateY(-5px) rotate(0deg) scale(0.7);
-  }
-  35% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(12px) rotate(80deg) scale(1);
-  }
-}
-
-@keyframes lbc-leaf-drift {
-  0% {
-    opacity: 0;
-    transform: translate(0, 8px) rotate(-10deg);
-  }
-  30% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-8px, -20px) rotate(32deg);
-  }
-}
-
 @keyframes lbc-ear-wiggle {
   0%,
   100% {
@@ -747,45 +1566,36 @@
   }
 }
 
-/* ---------- keyframes: 卡布 ---------- */
-@keyframes lbc-yuzu-bob {
+/* ---------- keyframes: 南瓜灯 ---------- */
+@keyframes lbc-jack-sway {
   0%,
   100% {
-    transform: translateY(0) rotate(-3deg);
+    transform: rotate(-2.4deg);
   }
   50% {
-    transform: translateY(-2px) rotate(3deg);
+    transform: rotate(2.4deg);
   }
 }
 
-@keyframes lbc-capy-nod {
+@keyframes lbc-jack-glow {
   0%,
   100% {
-    transform: translateY(0) rotate(-1.5deg) scale(1, 1);
+    opacity: 0.26;
+    transform: scale(0.95);
   }
   50% {
-    transform: translateY(2px) rotate(1.5deg) scale(1.012, 0.986);
+    opacity: 0.44;
+    transform: scale(1.07);
   }
 }
 
-@keyframes lbc-yuzu-rock {
+@keyframes lbc-jack-sparkle {
   0%,
   100% {
-    transform: rotate(-8deg) translateY(0);
+    opacity: 0.55;
   }
   50% {
-    transform: rotate(8deg) translateY(-1.5px);
-  }
-}
-
-@keyframes lbc-ripple-out {
-  0% {
-    transform: scale(0.55);
-    opacity: 0.75;
-  }
-  100% {
-    transform: scale(1.5);
-    opacity: 0;
+    opacity: 1;
   }
 }
 
@@ -874,49 +1684,160 @@
   }
 }
 
-/* ---------- keyframes: 团团 ---------- */
-@keyframes lbc-panda-roll {
+@keyframes lbc-pel-idle-breathe {
   0%,
   100% {
-    transform: translateY(0) rotate(-5deg) scale(1, 1);
+    transform: scale(1, 0.985);
   }
   50% {
-    transform: translateY(-3px) rotate(5deg) scale(1.015, 0.985);
+    transform: scale(1.012, 1.02);
   }
 }
 
-@keyframes lbc-bamboo-sway {
+@keyframes lbc-pel-laugh-jaw {
   from {
-    transform: rotate(-5deg);
+    transform: rotate(1deg) scaleY(0.97);
   }
   to {
-    transform: rotate(6deg);
+    transform: rotate(9deg) scaleY(1.06);
   }
 }
 
-/* ---------- keyframes: 阿柴 ---------- */
-@keyframes lbc-shiba-jump {
+@keyframes lbc-pel-listen {
   0%,
   100% {
-    transform: translateY(0) scale(1, 1);
+    transform: translateX(-1px) rotate(-3deg);
   }
-  30% {
-    transform: translateY(-9px) scale(0.97, 1.04);
-  }
-  55% {
-    transform: translateY(0) scale(1.03, 0.97);
-  }
-  72% {
-    transform: translateY(-3px) scale(1, 1);
+  50% {
+    transform: translateX(-3px) rotate(-4.4deg);
   }
 }
 
-@keyframes lbc-ear-perk {
+@keyframes lbc-pel-crest-perk {
+  0%,
+  100% {
+    transform: rotate(-4deg) scale(1.06, 1.16);
+  }
+  50% {
+    transform: rotate(-1deg) scale(1.02, 1.1);
+  }
+}
+
+@keyframes lbc-pel-wing-listen {
   from {
-    transform: scale(1, 1);
+    transform: rotate(34deg);
   }
   to {
-    transform: scale(1.08, 1.06);
+    transform: rotate(44deg);
+  }
+}
+
+@keyframes lbc-pel-hear-wave {
+  0% {
+    opacity: 0;
+    transform: translateX(4px) scale(0.88);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-3px) scale(1.04);
+  }
+}
+
+@keyframes lbc-pel-ponder {
+  0%,
+  100% {
+    transform: rotate(0deg) translateX(0);
+  }
+  50% {
+    transform: rotate(1.8deg) translateX(1px);
+  }
+}
+
+@keyframes lbc-pel-wing-think {
+  from {
+    transform: rotate(50deg);
+  }
+  to {
+    transform: rotate(62deg);
+  }
+}
+
+@keyframes lbc-pel-talk-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-0.8deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(0.8deg);
+  }
+}
+
+@keyframes lbc-pel-chatter {
+  from {
+    transform: rotate(1deg) scaleY(0.96);
+  }
+  to {
+    transform: rotate(8deg) scaleY(1.06);
+  }
+}
+
+@keyframes lbc-pel-wing-talk {
+  from {
+    transform: rotate(6deg);
+  }
+  to {
+    transform: rotate(16deg);
+  }
+}
+
+@keyframes lbc-pel-talk-arc {
+  0% {
+    opacity: 0;
+    transform: translateX(-3px) scale(0.8);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(4px) scale(1.1);
+  }
+}
+
+@keyframes lbc-pel-doze {
+  0%,
+  100% {
+    transform: rotate(-2deg) translateY(1px) scale(0.985, 1.01);
+  }
+  50% {
+    transform: rotate(2.2deg) translateY(3px) scale(0.99, 1.03);
+  }
+}
+
+@keyframes lbc-pel-sleep-breath {
+  0%,
+  100% {
+    transform: scale(1, 0.97);
+  }
+  50% {
+    transform: scale(1.03, 1.05);
+  }
+}
+
+@keyframes lbc-pel-zzz {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.85);
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(9px, -18px) scale(1.06);
   }
 }
 
@@ -979,34 +1900,6 @@
   }
   45% {
     transform: scale(1.18, 1.22);
-  }
-}
-
-/* ---------- keyframes: 墨墨 ---------- */
-@keyframes lbc-penguin-waddle {
-  from {
-    transform: translateY(0) rotate(-7deg);
-  }
-  to {
-    transform: translateY(-2px) rotate(7deg);
-  }
-}
-
-@keyframes lbc-flipper-out-l {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(-22deg);
-  }
-}
-
-@keyframes lbc-flipper-out-r {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(22deg);
   }
 }
 
@@ -1075,160 +1968,71 @@
   }
 }
 
-/* ---------- keyframes: 泡芙 ---------- */
-@keyframes lbc-hamster-wiggle {
-  from {
-    transform: rotate(-3.5deg);
-  }
-  to {
-    transform: rotate(3.5deg);
-  }
-}
-
-@keyframes lbc-cheek-puff {
+/* ---------- keyframes: 米奇 ---------- */
+@keyframes lbc-mickey-wave {
   0%,
   100% {
-    transform: scale(1, 1);
+    transform: rotate(-4deg);
   }
   50% {
-    transform: scale(1.1, 1.08);
+    transform: rotate(9deg);
   }
 }
 
-@keyframes lbc-seed-pop {
+@keyframes lbc-mickey-hop {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg) scale(1, 1);
+  }
+  35% {
+    transform: translateY(-7px) rotate(2.5deg) scale(0.98, 1.03);
+  }
+  65% {
+    transform: translateY(0) rotate(1deg) scale(1.02, 0.98);
+  }
+}
+
+@keyframes lbc-mickey-wave-fast {
+  from {
+    transform: rotate(-10deg);
+  }
+  to {
+    transform: rotate(16deg);
+  }
+}
+
+/* ---------- keyframes: 皮埃罗 ---------- */
+@keyframes lbc-mask-float {
+  0%,
+  100% {
+    transform: translateY(-3px) rotate(-4.5deg);
+  }
+  50% {
+    transform: translateY(3.5px) rotate(3.5deg);
+  }
+}
+
+@keyframes lbc-mask-tear-drift {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  50% {
+    transform: translateY(2.6px);
+    opacity: 0.8;
+  }
+}
+
+@keyframes lbc-mask-tear-fall {
   0% {
-    opacity: 0;
-    transform: translateY(4px) rotate(0deg) scale(0.8);
-  }
-  20% {
+    transform: translateY(0);
     opacity: 1;
   }
-  60% {
-    transform: translateY(-16px) rotate(160deg) scale(1);
-  }
+  70%,
   100% {
+    transform: translateY(20px);
     opacity: 0;
-    transform: translateY(-22px) rotate(300deg) scale(0.9);
-  }
-}
-
-/* ---------- keyframes: 阿懒 ---------- */
-@keyframes lbc-koala-sway {
-  0%,
-  100% {
-    transform: rotate(-2.5deg);
-  }
-  50% {
-    transform: rotate(2.5deg);
-  }
-}
-
-/* ---------- keyframes: 海盐 ---------- */
-@keyframes lbc-seal-bounce {
-  0%,
-  100% {
-    transform: translateY(0) scale(1, 1);
-  }
-  40% {
-    transform: translateY(-5px) scale(0.98, 1.03);
-  }
-  70% {
-    transform: translateY(0) scale(1.02, 0.98);
-  }
-}
-
-@keyframes lbc-flipper-clap-l {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(24deg);
-  }
-}
-
-@keyframes lbc-flipper-clap-r {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(-24deg);
-  }
-}
-
-@keyframes lbc-starfish-wiggle {
-  from {
-    transform: rotate(-12deg) scale(1);
-  }
-  to {
-    transform: rotate(12deg) scale(1.12);
-  }
-}
-
-/* ---------- keyframes: 小莓 ---------- */
-@keyframes lbc-hedgehog-curl {
-  0%,
-  100% {
-    transform: translateY(0) scale(1, 1);
-  }
-  50% {
-    transform: translateY(3px) scale(1.02, 0.96);
-  }
-}
-
-@keyframes lbc-quiver {
-  from {
-    transform: rotate(-2deg);
-  }
-  to {
-    transform: rotate(2deg);
-  }
-}
-
-@keyframes lbc-berry-wobble {
-  0%,
-  100% {
-    transform: rotate(-8deg) translateY(0);
-  }
-  50% {
-    transform: rotate(8deg) translateY(-3px);
-  }
-}
-
-/* ---------- keyframes: 鲸鲸 ---------- */
-@keyframes lbc-whale-bob {
-  0%,
-  100% {
-    transform: translateY(0) scale(1, 1);
-  }
-  50% {
-    transform: translateY(-3px) scale(1.01, 0.985);
-  }
-}
-
-@keyframes lbc-whale-tail {
-  from {
-    transform: rotate(-8deg);
-  }
-  to {
-    transform: rotate(10deg);
-  }
-}
-
-@keyframes lbc-spout-spray {
-  0% {
-    opacity: 0;
-    transform: translateY(6px) scale(0.4, 0.3);
-  }
-  25% {
-    opacity: 1;
-  }
-  60% {
-    opacity: 1;
-    transform: translateY(-2px) scale(1, 1);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-8px) scale(1.05, 0.9);
   }
 }
 
@@ -1266,6 +2070,904 @@
   100% {
     opacity: 0;
     transform: translate(-14px, 34px) rotate(170deg);
+  }
+}
+
+/* ---------- keyframes: shared state cues ---------- */
+@keyframes lbc-hear-wave {
+  0% {
+    opacity: 0;
+    transform: translateX(4px) scale(0.88);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-3px) scale(1.04);
+  }
+}
+
+@keyframes lbc-talk-arc {
+  0% {
+    opacity: 0;
+    transform: translateX(-3px) scale(0.8);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(4px) scale(1.1);
+  }
+}
+
+@keyframes lbc-zzz-float {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.85);
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(9px, -18px) scale(1.06);
+  }
+}
+
+@keyframes lbc-jaw-chatter {
+  from {
+    transform: scaleY(0.84);
+  }
+  to {
+    transform: scaleY(1.1);
+  }
+}
+
+/* ---------- keyframes: 麻薯 states ---------- */
+@keyframes lbc-cat-listen {
+  0%,
+  100% {
+    transform: translateX(-1px) rotate(-2deg);
+  }
+  50% {
+    transform: translateX(-3px) rotate(-3.2deg);
+  }
+}
+
+@keyframes lbc-cat-ear-perk {
+  0%,
+  100% {
+    transform: scale(1.03, 1.06) rotate(-2deg);
+  }
+  50% {
+    transform: scale(1.08, 1.1) rotate(2deg);
+  }
+}
+
+@keyframes lbc-cat-ponder {
+  0%,
+  100% {
+    transform: rotate(-1.6deg);
+  }
+  50% {
+    transform: rotate(2.2deg);
+  }
+}
+
+@keyframes lbc-cat-talk {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-0.8deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(0.8deg);
+  }
+}
+
+@keyframes lbc-cat-ear-talk {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-3deg) scale(1.03);
+  }
+}
+
+@keyframes lbc-cat-doze {
+  0%,
+  100% {
+    transform: translateY(4px) rotate(-2deg) scale(0.99, 0.98);
+  }
+  50% {
+    transform: translateY(5px) rotate(1.6deg) scale(1.01, 0.97);
+  }
+}
+
+@keyframes lbc-cat-ear-sleep {
+  0%,
+  100% {
+    transform: scale(1, 0.86) translateY(4px);
+  }
+  50% {
+    transform: scale(1.01, 0.82) translateY(5px);
+  }
+}
+
+/* ---------- keyframes: 南瓜灯 states ---------- */
+@keyframes lbc-jack-listen {
+  0%,
+  100% {
+    transform: translateX(-1px) rotate(-4.5deg);
+  }
+  50% {
+    transform: translateX(-3px) rotate(-6deg);
+  }
+}
+
+@keyframes lbc-jack-glow-listen {
+  0%,
+  100% {
+    opacity: 0.34;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.58;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes lbc-jack-ponder {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3.4deg);
+  }
+}
+
+@keyframes lbc-jack-glow-think {
+  0%,
+  100% {
+    opacity: 0.22;
+    transform: scale(0.94);
+  }
+  45% {
+    opacity: 0.46;
+    transform: scale(1.06);
+  }
+  70% {
+    opacity: 0.3;
+    transform: scale(1);
+  }
+}
+
+@keyframes lbc-jack-talk {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1.2deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(1.2deg);
+  }
+}
+
+@keyframes lbc-jack-glow-talk {
+  from {
+    opacity: 0.3;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 0.56;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes lbc-jack-doze {
+  0%,
+  100% {
+    transform: translateY(3px) rotate(-3deg) scale(1, 0.98);
+  }
+  50% {
+    transform: translateY(4px) rotate(2.4deg) scale(1.015, 0.965);
+  }
+}
+
+@keyframes lbc-jack-glow-sleep {
+  0%,
+  100% {
+    opacity: 0.18;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.3;
+    transform: scale(1.02);
+  }
+}
+
+/* ---------- keyframes: 咕咕 states ---------- */
+@keyframes lbc-owl-listen {
+  0%,
+  100% {
+    transform: translateX(-1px) rotate(-2deg);
+  }
+  50% {
+    transform: translateX(-3px) rotate(-3.2deg);
+  }
+}
+
+@keyframes lbc-owl-ear-perk {
+  0%,
+  100% {
+    transform: scale(1, 1.08) rotate(-2deg);
+  }
+  50% {
+    transform: scale(1.02, 1.16) rotate(2deg);
+  }
+}
+
+@keyframes lbc-owl-ponder {
+  0%,
+  100% {
+    transform: rotate(-2.2deg) translateX(0);
+  }
+  50% {
+    transform: rotate(2.4deg) translateX(1px);
+  }
+}
+
+@keyframes lbc-owl-wing-fold-l {
+  from {
+    transform: rotate(4deg);
+  }
+  to {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes lbc-owl-wing-fold-r {
+  from {
+    transform: rotate(-4deg);
+  }
+  to {
+    transform: rotate(-10deg);
+  }
+}
+
+@keyframes lbc-owl-talk {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-0.8deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(0.8deg);
+  }
+}
+
+@keyframes lbc-owl-wing-talk-l {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-9deg);
+  }
+}
+
+@keyframes lbc-owl-wing-talk-r {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(9deg);
+  }
+}
+
+@keyframes lbc-owl-doze {
+  0%,
+  100% {
+    transform: translateY(3px) rotate(-2.4deg) scale(1, 0.985);
+  }
+  50% {
+    transform: translateY(4px) rotate(2.4deg) scale(1.01, 0.97);
+  }
+}
+
+@keyframes lbc-owl-ear-droop {
+  0%,
+  100% {
+    transform: scale(1.04, 0.86) rotate(-6deg);
+  }
+  50% {
+    transform: scale(1.04, 0.82) rotate(-2deg);
+  }
+}
+
+/* ---------- keyframes: 雪球 states ---------- */
+@keyframes lbc-rabbit-listen {
+  0%,
+  100% {
+    transform: translateY(-3px) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(-3.2deg);
+  }
+}
+
+@keyframes lbc-rabbit-ear-listen-l {
+  from {
+    transform: rotate(-4deg);
+  }
+  to {
+    transform: rotate(-12deg);
+  }
+}
+
+@keyframes lbc-rabbit-ear-listen-r {
+  from {
+    transform: rotate(4deg);
+  }
+  to {
+    transform: rotate(-6deg);
+  }
+}
+
+@keyframes lbc-rabbit-ponder {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes lbc-rabbit-ear-think-l {
+  from {
+    transform: rotate(-4deg) scaleY(1.03);
+  }
+  to {
+    transform: rotate(-1deg) scaleY(1.05);
+  }
+}
+
+@keyframes lbc-rabbit-ear-think-r {
+  from {
+    transform: rotate(22deg) scaleY(0.94);
+  }
+  to {
+    transform: rotate(30deg) scaleY(0.9);
+  }
+}
+
+@keyframes lbc-rabbit-talk {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes lbc-rabbit-ear-talk {
+  from {
+    transform: rotate(-3deg);
+  }
+  to {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes lbc-rabbit-doze {
+  0%,
+  100% {
+    transform: translateY(6px) rotate(-2deg) scale(1, 0.99);
+  }
+  50% {
+    transform: translateY(7px) rotate(1.8deg) scale(1.01, 0.97);
+  }
+}
+
+@keyframes lbc-rabbit-ear-sleep-l {
+  0%,
+  100% {
+    transform: rotate(-26deg) translateY(4px);
+  }
+  50% {
+    transform: rotate(-22deg) translateY(5px);
+  }
+}
+
+@keyframes lbc-rabbit-ear-sleep-r {
+  0%,
+  100% {
+    transform: rotate(28deg) translateY(4px);
+  }
+  50% {
+    transform: rotate(24deg) translateY(5px);
+  }
+}
+
+/* ---------- keyframes: 阿呱 states ---------- */
+@keyframes lbc-frog-listen {
+  0%,
+  100% {
+    transform: translateX(-1px) rotate(-2deg);
+  }
+  50% {
+    transform: translateX(-3px) rotate(-3deg);
+  }
+}
+
+@keyframes lbc-frog-throat-listen {
+  0%,
+  100% {
+    transform: scale(0.98, 1);
+  }
+  50% {
+    transform: scale(1.02, 0.96);
+  }
+}
+
+@keyframes lbc-frog-ponder {
+  0%,
+  100% {
+    transform: rotate(-2.2deg);
+  }
+  50% {
+    transform: rotate(2.4deg);
+  }
+}
+
+@keyframes lbc-frog-throat-think {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12, 1.16);
+  }
+}
+
+@keyframes lbc-frog-talk {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1deg) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-2px) rotate(1deg) scale(1.01, 0.985);
+  }
+}
+
+@keyframes lbc-frog-throat-talk {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.16, 1.2);
+  }
+}
+
+@keyframes lbc-frog-doze {
+  0%,
+  100% {
+    transform: translateY(3px) rotate(-2deg) scale(1, 0.985);
+  }
+  50% {
+    transform: translateY(4px) rotate(2deg) scale(1.015, 0.965);
+  }
+}
+
+@keyframes lbc-frog-throat-sleep {
+  0%,
+  100% {
+    transform: scale(0.96, 0.94);
+  }
+  50% {
+    transform: scale(1.04, 1.06);
+  }
+}
+
+/* ---------- keyframes: 狐狸 states ---------- */
+@keyframes lbc-fox-listen {
+  0%,
+  100% {
+    transform: translateX(-1px) rotate(-1.8deg);
+  }
+  50% {
+    transform: translateX(-3px) rotate(-2.8deg);
+  }
+}
+
+@keyframes lbc-fox-ear-listen-l {
+  from {
+    transform: rotate(-6deg) scale(1.02, 1.04);
+  }
+  to {
+    transform: rotate(-16deg) scale(1.02, 1.04);
+  }
+}
+
+@keyframes lbc-fox-ear-listen-r {
+  from {
+    transform: rotate(-2deg);
+  }
+  to {
+    transform: rotate(-10deg);
+  }
+}
+
+@keyframes lbc-fox-lantern-listen {
+  from {
+    transform: rotate(-4deg) translateY(-1px);
+  }
+  to {
+    transform: rotate(1deg) translateY(-2px);
+  }
+}
+
+@keyframes lbc-fox-ponder {
+  0%,
+  100% {
+    transform: rotate(-1.8deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes lbc-fox-ear-think {
+  from {
+    transform: rotate(2deg);
+  }
+  to {
+    transform: rotate(-6deg);
+  }
+}
+
+@keyframes lbc-fox-tail-think-a {
+  from {
+    transform: rotate(-6deg);
+  }
+  to {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes lbc-fox-tail-think-b {
+  from {
+    transform: rotate(-2deg);
+  }
+  to {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes lbc-glow-dim {
+  from {
+    opacity: 0.26;
+  }
+  to {
+    opacity: 0.44;
+  }
+}
+
+@keyframes lbc-fox-talk {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(1deg);
+  }
+}
+
+@keyframes lbc-fox-tail-talk-a {
+  from {
+    transform: rotate(-3deg);
+  }
+  to {
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes lbc-fox-tail-talk-b {
+  from {
+    transform: rotate(-5deg);
+  }
+  to {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes lbc-fox-doze {
+  0%,
+  100% {
+    transform: translateY(4px) rotate(-2deg) scale(0.99, 0.985);
+  }
+  50% {
+    transform: translateY(5px) rotate(1.6deg) scale(1.005, 0.97);
+  }
+}
+
+@keyframes lbc-fox-tail-sleep {
+  from {
+    transform: rotate(-11deg);
+  }
+  to {
+    transform: rotate(-5deg);
+  }
+}
+
+@keyframes lbc-lantern-sleep {
+  from {
+    transform: rotate(-3deg);
+  }
+  to {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes lbc-glow-sleep {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 0.34;
+  }
+}
+
+/* ---------- keyframes: 米奇 states ---------- */
+@keyframes lbc-mickey-listen {
+  0%,
+  100% {
+    transform: translateX(-1px) rotate(-2deg);
+  }
+  50% {
+    transform: translateX(-3px) rotate(-3.2deg);
+  }
+}
+
+@keyframes lbc-mickey-ear-perk {
+  0%,
+  100% {
+    transform: scale(1.03, 1.05);
+  }
+  50% {
+    transform: scale(1.07, 1.08) rotate(2deg);
+  }
+}
+
+@keyframes lbc-mickey-glove-listen {
+  from {
+    transform: rotate(-16deg);
+  }
+  to {
+    transform: rotate(-4deg);
+  }
+}
+
+@keyframes lbc-mickey-ponder {
+  0%,
+  100% {
+    transform: rotate(-2deg);
+  }
+  50% {
+    transform: rotate(2.2deg);
+  }
+}
+
+@keyframes lbc-mickey-ear-think {
+  from {
+    transform: rotate(-4deg) scale(1.02);
+  }
+  to {
+    transform: rotate(4deg) scale(1.02);
+  }
+}
+
+@keyframes lbc-mickey-glove-think {
+  from {
+    transform: rotate(-8deg);
+  }
+  to {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes lbc-mickey-talk {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-0.8deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(0.8deg);
+  }
+}
+
+@keyframes lbc-mickey-glove-talk {
+  from {
+    transform: rotate(-10deg);
+  }
+  to {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes lbc-mickey-glove-l-talk {
+  from {
+    transform: rotate(-8deg);
+  }
+  to {
+    transform: rotate(12deg);
+  }
+}
+
+@keyframes lbc-mickey-doze {
+  0%,
+  100% {
+    transform: translateY(4px) rotate(-2.4deg) scale(1, 0.985);
+  }
+  50% {
+    transform: translateY(5px) rotate(2deg) scale(1.012, 0.97);
+  }
+}
+
+@keyframes lbc-mickey-ear-sleep {
+  0%,
+  100% {
+    transform: scale(0.96, 0.96) translateY(2px);
+  }
+  50% {
+    transform: scale(0.98, 0.94) translateY(3px);
+  }
+}
+
+@keyframes lbc-mickey-glove-sleep {
+  0%,
+  100% {
+    transform: rotate(44deg);
+  }
+  50% {
+    transform: rotate(50deg);
+  }
+}
+
+/* ---------- keyframes: 皮埃罗 states ---------- */
+@keyframes lbc-mask-listen {
+  0%,
+  100% {
+    transform: translateX(-2px) rotate(-6deg) translateY(-1px);
+  }
+  50% {
+    transform: translateX(-4px) rotate(-7.5deg) translateY(-2px);
+  }
+}
+
+@keyframes lbc-mask-tear-hold {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: translateY(1.2px) scale(1.04);
+    opacity: 0.86;
+  }
+}
+
+@keyframes lbc-mask-ponder {
+  0%,
+  100% {
+    transform: rotate(-6deg) translateY(-1px);
+  }
+  50% {
+    transform: rotate(6deg) translateY(1px);
+  }
+}
+
+@keyframes lbc-mask-talk {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2.4deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(0.6deg);
+  }
+}
+
+@keyframes lbc-mask-doze {
+  0%,
+  100% {
+    transform: translateY(4px) rotate(-6deg) scale(1, 0.99);
+  }
+  50% {
+    transform: translateY(5px) rotate(1deg) scale(1.005, 0.975);
+  }
+}
+
+/* ---------- keyframes: 小古 states ---------- */
+@keyframes lbc-dino-listen {
+  0%,
+  100% {
+    transform: translateX(-1px) rotate(-1.8deg);
+  }
+  50% {
+    transform: translateX(-3px) rotate(-2.8deg);
+  }
+}
+
+@keyframes lbc-dino-plates-listen {
+  0%,
+  100% {
+    transform: scaleY(1.04);
+  }
+  50% {
+    transform: scaleY(1.14);
+  }
+}
+
+@keyframes lbc-dino-ponder {
+  0%,
+  100% {
+    transform: rotate(-2deg);
+  }
+  50% {
+    transform: rotate(2.2deg);
+  }
+}
+
+@keyframes lbc-dino-plates-think {
+  0%,
+  100% {
+    transform: scaleY(0.98);
+  }
+  50% {
+    transform: scaleY(1.08);
+  }
+}
+
+@keyframes lbc-dino-talk {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-0.9deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(0.9deg);
+  }
+}
+
+@keyframes lbc-dino-plates-talk {
+  from {
+    transform: scaleY(0.98);
+  }
+  to {
+    transform: scaleY(1.08);
+  }
+}
+
+@keyframes lbc-dino-doze {
+  0%,
+  100% {
+    transform: translateY(4px) rotate(-2.2deg) scale(1, 0.98);
+  }
+  50% {
+    transform: translateY(5px) rotate(1.8deg) scale(1.015, 0.96);
+  }
+}
+
+@keyframes lbc-dino-plates-sleep {
+  0%,
+  100% {
+    transform: scaleY(0.92);
+  }
+  50% {
+    transform: scaleY(1);
   }
 }
 

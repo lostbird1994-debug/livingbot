@@ -1,6 +1,28 @@
+import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChartTooltip } from "./Tooltip";
+import { useElementWidth } from "./useElementWidth";
+
+const MIN_CELL = 14;
+const MAX_CELL = 22;
+const NARROW_GAP = 2;
+const WIDE_GAP = 3;
+/** 53 week columns share 52 gaps between them. */
+const COLUMNS = 53;
+const GAPS = 52;
+
+/**
+ * Cell size follows the card width so a wide window stretches the grid instead
+ * of leaving it stranded on the left. Below the minimum it keeps 14px cells and
+ * lets the container scroll horizontally.
+ */
+function cellLayout(width: number): { cell: number; gap: number } {
+  if (!(width > 0)) return { cell: MIN_CELL, gap: NARROW_GAP };
+  const fitted = Math.floor((width - WIDE_GAP * GAPS) / COLUMNS);
+  if (fitted >= MIN_CELL) return { cell: Math.min(MAX_CELL, fitted), gap: WIDE_GAP };
+  return { cell: MIN_CELL, gap: NARROW_GAP };
+}
 
 export type HeatDay = { day: string; value: number };
 
@@ -34,6 +56,28 @@ function levelOf(value: number, max: number): number {
   return 1;
 }
 
+/** Colour key for the heatmap's day intensity. */
+export function HeatLegend() {
+  const { t } = useLingui();
+  return (
+    <div className="flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
+      <span>{t`Activity level`}</span>
+      <span className="flex items-center gap-1">
+        <span>{t`Less active`}</span>
+        {HEAT_COLORS.map((color, index) => (
+          <span
+            key={index}
+            className="size-3 rounded-[3px]"
+            style={{ background: color }}
+            aria-hidden="true"
+          />
+        ))}
+        <span>{t`More active`}</span>
+      </span>
+    </div>
+  );
+}
+
 /** Calendar heatmap, Monday-first columns, 5 intensity levels plus an empty cell. */
 export function HeatMap({
   days,
@@ -50,16 +94,25 @@ export function HeatMap({
   onSelectDay?: (day: string) => void;
   renderTooltip?: (day: string, value: number) => ReactNode;
 }) {
+  const { t, i18n } = useLingui();
   const [active, setActive] = useState<string | null>(null);
+  const [focusDay, setFocusDay] = useState<string | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const [wrapRef, available] = useElementWidth<HTMLDivElement>(0);
+  const { cell: cellSize, gap } = cellLayout(available);
   if (!days.length) {
-    return <p className="py-6 text-center text-sm text-muted-foreground">暂无活动数据</p>;
+    return (
+      <p className="py-6 text-center text-sm text-muted-foreground">{t`No activity data yet`}</p>
+    );
   }
   const byDay = new Map(days.map((entry) => [entry.day, entry.value]));
   const sorted = [...days].sort((a, b) => a.day.localeCompare(b.day));
   const endDay = sorted[sorted.length - 1]!.day;
   const endDate = parseDay(endDay);
   if (!endDate)
-    return <p className="py-6 text-center text-sm text-muted-foreground">暂无活动数据</p>;
+    return (
+      <p className="py-6 text-center text-sm text-muted-foreground">{t`No activity data yet`}</p>
+    );
   const startDate = new Date(endDate);
   startDate.setDate(startDate.getDate() - 364);
   const cells: { day: string; value: number }[] = [];
@@ -90,7 +143,10 @@ export function HeatMap({
     const month = `${date.getFullYear()}-${date.getMonth()}`;
     if (month !== lastMonth) {
       lastMonth = month;
-      monthLabels.push({ column, label: `${date.getMonth() + 1}月` });
+      monthLabels.push({
+        column,
+        label: date.toLocaleDateString(i18n.locale || "en", { month: "short" }),
+      });
     }
   });
   const format = valueFormat ?? ((value: number) => value.toLocaleString("zh-CN"));
@@ -99,18 +155,57 @@ export function HeatMap({
     ? weeks.findIndex((week) => week.some((cell) => cell?.day === active))
     : -1;
   const anchor = activeColumn >= 0 ? (activeColumn + 0.5) / Math.max(1, weeks.length) : 0;
+  const order = cells.map((cell) => cell.day);
+  // One tab stop for the whole grid: arrows move day by day or week by week.
+  const tabStop =
+    focusDay && order.includes(focusDay)
+      ? focusDay
+      : selectedDay && order.includes(selectedDay)
+        ? selectedDay
+        : order[order.length - 1]!;
+  function moveFocus(from: string, delta: number | "home" | "end") {
+    const index = order.indexOf(from);
+    if (index < 0) return;
+    const next =
+      delta === "home"
+        ? 0
+        : delta === "end"
+          ? order.length - 1
+          : Math.min(order.length - 1, Math.max(0, index + delta));
+    const target = order[next];
+    if (!target) return;
+    setFocusDay(target);
+    setActive(target);
+    gridRef.current?.querySelector<HTMLButtonElement>(`button[data-heat-day="${target}"]`)?.focus();
+  }
+  function onCellKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, day: string) {
+    let delta: number | "home" | "end" | null = null;
+    if (event.key === "ArrowRight") delta = 7;
+    else if (event.key === "ArrowLeft") delta = -7;
+    else if (event.key === "ArrowDown") delta = 1;
+    else if (event.key === "ArrowUp") delta = -1;
+    else if (event.key === "Home") delta = "home";
+    else if (event.key === "End") delta = "end";
+    if (delta === null) return;
+    event.preventDefault();
+    moveFocus(day, delta);
+  }
 
   return (
-    <div className="relative">
+    <div ref={wrapRef} className="relative">
       <div className="overflow-x-auto pb-1">
         <div className="relative w-max">
           <div className="mb-1 flex h-3.5">
             {weeks.map((_, column) => {
               const label = monthLabels.find((entry) => entry.column === column);
               return (
-                <span key={column} className="relative block" style={{ width: 12, marginRight: 3 }}>
+                <span
+                  key={column}
+                  className="relative block"
+                  style={{ width: cellSize, marginRight: gap }}
+                >
                   {label ? (
-                    <span className="absolute left-0 top-0 text-[10px] leading-none text-muted-foreground whitespace-nowrap">
+                    <span className="absolute top-0 left-0 text-[11px] leading-none text-muted-foreground whitespace-nowrap">
                       {label.label}
                     </span>
                   ) : null}
@@ -118,20 +213,30 @@ export function HeatMap({
               );
             })}
           </div>
-          <div className="flex" style={{ gap: 3 }}>
+          <div
+            ref={gridRef}
+            role="group"
+            aria-label={t`Daily ${metricLabel} heatmap for the past year; arrow keys move by day or week`}
+            className="flex"
+            style={{ gap }}
+          >
             {weeks.map((week, column) => (
-              <div key={column} className="flex flex-col" style={{ gap: 3, marginRight: 0 }}>
+              <div key={column} className="flex flex-col" style={{ gap }}>
                 {week.map((cell, row) =>
                   cell ? (
                     <button
                       key={cell.day}
                       type="button"
-                      className="board-focusable board-heat-cell block size-3 rounded-[3px] border-0 p-0"
+                      data-heat-day={cell.day}
+                      tabIndex={cell.day === tabStop ? 0 : -1}
+                      className="board-focusable board-heat-cell block rounded-[4px] border-0 p-0"
                       style={{
+                        width: cellSize,
+                        height: cellSize,
                         background: HEAT_COLORS[levelOf(cell.value, max)],
                         boxShadow:
                           selectedDay === cell.day ? "0 0 0 1.5px var(--foreground)" : undefined,
-                        animationDelay: `${Math.min(column * 6 + row * 8, 460)}ms`,
+                        animationDelay: `${Math.min(column * 3 + row * 2, 120)}ms`,
                       }}
                       aria-label={`${cell.day} ${metricLabel} ${format(cell.value)}`}
                       aria-pressed={selectedDay === cell.day}
@@ -139,14 +244,19 @@ export function HeatMap({
                       onMouseLeave={() =>
                         setActive((current) => (current === cell.day ? null : current))
                       }
-                      onFocus={() => setActive(cell.day)}
+                      onFocus={() => {
+                        setFocusDay(cell.day);
+                        setActive(cell.day);
+                      }}
                       onBlur={() => setActive((current) => (current === cell.day ? null : current))}
+                      onKeyDown={(event) => onCellKeyDown(event, cell.day)}
                       onClick={() => onSelectDay?.(cell.day)}
                     />
                   ) : (
                     <span
                       key={`blank-${column}-${row}`}
-                      className="block size-3"
+                      className="block"
+                      style={{ width: cellSize, height: cellSize }}
                       aria-hidden="true"
                     />
                   ),

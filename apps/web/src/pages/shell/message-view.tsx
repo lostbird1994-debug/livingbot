@@ -8,7 +8,7 @@ import { BotAvatar, Button, cn, resolvePersonaColorDef } from "@livingbot/ui-web
 import type { InteractionDraft } from "@livingbot/ui-web/native-interaction";
 import { InteractionCard } from "@livingbot/ui-web/native-interaction";
 import { Phone, UserRound } from "lucide-react";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArtifactFileCard } from "../../components/ArtifactFileCard";
 import { AskCard } from "../../components/AskCard";
@@ -195,6 +195,23 @@ export const MessageView = memo(function MessageView({
         block.kind === "file_change",
     );
   const isLive = active || message.id.startsWith("progress:");
+  // A plain praise makes the speaker's avatar grin for a moment; nothing is sent to the chat.
+  const [happy, setHappy] = useState(false);
+  const happyTimer = useRef<number | null>(null);
+  const praiseSpeaker = useCallback(() => {
+    setHappy(true);
+    if (happyTimer.current !== null) window.clearTimeout(happyTimer.current);
+    happyTimer.current = window.setTimeout(() => {
+      setHappy(false);
+      happyTimer.current = null;
+    }, 1000);
+  }, []);
+  useEffect(
+    () => () => {
+      if (happyTimer.current !== null) window.clearTimeout(happyTimer.current);
+    },
+    [],
+  );
   const deliveredFiles =
     message.role === "bot" && !isLive ? (
       <MessageDeliveryFiles message={message} target={artifactTarget} />
@@ -259,6 +276,7 @@ export const MessageView = memo(function MessageView({
             avatarSet={speakerBot?.avatarSet}
             identity={message.botId}
             size={28}
+            mood={happy ? "happy" : undefined}
           />
           {speakerName ?? speakerBot?.name ?? memberName?.(message.botId) ?? t`Bot`}
         </div>
@@ -293,6 +311,7 @@ export const MessageView = memo(function MessageView({
         ? () => setEditing(true)
         : undefined}
       onFeedback={onFeedback}
+      onPraised={praiseSpeaker}
       turnId={turnId}
       canRetry={canRetry}
       onRetry={onRetryTurn}
@@ -333,6 +352,7 @@ export const MessageView = memo(function MessageView({
             <UserMessageText
               text={written}
               mentions={message.botMentions}
+              mentionRefs={message.mentionRefs}
               resolveBot={(id) => {
                 const bot = peerBot(id);
                 return bot ? { color: bot.color, avatarSet: bot.avatarSet } : undefined;

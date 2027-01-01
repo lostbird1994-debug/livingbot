@@ -1,26 +1,19 @@
 import type { Bot } from "@livingbot/contracts";
 import { Button, toast } from "@livingbot/ui-web";
 import { ChevronRight, Plus, Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { readableError } from "../lib/readable-error";
 import { AddSourceDialog } from "./warehouse/AddSourceDialog";
 import {
-  adoptExplore,
-  cancelExplore,
   confirmOrganize,
-  discardExplore,
-  exploreSource,
   organizeSource,
   refreshSource,
-  resolveExploreQuestion,
-  retryExplore,
   runSource,
   sourceAction,
   stopSource,
   updateSource,
 } from "./warehouse/api";
 import { ConfirmRemove } from "./warehouse/ConfirmRemove";
-import { ExploreDialog } from "./warehouse/ExploreDialog";
 import { FeishuAccount } from "./warehouse/FeishuAccess";
 import { FeishuConnectGuide } from "./warehouse/FeishuConnectGuide";
 import {
@@ -42,12 +35,7 @@ import {
   SourceMenu,
 } from "./warehouse/SourceCard";
 import { SourceTile } from "./warehouse/SourceTile";
-import type {
-  ActionName,
-  ExplorePendingQuestion,
-  SourceKind,
-  WarehouseSource,
-} from "./warehouse/types";
+import type { ActionName, SourceKind, WarehouseSource } from "./warehouse/types";
 import {
   useRefreshWarehouse,
   useWarehouseIntegrations,
@@ -75,7 +63,6 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
   const [who, setWho] = useState<{ sourceId: string; anchor: DOMRect } | null>(null);
   const [insideId, setInsideId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  const [exploreTargetId, setExploreTargetId] = useState<string | null>(null);
   const [removeId, setRemoveId] = useState<string | null>(null);
   const [relocateId, setRelocateId] = useState<string | null>(null);
   const [whoSaving, setWhoSaving] = useState<string | null>(null);
@@ -115,43 +102,6 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
   const relocateTarget = relocateId
     ? sources.find((source) => source.id === relocateId)
     : undefined;
-  const exploreTarget = exploreTargetId
-    ? sources.find((source) => source.id === exploreTargetId)
-    : undefined;
-
-  // 深度探索有进展时只提醒一次：记住每张卡上次看到的探索状态（等待答题按题目 id 区分）。
-  const exploreStatusSeen = useRef<Map<string, string> | null>(null);
-  useEffect(() => {
-    if (sourcesQuery.isPending || sourcesQuery.isError) return;
-    const previous = exploreStatusSeen.current;
-    const next = new Map<string, string>();
-    for (const source of sources) {
-      const explore = source.organize?.explore;
-      const status = explore?.status;
-      const key =
-        status === "waiting" ? `waiting:${explore?.pendingQuestion?.id ?? ""}` : (status ?? "");
-      next.set(source.id, key);
-      if (!previous || previous.get(source.id) === key) continue;
-      if (status === "waiting" && explore?.pendingQuestion) {
-        const count = explore.pendingQuestion.questions.length;
-        toast.info(
-          `「${displayTitle(source)}」${curatorName}想问你${count > 1 ? ` ${count} ` : "一"}个问题，打开资料详情回答`,
-        );
-      } else if (status === "review") {
-        toast.success(`「${displayTitle(source)}」深度探索完成，打开资料详情看结果`);
-      } else if (status === "failed") {
-        toast.error(
-          `「${displayTitle(source)}」深度探索没完成：${explore?.error ?? "可以再试一次"}`,
-        );
-      }
-    }
-    exploreStatusSeen.current = next;
-  }, [sources, sourcesQuery.isPending, sourcesQuery.isError, curatorName]);
-
-  useEffect(() => {
-    if (exploreTargetId && !exploreTarget) setExploreTargetId(null);
-  }, [exploreTargetId, exploreTarget]);
-
   useEffect(() => {
     if (insideId && !insideSource) setInsideId(null);
   }, [insideId, insideSource]);
@@ -281,97 +231,6 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
     }
   }
 
-  function questionResolutionId(): string {
-    return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `r-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  }
-
-  async function startExplore(source: WarehouseSource, compareSourceIds: string[]) {
-    try {
-      await exploreSource(source.id, compareSourceIds);
-      toast.success(`已让${curatorName}开始深度探索「${displayTitle(source)}」`);
-      setExploreTargetId(null);
-      await refresh();
-    } catch (cause) {
-      toast.error(organizeErrorText(errorText(cause)));
-      await refresh();
-    }
-  }
-
-  async function cancelExploreOne(source: WarehouseSource) {
-    try {
-      await cancelExplore(source.id);
-      toast.success("已取消深度探索");
-      await refresh();
-    } catch (cause) {
-      toast.error(readableError(errorText(cause)));
-      await refresh();
-    }
-  }
-
-  async function retryExploreOne(source: WarehouseSource) {
-    try {
-      await retryExplore(source.id);
-      toast.success(`已让${curatorName}重新深度探索「${displayTitle(source)}」`);
-      await refresh();
-    } catch (cause) {
-      toast.error(organizeErrorText(errorText(cause)));
-      await refresh();
-    }
-  }
-
-  async function adoptExploreOne(source: WarehouseSource) {
-    try {
-      await adoptExplore(source.id);
-      toast.success("已采用新说明书，Bots 下次读到的是新版本");
-      await refresh();
-    } catch (cause) {
-      toast.error(readableError(errorText(cause)));
-      await refresh();
-    }
-  }
-
-  async function discardExploreOne(source: WarehouseSource) {
-    try {
-      await discardExplore(source.id);
-      await refresh();
-    } catch (cause) {
-      toast.error(readableError(errorText(cause)));
-      await refresh();
-    }
-  }
-
-  async function answerExplore(
-    source: WarehouseSource,
-    question: ExplorePendingQuestion,
-    answers: Record<string, string[]>,
-  ) {
-    try {
-      await resolveExploreQuestion(question.taskId, question.id, {
-        resolutionId: questionResolutionId(),
-        answers,
-      });
-      await refresh();
-    } catch (cause) {
-      toast.error(readableError(errorText(cause)));
-      await refresh();
-    }
-  }
-
-  async function skipExploreQuestion(source: WarehouseSource, question: ExplorePendingQuestion) {
-    try {
-      await resolveExploreQuestion(question.taskId, question.id, {
-        resolutionId: questionResolutionId(),
-        cancel: true,
-      });
-      await refresh();
-    } catch (cause) {
-      toast.error(readableError(errorText(cause)));
-      await refresh();
-    }
-  }
-
   async function toggleWho(source: WarehouseSource, botId: string) {
     if (whoSaving) return;
     const next = source.botIds.includes(botId)
@@ -443,25 +302,6 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
     onTag: (_source, tag) => {
       setQuery(tag);
     },
-    onExplore: (source) => {
-      setMenu(null);
-      setWho(null);
-      setExploreTargetId(source.id);
-    },
-    onCancelExplore: (source) => {
-      void cancelExploreOne(source);
-    },
-    onRetryExplore: (source) => {
-      void retryExploreOne(source);
-    },
-    onAdoptExplore: (source) => {
-      void adoptExploreOne(source);
-    },
-    onDiscardExplore: (source) => {
-      void discardExploreOne(source);
-    },
-    onAnswerExplore: (source, question, answers) => answerExplore(source, question, answers),
-    onSkipExplore: (source, question) => skipExploreQuestion(source, question),
     onConnectFeishu: () => {
       setFeishuGuideOpen(true);
     },
@@ -475,7 +315,6 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
   }> = [];
   for (const source of sources) {
     const organize = source.organize;
-    const explore = organize?.explore;
     if (organize?.status === "organizing") continue;
     if (organize?.proposal && (organize.status === "review" || organize.status === "failed")) {
       inbox.push({
@@ -490,28 +329,6 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
         source,
         reason: "整理没完成，可以再试一次",
         go: () => void organizeOne(source, organize.feedback),
-      });
-    } else if (explore?.status === "waiting" && explore.pendingQuestion) {
-      const count = explore.pendingQuestion.questions.length;
-      inbox.push({
-        key: "explore-question",
-        source,
-        reason: `${curatorName}想问你${count > 1 ? ` ${count} ` : "一"}个问题`,
-        go: () => setInsideId(source.id),
-      });
-    } else if (explore?.status === "review") {
-      inbox.push({
-        key: "explore-review",
-        source,
-        reason: "深度探索完了，等你看看结果",
-        go: () => setInsideId(source.id),
-      });
-    } else if (explore?.status === "failed") {
-      inbox.push({
-        key: "explore-failed",
-        source,
-        reason: "深度探索没完成，可以再试一次",
-        go: () => void retryExploreOne(source),
       });
     } else if (source.status === "partial" && feishuIssue(source)) {
       const issue = feishuIssue(source);
@@ -771,16 +588,6 @@ export function WarehousePage({ bots }: { bots: Bot[] }) {
           onRelocated={async () => {
             await refresh();
           }}
-        />
-      ) : null}
-
-      {exploreTarget ? (
-        <ExploreDialog
-          source={exploreTarget}
-          sources={sources}
-          curatorName={curatorName}
-          onClose={() => setExploreTargetId(null)}
-          onConfirm={(compareSourceIds) => startExplore(exploreTarget, compareSourceIds)}
         />
       ) : null}
     </div>

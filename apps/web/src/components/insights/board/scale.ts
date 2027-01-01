@@ -18,19 +18,28 @@ export function tickIndexes(count: number, maxLabels = 8): number[] {
   return out;
 }
 
-/** Compact axis numbers: 万 / 亿 for Chinese readers, k only for small counts. */
+import { i18n } from "@lingui/core";
+
+/** Compact axis numbers: 万 / 亿 for Chinese readers, K / M / B for English readers. */
 export function formatAxisNumber(value: number): string {
   if (!Number.isFinite(value)) return "";
   const abs = Math.abs(value);
-  if (abs >= 100_000_000) {
-    const scaled = value / 100_000_000;
-    return `${abs >= 1_000_000_000 ? scaled.toFixed(0) : scaled.toFixed(1)}亿`;
+  if ((i18n.locale || "en") === "zh-CN") {
+    if (abs >= 100_000_000) {
+      const scaled = value / 100_000_000;
+      return `${abs >= 1_000_000_000 ? scaled.toFixed(0) : scaled.toFixed(1)}亿`;
+    }
+    if (abs >= 10_000) {
+      const scaled = value / 10_000;
+      return `${abs >= 100_000 ? scaled.toFixed(0) : scaled.toFixed(1)}万`;
+    }
+    if (abs >= 1000) return `${(value / 1000).toFixed(1)}k`;
+    if (Number.isInteger(value)) return String(value);
+    return value.toFixed(1);
   }
-  if (abs >= 10_000) {
-    const scaled = value / 10_000;
-    return `${abs >= 100_000 ? scaled.toFixed(0) : scaled.toFixed(1)}万`;
-  }
-  if (abs >= 1000) return `${(value / 1000).toFixed(abs >= 10_000 ? 0 : 1)}k`;
+  if (abs >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)}B`;
+  if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1000) return `${(value / 1000).toFixed(1)}K`;
   if (Number.isInteger(value)) return String(value);
   return value.toFixed(1);
 }

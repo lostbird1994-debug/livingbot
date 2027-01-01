@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>消息里的 @ 引用标记 · 演示 · LivingBot</title>
+<style>
+  :root{
+    --bg:#f6f6f3;
+    --surface:#ffffff;
+    --text:#1b1b1f;
+    --muted:#74747c;
+    --border:#e7e6e1;
+    --soft:#f4f3ef;
+    --accent:#17171a;
+    --blue:#2b5fd9;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;}
+  button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+
+  .page{max-width:900px;margin:0 auto;padding:28px 22px 60px}
+  .head h1{font-size:19px;font-weight:700;margin:0 0 6px;letter-spacing:.01em}
+  .head p{margin:0;font-size:13px;line-height:1.65;color:var(--muted)}
+
+  .toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:18px 0 6px;font-size:12px;color:var(--muted)}
+  .toolbar .label{margin-right:2px}
+  .toolbar button{padding:5px 12px;border-radius:99px;border:1px solid var(--border);background:#fff;font-size:12px;color:#4a4a52;transition:all .15s}
+  .toolbar button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+
+  .stage{
+    --bub-bg:#c7e1fa;
+    --bub-fg:#1c1c1c;
+    --bot-color:#0e7c66;
+    --mention:#0b4f8a;
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:18px;
+    padding:22px 22px 26px;
+    margin-top:12px;
+  }
+
+  .section + .section{margin-top:28px}
+  .sec-title{font-size:12px;font-weight:650;color:#55555c;letter-spacing:.02em;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+  .sec-title .tag{font-weight:500;font-size:11px;color:#8a8a90;border:1px solid var(--border);border-radius:99px;padding:1px 8px;background:#fafaf8}
+
+  /* ---- chat rows ---- */
+  .row{display:flex;align-items:flex-start;justify-content:flex-end;gap:10px}
+  .row + .row{margin-top:18px}
+  .row .meta{display:flex;flex-direction:column;align-items:flex-end;gap:6px;min-width:0}
+  .case-label{font-size:11.5px;color:#8a8a90;letter-spacing:.01em}
+  .case-label b{color:#4c4c54;font-weight:600}
+  .u-avatar{width:28px;height:28px;border-radius:50%;flex:0 0 auto;margin-top:21px;
+    background:linear-gradient(140deg,#2f6f91,#1f4f6b);display:grid;place-items:center;color:#fff;font-size:10px;font-weight:700}
+
+  .bubble{
+    background:var(--bub-bg);
+    color:var(--bub-fg);
+    border-radius:20px;
+    padding:12px 18px;
+    font-size:15px;
+    line-height:1.62;
+    max-width:100%;
+    width:fit-content;
+    font-weight:400;
+    letter-spacing:0;
+  }
+  .bubble .plain-note{opacity:.55;font-size:12px;margin-left:2px}
+
+  /* ---- the mention pill (方案 A) ---- */
+  .pill{
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+    padding:1px 7px 1px 6px;
+    margin:0 1px;
+    border-radius:6px;
+    background:color-mix(in srgb, currentColor 12%, transparent);
+    font-weight:500;
+    line-height:1.45;
+    white-space:nowrap;
+    vertical-align:baseline;
+    transition:background .12s;
+  }
+  .pill .ic{width:13px;height:13px;flex:0 0 auto;opacity:.72;transform:translateY(1px)}
+  .pill .badge{width:13px;height:13px;border-radius:99px;flex:0 0 auto;display:grid;place-items:center;
+    font-size:8px;font-weight:700;line-height:1;background:color-mix(in srgb,currentColor 16%,transparent);
+    opacity:.8;transform:translateY(1px)}
+  .pill .pct{font-size:10px;flex:0 0 auto;display:grid;place-items:center;width:13px;height:13px;border-radius:3px;
+    background:color-mix(in srgb,currentColor 16%,transparent);font-weight:700;transform:translateY(1px);opacity:.85}
+  .pill.clickable{cursor:pointer}
+  .pill.clickable:hover{background:color-mix(in srgb, currentColor 19%, transparent)}
+
+  /* 方案 B：药丸 + 细描边 */
+  .style-b .pill{
+    box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent);
+    background:color-mix(in srgb, currentColor 9%, transparent);
+  }
+
+  /* 方案 C：不加底，只加粗 + 下划线 */
+  .style-c .pill{
+    background:transparent;
+    padding:0 1px;
+    font-weight:650;
+    border-radius:3px;
+    text-decoration:underline;
+    text-decoration-thickness:1px;
+    text-underline-offset:3.5px;
+    text-decoration-color:color-mix(in srgb, currentColor 38%, transparent);
+  }
+
+  /* 方案 D：只换字色（不加底、不加图标） */
+  .mention-d{color:var(--mention);font-weight:inherit}
+  .mention-d.w6{font-weight:600}
+
+  /* 纯换色的“反例”卡片 */
+  .failures{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
+  .fcard{border:1px solid var(--border);border-radius:14px;background:#fcfcfa;padding:14px 14px 12px}
+  .fcard .mini{
+    --bub-bg:#c7e1fa;--bub-fg:#1c1c1c;
+    background:var(--bub-bg);color:var(--bub-fg);border-radius:16px;padding:10px 14px;
+    font-size:14px;line-height:1.7;display:inline-block;max-width:100%;
+  }
+  .fcard .cap{margin-top:10px;font-size:12px;color:var(--muted);line-height:1.55}
+  .fcard .cap b{color:#3c3c44;font-weight:600}
+  .fstack{display:flex;flex-direction:column;gap:8px}
+  .hardcoded{color:#1d4ed8;font-weight:500}
+
+  /* Bot 提及：沿用现成的头像 + 品牌色（不加药丸） */
+  .bot-mention{display:inline-flex;align-items:baseline;gap:4px;font-weight:500;white-space:nowrap;vertical-align:baseline}
+  .bot-mention .bot-dot{width:16px;height:16px;border-radius:50%;display:inline-grid;place-items:center;
+    font-size:9px;font-weight:700;color:#fff;background:var(--bot-color);transform:translateY(2.5px);flex:0 0 auto}
+  .bot-mention .bot-name{color:var(--bot-color)}
+
+  /* 无标记的“现在” */
+  .now-mention{font-weight:inherit;color:inherit}
+
+  /* ---- 对象一览 ---- */
+  .gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+  .gcard{border:1px solid var(--border);border-radius:14px;background:#fcfcfa;padding:14px 14px 12px}
+  .gcard .line{background:var(--bub-bg);color:var(--bub-fg);border-radius:16px;padding:10px 14px;font-size:14px;line-height:1.7;display:inline-block;max-width:100%}
+  .gcard .cap{margin-top:9px;font-size:12px;color:var(--muted);line-height:1.5}
+  .gcard .cap b{color:#3c3c44;font-weight:600}
+
+  /* ---- 规格卡 ---- */
+  .spec{margin-top:8px;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff}
+  .spec table{width:100%;border-collapse:collapse;font-size:12.5px}
+  .spec td{padding:10px 14px;border-bottom:1px solid var(--border);vertical-align:top;line-height:1.6}
+  .spec tr:last-child td{border-bottom:none}
+  .spec td:first-child{width:150px;color:#55555c;font-weight:600;white-space:nowrap}
+  .spec code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--soft);padding:1.5px 5px;border-radius:4px;color:#333}
+  .spec .note{color:var(--muted)}
+
+  .footnote{margin-top:16px;font-size:12px;color:var(--muted);line-height:1.7}
+  .footnote b{color:#45454c;font-weight:600}
+
+  /* 主题预设 */
+  .stage[data-bubble="ink"]{--bub-bg:#3e3e3e;--bub-fg:#f5f5f5;--bot-color:#8fd6c4;--mention:#9dc7ff}
+  .stage[data-bubble="teal"]{--bub-bg:#336778;--bub-fg:#f2ece6;--bot-color:#ffd9a8;--mention:#ffe0a3}
+  .stage[data-bubble="sky"]{--bub-bg:#c7e1fa;--bub-fg:#1c1c1c;--bot-color:#0e7c66;--mention:#0b4f8a}
+  .stage[data-bubble="ink"] .gcard .line{color:var(--bub-fg)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+    </symbol>
+    <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>
+    </symbol>
+    <symbol id="i-sheet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/><line x1="12" y1="11" x2="12" y2="19"/>
+    </symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
+    </symbol>
+    <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+    </symbol>
+    <symbol id="i-puzzle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="page">
+  <div class="head">
+    <h1>消息里的 @ 引用标记</h1>
+    <p>同一条消息，几种做法并排。配色取自你截图里的天蓝气泡（#c7e1fa 底 / #1c1c1c 字），可以切换气泡配色看它在其它主题下的样子。</p>
+  </div>
+
+  <div class="toolbar">
+    <span class="label">气泡配色</span>
+    <button data-bubble="sky" class="on">天蓝（截图同款）</button>
+    <button data-bubble="ink">深灰</button>
+    <button data-bubble="teal">墨绿</button>
+  </div>
+
+  <div class="stage" id="stage" data-bubble="sky">
+
+    <!-- ---------- 对照 ---------- -->
+    <div class="section">
+      <div class="sec-title">同一条消息 · 几种呈现 <span class="tag">对照</span></div>
+
+      <div class="row">
+        <div class="meta">
+          <span class="case-label"><b>现在</b> · 发出后只剩灰字</span>
+          <div class="bubble"><span class="now-mention">@月度非经常性损益统计</span> 执行一次</div>
+        </div>
+        <div class="u-avatar">我</div>
+      </div>
+
+      <div class="row">
+        <div class="meta">
+          <span class="case-label"><b>方案 A · 淡底色药丸（推荐）</b></span>
+          <div class="bubble"><span class="pill clickable" title="打开：月度非经常性损益统计"><svg class="ic"><use href="#i-clock"/></svg>@月度非经常性损益统计</span> 执行一次</div>
+        </div>
+        <div class="u-avatar">我</div>
+      </div>
+
+      <div class="row style-b">
+        <div class="meta">
+          <span class="case-label"><b>方案 B · 药丸 + 细描边</b></span>
+          <div class="bubble"><span class="pill clickable"><svg class="ic"><use href="#i-clock"/></svg>@月度非经常性损益统计</span> 执行一次</div>
+        </div>
+        <div class="u-avatar">我</div>
+      </div>
+
+      <div class="row style-c">
+        <div class="meta">
+          <span class="case-label"><b>方案 C · 加粗 + 下划线</b></span>
+          <div class="bubble"><span class="pill clickable">@月度非经常性损益统计</span> 执行一次</div>
+        </div>
+        <div class="u-avatar">我</div>
+      </div>
+
+      <div class="row">
+        <div class="meta">
+          <span class="case-label"><b>方案 D · 只换字色</b>（浅一档的蓝）</span>
+          <div class="bubble"><span class="mention-d">@月度非经常性损益统计</span> 执行一次</div>
+        </div>
+        <div class="u-avatar">我</div>
+      </div>
+
+      <div class="row">
+        <div class="meta">
+          <span class="case-label"><b>方案 D+ · 换色 + 加粗半档</b></span>
+          <div class="bubble"><span class="mention-d w6">@月度非经常性损益统计</span> 执行一次</div>
+        </div>
+        <div class="u-avatar">我</div>
+      </div>
+    </div>
+
+    <!-- ---------- 各类对象 ---------- -->
+    <div class="section">
+      <div class="sec-title">方案 A 下 · 每一类被 @ 的对象长什么样 <span class="tag">全量</span></div>
+      <div class="gallery">
+
+        <div class="gcard">
+          <div class="line">
+            <span class="bot-mention"><span class="bot-dot">C</span><span class="bot-name">@Crying|财务经理</span></span>
+            复核这份表
+          </div>
+          <div class="cap"><b>Bot</b> · 保持现状：头像 + 品牌色，可点开档案。不套药丸，避免两层框叠在一起。</div>
+        </div>
+
+        <div class="gcard">
+          <div class="line">
+            <span class="pill clickable"><svg class="ic"><use href="#i-clock"/></svg>@月度非经常性损益统计</span>
+            执行一次
+          </div>
+          <div class="cap"><b>定时任务</b> · 时钟图标，整颗药丸可点进任务详情。</div>
+        </div>
+
+        <div class="gcard">
+          <div class="line">
+            把 <span class="pill clickable"><svg class="ic"><use href="#i-sheet"/></svg>@Q4费用明细.xlsx</span> 补进
+          </div>
+          <div class="cap"><b>产物 / 文件</b> · 按类型给图标（表格、文档、幻灯片、代码…），点击打开产物。</div>
+        </div>
+
+        <div class="gcard">
+          <div class="line">
+            参考 <span class="pill clickable"><svg class="ic"><use href="#i-book"/></svg>@财务口径手册</span> 的写法
+          </div>
+          <div class="cap"><b>知识库来源</b> · 书本图标，点击跳到来源。</div>
+        </div>
+
+        <div class="gcard">
+          <div class="line">
+            从 <span class="pill clickable"><svg class="ic"><use href="#i-puzzle"/></svg>@飞书连接器</span> 拉数
+          </div>
+          <div class="cap"><b>连接器</b> · 拼图图标，点进去看连接状态。</div>
+        </div>
+
+        <div class="gcard">
+          <div class="line">
+            <span class="pill"><span class="badge">G</span>@财务组</span>
+            今天一起看
+          </div>
+          <div class="cap"><b>群 / 所有人</b> · 沿用输入框里的 G / @ 圆标，没有详情页就不做成可点。</div>
+        </div>
+
+        <div class="gcard">
+          <div class="line">
+            查一下 <span class="pill clickable"><svg class="ic"><use href="#i-folder"/></svg>@2026Q4 报表</span> 目录
+          </div>
+          <div class="cap"><b>工作区文件夹</b> · 文件夹图标。</div>
+        </div>
+
+        <div class="gcard">
+          <div class="line">
+            明天提醒我 <span class="pill clickable"><svg class="ic"><use href="#i-file"/></svg>@月度简报</span> 的模板
+          </div>
+          <div class="cap"><b>长名字与换行</b> · 药丸整体不拆行，句子照样自然折行。</div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ---------- 纯换色的三个问题 ---------- -->
+    <div class="section">
+      <div class="sec-title">只换字色，会遇到的三个问题 <span class="tag">验证</span></div>
+      <div class="failures">
+
+        <div class="fcard">
+          <div class="fstack">
+            <div class="mini" style="--bub-bg:#c7e1fa;--bub-fg:#1c1c1c"><span class="hardcoded">@月度非经常性损益统计</span> 执行一次</div>
+            <div class="mini" style="--bub-bg:#3e3e3e;--bub-fg:#f5f5f5"><span class="hardcoded">@月度非经常性损益统计</span> 执行一次</div>
+            <div class="mini" style="--bub-bg:#336778;--bub-fg:#f2ece6"><span class="hardcoded">@月度非经常性损益统计</span> 执行一次</div>
+          </div>
+          <div class="cap"><b>① 一个蓝色活不过三个主题。</b>写死的中蓝在浅底好看，到了深灰、墨绿气泡上几乎看不见（对比度掉到 1.5:1 以下）。想只换色，就得为每个主题各配一个 <code>--mention</code> 变量。</div>
+        </div>
+
+        <div class="fcard">
+          <div class="mini">
+            <span class="mention-d">@月度非经常性损益统计</span>
+            <span class="mention-d">@Q4费用明细.xlsx</span>
+            <span class="mention-d">@财务组</span>
+          </div>
+          <div class="cap"><b>② 只剩一个颜色，分不出类型。</b>任务、产物、群聊全是同一抹蓝，读者只知道「这是引用」，不知道「这是定时任务还是表格」——图标和形状才有这个信息量。</div>
+        </div>
+
+        <div class="fcard">
+          <div class="mini">
+            <span class="bot-mention"><span class="bot-dot">C</span><span class="bot-name">@Crying|财务经理</span></span>
+            复核 <span class="mention-d">@月度非经常性损益统计</span>
+          </div>
+          <div class="cap"><b>③ 和 Bot 的品牌色撞车。</b>Bot 名字本来就用品牌色，普通引用再上彩色字，两类东西就长得像同一种；碰上蓝系的 Bot 头像，几乎分不开。</div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ---------- 规格 ---------- -->
+    <div class="section">
+      <div class="sec-title">规格小抄 · 方案 A <span class="tag">实现参数</span></div>
+      <div class="spec">
+        <table>
+          <tr><td>底色</td><td><code>color-mix(in srgb, currentColor 12%, transparent)</code><span class="note"> —— 用气泡文字色自己混 12%，换任何主题、深浅底都自动协调，不用为每个主题单独写颜色。上面切到深灰/墨绿可以验证。</span></td></tr>
+          <tr><td>圆角 / 内边距</td><td>圆角 <code>6px</code>；左右 <code>6px</code>，上下 <code>1px</code>；左右各留 <code>1px</code> 外边距，名字和后面的字之间不再粘连。</td></tr>
+          <tr><td>字重 / 字号</td><td>字重 <code>500</code>（比正文重半档），字号、行高不动。</td></tr>
+          <tr><td>图标</td><td>13px，描边风格与输入框候选列表同源；与文字间距 <code>4px</code>，透明度 <code>72%</code>，不抢字。</td></tr>
+          <tr><td>可点规则</td><td>有独立页面的（任务 / 产物 / 文件 / 来源 / 连接器）才可点，hover 底色从 12% 提到 19%；没页面的只显示药丸，不做 hover。</td></tr>
+          <tr><td>Bot</td><td>不动：头像 + 品牌色 + 点击开档案。</td></tr>
+        </table>
+      </div>
+      <div class="footnote">
+        <b>四种做法怎么选：</b>A 最稳——底和字同色系，只比气泡深一档，安静但边界清楚；B 多了描边会更「像按钮」，一屏好几个时会显得吵；C 不加底也能分开，但下划线读起来像链接；D / D+ 最轻，几乎不打扰界面，但必须给每个主题配一个 <code>--mention</code> 颜色，而且只解决了「这是引用」，解决不了「这是哪一种引用」。如果真要走纯换色，<b>D+ 比 D 稳</b>：半档字重能把边界补回来。
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  const stage = document.getElementById("stage");
+  document.querySelectorAll(".toolbar button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".toolbar button").forEach((b) => b.classList.remove("on"));
+      btn.classList.add("on");
+      stage.dataset.bubble = btn.dataset.bubble;
+    });
+  });
+</script>
+</body>
+</html>

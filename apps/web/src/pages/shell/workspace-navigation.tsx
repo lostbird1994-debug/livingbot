@@ -7,6 +7,7 @@ import {
   List,
   MessageSquare,
   Settings,
+  Target,
   Wrench,
 } from "lucide-react";
 import { FeedbackHistoryEntry } from "../../components/feedback-tickets";
@@ -19,6 +20,7 @@ import { WORKSPACE_RAIL_WIDTH } from "../../lib/workspace-rail";
 export type WorkspaceView =
   | "bots"
   | "tasks"
+  | "goals"
   | "deliveries"
   | "warehouse"
   | "abilities"
@@ -27,6 +29,7 @@ export type WorkspaceView =
 export function workspaceView(value: string | null): WorkspaceView | null {
   return value === "bots" ||
     value === "tasks" ||
+    value === "goals" ||
     value === "deliveries" ||
     value === "warehouse" ||
     value === "abilities" ||
@@ -38,6 +41,7 @@ export function workspaceView(value: string | null): WorkspaceView | null {
 const destinations = [
   { id: "bots", label: "广场", icon: LayoutGrid },
   { id: "tasks", label: "任务", icon: List },
+  { id: "goals", label: "目标", icon: Target },
   { id: "deliveries", label: "产出", icon: Folder },
   { id: "warehouse", label: "资料仓库", icon: Library },
   { id: "abilities", label: "共享能力", icon: Wrench },

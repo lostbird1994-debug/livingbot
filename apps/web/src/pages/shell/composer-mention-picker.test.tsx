@@ -21,6 +21,7 @@ vi.mock("@lingui/react/macro", () => {
   return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 
+import { runDayKey, runDayLabel } from "../../lib/task-board";
 import type { WarehouseSource } from "../warehouse/types";
 import { Composer } from "./composer";
 
@@ -166,32 +167,81 @@ function option(label: string): HTMLButtonElement | null {
 }
 
 describe("composer @ picker", () => {
-  it("shows every bot, group and connector without truncating at ten", () => {
+  it("shows every bot and group without truncating at ten", () => {
     const bots: ComposerMention[] = Array.from({ length: 14 }, (_, index) => ({
       kind: "bot",
       id: `bot-${index}`,
       name: `Bot${String(index).padStart(2, "0")}`,
     }));
     const group: ComposerMention = { kind: "group", id: "group-1", name: "Planning" };
+    const textarea = renderComposer(vi.fn(), {
+      mentionTargets: [...bots, group],
+    });
+    typeInto(textarea, "@");
+    const options = container?.querySelectorAll('[data-testid="mention-picker"] [role="option"]');
+    expect(options).toHaveLength(15);
+    expect(option("Bot13")).not.toBeNull();
+    expect(option("Planning")).not.toBeNull();
+    // The menu was opened by typing `@`; rows do not repeat it.
+    expect(container?.querySelector('[role="option"]')?.textContent).not.toContain("@");
+  });
+
+  it("keeps connectors behind a category instead of listing them at the top level", async () => {
     const connector: ComposerMention = {
       kind: "connector",
       id: "conn-1",
-      name: "Gmail",
+      name: "QQ 邮箱",
       authStatus: "connected",
       connectionId: "conn-1",
       subtitle: "Connected",
     };
     const textarea = renderComposer(vi.fn(), {
-      mentionTargets: [...bots, group, connector],
+      mentionTargets: [bob, connector],
     });
     typeInto(textarea, "@");
-    const options = container?.querySelectorAll('[data-testid="mention-picker"] [role="option"]');
-    expect(options).toHaveLength(16);
-    expect(option("Bot13")).not.toBeNull();
-    expect(option("Planning")).not.toBeNull();
-    expect(option("Gmail")).not.toBeNull();
-    // The menu was opened by typing `@`; rows do not repeat it.
-    expect(container?.querySelector('[role="option"]')?.textContent).not.toContain("@");
+    const top = container?.querySelector('[data-testid="mention-picker"]');
+    expect(top?.querySelectorAll('[role="option"]')).toHaveLength(2);
+    expect(option("QQ 邮箱")).toBeNull();
+    const category = option("Connectors");
+    expect(category?.textContent).toContain("1");
+    expect(category?.querySelector(".lucide-puzzle")).not.toBeNull();
+    await click(category);
+    const submenu = container?.querySelector('[data-testid="mention-submenu"]');
+    expect(submenu).not.toBeNull();
+    await click(option("QQ 邮箱"));
+    expect(textarea.value).toBe("@QQ 邮箱 ");
+  });
+
+  it("orders routines like the task panel: day sections, then on-demand and paused", async () => {
+    const now = Date.now();
+    const firstIso = new Date(now + 60_000).toISOString();
+    const secondIso = new Date(now + 26 * 3600_000).toISOString();
+    const routines: ComposerMention[] = [
+      { kind: "routine", id: "paused", name: "Paused one", active: false, nextRunAt: null },
+      { kind: "routine", id: "on-demand", name: "On demand", active: true, nextRunAt: null },
+      { kind: "routine", id: "later", name: "Later", active: true, nextRunAt: secondIso },
+      { kind: "routine", id: "earlier", name: "Earlier", active: true, nextRunAt: firstIso },
+    ];
+    const textarea = renderComposer(vi.fn(), { mentionTargets: [bob, ...routines] });
+    typeInto(textarea, "@");
+    await click(option("Routines"));
+    const submenu = container?.querySelector('[data-testid="mention-submenu"]');
+    const labels = [...(submenu?.querySelectorAll('[role="option"]') ?? [])].map((row) =>
+      row.getAttribute("aria-label"),
+    );
+    expect(labels).toEqual(["Earlier", "Later", "On demand", "Paused one"]);
+    expect(submenu?.textContent).toContain(runDayLabel(runDayKey(firstIso)));
+    expect(submenu?.textContent).toContain(runDayLabel(runDayKey(secondIso)));
+    expect(submenu?.textContent).toContain("Not on a schedule");
+    expect(submenu?.textContent).toContain("Paused");
+  });
+
+  it("gives the routine category row a leading clock icon", () => {
+    const routine: ComposerMention = { kind: "routine", id: "r1", name: "Digest", subtitle: "Daily" };
+    const textarea = renderComposer(vi.fn(), { mentionTargets: [bob, routine] });
+    typeInto(textarea, "@");
+    const category = option("Routines");
+    expect(category?.querySelector(".lucide-clock")).not.toBeNull();
   });
 
   it("groups routines under a second-level panel that lists all of them", async () => {

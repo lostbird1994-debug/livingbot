@@ -3,7 +3,6 @@ import { BotAvatar } from "@livingbot/ui-web";
 import {
   ArrowUpRight,
   Code2,
-  Compass,
   FolderOpen,
   ListTree,
   Loader2,
@@ -21,8 +20,7 @@ import { cardStatusInfo, displayTitle, SOURCE_KINDS } from "./format";
 import { SourceIcon } from "./icons";
 import type { OrganizePatch } from "./OrganizeReview";
 import { TagChips } from "./Tags";
-import type { ActionName, ExplorePendingQuestion, OrganizeDraft, WarehouseSource } from "./types";
-import { canExplore } from "./Workflow";
+import type { ActionName, OrganizeDraft, WarehouseSource } from "./types";
 
 export type CardCallbacks = {
   onPrimary(source: WarehouseSource): void;
@@ -39,18 +37,6 @@ export type CardCallbacks = {
   onOrganize(source: WarehouseSource, feedback?: string): void;
   onConfirm(source: WarehouseSource, patch?: OrganizePatch): void;
   onTag(source: WarehouseSource, tag: string): void;
-  /** 打开深度探索确认弹窗（说明 + 是否对比其他资料）。 */
-  onExplore(source: WarehouseSource): void;
-  onCancelExplore(source: WarehouseSource): void;
-  onRetryExplore(source: WarehouseSource): void;
-  onAdoptExplore(source: WarehouseSource): void;
-  onDiscardExplore(source: WarehouseSource): void;
-  onAnswerExplore(
-    source: WarehouseSource,
-    question: ExplorePendingQuestion,
-    answers: Record<string, string[]>,
-  ): Promise<void> | void;
-  onSkipExplore(source: WarehouseSource, question: ExplorePendingQuestion): Promise<void> | void;
   /** Start "connect my Feishu" when a Feishu source is waiting for the person to log in. */
   onConnectFeishu?: () => void;
 };
@@ -369,12 +355,6 @@ export function SourceMenu({
               label="查看资料详情"
               onClick={run(() => actions.onInside(source))}
             />
-            <MenuItem
-              icon={Compass}
-              label="深度探索"
-              disabled={!canExplore(source)}
-              onClick={run(() => actions.onExplore(source))}
-            />
             <hr className="mx-1 my-1 h-px border-0 bg-border" />
             <MenuItem
               icon={RefreshCw}
@@ -390,12 +370,6 @@ export function SourceMenu({
           </>
         ) : (
           <>
-            <MenuItem
-              icon={Compass}
-              label="深度探索"
-              disabled={!canExplore(source)}
-              onClick={run(() => actions.onExplore(source))}
-            />
             <MenuItem
               icon={RefreshCw}
               label="刷新"

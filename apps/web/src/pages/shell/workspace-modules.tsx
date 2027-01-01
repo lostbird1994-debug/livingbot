@@ -14,6 +14,7 @@ import { createLocalAbilitiesClient, localAbilityRequest } from "../../lib/local
 import { localConnected, localConnection } from "../../lib/local-workbench";
 import { useSpaceQueries } from "../../lib/query";
 import { ArtifactsPage } from "../Artifacts";
+import { GoalsPage } from "../Goals";
 import { InsightsPage } from "../Insights";
 import { readShellOverlay, searchString, withShellOverlay } from "../shell-overlay";
 import { WarehousePage } from "../WarehousePage";
@@ -39,6 +40,7 @@ export function WorkspaceModules({
   if (view === "deliveries") return <ArtifactsPage embedded />;
   if (view === "warehouse") return <WarehousePage bots={bots} />;
   if (view === "insights") return <InsightsPage bots={bots} />;
+  if (view === "goals") return <GoalsPage bots={bots} />;
   if (view === "tasks") return <TaskBoard bots={bots} />;
   if (localConnected()) return <LocalAbilities bots={bots} />;
   return (

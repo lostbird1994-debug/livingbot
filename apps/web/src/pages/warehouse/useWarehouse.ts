@@ -8,10 +8,7 @@ function busy(
     | {
         status: string;
         runtime?: { state?: string };
-        organize?: {
-          status?: string;
-          explore?: { status?: string; pendingQuestion?: unknown };
-        };
+        organize?: { status?: string };
       }[]
     | undefined,
 ): boolean {
@@ -20,10 +17,7 @@ function busy(
       (source) =>
         source.status === "scanning" ||
         source.runtime?.state === "starting" ||
-        source.organize?.status === "organizing" ||
-        source.organize?.explore?.status === "running" ||
-        source.organize?.explore?.status === "waiting" ||
-        Boolean(source.organize?.explore?.pendingQuestion),
+        source.organize?.status === "organizing",
     ),
   );
 }

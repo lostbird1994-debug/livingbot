@@ -47,6 +47,55 @@ function sourceVisual(kind?: string) {
   return kind && kind in SOURCE_KINDS ? SOURCE_KINDS[kind as SourceKind] : undefined;
 }
 
+/**
+ * The little mark a mention carries wherever it is drawn (picker rows, sent bubbles): a type
+ * icon for routines/connectors/files/outputs, or the round G / @ badge for groups.
+ */
+export function MentionKindIcon({
+  kind,
+  name = "",
+  fileKind,
+  mimeType,
+  size = 16,
+  className,
+}: {
+  kind: ComposerMention["kind"];
+  name?: string;
+  fileKind?: "file" | "dir";
+  mimeType?: string;
+  size?: number;
+  className?: string;
+}) {
+  if (kind === "group" || kind === "everyone") {
+    return (
+      <span
+        aria-hidden="true"
+        style={{
+          width: size,
+          height: size,
+          fontSize: Math.max(8, Math.round(size * 0.62)),
+        }}
+        className="grid shrink-0 place-items-center rounded-full bg-current/15 font-bold leading-none"
+      >
+        {kind === "group" ? "G" : "@"}
+      </span>
+    );
+  }
+  const iconClass = `shrink-0 ${className ?? ""}`;
+  if (kind === "routine") return <Clock size={size} strokeWidth={1.8} className={iconClass} />;
+  if (kind === "connector") return <Puzzle size={size} strokeWidth={1.8} className={iconClass} />;
+  if (kind === "file") {
+    const Icon = fileKind === "dir" ? Folder : FileText;
+    return <Icon size={size} strokeWidth={1.8} className={iconClass} />;
+  }
+  if (kind === "artifact") {
+    const Icon = OUTPUT_ICONS[artifactKind(mimeType ?? "", name)];
+    return <Icon size={size} strokeWidth={1.8} className={iconClass} />;
+  }
+  if (kind === "source") return <BookOpen size={size} strokeWidth={1.8} className={iconClass} />;
+  return null;
+}
+
 export function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
   // Routine rows read cleaner without a leading clock; the category row already carries the cue.
   if (mention.kind === "routine") return null;
@@ -141,7 +190,7 @@ function MentionCardIcon({ mention }: { mention: ComposerMention }) {
   );
 }
 
-export type MentionPickerCategory = "routines" | "artifacts" | "sources";
+export type MentionPickerCategory = "routines" | "connectors" | "artifacts" | "sources";
 
 type MentionPickerOptionBase = {
   key: string;
@@ -175,7 +224,10 @@ function PickerRowIcon({
 }) {
   if (option.type === "mention") return <MentionOptionIcon mention={option.mention} />;
   if (option.type === "category") {
-    if (option.category === "routines") return null;
+    if (option.category === "routines")
+      return <Clock size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />;
+    if (option.category === "connectors")
+      return <Puzzle size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />;
     if (option.category === "artifacts")
       return <FolderOpen size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />;
     return <BookOpen size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />;
@@ -184,7 +236,7 @@ function PickerRowIcon({
 }
 
 const PICKER_PANEL =
-  "w-[300px] max-w-full max-h-[320px] overflow-y-auto overscroll-contain rounded-[12px] border border-border bg-background p-1 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.28)]";
+  "rk-thin-scroll w-[300px] max-w-full max-h-[320px] overflow-y-auto overscroll-contain rounded-[12px] border border-border bg-background p-1 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.28)]";
 
 function pickerRowClass(highlighted: boolean): string {
   return `flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-start text-[13px] leading-none transition-colors ${
@@ -273,6 +325,7 @@ export function MentionPicker({
   }, [activeKey, submenu, inSubmenu]);
 
   let lastSection: string | undefined;
+  let lastSubSection: string | undefined;
   return (
     <div
       ref={shellRef}
@@ -345,21 +398,30 @@ export function MentionPicker({
               ? subOptions.map((option, index) => {
                   const highlighted = index === activeSub;
                   const optionId = `${id}-sub-${index}`;
+                  const showSection =
+                    Boolean(option.section) && option.section !== lastSubSection;
+                  if (option.section) lastSubSection = option.section;
                   return (
-                    <button
-                      id={optionId}
-                      key={option.key}
-                      type="button"
-                      role="option"
-                      aria-selected={highlighted}
-                      aria-label={option.mention.name}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => onSelect(option)}
-                      onMouseMove={() => onHover(option, "sub")}
-                      className={pickerRowClass(highlighted)}
-                    >
-                      <PickerRowBody option={option} />
-                    </button>
+                    <Fragment key={option.key}>
+                      {showSection ? (
+                        <div className="px-2 pb-1 pt-2 text-[11px] font-medium text-muted-foreground">
+                          {option.section}
+                        </div>
+                      ) : null}
+                      <button
+                        id={optionId}
+                        type="button"
+                        role="option"
+                        aria-selected={highlighted}
+                        aria-label={option.mention.name}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => onSelect(option)}
+                        onMouseMove={() => onHover(option, "sub")}
+                        className={pickerRowClass(highlighted)}
+                      >
+                        <PickerRowBody option={option} />
+                      </button>
+                    </Fragment>
                   );
                 })
               : null}

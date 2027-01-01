@@ -201,6 +201,8 @@ export function startRealtimeCallTo(call: {
   botName: string;
   botColor?: string;
   botAvatarSet?: BotAvatarSet;
+  /** What the caller said after the wake name, submitted as the first turn. */
+  firstUtterance?: string;
 }): void {
   if (leaving) return;
   announcer.clear();
@@ -255,6 +257,7 @@ export function startRealtimeCallTo(call: {
   startRealtimeCall({
     botId: call.botId,
     path: "/qwen-audio",
+    initialText: call.firstUtterance,
     onTranscript: (role, text) => {
       if (!isCurrent()) return;
       const exchange: CallExchange = { role: role === "user" ? "user" : "bot", text: text.trim() };

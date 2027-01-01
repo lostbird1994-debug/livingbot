@@ -15,7 +15,7 @@ import {
 } from "@livingbot/core";
 import { Button, Skeleton, Spinner } from "@livingbot/ui-web";
 import { ArrowDown } from "lucide-react";
-import type { CSSProperties, RefObject } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import {
   Fragment,
   memo,
@@ -27,6 +27,7 @@ import {
   useState,
 } from "react";
 import { VoiceChatCard } from "../../components/call/VoiceChatCard";
+import { GoalCardMessage } from "../../components/goal/GoalCardMessage";
 import { UserAvatar } from "../../components/UserAvatar";
 import { useUserProfile } from "../../lib/user-profile";
 import {
@@ -127,6 +128,7 @@ export const Transcript = memo(function Transcript({
   onOpenComputer,
   onOpenImportSetup,
   onRetryTurn,
+  emptyState,
   loading = false,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -197,6 +199,8 @@ export const Transcript = memo(function Transcript({
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
   /** Runs the newest turn again; without it the newest reply offers no retry button. */
   onRetryTurn?: (message: ThreadMessage) => void | Promise<void>;
+  /** Shown centered while the chat has no messages yet (the goal home's how-it-works card). */
+  emptyState?: ReactNode;
   /** The chat is opening: its messages are still on their way. */
   loading?: boolean;
 }) {
@@ -1024,6 +1028,11 @@ export const Transcript = memo(function Transcript({
             <Skeleton className="h-16 w-2/3 rounded-2xl" />
           </div>
         ) : null}
+        {emptyState && !loading && messages.length === 0 && pendingSends.length === 0 ? (
+          <div data-testid="transcript-empty" className="flex flex-1 items-center justify-center py-6">
+            {emptyState}
+          </div>
+        ) : null}
         {peerInboxBotId ? (
           <PeerInboxCards
             letters={peerLetters.filter((letter) => letter.toBotId === peerInboxBotId)}
@@ -1162,6 +1171,32 @@ export const Transcript = memo(function Transcript({
           }
           // A private-chat answer is folded into its request card above, not shown twice.
           if (message.id.startsWith("peer-answer:")) return null;
+          // Goal mode cards in a project group carry no text blocks of their own; they render
+          // from the record they point at, so they bypass the visible-block filter.
+          if (message.goalCard) {
+            return (
+              <Fragment key={message.id}>
+                {separatorIds.has(message.id) ? (
+                  <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
+                ) : null}
+                {message.id === unreadDividerId ? (
+                  <UnreadDivider afterSeparator={separatorIds.has(message.id)} />
+                ) : null}
+                <div
+                  data-message-id={message.id}
+                  data-turn-of={turnOf.get(message.id)}
+                  className="px-4 py-1.5"
+                >
+                  <GoalCardMessage
+                    conversationId={message.threadId}
+                    cardType={message.goalCard.type}
+                    cardId={message.goalCard.id}
+                    onRefresh={onRefresh}
+                  />
+                </div>
+              </Fragment>
+            );
+          }
           if (!messageHasVisibleBlocks(message.blocks, showToolActivity)) return null;
           const peerReceipt = isPeerReceiptBlocks(message.blocks);
           return (

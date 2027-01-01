@@ -51,6 +51,7 @@ import {
   withSniffedImageType,
 } from "../../lib/pending-attachments";
 import { CHAT_COLUMN_PADDING } from "../../lib/transcript-layout";
+import { groupRoutinesByNextRun } from "../../lib/task-board";
 import { ComposerReplyPreview } from "./chat-context";
 import type { PendingAttachment } from "./chat-shared";
 import { previewMessageText } from "./chat-shared";
@@ -716,11 +717,42 @@ export const Composer = memo(function Composer({
     () => matchedTargets.filter((target) => target.kind === "routine"),
     [matchedTargets],
   );
+  const connectorTargets = useMemo(
+    () => matchedTargets.filter((target) => target.kind === "connector"),
+    [matchedTargets],
+  );
+  /**
+   * Routines read like the task panel's timeline: day sections ordered by next run, then
+   * on-demand routines and switched-off ones at the bottom.
+   */
+  const routineRows = useMemo(() => {
+    const ordered = groupRoutinesByNextRun(
+      routineTargets.map((mention) => ({
+        mention,
+        enabled: mention.active !== false,
+        nextRunAt: mention.nextRunAt ? Date.parse(mention.nextRunAt) || null : null,
+        botName: mention.botName ?? "",
+        name: mention.name,
+      })),
+    );
+    const rows: Array<{ mention: ComposerMention; section: string }> = [];
+    for (const group of ordered.scheduled) {
+      for (const entry of group.entries) rows.push({ mention: entry.mention, section: group.label });
+    }
+    const paused = ordered.unscheduled.filter((entry) => !entry.enabled);
+    const onDemand = ordered.unscheduled.filter((entry) => entry.enabled);
+    for (const entry of onDemand) {
+      rows.push({ mention: entry.mention, section: t`Not on a schedule` });
+    }
+    for (const entry of paused) rows.push({ mention: entry.mention, section: t`Switched off` });
+    return rows;
+  }, [routineTargets, t]);
   const flatTargets = useMemo(
     () =>
       matchedTargets.filter(
         (target) =>
           target.kind !== "routine" &&
+          target.kind !== "connector" &&
           target.kind !== "file" &&
           target.kind !== "artifact" &&
           target.kind !== "source",
@@ -751,6 +783,15 @@ export const Composer = memo(function Composer({
         category: "routines",
       });
     }
+    if (connectorTargets.length > 0) {
+      options.push({
+        type: "category",
+        key: "category:connectors",
+        label: t`Connectors`,
+        meta: String(connectorTargets.length),
+        category: "connectors",
+      });
+    }
     if (listArtifacts) {
       options.push({
         type: "category",
@@ -770,6 +811,7 @@ export const Composer = memo(function Composer({
     }
     return options;
   }, [
+    connectorTargets.length,
     flatTargets,
     listArtifacts,
     mentionQuery,
@@ -795,14 +837,29 @@ export const Composer = memo(function Composer({
       return {
         category: "routines",
         label: t`Routines`,
-        options: routineTargets.map((mention) => ({
+        options: routineRows.map(({ mention, section }) => ({
+          type: "mention",
+          key: mentionChipKey(mention),
+          label: mention.name,
+          meta: mentionMeta(mention),
+          mention,
+          section,
+        })),
+        empty: t`No routines`,
+      };
+    }
+    if (mentionSubmenu === "connectors") {
+      return {
+        category: "connectors",
+        label: t`Connectors`,
+        options: connectorTargets.map((mention) => ({
           type: "mention",
           key: mentionChipKey(mention),
           label: mention.name,
           meta: mentionMeta(mention),
           mention,
         })),
-        empty: t`No routines`,
+        empty: t`No connectors`,
       };
     }
     if (mentionSubmenu === "artifacts") {
@@ -855,11 +912,12 @@ export const Composer = memo(function Composer({
     artifactEntries,
     artifactError,
     artifactListState,
+    connectorTargets,
     listArtifacts,
     mentionPickerOpen,
     mentionQueryValue,
     mentionSubmenu,
-    routineTargets,
+    routineRows,
     sourceMatches,
     t,
   ]);

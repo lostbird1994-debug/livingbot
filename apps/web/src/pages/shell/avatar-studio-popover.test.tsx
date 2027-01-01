@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { BotAvatarSet } from "@livingbot/contracts";
-import { companionAvatarFor } from "@livingbot/core";
+import { COMPANION_AVATARS, companionAvatarFor } from "@livingbot/core";
 import { BOT_AVATAR_COLORS, DEFAULT_BOT_AVATAR_COLOR, parseBotAvatar } from "@livingbot/ui-web";
 import type { ReactNode } from "react";
 import { act, useState } from "react";
@@ -65,7 +65,7 @@ async function render(value: string, key = "initial") {
 }
 
 describe("avatar studio", () => {
-  it("offers the sixteen companion animals without an icon-set switch", async () => {
+  it("offers every companion avatar without an icon-set switch", async () => {
     const own = companionAvatarFor("sample-bot");
     await render("#10B981");
     await click("Customize bot avatar");
@@ -76,27 +76,29 @@ describe("avatar studio", () => {
     expect(() => button("LivingBot")).toThrow();
     expect(() => button("wedge")).toThrow();
     expect(document.querySelector('[data-testid="avatar-studio-default"]')).toBeNull();
-    // 16 animals + the colour palette.
+    // animals + the colour palette.
     expect(
       document.querySelectorAll('[data-testid="avatar-studio-bot-tab"] button[aria-pressed]'),
-    ).toHaveLength(16 + BOT_AVATAR_COLORS.length);
+    ).toHaveLength(COMPANION_AVATARS.length + BOT_AVATAR_COLORS.length);
   });
 
   it("pins the chosen animal and keeps it while changing colour", async () => {
+    const rabbit = COMPANION_AVATARS.find((character) => character.id === "rabbit")!;
     await render("#10B981");
     await click("Customize bot avatar");
-    await click("熊猫");
-    expect(changed).toHaveBeenLastCalledWith("#10B981::mate_4", undefined);
+    await click("兔子");
+    expect(changed).toHaveBeenLastCalledWith(`#10B981::mate_${rabbit.code}`, undefined);
     const color = BOT_AVATAR_COLORS.find((hex) => hex.toLowerCase() !== "#10b981")!;
     await click(`Color ${color}`);
-    expect(changed).toHaveBeenLastCalledWith(`${color}::mate_4`, undefined);
+    expect(changed).toHaveBeenLastCalledWith(`${color}::mate_${rabbit.code}`, undefined);
   });
 
   it("restores the bot's own animal on reset", async () => {
     const own = companionAvatarFor("sample-bot");
-    await render(`${DEFAULT_BOT_AVATAR_COLOR}::mate_4`);
+    const rabbit = COMPANION_AVATARS.find((character) => character.id === "rabbit")!;
+    await render(`${DEFAULT_BOT_AVATAR_COLOR}::mate_${rabbit.code}`);
     await click("Customize bot avatar");
-    expect(button("熊猫").getAttribute("aria-pressed")).toBe("true");
+    expect(button("兔子").getAttribute("aria-pressed")).toBe("true");
     await click("Reset");
     expect(changed).toHaveBeenLastCalledWith(DEFAULT_BOT_AVATAR_COLOR, undefined);
     expect(button(own.species).getAttribute("aria-pressed")).toBe("true");
@@ -109,8 +111,12 @@ describe("avatar studio", () => {
     await click("Customize bot avatar");
     expect(changed).not.toHaveBeenCalled();
     expect(document.querySelector(`img[src="${photo}"]`)).not.toBeNull();
+    const cat = COMPANION_AVATARS.find((character) => character.id === "cat")!;
     await click("猫");
-    expect(changed).toHaveBeenLastCalledWith(`${parseBotAvatar(photo).color}::mate_0`, undefined);
+    expect(changed).toHaveBeenLastCalledWith(
+      `${parseBotAvatar(photo).color}::mate_${cat.code}`,
+      undefined,
+    );
     expect(document.querySelector(`img[src="${photo}"]`)).toBeNull();
   });
 });

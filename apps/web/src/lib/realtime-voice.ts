@@ -46,6 +46,8 @@ export type RealtimeVoiceOptions = {
   /** Progress of background work the call handed to the Bot, for the call card. */
   onTask?: (task: { id: string; title: string; status: string; latest?: string }) => void;
   onError?: (message: string) => void;
+  /** Text the caller said together with the wake word; sent as the first turn once ready. */
+  initialText?: string;
   callStartedAt?: number;
   gatewayReadyMs?: number;
 };
@@ -246,6 +248,8 @@ export class RealtimeVoice {
   private levelTimer: number | undefined;
   private lastLevelAt = 0;
   private muted = false;
+  /** The wake-word remainder is submitted once, as soon as the session is ready. */
+  private initialTextSent = false;
   /** Response whose audio is playing; playback.ended reports it back. */
   private responseId: string | undefined;
   /** Official linear resampler from context rate to 16 kHz. */
@@ -442,6 +446,15 @@ export class RealtimeVoice {
     this.hasConnected = true;
     this.first.sessionReadyMs ??= this.mark("session_ready");
     this.publish({ status: "ready" });
+    const initialText = this.options.initialText?.trim();
+    if (initialText && !this.initialTextSent) {
+      this.initialTextSent = true;
+      this.send({
+        type: "input.message",
+        event_id: eventId(),
+        parts: [{ type: "text", text: initialText }],
+      });
+    }
   }
 
   private send(message: Record<string, unknown>): void {
@@ -675,6 +688,8 @@ export type RealtimeCallOptions = {
   path: string;
   /** Fixed per Bot so the voice history stays with the Bot, not one global session. */
   sessionId?: string;
+  /** The caller's words after the wake name, sent as the first turn when the session is ready. */
+  initialText?: string;
   onTranscript?: (role: "user" | "assistant", text: string) => void;
   onTask?: (task: { id: string; title: string; status: string; latest?: string }) => void;
   onError?: (message: string) => void;
@@ -701,6 +716,7 @@ export async function startRealtimeCall(options: RealtimeCallOptions): Promise<v
     // app's bearer header, so carry that ticket into the upgrade URL.
     path: bootBody.path || options.path,
     sessionId: options.sessionId ?? `livingbot-${options.botId}`,
+    initialText: options.initialText,
     callStartedAt,
     gatewayReadyMs: Math.round(performance.now() - callStartedAt),
     onState: publishActive,

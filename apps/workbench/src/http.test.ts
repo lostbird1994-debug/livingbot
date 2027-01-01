@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { request } from "node:http";
 import type { HistoryPage, Submission } from "../../../packages/kernel-runtime/src/contracts.ts";
@@ -43,6 +44,13 @@ test("conversation snapshots read scoped state without rebuilding global history
     const original = f.store.snapshot;
     f.store.snapshot = () => { throw new Error("Global history must not be scanned"); };
     try {
+      const shell = await fetch(`${f.url}/api/snapshot?shell=1`, { headers: f.headers });
+      assert.equal(shell.status, 200);
+      const initial = await shell.json();
+      assert.deepEqual(initial.lastMessages, {});
+      assert.equal(initial.notifications, undefined);
+      assert.equal(initial.fileBatches, undefined);
+      assert.equal(initial.conversations.some((item: Conversation) => item.main), true);
       const response = await fetch(`${f.url}/api/snapshot?conversationId=${conversation.id}`, { headers: f.headers });
       assert.equal(response.status, 200);
       const state = await response.json();
@@ -85,6 +93,101 @@ test("a result notification is read by id, so a late click never depends on the 
     assert.equal(((await found.json()) as { conversationId: string }).conversationId, f.conversation.id);
     const missing = await fetch(`${f.url}/api/notifications/unknown`, { headers: f.headers });
     assert.equal(missing.status, 404);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("the shell reads and drafts while the kernel starts, then the same retry is accepted once", async () => {
+  let discoveries = 0;
+  const provider: RoutineProvider = {
+    async list() { discoveries++; return []; },
+    async create() { throw new Error("unused"); },
+    async get() { throw new Error("unused"); },
+    async setEnabled() { throw new Error("unused"); },
+    async update() { throw new Error("unused"); },
+    async history() { return { entries: [], hasMore: false }; },
+    async remove() {},
+    async runNow() { return { runId: null }; },
+  };
+  const f = await fixture(undefined, undefined, undefined, undefined, undefined, provider);
+  try {
+    f.kernel.phase = "starting";
+    f.store.put("routines", {
+      id: "saved-routine", botId: f.bot.id, conversationId: f.conversation.id,
+      name: "Saved local routine", message: "Synthetic work", schedule: { kind: "every", everyMs: 60_000 },
+      state: "ready", enabled: true, createdAt: 1, updatedAt: 1,
+    });
+    const snapshot = await fetch(`${f.url}/api/snapshot`, { headers: f.headers });
+    assert.equal(snapshot.status, 200);
+    assert.deepEqual((await snapshot.json()).kernel, { phase: "starting" });
+    const scoped = await fetch(`${f.url}/api/snapshot?conversationId=${f.conversation.id}`, { headers: f.headers });
+    assert.equal(scoped.status, 200);
+    assert.deepEqual((await scoped.json()).kernel, { phase: "starting" });
+    for (const path of [
+      "/api/spaces",
+      "/api/preferences",
+      `/api/conversations/${f.conversation.id}/messages`,
+    ]) {
+      assert.equal((await fetch(`${f.url}${path}`, { headers: f.headers })).status, 200, path);
+    }
+    assert.equal((await fetch(`${f.url}/api/model-settings`, { headers: f.headers })).status, 503);
+
+    const routines = await fetch(`${f.url}/api/routines`, { headers: f.headers });
+    assert.equal(routines.status, 200);
+    assert.deepEqual(
+      ((await routines.json()) as { routines: { id: string }[] }).routines.map((routine) => routine.id),
+      ["saved-routine"],
+    );
+    assert.equal(discoveries, 0, "saved routines must not wait for the booting kernel");
+
+    const input = {
+      submissionId: "boot-retry",
+      conversationId: f.conversation.id,
+      botId: f.bot.id,
+      message: "FIRST",
+    };
+    const early = await fetch(`${f.url}/api/submissions`, {
+      method: "POST", headers: f.headers, body: JSON.stringify(input),
+    });
+    assert.equal(early.status, 503);
+    assert.match(((await early.json()) as { error: string }).error, /本机内核还在启动/);
+    const earlyGroup = await fetch(`${f.url}/api/group-submissions`, {
+      method: "POST", headers: f.headers, body: JSON.stringify({ submissionId: "group-boot" }),
+    });
+    assert.equal(earlyGroup.status, 503);
+    assert.equal(f.store.messages(f.conversation.id).length, 0);
+    assert.equal(f.store.list("tasks").length, 0);
+    assert.equal(f.store.list("submissions").length, 0);
+
+    f.kernel.phase = "ready";
+    const accepted = await fetch(`${f.url}/api/submissions`, {
+      method: "POST", headers: f.headers, body: JSON.stringify(input),
+    });
+    assert.equal(accepted.status, 202);
+    const retried = await fetch(`${f.url}/api/submissions`, {
+      method: "POST", headers: f.headers, body: JSON.stringify(input),
+    });
+    assert.equal(retried.status, 202);
+    assert.equal(f.store.messages(f.conversation.id).filter((message) => message.role === "user").length, 1);
+    assert.equal(f.store.list("submissions").length, 1);
+    const readyRoutines = await fetch(`${f.url}/api/routines`, { headers: f.headers });
+    assert.equal(readyRoutines.status, 200);
+    assert.ok(discoveries > 0, "a ready kernel discovers native schedules on read");
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("kernel phase observations publish phase and ready journal events for the shell", async () => {
+  const f = await fixture();
+  try {
+    const cursor = f.store.cursor();
+    f.kernel.emit("observation", { type: "phase", phase: "connecting", generation: 1 });
+    f.kernel.emit("observation", { type: "phase", phase: "ready", generation: 1 });
+    f.kernel.emit("observation", { type: "ready", hello: { server: { version: "test" } }, generation: 1 });
+    const events = f.store
+      .eventsAfter(cursor)
+      .filter((event) => event.type === "kernel.phase" || event.type === "kernel.ready");
+    assert.deepEqual(events.map((event) => event.type), ["kernel.phase", "kernel.phase", "kernel.ready"]);
+    assert.equal((events[0].data as { phase: string }).phase, "connecting");
+    assert.equal((events[1].data as { phase: string }).phase, "ready");
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -276,7 +379,7 @@ async function fixture(capabilityProvider?: CapabilityProvider, nativeToolToken?
   });
   const url = await api.listen();
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
-  return { store, service, kernel, bot, conversation, api, url, headers, warehouse };
+  return { store, service, kernel, bot, conversation, api, url, headers, warehouse, configRoot };
 }
 
 test("interrupted reply history, search and a verdict address the displayed continuation", async () => {
@@ -307,6 +410,35 @@ test("interrupted reply history, search and a verdict address the displayed cont
     // A verdict names the message the reader actually sees, and never appends a transcript row.
     assert.equal(f.store.get<{ messageId: string }>("feedback", `feedback:${partId}`)?.messageId, partId);
     assert.equal(f.store.messages(f.conversation.id).length, history.messages.length);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("records non-Bot @ references on the sent message with their display names", async () => {
+  const f = await fixture();
+  try {
+    f.store.put("routines", {
+      id: "r1", botId: f.bot.id, name: "月度非经常性损益统计", enabled: true,
+    });
+    const response = await fetch(`${f.url}/api/submissions`, {
+      method: "POST", headers: f.headers,
+      body: JSON.stringify({
+        submissionId: "refs-1",
+        conversationId: f.conversation.id,
+        botId: f.bot.id,
+        message: "@月度非经常性损益统计 执行一次 @Q4费用明细.xlsx",
+        mentions: [
+          { kind: "routine", id: "r1" },
+          { kind: "artifact", id: "art-1", name: "Q4费用明细.xlsx", mimeType: "application/vnd.ms-excel" },
+          { kind: "bot", id: f.bot.id },
+        ],
+      }),
+    });
+    assert.equal(response.status, 202);
+    const message = f.store.messages(f.conversation.id).find((item) => item.role === "user");
+    assert.deepEqual(message?.mentionRefs, [
+      { kind: "routine", id: "r1", name: "月度非经常性损益统计" },
+      { kind: "artifact", id: "art-1", name: "Q4费用明细.xlsx", mimeType: "application/vnd.ms-excel" },
+    ]);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -435,6 +567,8 @@ test("local spaces persist, isolate navigation and preserve owned Bot data when 
       final: true, createdAt: 1, updatedAt: 1,
     };
     f.store.put("messages", savedMessage);
+    const hidden = f.store.createConversation("group", [second.id], "Hidden ticket flow");
+    f.store.put("conversations", { ...hidden, feedbackTicketFor: "ft_1" });
     const spaces = await (await fetch(`${f.url}/api/spaces`, { headers: f.headers })).json() as {
       spaces: { id: string; bots: Bot[]; groups: Conversation[] }[];
     };
@@ -455,6 +589,74 @@ test("local spaces persist, isolate navigation and preserve owned Bot data when 
     assert.equal(f.store.get<Bot>("bots", f.bot.id)?.archivedAt, undefined);
     assert.equal(f.store.get<Conversation>("conversations", group.id)?.spaceId, "local");
     assert.deepEqual(f.store.messages(group.id), [savedMessage]);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("the roster endpoint serves the sidebar refresh without building the full snapshot", async () => {
+  const f = await fixture();
+  try {
+    const space = f.store.createSpace("Project");
+    const projectBot = f.store.createBot({ name: "Project Bot", spaceId: space.id });
+    const projectChat = f.store.privateConversation(projectBot.id);
+    const group = f.store.createConversation("group", [f.bot.id], "项目群");
+    const hidden = f.store.createConversation("group", [f.bot.id], "Hidden ticket");
+    f.store.put("conversations", { ...hidden, feedbackTicketFor: "ft_1" });
+    f.store.put("messages", {
+      id: "m-roster",
+      conversationId: f.conversation.id,
+      botId: f.bot.id,
+      role: "assistant",
+      blocks: [{ id: "text", kind: "text", text: "x".repeat(5000) }],
+      final: true,
+      createdAt: 5,
+      updatedAt: 5,
+    });
+    f.store.put("tasks", {
+      id: "task-hidden",
+      botId: f.bot.id,
+      conversationId: hidden.id,
+      status: "running",
+    });
+    // The refresh path must never touch the whole-history snapshot.
+    f.store.snapshot = () => {
+      throw new Error("The roster must not read the full snapshot");
+    };
+    const response = await fetch(`${f.url}/api/roster?spaceId=local`, { headers: f.headers });
+    assert.equal(response.status, 200);
+    const roster = (await response.json()) as {
+      spaces: {
+        id: string;
+        bots: (Bot & { threadId?: string; activity?: { kind: string } })[];
+        groups: Conversation[];
+      }[];
+      tasks: { botId: string; status: string }[];
+      lastMessages: Record<string, { text: string }>;
+      interactions?: unknown;
+      notifications?: unknown;
+      peerLetters?: unknown;
+    };
+    assert.deepEqual(roster.spaces.map((entry) => entry.id), ["local", space.id]);
+    const local = roster.spaces[0]!;
+    assert.deepEqual(local.bots.map((bot) => bot.id), [f.bot.id]);
+    assert.equal(local.bots[0]!.threadId, f.conversation.id);
+    assert.equal(local.bots[0]!.identity, f.bot.identity);
+    // The sidebar says what a busy Bot is doing: the running task in a hidden room is internal work.
+    assert.deepEqual(local.bots[0]!.activity, {
+      kind: "internal",
+      title: "",
+      conversationId: hidden.id,
+      startedAt: 0,
+    });
+    assert.deepEqual(local.groups.map((entry) => entry.id), [group.id]);
+    const project = roster.spaces[1]!;
+    assert.equal(project.bots[0]!.threadId, projectChat.id);
+    assert.equal(project.bots[0]!.description, undefined);
+    assert.deepEqual(roster.tasks, [{ botId: f.bot.id, status: "running" }]);
+    assert.equal(Object.keys(roster.lastMessages).includes(hidden.id), false);
+    assert.equal(roster.lastMessages[f.conversation.id]!.text.length, 2000);
+    assert.equal(roster.interactions, undefined);
+    assert.equal(roster.notifications, undefined);
+    assert.equal(roster.peerLetters, undefined);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -693,6 +895,138 @@ test("native product guidance injects private to-dos and the scratchpad tool sta
     assert.doesNotMatch(groupContext, /Finish the report/);
     // Global means global: a group turn gets the user's rules too.
     assert.match(groupContext, /口令只从钥匙串取/);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("a to-do tick reaches the Bot as turn context and an external id keeps one entry", async () => {
+  const nativeToolToken = randomBytes(32).toString("hex");
+  const f = await fixture(undefined, nativeToolToken);
+  try {
+    const sessionKey = f.store.engineSessionKey(f.conversation.id, f.bot.id);
+    const native = (path: string, body: unknown) => fetch(`${f.url}${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${nativeToolToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ ...body as object, agentId: f.bot.agentId, sessionKey, runId: "run-todo" }),
+    });
+    const guidance = async () => (await (await native("/api/kernel/product-guidance", {})).json()) as {
+      context: string;
+      append?: string;
+    };
+    const web = (path: string, method: string, input: unknown) => fetch(`${f.url}${path}`, {
+      method, headers: f.headers, body: JSON.stringify(input),
+    });
+    // Nothing to report before the user touches anything.
+    assert.equal((await guidance()).append, undefined);
+    // The user adds a to-do in the panel: the Bot is told at the end of its next turn, not asked
+    // to poll, and the open list carries it too.
+    const created = await (await web("/api/scratchpad", "POST", {
+      botId: f.bot.id, title: "Call the bank",
+    })).json() as ScratchpadItem;
+    const first = await guidance();
+    assert.match(first.append ?? "", /用户自己新增：Call the bank/);
+    assert.match(first.context, /当前待办[\s\S]*Call the bank/);
+    // The user ticks it off in the panel. Only the user's own act produces this news.
+    assert.equal((await web(`/api/scratchpad/${created.id}/update`, "PATCH", { status: "done" })).status, 200);
+    const second = await guidance();
+    assert.match(second.append ?? "", /已完成（用户勾选）：Call the bank/);
+    assert.match(second.append ?? "", /不再催/);
+    assert.doesNotMatch(second.context, /Call the bank/, "a done item leaves the open list");
+    // Delivered once; the next turn stays quiet instead of repeating the same news.
+    assert.equal((await guidance()).append, undefined);
+    // An external source's own id keeps repeats as one entry that remembers where it came from.
+    const addExternal = async (title: string) => (await (await native("/api/kernel/scratchpad", {
+      operation: "add", title, source: "飞书消息值守", sourceRef: "om_123",
+    })).json()) as { item: ScratchpadItem; deduped?: boolean };
+    const added = await addExternal("Reply to 纪素美");
+    assert.equal(added.item.source, "飞书消息值守");
+    assert.equal(added.item.sourceRef, "om_123");
+    const again = await addExternal("Reply to 纪素美 about the forecast");
+    assert.equal(again.deduped, true);
+    const open = (await (await native("/api/kernel/scratchpad", { operation: "list" })).json()) as {
+      items: ScratchpadItem[];
+    };
+    assert.equal(open.items.filter((item) => item.sourceRef === "om_123").length, 1);
+    assert.equal(
+      open.items.find((item) => item.sourceRef === "om_123")?.title,
+      "Reply to 纪素美 about the forecast",
+    );
+    // Ticking it reports the external id, so the Bot can close that side of the item too.
+    await web(`/api/scratchpad/${added.item.id}/update`, "PATCH", { status: "done" });
+    assert.match(
+      (await guidance()).append ?? "",
+      /已完成（用户勾选）：Reply to 纪素美 about the forecast（来源编号 om_123）/,
+    );
+    // The Bot's own tool write is not replayed to it as user news.
+    await addExternal("Reply to 纪素美 again");
+    assert.equal((await guidance()).append, undefined);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("an external watcher syncs into the one ledger and hears back what the user ticked", async () => {
+  const nativeToolToken = randomBytes(32).toString("hex");
+  const f = await fixture(undefined, nativeToolToken);
+  try {
+    const sync = async (input: Record<string, unknown>) => {
+      const response = await fetch(`${f.url}/api/scratchpad/sync`, {
+        method: "POST", headers: f.headers, body: JSON.stringify(input),
+      });
+      assert.equal(response.status, 200);
+      return (await response.json()) as {
+        items: Array<{ sourceRef: string; id?: string; status: string }>;
+      };
+    };
+    const list = async () =>
+      (await (await fetch(`${f.url}/api/scratchpad?botId=${f.bot.id}&includeDone=1`, {
+        headers: f.headers,
+      })).json()) as ScratchpadItem[];
+    // A watcher's first sync creates the item with its own id attached.
+    const first = await sync({
+      botId: f.bot.id, source: "飞书消息值守",
+      open: [{ sourceRef: "om_1", title: "王艳丽：退回给于总处理了", notes: "私聊 12-30 11:08" }],
+    });
+    assert.equal(first.items[0]?.status, "open");
+    const itemId = first.items[0]!.id!;
+    const [stored] = await list();
+    assert.equal(stored?.source, "飞书消息值守");
+    assert.equal(stored?.sourceRef, "om_1");
+    assert.equal(stored?.notes, "私聊 12-30 11:08");
+    // Seeing the same source id again keeps the one entry and does not churn its text.
+    const repeat = await sync({
+      botId: f.bot.id, source: "飞书消息值守",
+      open: [{ sourceRef: "om_1", title: "Watcher wording", notes: "other" }],
+    });
+    assert.equal(repeat.items[0]?.id, itemId);
+    assert.equal((await list()).length, 1);
+    assert.equal((await list())[0]?.title, "王艳丽：退回给于总处理了");
+    // The user ticks it in the panel: the watcher is told, and syncing again does not reopen it.
+    const tick = await fetch(`${f.url}/api/scratchpad/${itemId}/update`, {
+      method: "PATCH", headers: f.headers, body: JSON.stringify({ status: "done" }),
+    });
+    assert.equal(tick.status, 200);
+    const afterTick = await sync({
+      botId: f.bot.id, source: "飞书消息值守",
+      open: [{ sourceRef: "om_1", title: "王艳丽：退回给于总处理了" }],
+    });
+    assert.equal(afterTick.items[0]?.status, "done");
+    assert.equal((await list())[0]?.status, "done");
+    // The watcher closing its side (already replied in Feishu) completes its own entry.
+    await sync({
+      botId: f.bot.id, source: "飞书消息值守",
+      open: [{ sourceRef: "om_2", title: "纪素美：销售预测客户是否待定" }],
+    });
+    await sync({ botId: f.bot.id, source: "飞书消息值守", done: ["om_2"] });
+    assert.equal((await list()).find((item) => item.sourceRef === "om_2")?.status, "done");
+    // A deleted item stays deleted instead of reappearing on the next sync.
+    const toDelete = (await list()).find((item) => item.sourceRef === "om_2")!;
+    await fetch(`${f.url}/api/scratchpad/${toDelete.id}/update`, {
+      method: "DELETE", headers: f.headers,
+    });
+    const afterDelete = await sync({
+      botId: f.bot.id, source: "飞书消息值守",
+      open: [{ sourceRef: "om_2", title: "纪素美：销售预测客户是否待定" }],
+    });
+    assert.equal(afterDelete.items[0]?.status, "removed");
+    assert.equal((await list()).filter((item) => item.sourceRef === "om_2").length, 0);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -1027,6 +1361,60 @@ test("local to-dos persist per Bot, update status and hide removals without dele
       method: "DELETE", headers: f.headers,
     })).status, 200);
     assert.equal(f.store.get<ScratchpadItem>("scratchpad", created.id)?.removedAt !== undefined, true);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("to-dos group by quadrant, keep creation order inside a group, purge old completed ones and clear on request", async () => {
+  const f = await fixture();
+  try {
+    const post = (path: string, input: unknown) => fetch(`${f.url}${path}`, {
+      method: "POST", headers: f.headers, body: JSON.stringify(input),
+    });
+    const make = async (title: string, quadrant?: string, createdAt?: string) => {
+      const created = await (await post("/api/scratchpad", {
+        botId: f.bot.id, title, ...(quadrant ? { quadrant } : {}),
+      })).json() as ScratchpadItem;
+      if (createdAt) {
+        const saved = f.store.saveScratchpad({ ...created, createdAt, updatedAt: createdAt });
+        return saved;
+      }
+      return created;
+    };
+    const defaultItem = await make("default item", undefined, "2026-01-01T10:00:00.000Z");
+    assert.equal(defaultItem.quadrant, "not-urgent-not-important");
+    const urgentOld = await make("urgent old", "urgent-important", "2026-01-01T08:00:00.000Z");
+    const urgentNew = await make("urgent new", "urgent-important", "2026-01-01T09:00:00.000Z");
+    const important = await make("important", "important-not-urgent", "2026-01-01T07:00:00.000Z");
+
+    // Editing an older item must not move it above a newer one in the same quadrant.
+    await fetch(`${f.url}/api/scratchpad/${urgentOld.id}/update`, {
+      method: "PATCH", headers: f.headers, body: JSON.stringify({ notes: "edited later" }),
+    });
+    const list = await (await fetch(`${f.url}/api/scratchpad?botId=${f.bot.id}`, { headers: f.headers })).json() as ScratchpadItem[];
+    assert.deepEqual(list.map((item) => item.id), [urgentNew.id, urgentOld.id, important.id, defaultItem.id]);
+    assert.equal((await post("/api/scratchpad", { botId: f.bot.id, title: "bad", quadrant: "nope" })).status, 400);
+
+    // Completed items older than three days are dropped on the next read; newer ones stay.
+    const doneOld = await make("done long ago", "urgent-important");
+    const doneFresh = await make("done just now", "urgent-important");
+    for (const item of [doneOld, doneFresh]) {
+      await fetch(`${f.url}/api/scratchpad/${item.id}/update`, {
+        method: "PATCH", headers: f.headers, body: JSON.stringify({ status: "done" }),
+      });
+    }
+    const storedOld = f.store.get<ScratchpadItem>("scratchpad", doneOld.id)!;
+    f.store.saveScratchpad({
+      ...storedOld, updatedAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+    const afterPurge = await (await fetch(`${f.url}/api/scratchpad?botId=${f.bot.id}&includeDone=1`, { headers: f.headers })).json() as ScratchpadItem[];
+    assert.equal(afterPurge.some((item) => item.id === doneOld.id), false);
+    assert.equal(afterPurge.some((item) => item.id === doneFresh.id), true);
+
+    const cleared = await post("/api/scratchpad/clear-done", { botId: f.bot.id });
+    assert.equal(cleared.status, 200);
+    assert.deepEqual(await cleared.json(), { ok: true, cleared: 1 });
+    const afterClear = await (await fetch(`${f.url}/api/scratchpad?botId=${f.bot.id}&includeDone=1`, { headers: f.headers })).json() as ScratchpadItem[];
+    assert.equal(afterClear.some((item) => item.id === doneFresh.id), false);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
@@ -2778,5 +3166,112 @@ test("companion turns receive partner guidance at the end of the turn, never the
     assert.equal(workGuidance.placement, undefined);
     assert.match(workGuidance.context, /分清确知与猜测/);
     assert.doesNotMatch(workGuidance.context, /【伙伴模式】/);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("up votes route by intent, list and inspect records, and withdraw them through HTTP", async () => {
+  const f = await fixture();
+  try {
+    const now = Date.now();
+    const say = (id: string, text: string) => {
+      f.store.put("messages", {
+        id,
+        conversationId: f.conversation.id,
+        botId: f.bot.id,
+        role: "assistant",
+        blocks: [{ id: `b-${id}`, kind: "text", text }],
+        final: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    };
+    const post = (path: string, body: unknown) =>
+      fetch(`${f.url}${path}`, { method: "POST", headers: f.headers, body: JSON.stringify(body) });
+
+    // An unknown intent is refused; a preference up vote stores the note and starts tidy-up.
+    say("m-up-1", "先给结论再解释。");
+    const bad = await post("/api/messages/m-up-1/feedback", { sentiment: "up", intent: "flatter" });
+    assert.equal(bad.status, 400);
+    const accepted = await post("/api/messages/m-up-1/feedback", {
+      sentiment: "up",
+      intent: "preference",
+      note: "这种贫嘴很戳我",
+    });
+    assert.equal(accepted.status, 200);
+    let items: Array<{ id: string; status: string; intent: string; note?: string }> = [];
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const page = await (await fetch(`${f.url}/api/upvotes`, { headers: f.headers })).json();
+      items = page.items;
+      if (items.length === 1 && items[0]?.status === "processing") break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(items.length, 1);
+    assert.equal(items[0]?.intent, "preference");
+    assert.equal(items[0]?.note, "这种贫嘴很戳我");
+    const recordId = items[0]!.id;
+
+    const detail = await (await fetch(`${f.url}/api/upvotes/${encodeURIComponent(recordId)}`, { headers: f.headers })).json();
+    assert.equal(detail.record.messageText, "先给结论再解释。");
+    const searched = await (await fetch(`${f.url}/api/upvotes?q=${encodeURIComponent("贫嘴")}`, { headers: f.headers })).json();
+    assert.equal(searched.items.length, 1);
+    assert.equal(searched.counts.total, 1);
+
+    const withdrawn = await post(`/api/upvotes/${encodeURIComponent(recordId)}/withdraw`, {});
+    assert.equal(withdrawn.status, 200);
+    const withdrawnBody = await withdrawn.json();
+    assert.equal(withdrawnBody.record.status, "withdrawn");
+    assert.equal(withdrawnBody.removed, undefined);
+
+    // A plain praise record is created without a hidden turn and is removed on withdraw.
+    say("m-up-2", "纯夸一下。");
+    assert.equal((await post("/api/messages/m-up-2/feedback", { sentiment: "up" })).status, 200);
+    let praiseId: string | undefined;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const page = await (await fetch(`${f.url}/api/upvotes`, { headers: f.headers })).json();
+      const praise = page.items.find((item: { intent: string }) => item.intent === "praise");
+      if (praise) {
+        praiseId = praise.id;
+        assert.equal(praise.status, "done");
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.ok(praiseId);
+    const removed = await (await post(`/api/upvotes/${encodeURIComponent(praiseId!)}/withdraw`, {})).json();
+    assert.equal(removed.removed, true);
+    const after = await (await fetch(`${f.url}/api/upvotes`, { headers: f.headers })).json();
+    assert.equal(after.items.some((item: { id: string }) => item.id === praiseId), false);
+
+    // The feedback record list serves the paged/filtered shape when asked with params.
+    const list = await (await fetch(`${f.url}/api/feedback-tickets?limit=5&q=nothing`, { headers: f.headers })).json();
+    assert.deepEqual(list.items, []);
+    assert.deepEqual(list.counts, { total: 0, active: 0, closed: 0 });
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("the task board publishes worker usage once and still answers head reads", async () => {
+  const f = await fixture();
+  try {
+    const dir = resolve(f.configRoot, "kernel-state/agents/synthetic/agent");
+    await mkdir(dir, { recursive: true });
+    const db = new DatabaseSync(resolve(dir, "openclaw-agent.sqlite"));
+    try {
+      db.exec("CREATE TABLE transcript_events (session_id TEXT, event_json TEXT, event_zstd BLOB, created_at INTEGER)");
+      const event = { type: "message", message: { role: "assistant", model: "example", content: [],
+        __openclaw: { runId: "run-1" }, usage: { input: 10, output: 5, totalTokens: 15 } } };
+      db.prepare("INSERT INTO transcript_events VALUES (?, ?, NULL, ?)").run("session", JSON.stringify(event), Date.now());
+    } finally { db.close(); }
+    f.store.put("tasks", { id: "task-1", botId: f.bot.id, conversationId: f.conversation.id, status: "completed" });
+    f.store.put("runs", { id: "run-1", taskId: "task-1", state: "completed" });
+    const read = async (path: string) => (await fetch(`${f.url}/api/${path}`, { headers: f.headers })).json();
+    const cursor = f.store.cursor();
+    const first = await read("runs?limit=200");
+    assert.equal(first.activity["run-1"].usage, undefined);
+    assert.equal(typeof (await read("snapshot?head=1")).cursor, "number");
+    const changes = () => f.store.eventsAfter(cursor).filter((event) => event.type === "runs.changed");
+    for (let i = 0; !changes().length && i < 200; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    const refreshed = await read("runs?limit=200");
+    assert.equal(refreshed.activity["run-1"].usage?.total, 15);
+    assert.equal(changes().length, 1);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });

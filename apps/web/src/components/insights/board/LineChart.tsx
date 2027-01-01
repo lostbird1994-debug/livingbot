@@ -1,7 +1,9 @@
+import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { formatAxisNumber, niceMax, tickIndexes } from "./scale";
 import { ChartTooltip, TooltipRow, TooltipTitle } from "./Tooltip";
+import { useElementWidth } from "./useElementWidth";
 
 export type LineSeries = {
   key: string;
@@ -25,7 +27,8 @@ export function LineChart({
   tooltip,
   selectedIndex = null,
   onSelectIndex,
-  emptyText = "所选区间没有数据",
+  focusRange = null,
+  emptyText,
 }: {
   labels: string[];
   series: LineSeries[];
@@ -36,19 +39,22 @@ export function LineChart({
   tooltip?: (index: number) => ReactNode;
   selectedIndex?: number | null;
   onSelectIndex?: (index: number) => void;
+  /** Inclusive index band of the selected range; shaded on the plot, outside labels fade. */
+  focusRange?: { from: number; to: number } | null;
   emptyText?: string;
 }) {
+  const { t } = useLingui();
   const [active, setActive] = useState<number | null>(null);
+  const [wrapRef, width] = useElementWidth<HTMLDivElement>(760);
   const count = labels.length;
   const hasData = series.some((entry) => entry.values.some((value) => value !== null && value > 0));
   if (!count || !hasData) {
     return (
       <div className="flex h-44 items-center justify-center text-sm text-muted-foreground">
-        {emptyText}
+        {emptyText ?? t`No data in this range`}
       </div>
     );
   }
-  const width = 760;
   const pad = { left: 46, right: 10, top: 12, bottom: 26 };
   const innerW = width - pad.left - pad.right;
   const innerH = height - pad.top - pad.bottom;
@@ -70,7 +76,7 @@ export function LineChart({
   const dotIndex = activeIndex ?? selectedIndex;
 
   return (
-    <div className="relative">
+    <div ref={wrapRef} className="relative">
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="block h-auto w-full"
@@ -92,6 +98,17 @@ export function LineChart({
             </linearGradient>
           ))}
         </defs>
+        {focusRange ? (
+          <rect
+            className="board-fade-in"
+            x={pad.left + slot * Math.max(0, focusRange.from)}
+            y={pad.top}
+            width={slot * (Math.min(count, focusRange.to + 1) - Math.max(0, focusRange.from))}
+            height={innerH}
+            fill="var(--board-active-bg)"
+            rx={4}
+          />
+        ) : null}
         {ticks.map((ratio) => {
           const y = pad.top + innerH * (1 - ratio);
           return (
@@ -163,7 +180,7 @@ export function LineChart({
                     strokeDasharray={entry.dashed ? "4 4" : undefined}
                     strokeLinejoin="round"
                     strokeLinecap="round"
-                    style={{ animationDelay: `${seriesIndex * 120}ms` }}
+                    style={{ animationDelay: `${seriesIndex * 40}ms` }}
                   />
                 ) : null,
               )}
@@ -218,6 +235,7 @@ export function LineChart({
               textAnchor="middle"
               fontSize={10}
               fill="var(--board-axis-text)"
+              opacity={focusRange && (index < focusRange.from || index > focusRange.to) ? 0.55 : 1}
             >
               {label}
             </text>

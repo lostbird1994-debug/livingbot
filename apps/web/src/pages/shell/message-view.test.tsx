@@ -222,8 +222,22 @@ it("styles an @Bot mention in the user bubble and opens that Bot when clicked", 
   expect(onOpenBot).toHaveBeenCalledWith("bot-2");
 });
 
-it("leaves an @ word alone when the message did not mention a Bot", () => {
-  renderUserMessage({ blocks: [{ kind: "text", text: "@someone is not a bot here" }] });
+it("draws a non-Bot @ reference as a pill with its type icon beside Bot mentions", () => {
+  renderUserMessage({
+    blocks: [{ kind: "text", text: "@月度非经常性损益统计 执行一次，顺便问 @Planner" }],
+    botMentions: [{ id: "bot-2", name: "Planner" }],
+    mentionRefs: [{ kind: "routine", id: "r1", name: "月度非经常性损益统计" }],
+  });
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
+  const pill = bubble.querySelector('[data-testid="mention-ref"]');
+  expect(pill?.getAttribute("data-mention-kind")).toBe("routine");
+  expect(pill?.textContent).toBe("@月度非经常性损益统计");
+  expect(pill?.querySelector(".lucide-clock")).not.toBeNull();
+  expect(bubble.querySelector('[data-testid="bot-mention"]')?.textContent).toBe("@Planner");
+  expect(bubble.textContent).toContain("执行一次");
+});
+
+it("leaves an @ word alone when the message did not mention a Bot", () => {  renderUserMessage({ blocks: [{ kind: "text", text: "@someone is not a bot here" }] });
   const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
   expect(bubble.querySelector('[data-testid="bot-mention"]')).toBeNull();
   expect(bubble.textContent).toContain("@someone is not a bot here");

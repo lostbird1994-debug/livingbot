@@ -50,20 +50,6 @@ const bridge = Object.freeze({
       return () => ipcRenderer.removeListener("desktop.speech.event", handler);
     },
   },
-  /**
-   * Persistent voice mode: the page decides when the ear is on, the shell owns the shortcut and
-   * the small panel that says what the microphone is doing.
-   */
-  voice: {
-    connect: () => ipcRenderer.invoke("desktop.voice.connect"),
-    update: (state) => ipcRenderer.invoke("desktop.voice.update", state),
-    reveal: () => ipcRenderer.invoke("desktop.voice.reveal"),
-    onCommand: (listener) => {
-      const handler = (_event, command) => listener(command);
-      ipcRenderer.on("desktop.voice.command", handler);
-      return () => ipcRenderer.removeListener("desktop.voice.command", handler);
-    },
-  },
   /** The app menu's Settings… item; Cmd+, is claimed by the OS, not the page. */
   settings: {
     onOpen: (open) => {

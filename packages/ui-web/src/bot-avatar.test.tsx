@@ -1,4 +1,9 @@
-import { ACTIVE_RUN_STATUSES, companionAvatarAt, companionAvatarFor } from "@livingbot/core";
+import {
+  ACTIVE_RUN_STATUSES,
+  COMPANION_AVATARS,
+  companionAvatarAt,
+  companionAvatarFor,
+} from "@livingbot/core";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
@@ -29,24 +34,27 @@ describe("BotAvatar", () => {
     expect(maya).not.toEqual(github);
   });
 
-  it("parses a pinned companion character from the encoded color value", () => {
-    const parsed = parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::mate_11`);
+  it("parses a pinned companion character from its stable code", () => {
+    const rabbit = COMPANION_AVATARS.find((character) => character.id === "rabbit")!;
+    const parsed = parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::mate_${rabbit.code}`);
     expect(parsed.color).toBe(DEFAULT_BOT_AVATAR_COLOR);
-    expect(parsed.companionIndex).toBe(11);
+    expect(parsed.companionCode).toBe(rabbit.code);
     expect(parsed.isImage).toBe(false);
   });
 
-  it("normalizes malformed mate suffixes to character 0 and wraps large indexes", () => {
-    expect(parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::mate_19`).companionIndex).toBe(3);
-    expect(parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::mate_-1`).companionIndex).toBe(0);
-    expect(parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::mate_3junk`).companionIndex).toBe(0);
-    expect(parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::mate_`).companionIndex).toBe(0);
+  it("ignores malformed, retired, or out-of-range pin codes and keeps the colour", () => {
+    for (const suffix of ["mate_-1", "mate_3junk", "mate_", "mate_4", "mate_19"]) {
+      const parsed = parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::${suffix}`);
+      expect(parsed.color).toBe(DEFAULT_BOT_AVATAR_COLOR);
+      expect(parsed.companionCode).toBeUndefined();
+      expect(parsed.isImage).toBe(false);
+    }
   });
 
   it("treats retired studio-shape values as a plain color with the bot's own character", () => {
     const parsed = parseBotAvatar(`${DEFAULT_BOT_AVATAR_COLOR}::shape_3`);
     expect(parsed.color).toBe(DEFAULT_BOT_AVATAR_COLOR);
-    expect(parsed.companionIndex).toBeUndefined();
+    expect(parsed.companionCode).toBeUndefined();
     expect(parsed.isImage).toBe(false);
   });
 
@@ -105,7 +113,8 @@ describe("BotAvatar", () => {
   });
 
   it("restores a plain color that shows the bot's own companion character", () => {
-    expect(defaultBotAvatarValue(`${DEFAULT_BOT_AVATAR_COLOR}::mate_3`)).toBe(
+    const rabbit = COMPANION_AVATARS.find((character) => character.id === "rabbit")!;
+    expect(defaultBotAvatarValue(`${DEFAULT_BOT_AVATAR_COLOR}::mate_${rabbit.code}`)).toBe(
       DEFAULT_BOT_AVATAR_COLOR,
     );
     expect(defaultBotAvatarValue(`${DEFAULT_BOT_AVATAR_COLOR}::shape_3`)).toBe(
@@ -119,22 +128,22 @@ describe("BotAvatar", () => {
 
     const restored = renderToString(
       <BotAvatar
-        color={defaultBotAvatarValue(`${DEFAULT_BOT_AVATAR_COLOR}::mate_4`)}
+        color={defaultBotAvatarValue(`${DEFAULT_BOT_AVATAR_COLOR}::mate_${rabbit.code}`)}
         identity="maya"
       />,
     );
     const pinned = renderToString(
-      <BotAvatar color={`${DEFAULT_BOT_AVATAR_COLOR}::mate_4`} identity="maya" />,
+      <BotAvatar color={`${DEFAULT_BOT_AVATAR_COLOR}::mate_${rabbit.code}`} identity="maya" />,
     );
     expect(restored).toContain(`data-character="${companionAvatarFor("maya").id}"`);
-    expect(pinned).toContain(`data-character="${companionAvatarAt(4).id}"`);
+    expect(pinned).toContain(`data-character="${rabbit.id}"`);
   });
 
   it("exposes the character picker name and pressed state", () => {
     const html = renderToString(
       <BotShapePreview characterIndex={2} color="#8B5CF6" selected onClick={() => undefined} />,
     );
-    expect(html).toContain('aria-label="猫头鹰"');
+    expect(html).toContain(`aria-label="${companionAvatarAt(2).name}"`);
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain("focus-visible:ring-2");
     expect(html).toContain(`data-character="${companionAvatarAt(2).id}"`);

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type { Bot } from "../../../packages/workbench/src/contracts.ts";
 import { parseSharedSessionKey } from "../../../packages/workbench/src/shared-group-keys.ts";
 import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
@@ -116,21 +116,20 @@ const CHANNEL_LABELS: Record<string, string> = {
 };
 
 /**
- * Who is driving this turn. Desktop and ordinary chats are owner; automatic runs
- * (cron, auto-continue) are automation; messages arriving through a chat channel from
- * anyone other than the verified owner are external (fail closed).
+ * Apply the host-file fence only to turns originating in a Feishu/shared-group session.
+ * A continuation keeps the original group requester and therefore cannot become trusted
+ * merely because its trigger changed from `user` to `auto-continue`.
  */
 export function classifyTier(
   requester: FileFenceRequester | undefined,
   trigger: string | undefined,
+  sessionKey: string,
 ): FileFenceTier {
-  const triggerText = typeof trigger === "string" ? trigger.trim() : "";
-  if (triggerText && triggerText !== "user") return "automation";
-  const channel =
-    typeof requester?.channel === "string" ? requester.channel.trim().toLowerCase() : "";
-  if (!channel || channel === "webchat" || channel === "desktop" || channel === "local") {
-    return requester?.senderIsOwner === false ? "external" : "owner";
-  }
+  if (trigger && ["cron", "heartbeat"].includes(trigger)) return "automation";
+  const groupSession =
+    parseSharedSessionKey(sessionKey) !== undefined ||
+    (sessionKey.includes(":feishu:") && /:(?:group|channel):/i.test(sessionKey));
+  if (!groupSession) return trigger && trigger !== "user" ? "automation" : "owner";
   return requester?.senderIsOwner === true ? "owner" : "external";
 }
 
@@ -329,7 +328,7 @@ export class FileFence {
       }
     }
     const readOnlyPaths = enabled ? await this.readOnlyPaths() : [];
-    let tier = classifyTier(input.requester, input.trigger);
+    let tier = classifyTier(input.requester, input.trigger, input.sessionKey);
     // A channel account the desktop owner already confirmed ("this is me") is the owner even
     // before the kernel's own senderIsOwner flag catches up.
     if (

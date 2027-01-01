@@ -535,6 +535,7 @@ test("signal: inbound attachments are readable for the owner and hidden from ext
     assert.equal(cron.sandbox.profilePath, null);
 
     const guest = await policyOf({
+      sessionKey: "agent:helper:feishu:group:group1",
       requester: { channel: "feishu", senderId: "ou_guest", senderIsOwner: false },
     });
     assert.equal(guest.tier, "external");
@@ -562,6 +563,7 @@ test("signal: channel guests get the external tier with scratch-only writes and 
 
     // A stranger writing through a chat channel: external tier, labelled source.
     const guest = await policyOf({
+      sessionKey: "agent:helper:feishu:group:group1",
       requester: { channel: "feishu", senderId: "ou_guest", senderIsOwner: false },
       trigger: "user",
     });
@@ -590,12 +592,16 @@ test("signal: channel guests get the external tier with scratch-only writes and 
     assert.equal(profileStat.mode & 0o777, 0o600);
 
     // Without the owner flag the channel sender is never treated as the owner.
-    const missingFlag = await policyOf({ requester: { channel: "feishu", senderId: "ou_guest" } });
+    const missingFlag = await policyOf({
+      sessionKey: "agent:helper:feishu:group:group1",
+      requester: { channel: "feishu", senderId: "ou_guest" },
+    });
     assert.equal(missingFlag.tier, "external");
     assert.equal(missingFlag.sourceLabel, "飞书用户 ou_guest");
 
     // The owner writing from the same channel keeps the owner tier and runs without a sandbox.
     const owner = await policyOf({
+      sessionKey: "agent:helper:feishu:group:group1",
       requester: { channel: "feishu", senderId: "ou_me", senderIsOwner: true },
     });
     assert.equal(owner.tier, "owner");
@@ -645,7 +651,12 @@ test("signal: a channel account confirmed as the owner on this computer gets the
         await fetch(`${f.url}/api/kernel/file-fence-policy`, {
           method: "POST",
           headers: f.nativeHeaders,
-          body: JSON.stringify({ agentId: f.bot.agentId, sessionKey, requester, trigger: "user" }),
+          body: JSON.stringify({
+            agentId: f.bot.agentId,
+            sessionKey: "agent:helper:feishu:group:group1",
+            requester,
+            trigger: "user",
+          }),
         })
       ).json();
 

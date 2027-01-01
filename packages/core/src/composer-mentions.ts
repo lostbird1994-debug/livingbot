@@ -30,6 +30,12 @@ export type ComposerMention = {
   avatarSet?: BotAvatarSet;
   /** Owning bot for routine chips (test-run lands on that bot). */
   botId?: string;
+  /** Routine chips: owning bot name, used to disambiguate and order the picker. */
+  botName?: string;
+  /** Routine chips: next scheduled run (ISO), or null when it has none. */
+  nextRunAt?: string | null;
+  /** Routine chips: whether the routine is switched on. */
+  active?: boolean;
   /** Connected connection row id when kind is connector + connected. */
   connectionId?: string;
   authStatus?: "connected" | "needs_auth";
@@ -56,6 +62,10 @@ export type MentionPickerRoutine = {
   crons: string[];
   botId: string;
   botName?: string;
+  /** Next scheduled run (ISO), or null when unscheduled. */
+  nextRunAt?: string | null;
+  /** Whether the routine is switched on; omitted means on. */
+  active?: boolean;
 };
 export type MentionPickerConnector = {
   id: string;
@@ -256,14 +266,32 @@ export function partitionComposerMentions(mentions: readonly ComposerMention[]) 
   return { bots, groups, routines, connectors, files, artifacts, sources, everyone };
 }
 
+/** Structured @ entries the send call carries: recipient targets plus what the bubble draws. */
+export type ThreadMentionPayloadEntry = {
+  kind: "bot" | "group" | "routine" | "connector" | "file" | "artifact" | "everyone";
+  id: string;
+  /** Display name of what was @-mentioned, so the bubble can mark it after the send lands. */
+  name?: string;
+  /** Workspace file chips: whether the referenced path is a file or a folder. */
+  fileKind?: "file" | "dir";
+  /** Output (产出) chips: MIME type used to pick the file-type icon. */
+  mimeType?: string;
+};
+
 /** Payload entries for `threads/send` mentions (legacy bare bot ids still accepted). */
 export function toThreadMentionPayload(
   mentions: readonly ComposerMention[],
-): Array<string | { kind: "bot" | "group" | "routine" | "connector"; id: string }> {
-  const payload: Array<string | { kind: "bot" | "group" | "routine" | "connector"; id: string }> =
-    [];
+): Array<string | ThreadMentionPayloadEntry> {
+  const payload: Array<string | ThreadMentionPayloadEntry> = [];
   for (const mention of mentions) {
-    if (mention.kind === "everyone") continue;
+    if (mention.kind === "everyone") {
+      payload.push({
+        kind: "everyone",
+        id: mention.id || "everyone",
+        name: mention.name || "everyone",
+      });
+      continue;
+    }
     if (mention.kind === "bot") {
       payload.push({ kind: "bot", id: mention.id });
       continue;
@@ -273,14 +301,44 @@ export function toThreadMentionPayload(
       continue;
     }
     if (mention.kind === "routine") {
-      payload.push({ kind: "routine", id: mention.id });
+      payload.push({
+        kind: "routine",
+        id: mention.id,
+        ...(mention.name ? { name: mention.name } : {}),
+      });
       continue;
     }
     if (mention.kind === "connector") {
       const connectionId = mention.connectionId ?? mention.id;
       if (mention.authStatus === "needs_auth" && !mention.connectionId) continue;
       if (!connectionId || connectionId.startsWith("catalog:")) continue;
-      payload.push({ kind: "connector", id: connectionId });
+      payload.push({
+        kind: "connector",
+        id: connectionId,
+        ...(mention.name ? { name: mention.name } : {}),
+      });
+      continue;
+    }
+    if (mention.kind === "file") {
+      const id = (mention.id || mention.name).trim();
+      if (!id) continue;
+      payload.push({
+        kind: "file",
+        id,
+        name: mention.name.trim() || id,
+        ...(mention.fileKind ? { fileKind: mention.fileKind } : {}),
+      });
+      continue;
+    }
+    if (mention.kind === "artifact") {
+      const id = (mention.id || mention.name).trim();
+      if (!id) continue;
+      payload.push({
+        kind: "artifact",
+        id,
+        name: mention.name.trim() || id,
+        ...(mention.mimeType ? { mimeType: mention.mimeType } : {}),
+      });
     }
   }
   return payload;
@@ -443,6 +501,9 @@ export function buildComposerMentionOptions(input: {
       id: routine.id,
       name,
       botId: routine.botId,
+      botName: routine.botName,
+      nextRunAt: routine.nextRunAt ?? null,
+      active: routine.active,
       subtitle: routineScheduleSubtitle(
         routine.crons,
         duplicate ? routine.botName : undefined,
@@ -492,21 +553,15 @@ export function resolveComposerSendPlan(input: {
 } {
   const parts = partitionComposerMentions(input.mentions);
   const mentionedGroup = parts.groups[0];
-  let trimmed = stripMentionKinds(input.text, input.mentions, [
-    "group",
-    "routine",
-    "connector",
-    "source",
-  ]);
-  trimmed = appendConnectorIntent(trimmed, needsAuthConnectorNames(input.mentions));
-  if (!trimmed && parts.connectors.length) {
-    trimmed = parts.connectors.map((mention) => `@${mention.name}`).join(" ");
-  }
+  // Group chips navigate instead of reading as text; warehouse sources show above the bubble.
+  // Routine and connector chips stay in the message so the bubble shows what was @-mentioned.
+  let trimmed = stripMentionKinds(input.text, input.mentions, ["group", "source"]);
+  // A bare @Routine chip only runs the routine and posts no bubble of its own.
+  const spoken = stripMentionKinds(input.text, input.mentions, ["group", "routine", "source"]);
   trimmed = appendWorkspaceFileReferences(trimmed, input.mentions);
   trimmed = appendArtifactReferences(trimmed, input.mentions);
   const routineIds = [...new Set(parts.routines.map((routine) => routine.id))];
-  const shouldSend =
-    Boolean(trimmed) || input.hasAttachments || Boolean(input.hasContextSources);
+  const shouldSend = Boolean(spoken) || input.hasAttachments || Boolean(input.hasContextSources);
   const shouldOpenGroup = Boolean(mentionedGroup);
   const shouldRunRoutines = routineIds.length > 0;
   return {
@@ -514,8 +569,10 @@ export function resolveComposerSendPlan(input: {
     routineIds,
     rerouteGroupId: mentionedGroup?.id ?? null,
     rerouteGroupName: mentionedGroup?.name ?? null,
+    // Everything that stays in the bubble travels as a mention so the sent message can mark it.
+    // Group chips navigate instead, and sources show above the bubble as pinned context.
     mentionPayload: toThreadMentionPayload(
-      input.mentions.filter((mention) => mention.kind !== "group" && mention.kind !== "routine"),
+      input.mentions.filter((mention) => mention.kind !== "group" && mention.kind !== "source"),
     ),
     shouldSend,
     shouldOpenGroup,

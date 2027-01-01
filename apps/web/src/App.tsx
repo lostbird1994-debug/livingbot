@@ -75,6 +75,8 @@ function LocalApp() {
               <Route path="/app/artifacts" element={<ShellPage />} />
               <Route path="/app/artifacts/:artifactId" element={<ShellPage />} />
               <Route path="/app/insights" element={<ShellPage />} />
+              <Route path="/app/goals" element={<ShellPage />} />
+              <Route path="/app/goals/:goalId" element={<ShellPage />} />
               <Route path="/app/:botId" element={<ShellPage />} />
               <Route path="*" element={<Navigate to="/app" replace />} />
             </Routes>

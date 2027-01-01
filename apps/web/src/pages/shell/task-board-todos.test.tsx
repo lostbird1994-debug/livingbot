@@ -100,6 +100,17 @@ function buttonByText(root: ParentNode, text: string): HTMLElement {
   return found;
 }
 
+async function pickBotFilter(root: ParentNode, label: string, name: string) {
+  const trigger = root.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
+  if (!trigger) throw new Error(`bot filter not found: ${label}`);
+  await click(trigger);
+  const option = [...root.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((item) =>
+    item.textContent?.includes(name),
+  );
+  if (!option) throw new Error(`bot filter option not found: ${name}`);
+  await click(option);
+}
+
 function itemByTitle(root: ParentNode, title: string): HTMLElement {
   const found = [...root.querySelectorAll<HTMLElement>(".lb-qt-todo")].find((item) =>
     item.textContent?.includes(title),
@@ -219,10 +230,14 @@ it("merges every space's to-dos into the four quadrants and reports the summary"
     expect(
       container.querySelectorAll('[data-quad="urgent-not-important"] .lb-qt-todo'),
     ).toHaveLength(1);
-    expect(container.textContent).toContain("未完成 3 件");
-    expect(container.textContent).toContain("其中 1 件来自 Bot 的记录");
-    // The super admin lives in another space; the roster still folds it in with its avatar.
-    expect(container.textContent).toContain("超级管理员");
+    expect(container.querySelector(".lb-qt-status")).toBeNull();
+    // The super admin lives in another space; the roster still folds it in behind the Bot filter.
+    const filter = container.querySelector<HTMLElement>('button[aria-label="按 Bot 筛选待办"]');
+    expect(filter).toBeTruthy();
+    await click(filter);
+    expect(container.querySelector('[role="menu"]')?.textContent).toContain("超级管理员");
+    await click(filter);
+    expect(container.querySelector('[role="menu"]')).toBeNull();
     expect(onSummary).toHaveBeenLastCalledWith({ open: 3, done: 1 });
     expect(onUpdatedAt).toHaveBeenCalled();
   } finally {
@@ -234,11 +249,15 @@ it("filters by Bot and search, and surfaces matches hiding under 已完成", asy
   const view = await mount();
   try {
     const { container } = view;
-    await click(buttonByText(container, "超级管理员"));
+    await pickBotFilter(container, "按 Bot 筛选待办", "超级管理员");
+    expect(container.querySelector('button[aria-label="按 Bot 筛选待办"]')?.textContent).toContain(
+      "超级管理员",
+    );
     expect(container.textContent).toContain("只看「超级管理员」记的 1 件");
     expect(container.querySelectorAll(".lb-qt-qcell .lb-qt-todo")).toHaveLength(1);
     await click(buttonByText(container, "看全部"));
-    expect(container.textContent).toContain("未完成 3 件");
+    expect(container.querySelector(".lb-qt-status")).toBeNull();
+    expect(container.querySelectorAll(".lb-qt-qcell .lb-qt-todo")).toHaveLength(3);
 
     const search = container.querySelector<HTMLInputElement>(".lb-qt-search input")!;
     await typeInto(search, "复盘");
@@ -249,7 +268,8 @@ it("filters by Bot and search, and surfaces matches hiding under 已完成", asy
     expect(container.querySelector("#task-todo-done")?.hasAttribute("hidden")).toBe(false);
     expect(container.textContent).toContain("交上周周报");
     await click(buttonByText(container, "清除搜索"));
-    expect(container.textContent).toContain("未完成 3 件");
+    expect(container.querySelector(".lb-qt-status")).toBeNull();
+    expect(container.querySelectorAll(".lb-qt-qcell .lb-qt-todo")).toHaveLength(3);
   } finally {
     await view.unmount();
   }

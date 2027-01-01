@@ -327,38 +327,29 @@ it("loads the local Bot roster without depending on model or routine services", 
     vi.fn(async (input: string) => {
       const url = new URL(input);
       requested.push(url.pathname);
-      if (url.pathname === "/api/snapshot") {
-        return Response.json({
-          bots: [],
-          conversations: [],
-          tasks: [],
-          interactions: [],
-          readState: [],
-          lastMessageSeq: {},
-          lastMessages: {},
-        });
-      }
-      if (url.pathname === "/api/spaces") {
+      if (url.pathname === "/api/roster") {
         return Response.json({
           spaces: [
             {
               id: "local",
               name: "本机",
-              createdAt: 1,
               isDefault: true,
+              hasContent: false,
               canRename: false,
               canDelete: false,
-              hasContent: false,
               botCount: 0,
               bots: [],
               groups: [],
               botSections: [],
             },
           ],
+          tasks: [],
+          readState: [],
+          lastMessageSeq: {},
+          lastMessages: {},
+          lastReplyAt: {},
         });
       }
-      if (url.pathname === "/api/bot-sections") return Response.json({ sections: [] });
-      if (url.pathname === "/api/preferences") return Response.json({ id: "preferences" });
       return Response.json({ error: "optional service unavailable" }, { status: 503 });
     }),
   );
@@ -369,8 +360,8 @@ it("loads the local Bot roster without depending on model or routine services", 
   };
   expect(roster.current.id).toBe("local");
   expect(roster.spaces.map((space) => space.id)).toEqual(["local"]);
-  expect(requested).not.toContain("/api/model-settings");
-  expect(requested).not.toContain("/api/routines");
+  // The list refresh reads one roster call, never the full snapshot or the model/routine services.
+  expect(requested).toEqual(["/api/roster"]);
 });
 
 it("keeps a Bot shown as working when its task runs in a hidden feedback conversation", async () => {
@@ -384,6 +375,7 @@ it("keeps a Bot shown as working when its task runs in a hidden feedback convers
       title: "Atlas",
       createdAt: 1,
       updatedAt: 1,
+      main: true,
     },
   ];
   // The feedback ticket runs in a hidden conversation that the snapshot never lists as a chat.
@@ -401,38 +393,30 @@ it("keeps a Bot shown as working when its task runs in a hidden feedback convers
     "fetch",
     vi.fn(async (input: string) => {
       const url = new URL(input);
-      if (url.pathname === "/api/snapshot") {
-        return Response.json({
-          bots,
-          conversations,
-          tasks,
-          interactions: [],
-          readState: [],
-          lastMessageSeq: {},
-          lastMessages: {},
-        });
-      }
-      if (url.pathname === "/api/spaces") {
+      if (url.pathname === "/api/roster") {
         return Response.json({
           spaces: [
             {
               id: "local",
               name: "本机",
-              createdAt: 1,
               isDefault: true,
+              hasContent: true,
               canRename: false,
               canDelete: false,
-              hasContent: true,
               botCount: 1,
-              bots,
+              bots: [{ ...bots[0]!, threadId: "conv-1" }],
               groups: [],
               botSections: [],
             },
           ],
+          conversations,
+          tasks,
+          readState: [],
+          lastMessageSeq: {},
+          lastMessages: {},
+          lastReplyAt: {},
         });
       }
-      if (url.pathname === "/api/bot-sections") return Response.json({ sections: [] });
-      if (url.pathname === "/api/preferences") return Response.json({ id: "preferences" });
       return Response.json({});
     }),
   );
@@ -461,33 +445,26 @@ it("parallel workspace-scoped rosters keep their own Bots without changing the s
     "fetch",
     vi.fn(async (input: string) => {
       const path = new URL(input).pathname;
-      if (path === "/api/snapshot")
-        return Response.json({
-          bots,
-          conversations: [],
-          tasks: [],
-          interactions: [],
-          readState: [],
-          lastMessageSeq: {},
-          lastMessages: {},
-        });
-      if (path === "/api/spaces")
+      if (path === "/api/roster")
         return Response.json({
           spaces: ["local", "project"].map((id) => ({
             id,
             name: id,
-            createdAt: 1,
             isDefault: id === "local",
+            hasContent: true,
             canRename: id !== "local",
             canDelete: id !== "local",
-            hasContent: true,
             botCount: 1,
             bots: bots.filter((bot) => bot.spaceId === id),
             groups: [],
             botSections: [],
           })),
+          tasks: [],
+          readState: [],
+          lastMessageSeq: {},
+          lastMessages: {},
+          lastReplyAt: {},
         });
-      if (path === "/api/bot-sections") return Response.json({ sections: [] });
       return Response.json({});
     }),
   );
@@ -1441,7 +1418,7 @@ it("keeps original group contracts, member edits, native send identity and each 
   ]);
   expect(seen.find((call) => call.path === "/api/group-submissions")?.body).toMatchObject({
     conversationId: group.id,
-    botIds: ["bot-1", "bot-3"],
+    botIds: [], // The backend resolves mentions, not the entire membership.
     submissionId: "stable-group-send",
   });
   expect(seen.some((call) => call.path.endsWith("/private-conversation"))).toBe(false);
@@ -1624,7 +1601,7 @@ it("maps a queued group send receipt and forwards the composer draft fields", as
   expect(bodies[0]).toMatchObject({
     submissionId: "group-nonce",
     conversationId: "group-1",
-    botIds: ["bot-1", "bot-2"],
+    botIds: [],
     message: "群消息 @Moss",
     draftText: "群消息 @Moss",
     draftBindings: [{ start: 4, end: 9 }],
@@ -1706,8 +1683,9 @@ it("turns a matching journal message record into an in-place live update event",
   });
 });
 
-it("carries a user message's context sources and bot mentions on its live update event", () => {
+it("carries a user message's context sources, bot mentions and mention refs on its live update event", () => {
   const sources = [{ id: "src_1", title: "融弘华创财务数据库", kind: "local_dir" }];
+  const refs = [{ kind: "routine", id: "r1", name: "月度非经常性损益统计" }];
   const event = localLiveMessageEvent(
     {
       cursor: 92,
@@ -1721,12 +1699,14 @@ it("carries a user message's context sources and bot mentions on its live update
         blocks: [{ id: "text", kind: "text", text: "看一下这个" }],
         contextSources: sources,
         botMentions: [{ id: "bot-2", name: "林知" }],
+        mentionRefs: refs,
       },
     },
     { threadId: "conversation-1", botId: "bot-1" },
   );
   expect(event?.payload.contextSources).toEqual(sources);
   expect(event?.payload.botMentions).toEqual([{ id: "bot-2", name: "林知" }]);
+  expect(event?.payload.mentionRefs).toEqual(refs);
 });
 
 it("leaves journal records that are not a complete live message to the snapshot refresh", () => {
@@ -1907,6 +1887,89 @@ it("shows a task through its newest run so an interrupted attempt never reads as
   expect(recent.runs.map((row) => [row.runId, row.status])).toEqual([["run-new", "completed"]]);
 });
 
+it("keeps every space's runs on the task board, including the super admin's background work", async () => {
+  const bots = [
+    { id: "bot-work", name: "Work Bot", agentId: "work", spaceId: "work", createdAt: 1 },
+    {
+      id: "bot-admin",
+      name: "超级管理员",
+      agentId: "system-super-admin",
+      spaceId: "local",
+      createdAt: 1,
+    },
+  ];
+  const tasks = [
+    {
+      id: "task-work",
+      botId: "bot-work",
+      conversationId: "conv-work",
+      reportConversationId: "conv-work",
+      title: "工作空间任务",
+      status: "running",
+      createdAt: 20,
+      updatedAt: 20,
+    },
+    {
+      id: "task-admin",
+      botId: "bot-admin",
+      conversationId: "conv-admin",
+      reportConversationId: "conv-admin",
+      title: "空闲复盘",
+      status: "running",
+      createdAt: 30,
+      updatedAt: 30,
+    },
+  ];
+  const runs = [
+    {
+      id: "run-work",
+      taskId: "task-work",
+      sessionKey: "s1",
+      generation: 1,
+      state: "running",
+      lastSequence: 1,
+      createdAt: 20,
+    },
+    {
+      id: "run-admin",
+      taskId: "task-admin",
+      sessionKey: "s2",
+      generation: 1,
+      state: "running",
+      lastSequence: 1,
+      createdAt: 30,
+    },
+  ];
+  const conversations = [
+    { id: "conv-work", kind: "private", botIds: ["bot-work"], createdAt: 20, updatedAt: 20 },
+    { id: "conv-admin", kind: "private", botIds: ["bot-admin"], createdAt: 30, updatedAt: 30 },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      if (new URL(input).pathname === "/api/runs") {
+        return Response.json({
+          bots,
+          conversations,
+          tasks,
+          runs,
+          activity: { "run-admin": { origin: "manual", startedAt: 30 } },
+          cursor: 2,
+        });
+      }
+      return Response.json({});
+    }),
+  );
+  // Viewing the "work" space: the local-space system bot's running work must still appear.
+  const { runs: visible } = (await localRpc("runs.list", { filter: "active" }, "work")) as {
+    runs: { runId: string; botName: string; origin?: string }[];
+  };
+  expect(visible.map((row) => row.runId).sort()).toEqual(["run-admin", "run-work"]);
+  expect(visible.find((row) => row.runId === "run-admin")?.botName).toBe("超级管理员");
+  expect(visible.find((row) => row.runId === "run-admin")?.origin).toBe("manual");
+  expect(visible.find((row) => row.runId === "run-work")?.origin).toBe("manual");
+});
+
 it("keeps a bot idle once a stop request has been stuck without reaching its run", () => {
   const botId = "bot-one";
   const now = 1_000_000;
@@ -1930,4 +1993,98 @@ it("keeps a bot idle once a stop request has been stuck without reaching its run
       now,
     ),
   ).toBe("queued");
+});
+
+it("bootstraps local data and reuses the mapped thread while the kernel is starting", async () => {
+  const bot = { id: "bot-1", name: "Example Bot", agentId: "bot-1", createdAt: 1 };
+  const conversation = {
+    id: "conversation-1",
+    kind: "private",
+    botIds: ["bot-1"],
+    spaceId: "local",
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const snapshot = {
+    bots: [bot],
+    conversations: [{ ...conversation, id: "task-thread" }, { ...conversation, main: true }],
+    tasks: [],
+    interactions: [],
+    kernel: { phase: "starting" },
+  };
+  const paths: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      const path = new URL(input).pathname;
+      paths.push(path);
+      if (path === "/api/snapshot") {
+        const params = new URL(input).searchParams;
+        expect(params.get("shell") === "1" || params.get("conversationId") === conversation.id).toBe(true);
+        return Response.json(snapshot);
+      }
+      if (path === "/api/spaces")
+        return Response.json({
+          spaces: [
+            {
+              id: "local",
+              name: "本地",
+              createdAt: 1,
+              isDefault: true,
+              canRename: false,
+              canDelete: false,
+              hasContent: true,
+              botCount: 1,
+              bots: [bot],
+              groups: [],
+              botSections: [],
+            },
+          ],
+        });
+      if (path === "/api/routines") return Response.json({ routines: [] });
+      if (path === "/api/preferences") return Response.json({});
+      if (path === "/api/bot-sections") return Response.json({ sections: [] });
+      if (path.endsWith("/messages")) return Response.json({ cursor: 0, messages: [] });
+      if (path === "/api/model-settings")
+        return Response.json({
+          id: "local",
+          configured: true,
+          model: "synthetic-model",
+          baseUrl: "http://127.0.0.1:9/v1",
+          api: "openai-completions",
+          hasKey: true,
+        });
+      return Response.json({});
+    }),
+  );
+  const boot = (await localRpc("bootstrap", { botId: "bot-1" })) as {
+    me: { needsModel: boolean; defaultProvider: string | null; defaultModel: string | null };
+    thread: { threadId: string };
+  };
+  expect(boot.me).toMatchObject({
+    needsModel: false,
+    defaultProvider: null,
+    defaultModel: null,
+  });
+  expect(boot.thread.threadId).toBe("conversation-1");
+  expect(paths).toContain("/api/routines");
+  expect(paths).toContain("/api/preferences");
+  expect(paths).not.toContain("/api/model-settings");
+  expect(paths).not.toContain("/api/bots/bot-1/private-conversation");
+
+  await expect(localRpc("modelDefaults")).resolves.toEqual({
+    needsModel: false,
+    defaultProvider: "openai-compatible",
+    defaultModel: "synthetic-model",
+  });
+  expect(paths.filter((path) => path === "/api/snapshot")).toHaveLength(2);
+});
+
+it("shares one in-flight task page across scoped tabs but not a later journal refresh", async () => {
+  const fetchPage = vi.fn(async () => Response.json({ runs: [], tasks: [], bots: [], conversations: [] }));
+  vi.stubGlobal("fetch", fetchPage);
+  await Promise.all(["active", "recent"].map((filter) => localRpc("runs.list", { filter }, "local")));
+  expect(fetchPage).toHaveBeenCalledTimes(1);
+  await localRpc("runs.list", { filter: "recent" }, "local");
+  expect(fetchPage).toHaveBeenCalledTimes(2);
 });

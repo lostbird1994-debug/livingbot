@@ -4,6 +4,7 @@ import type {
   AgentSkillCatalogEntry,
   Bot,
   Group,
+  Me,
   SpaceMemoryConfig,
   ThreadMessage,
   VoiceStatus,
@@ -50,6 +51,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useLocation, useParams } from "react-router-dom";
+import { GoalFlowCard } from "../components/goal/GoalFlowCard";
 import { ChatBackgroundLayer } from "../components/ChatBackgroundLayer";
 import { GLOBAL_CHAT_BACKGROUND_ID } from "../lib/chat-background";
 import { groupBackgroundTarget, setSettingsScope } from "../lib/layered-settings";
@@ -87,6 +89,7 @@ import { hasOpenDialog } from "../lib/has-open-dialog";
 import {
   localConnected,
   localConnection,
+  localRpc,
   subscribeLocalResults,
   useLocalInventoryUpdates,
   useLocalSession,
@@ -141,6 +144,10 @@ import type { CreateBotDialogInput } from "./shell/create-bot-dialog";
 import type { ImportSetupTarget } from "./shell/import-setup-card";
 import { ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
 import { RemoteGroupPage, RemoteGroupSidebarSection } from "../components/remote/RemoteGroupWorkspace";
+import { ProjectGoalBar } from "../components/goal/ProjectGoalBar";
+import { ProjectGoalTodos } from "../components/goal/ProjectGoalTodos";
+import { ProjectSidebarSection } from "../components/goal/project-sidebar-section";
+import { useGoalHomeQuery, useGoalsQuery } from "../lib/local-goals";
 import { AppOverlays, SettingsOverlays } from "./shell/shell-overlays";
 import { GroupApprovalPrompt } from "../components/remote/GroupApprovalPrompt";
 import { cycleBotId, useShellShortcuts } from "./shell/shell-shortcuts";
@@ -233,11 +240,14 @@ function SpaceShell() {
     ? "deliveries"
     : pathname.startsWith("/app/insights")
       ? "insights"
-      : remoteGroupId
-        ? null
-        : (workspaceView(searchParams.get("view")) ?? (!botId && !groupId ? "bots" : null));
+      : pathname.startsWith("/app/goals")
+        ? "goals"
+        : remoteGroupId
+          ? null
+          : (workspaceView(searchParams.get("view")) ?? (!botId && !groupId ? "bots" : null));
   const settingsOpen = overlay?.kind === "settings";
-  const workspaceOpen = view !== null;
+  // /app/goals is the goal home: the CEO's own chat, not a separate workspace page.
+  const goalHomeRoute = pathname === "/app/goals" || pathname === "/app/goals/";
   // Remembers the chat the rail's "会话" entry goes back to after a workspace page took the area.
   const lastChatPath = useRef<string | null>(null);
   if (view === null && (botId || groupId)) {
@@ -247,6 +257,7 @@ function SpaceShell() {
     if (settingsBusy) return;
     setOverlay(null);
     if (next === "insights") navigate({ pathname: "/app/insights", search: "" });
+    else if (next === "goals") navigate({ pathname: "/app/goals", search: "" });
     else navigate({ pathname: "/app", search: `?view=${next}` });
   }
   useEffect(() => {
@@ -277,6 +288,11 @@ function SpaceShell() {
     setBootstrapMe,
     refreshBots,
   } = roster;
+  const goalHome = useGoalHomeQuery().data;
+  // The goal home stays under the Goals rail entry while showing the CEO's chat.
+  const goalHomeBot = goalHomeRoute ? bots.find((bot) => bot.id === goalHome?.botId) : undefined;
+  const goalHomeOpen = Boolean(goalHomeBot);
+  const workspaceOpen = view !== null && !goalHomeOpen;
   function openChat() {
     if (settingsBusy) return;
     setOverlay(null);
@@ -296,24 +312,52 @@ function SpaceShell() {
     if (bots[0]) navigate(`/app/${bots[0].id}`);
     else if (groups[0]) navigate(`/app/g/${groups[0].id}`);
   }
-  useLocalInventoryUpdates(async (types) => {
-    const reset = types.has("journal.reset");
-    const reads: Promise<unknown>[] = [];
-    if (
-      reset ||
-      ["tasks.changed", "bots.changed", "botSections.changed", "conversations.changed"].some(
-        (type) => types.has(type),
+  // Model defaults live in the kernel config, so a shell that opened while the kernel was
+  // still booting fills them in once the backend reports the kernel is ready.
+  const refreshModelDefaults = useCallback(async () => {
+    if (!localConnected()) return;
+    try {
+      const defaults = (await localRpc("modelDefaults")) as Partial<
+        Pick<Me, "needsModel" | "defaultProvider" | "defaultModel">
+      > | null;
+      if (defaults)
+        setBootstrapMe((current) => (current ? { ...current, ...defaults } : current));
+    } catch {
+      // The next kernel.ready event or a later bootstrap retries.
+    }
+  }, [setBootstrapMe]);
+  useLocalInventoryUpdates(
+    async (types) => {
+      const reset = types.has("journal.reset");
+      const reads: Promise<unknown>[] = [];
+      if (
+        reset ||
+        ["previews.ready", "kernel.ready", "tasks.changed", "bots.changed", "botSections.changed", "conversations.changed"].some(
+          (type) => types.has(type),
+        )
       )
-    )
-      reads.push(refreshBots());
-    if (reset || types.has("tasks.changed"))
-      reads.push(queryClient.invalidateQueries({ queryKey: queries.runs.list.key() }));
-    if (reset || types.has("artifacts.changed"))
-      reads.push(queryClient.invalidateQueries({ queryKey: queries.artifacts.listSpace.key() }));
-    if (reset || types.has("routines.changed"))
-      reads.push(queryClient.invalidateQueries({ queryKey: queries.routines.list.key() }));
-    await Promise.all(reads);
-  });
+        reads.push(refreshBots());
+      if (reset || types.has("tasks.changed"))
+        reads.push(queryClient.invalidateQueries({ queryKey: queries.runs.list.key() }));
+      if (reset || types.has("artifacts.changed"))
+        reads.push(queryClient.invalidateQueries({ queryKey: queries.artifacts.listSpace.key() }));
+      if (reset || types.has("routines.changed") || types.has("kernel.ready"))
+        reads.push(queryClient.invalidateQueries({ queryKey: queries.routines.list.key() }));
+      if (reset || types.has("kernel.ready")) reads.push(refreshModelDefaults());
+      await Promise.all(reads);
+    },
+    [
+      "tasks.changed",
+      "bots.changed",
+      "botSections.changed",
+      "conversations.changed",
+      "artifacts.changed",
+      "routines.changed",
+      "notifications.changed",
+      "kernel.ready",
+      "previews.ready",
+    ],
+  );
   useEffect(() => subscribeLocalResults(navigate), [navigate]);
   const { collapsedSidebarSections, toggleSidebarSection } = useSidebarExpansion(userId);
   const [botsSidebarCollapsed, setBotsSidebarCollapsed] = useState(false);
@@ -366,8 +410,14 @@ function SpaceShell() {
     [queries],
   );
   const refreshAgentSkills = useCallback(() => {
+    if (localConnected()) {
+      void localRpc("agentSkills.methods").then((methods) => {
+        setAgentSkills(methods as AgentSkillCatalogEntry[]);
+      }).catch(() => { /* Keep the last saved list while reconnecting. */ });
+      return;
+    }
     void queryClient.invalidateQueries({ queryKey: queries.agentSkills.list.queryKey() });
-  }, [queries]);
+  }, [queries, setAgentSkills]);
   const [teachBusy, setTeachBusy] = useState(false);
   const messagingStatus = useQuery({
     ...queries.messaging.status.queryOptions(),
@@ -411,7 +461,8 @@ function SpaceShell() {
   const isMobileSidebar = useIsMobile();
   const miniSidebar = botsSidebarCollapsed && !isMobileSidebar;
   // Desktop workspace pages take the whole area beside the rail; the mobile drawer still opens for navigation.
-  const sidebarVisible = !(workspaceOpen && !isMobileSidebar);
+  // The goal home is a chat inside the Goals destination, so it keeps the sidebar.
+  const sidebarVisible = !(workspaceOpen && !goalHomeRoute && !isMobileSidebar);
   const [botMenu, setBotMenu] = useState<{ kind: "bot" | "group"; id: string } | null>(null);
   const closeBotMenu = useCallback(() => setBotMenu(null), []);
   const currentSpaceId = selectedSpaceId() ?? bootstrapMe?.spaceId ?? null;
@@ -440,8 +491,9 @@ function SpaceShell() {
       panel === "board";
   // Until the route names the chat reopened from cache, that chat stands in for it.
   const routeChat = botId || groupId ? undefined : startChat;
-  const active =
-    view !== null || inGroup || remoteGroupId || routeChat?.groupId
+  const active = goalHomeOpen
+    ? goalHomeBot
+    : view !== null || inGroup || remoteGroupId || routeChat?.groupId
       ? undefined
       : (bots.find((b) => b.id === (botId ?? routeChat?.botId)) ?? bots[0]);
   // The to-do popover belongs to one Bot's chat; switching chats leaves it closed.
@@ -497,7 +549,7 @@ function SpaceShell() {
   const activeGroup = groups.find((group) => group.id === groupId);
   // The chat on screen decides which Bot and group layer applies to layered chat settings.
   useEffect(() => {
-    if (inGroup || view !== null || remoteGroupId) {
+    if (inGroup || workspaceOpen || remoteGroupId) {
       setSettingsScope({});
       return;
     }
@@ -654,11 +706,25 @@ function SpaceShell() {
         []);
   const recordingSkill = activeTaughtSkills.find((skill) => skill.status === "recording") ?? null;
 
+  const goalsQuery = useGoalsQuery();
+  const goalSummaries = goalsQuery.data ?? [];
+  // The goal home is the CEO's own private chat: an empty one introduces how goal mode runs.
+  const isGoalHome = !inGroup && Boolean(active && goalHome?.botId === active.id);
+  const activeGoal = groupId
+    ? goalSummaries.find((summary) => summary.goal.conversationId === groupId)
+    : undefined;
   const sidebarSpaces = useMemo(() => {
+    const goalConversationIds = new Set(
+      goalSummaries.map((summary) => summary.goal.conversationId),
+    );
+    // Project groups live in the 「项目」 partition, never in the ordinary chat roster.
+    function hideGoalGroups<T extends { id: string }>(list: T[]): T[] {
+      return list.filter((group) => !goalConversationIds.has(group.id));
+    }
     const withLive = (space: (typeof spaces)[number]) =>
       space.id === bootstrapMe?.spaceId
-        ? { ...space, bots, groups, botSections: [] }
-        : { ...space, botSections: [] };
+        ? { ...space, bots, groups: hideGoalGroups(groups), botSections: [] }
+        : { ...space, groups: hideGoalGroups(space.groups), botSections: [] };
     const list =
       spaces.length > 0
         ? spaces.map(withLive)
@@ -672,7 +738,7 @@ function SpaceShell() {
                 canRename: false,
                 canDelete: false,
                 bots,
-                groups,
+                groups: hideGoalGroups(groups),
                 botSections: [],
               },
             ]
@@ -682,7 +748,7 @@ function SpaceShell() {
       ...space,
       name: space.id === "local" ? "未分组" : space.name,
     }));
-  }, [bootstrapMe, bots, groups, spaces]);
+  }, [bootstrapMe, bots, groups, spaces, goalSummaries]);
   const sidebarGroups = useMemo(
     () =>
       sidebarGroupsForSpaces(
@@ -1556,6 +1622,22 @@ function SpaceShell() {
             activeSnapshot={activeSnapshot}
             botMenuContent={botMenuContent}
           />
+          <ProjectSidebarSection
+            goals={goalSummaries}
+            activeConversationId={groupId}
+            mini={miniSidebar}
+            onNavigate={(conversationId) => {
+              // Goal groups are hidden from the roster, so look up their space from the raw lists.
+              const spaceId =
+                spaces.find((space) => space.groups.some((group) => group.id === conversationId))
+                  ?.id ??
+                (groups.some((group) => group.id === conversationId)
+                  ? bootstrapMe?.spaceId
+                  : undefined);
+              if (spaceId) openSpaceChat(spaceId, `/app/g/${conversationId}`);
+              else navigate(`/app/g/${conversationId}`);
+            }}
+          />
           <RemoteGroupSidebarSection
             mini={miniSidebar}
             activeId={remoteGroupId}
@@ -1720,6 +1802,7 @@ function SpaceShell() {
             activeSnapshot={activeSnapshot}
             panelOpen={chatPanelOpen}
             todoOpen={todoOpen}
+            role={isGoalHome ? "你的 CEO：出方案、管 Bot、盯进度，向你汇报" : undefined}
             onTodoOpenChange={setTodoOpen}
             onNewSession={headerShowsSessionActions ? taskTabs.create : undefined}
             onAllSessions={headerShowsSessionActions ? () => taskTabs.setHistory(true) : undefined}
@@ -1728,7 +1811,7 @@ function SpaceShell() {
             onExportBot={!inGroup && active ? () => void exportBot(active) : undefined}
             onClearConversation={
               inGroup
-                ? activeGroup
+                ? activeGroup && !activeGoal
                   ? () => dialogs.setClearTarget({ kind: "group", chat: activeGroup })
                   : undefined
                 : active
@@ -1738,12 +1821,29 @@ function SpaceShell() {
             onShowAllMessages={hiddenThrough === null ? undefined : showAllMessages}
             onOpenNavigation={() => setMobileSidebarOpen(true)}
             onTogglePanel={toggleChatPanel}
+            onOpenActivity={(activity) => {
+              if (activity.kind === "group" && activity.conversationId) {
+                navigate(`/app/g/${activity.conversationId}`);
+                return;
+              }
+              if (activity.kind === "chat" && active) {
+                navigate(`/app/${active.id}`);
+                return;
+              }
+              navigate({ pathname: "/app", search: "?view=tasks" });
+            }}
             onOpenChannels={
               !inGroup && active
                 ? () => openSettings("bot-channels", bootstrapMe?.spaceId ?? null, active.id)
                 : undefined
             }
           />
+          {inGroup && activeGoal ? (
+            <>
+              <ProjectGoalBar summary={activeGoal} />
+              <ProjectGoalTodos goalId={activeGoal.goal.id} />
+            </>
+          ) : null}
           {hiddenThrough !== null ? (
             <div className="flex items-center justify-center gap-2 border-b border-border bg-card/60 px-4 py-2 text-xs text-muted-foreground">
               <span>已在这台电脑上隐藏更早的聊天记录</span>
@@ -1834,6 +1934,7 @@ function SpaceShell() {
                   onOpenImportSetup={openImportSetup}
                   onRetryTurn={inGroup ? undefined : retryTurn}
                   onSubmitEdit={inGroup ? undefined : editQuestion}
+                  emptyState={isGoalHome ? <GoalFlowCard /> : undefined}
                   loading={!activeSnapshot}
                 />
               </ExternalLinkOpenProvider>
@@ -1864,6 +1965,15 @@ function SpaceShell() {
                 enterToSend={enterToSend}
                 activeName={
                   inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name
+                }
+                targetLabel={
+                  isGoalHome
+                    ? shownTranscript.messages.length === 0
+                      ? "说说你想达成什么，一句话就行…"
+                      : "继续和 CEO 说…"
+                    : inGroup && activeGoal
+                      ? "直接说要做什么，CEO 会安排"
+                      : undefined
                 }
                 running={composerRunning}
                 disabled={Boolean(recordingSkill)}
@@ -1931,7 +2041,6 @@ function SpaceShell() {
       <VoiceAssistant
         bots={bots}
         activeBotId={inGroup ? null : active?.id}
-        transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
         onWake={selectBot}
       />
 

@@ -57,7 +57,8 @@ function fixture() {
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
     });
     let value: unknown;
-    if (path === "/api/abilities") value = [{ ...method, botIds: ["bot-a", "bot-b"] }];
+    if (path === "/api/abilities" || path === "/api/abilities?cached=1")
+      value = [{ ...method, botIds: ["bot-a", "bot-b"] }];
     else if (path.endsWith("/refresh")) {
       const botId = path.includes("bot-b") ? "bot-b" : "bot-a";
       value = [{ ...method, botIds: [botId], access: { [botId]: method.access!["bot-a"] } }];
@@ -115,7 +116,8 @@ describe("original capability RPC adaptation", () => {
         onDemand: false,
       },
     ]);
-    expect(calls.map((call) => call.path)).toEqual(["/api/abilities"]);
+    // Startup reads only the saved inventory, never the kernel-wide catalog scan.
+    expect(calls.map((call) => call.path)).toEqual(["/api/abilities?cached=1"]);
     const inventory = (await localAbilitiesRpc("abilities.list", undefined, request)) as Ability[];
     expect(inventory).toHaveLength(1);
     expect(inventory[0]!.botIds).toEqual(["bot-a", "bot-b"]);
@@ -126,8 +128,8 @@ describe("original capability RPC adaptation", () => {
     )) as Ability[];
     expect(own[0]!.botIds).toEqual(["bot-b"]);
     expect(calls.map((call) => call.path)).toEqual([
-      "/api/abilities",
-      "/api/abilities",
+      "/api/abilities?cached=1",
+      "/api/abilities?cached=1",
       "/api/bots/bot-b/abilities/refresh",
     ]);
   });
@@ -291,4 +293,13 @@ it("authenticates JSON requests and surfaces HTTP errors without an empty fallba
   expect(init.headers.get("content-type")).toBe("application/json");
   await expect(client.setEnabled("bot-a", method.id, false)).rejects.toThrow("Policy refused");
   await expect(client.connections()).rejects.toThrow("503");
+});
+
+it("asks for skills only when opening the slash picker", async () => {
+  const paths: string[] = [];
+  await localAbilitiesRpc("agentSkills.methods", {}, async <T>(path: string) => {
+    paths.push(path);
+    return [] as T;
+  });
+  expect(paths).toEqual(["/api/abilities?methods=1"]);
 });

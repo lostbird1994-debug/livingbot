@@ -1,95 +1,46 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const local = vi.hoisted(() => ({
+  localConnection: vi.fn(),
+  localRpc: vi.fn(),
+  localThreadSubscription: vi.fn(),
+}));
+
+vi.mock("./local-workbench", () => local);
+
 import {
   clearSpaceSelection,
   createSpaceRpc,
-  leaveUnavailableSpace,
   rpc,
   rpcForSpace,
   selectedSpaceId,
   selectSpace,
 } from "./rpc.js";
 
+beforeEach(() => {
+  local.localRpc.mockReset();
+  local.localRpc.mockResolvedValue(null);
+  local.localConnection.mockResolvedValue({ origin: "http://127.0.0.1:1234", token: "t" });
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("failed responses", () => {
-  it("passes the server status through to the caller", async () => {
-    const fetch = vi.fn(async () =>
-      Response.json({ json: { code: "UNAUTHORIZED", status: 401 } }, { status: 401 }),
-    );
-    vi.stubGlobal("fetch", fetch);
-    await expect(rpc.me()).rejects.toMatchObject({ status: 401 });
-
-    fetch.mockImplementation(async () =>
-      Response.json({ json: { code: "INTERNAL_SERVER_ERROR", status: 500 } }, { status: 500 }),
-    );
-    await expect(rpc.me()).rejects.toMatchObject({ status: 500 });
+describe("local service transport", () => {
+  it("answers procedures from the local service", async () => {
+    local.localRpc.mockResolvedValue({ id: "user-1" });
+    await expect(rpc.me()).resolves.toEqual({ id: "user-1" });
+    expect(local.localRpc.mock.calls[0]?.[0]).toBe("me");
   });
-});
 
-describe("unavailable space", () => {
-  function browser(selected: string, spaces: string[] | null) {
-    const items = new Map([["livingbot:space-id", selected]]);
-    const reload = vi.fn();
-    vi.stubGlobal("window", {
-      localStorage: {
-        getItem: (key: string) => items.get(key) ?? null,
-        setItem: (key: string, value: string) => items.set(key, value),
-        removeItem: (key: string) => items.delete(key),
-      },
-      location: { origin: "http://app.example", reload },
+  it("reports procedures the local service cannot answer", async () => {
+    local.localRpc.mockRejectedValue(new Error("未实现"));
+    await expect(rpc.me()).rejects.toMatchObject({
+      status: 501,
+      code: "LOCAL_UNSUPPORTED",
+      message: "未实现",
     });
-    const fetch = vi.fn(async (_request: Request, init?: RequestInit) => {
-      if (!spaces)
-        return Response.json({ json: { code: "UNAUTHORIZED", status: 401 } }, { status: 401 });
-      expect(new Headers(init?.headers).has("x-livingbot-space-id")).toBe(false);
-      return Response.json({
-        json: {
-          current: {
-            id: "home",
-            name: "Home",
-            bots: [],
-            groups: [],
-            externalConversations: [],
-            botSections: [],
-          },
-          spaces: spaces.map((id) => ({ id })),
-        },
-      });
-    });
-    vi.stubGlobal("fetch", fetch);
-    return { items, reload };
-  }
-
-  it("drops a space the user is no longer in and reloads", async () => {
-    const { items, reload } = browser("space-gone", ["home"]);
-    await leaveUnavailableSpace("space-gone");
-    expect(items.has("livingbot:space-id")).toBe(false);
-    expect(reload).toHaveBeenCalledOnce();
-  });
-
-  it("recovers from a 401 on the shell's space-bound client", async () => {
-    const { items, reload } = browser("space-gone", ["home"]);
-    const fetch = vi.mocked(globalThis.fetch);
-    const list = fetch.getMockImplementation()!;
-    fetch.mockImplementation(async (request, init) =>
-      new Headers(init?.headers).get("x-livingbot-space-id") === "space-gone"
-        ? Response.json({ json: { code: "UNAUTHORIZED", status: 401 } }, { status: 401 })
-        : list(request, init),
-    );
-    await expect(createSpaceRpc("space-gone").me()).rejects.toMatchObject({ status: 401 });
-    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
-    expect(items.has("livingbot:space-id")).toBe(false);
-  });
-
-  it("keeps a space the user still has, and keeps it when signed out", async () => {
-    for (const spaces of [["home", "space-a"], null]) {
-      const { items, reload } = browser("space-a", spaces);
-      await leaveUnavailableSpace("space-a");
-      expect(items.get("livingbot:space-id")).toBe("space-a");
-      expect(reload).not.toHaveBeenCalled();
-    }
   });
 });
 
@@ -139,25 +90,6 @@ describe("space selection storage", () => {
 });
 
 describe("shell RPC space isolation", () => {
-  it.each([rpc, createSpaceRpc("space-a")])(
-    "passes the caller's cancellation signal directly to fetch",
-    async (client) => {
-      const controller = new AbortController();
-      const fetch = vi.fn(async (_request: Request, _init: RequestInit) =>
-        Response.json({ json: {} }),
-      );
-      vi.stubGlobal("fetch", fetch);
-
-      await client.me(undefined, { signal: controller.signal });
-
-      const signal = fetch.mock.calls[0]?.[1].signal;
-      expect(signal).toBe(controller.signal);
-      controller.abort("thread retired");
-      expect(signal?.aborted).toBe(true);
-      expect(signal?.reason).toBe("thread retired");
-    },
-  );
-
   it.each(["space-a", null])(
     "keeps async follow-up requests in the original space %s after selection changes",
     async (originalSpace) => {
@@ -166,10 +98,6 @@ describe("shell RPC space isolation", () => {
         location: { origin: "https://example.test", pathname: "/app" },
         localStorage: { getItem: () => selected },
       });
-      const fetch = vi.fn(async (_input: Request, _init: RequestInit) =>
-        Response.json({ json: {} }),
-      );
-      vi.stubGlobal("fetch", fetch);
       const shellRpc = createSpaceRpc(selectedSpaceId());
       await shellRpc.me();
       selected = "space-b";
@@ -181,11 +109,8 @@ describe("shell RPC space isolation", () => {
         contentBase64: "ZXhhbXBsZQ==",
       });
       await rpc.me();
-      const headers = fetch.mock.calls.map((call) => {
-        const init = call[1];
-        return new Headers(init.headers).get("x-livingbot-space-id");
-      });
-      expect(headers).toEqual([originalSpace, originalSpace, "space-b"]);
+      const spaces = local.localRpc.mock.calls.map((call) => call[2]);
+      expect(spaces).toEqual([originalSpace, originalSpace, "space-b"]);
     },
   );
 
@@ -196,18 +121,12 @@ describe("shell RPC space isolation", () => {
         location: { origin: "https://example.test", pathname: "/app" },
         localStorage: { getItem: () => "space-a" },
       });
-      const fetch = vi.fn(async (_input: Request, _init: RequestInit) =>
-        Response.json({ json: {} }),
-      );
-      vi.stubGlobal("fetch", fetch);
       const shellRpc = clientForSpace("space-a");
       await shellRpc.me(undefined, { context: { spaceId: "space-b" } });
       await shellRpc.me(undefined, { context: { spaceId: null } });
       await shellRpc.me();
-      const headers = fetch.mock.calls.map((call) =>
-        new Headers(call[1].headers).get("x-livingbot-space-id"),
-      );
-      expect(headers).toEqual(["space-b", null, "space-a"]);
+      const spaces = local.localRpc.mock.calls.map((call) => call[2]);
+      expect(spaces).toEqual(["space-b", null, "space-a"]);
     },
   );
 });
@@ -219,19 +138,16 @@ describe("space-bound clients", () => {
       setItem: vi.fn(),
       removeItem: vi.fn(),
     };
-    const sent: Array<string | null> = [];
+    const sent: Array<string | null | undefined> = [];
+    local.localRpc.mockImplementation(async (_procedure: string, _input: unknown, spaceId?: string | null) => {
+      sent.push(spaceId);
+      return null;
+    });
     vi.stubGlobal("window", {
       localStorage,
       location: { origin: "http://test", pathname: "/app" },
     });
     vi.stubGlobal("localStorage", localStorage);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (request: Request, init?: RequestInit) => {
-        sent.push(new Headers(init?.headers ?? request.headers).get("x-livingbot-space-id"));
-        return Response.json({ json: null });
-      }),
-    );
     return sent;
   }
 
