@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Conversation } from "../../../packages/workbench/src/contracts.ts";
 import type { KernelControl } from "../../../packages/workbench/src/service.ts";
 import type { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
-import { inlineLocalWidgetImages } from "./widget-preview.ts";
+import { prepareWidgetHtml } from "./widget-preview.ts";
 
 export type BoardHttpDeps = {
   store: WorkbenchStore;
@@ -369,7 +369,7 @@ export function createBoardHttp(deps: BoardHttpDeps) {
       if (!result.ok) {
         throw deps.fail(502, "Widget document is unavailable", "widget_unavailable");
       }
-      const html = await inlineLocalWidgetImages(await result.text());
+      const html = await prepareWidgetHtml(target.sessionKey, await result.text());
       deps.send(response, 200, {
         html,
         ticket: typeof widget.viewTicket === "string" ? widget.viewTicket : undefined,

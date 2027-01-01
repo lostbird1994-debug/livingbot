@@ -131,7 +131,7 @@ import { BotRemoval } from "./bot-removal.ts";
 import { localCalls } from "./calls.ts";
 import { ChannelOwners } from "./channel-owners.ts";
 import { FileFence } from "./file-fence.ts";
-import { checkWidgetPreview, inlineLocalWidgetImages, isRestrictedGroupWidgetSession } from "./widget-preview.ts";
+import { checkWidgetPreview, prepareWidgetHtml, isRestrictedGroupWidgetSession } from "./widget-preview.ts";
 import {
   dayBounds,
   insightsAbilities,
@@ -1752,7 +1752,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       let html = string(input.html, "html");
       if (!html.trim() || html.length > 2_000_000) throw new HttpFailure(400, "Invalid widget source");
       const sessionKey = typeof input.sessionKey === "string" ? input.sessionKey : "";
-      if (!isRestrictedGroupWidgetSession(sessionKey)) html = await inlineLocalWidgetImages(html);
+      html = await prepareWidgetHtml(sessionKey, html);
       const title = typeof input.title === "string" ? input.title.slice(0, 200) : "";
       try {
         json(response, 200, await checkWidgetPreview({ html, title }));
@@ -6643,7 +6643,7 @@ export function createWorkbenchApi(options: ApiOptions) {
       const restrictedGroup = Boolean(conversation?.sharedGroupId) || isRestrictedGroupWidgetSession(block.sessionKey);
       const html = restrictedGroup
         ? document.html
-        : await inlineLocalWidgetImages(document.html);
+        : await prepareWidgetHtml(block.sessionKey, document.html);
       json(response, 200, { html });
       return;
     }

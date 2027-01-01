@@ -7,6 +7,7 @@ import {
   inlineLocalWidgetImages,
   isRestrictedGroupWidgetSession,
   previewProblems,
+  prepareWidgetHtml,
 } from "./widget-preview.ts";
 
 const clean = (overrides: Partial<WidthFacts> = {}): WidthFacts => ({
@@ -79,6 +80,27 @@ test("non-image local paths are not inlined", async () => {
   });
   assert.equal(reads, 0);
   assert.match(html, /notes\.txt/);
+});
+
+test("widget delivery reads local image bytes only for private sessions", async () => {
+  let reads = 0;
+  const html = '<img src="file:///Users/alice/Pictures/cover.jpg">';
+  const load = async () => {
+    reads += 1;
+    return new Uint8Array([1, 2, 3]);
+  };
+  assert.equal(
+    await prepareWidgetHtml("agent:helper:feishu:group:chat1", html, load),
+    html,
+  );
+  assert.equal(
+    await prepareWidgetHtml("agent:helper:livingbot:shared:group-1:bot-1:e10", html, load),
+    html,
+  );
+  assert.equal(reads, 0);
+  const privateHtml = await prepareWidgetHtml("agent:helper:explicit:livingbot-1", html, load);
+  assert.match(privateHtml, /data:image\/jpeg;base64,AQID/);
+  assert.equal(reads, 1);
 });
 
 test("group session detection separates shared and channel groups from private chats", () => {

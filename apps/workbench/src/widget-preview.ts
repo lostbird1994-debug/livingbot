@@ -88,6 +88,15 @@ export function isRestrictedGroupWidgetSession(sessionKey: string): boolean {
   );
 }
 
+export async function prepareWidgetHtml(
+  sessionKey: string,
+  html: string,
+  load: (path: string) => Promise<Uint8Array> = (path) => readFile(path),
+): Promise<string> {
+  if (isRestrictedGroupWidgetSession(sessionKey)) return html;
+  return inlineLocalWidgetImages(html, load);
+}
+
 export async function inlineLocalWidgetImages(
   html: string,
   load: (path: string) => Promise<Uint8Array> = (path) => readFile(path),
