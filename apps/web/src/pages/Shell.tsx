@@ -143,6 +143,8 @@ import { ConversationFindPanel } from "./shell/conversation-find-panel";
 import type { CreateBotDialogInput } from "./shell/create-bot-dialog";
 import type { ImportSetupTarget } from "./shell/import-setup-card";
 import { ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
+import { PromptPaletteHost } from "./shell/prompt-palette";
+import { openPromptPalette } from "../lib/prompt-events";
 import { RemoteGroupPage, RemoteGroupSidebarSection } from "../components/remote/RemoteGroupWorkspace";
 import { ProjectGoalBar } from "../components/goal/ProjectGoalBar";
 import { ProjectGoalTodos } from "../components/goal/ProjectGoalTodos";
@@ -436,6 +438,16 @@ function SpaceShell() {
   const call = useCallSession();
   const [avatarStudioOpen, setAvatarStudioOpen] = useState(false);
   const [todoOpen, setTodoOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  // One header popover at a time: opening either closes the other.
+  const changeTodoOpen = useCallback((open: boolean) => {
+    setTodoOpen(open);
+    if (open) setScheduleOpen(false);
+  }, []);
+  const changeScheduleOpen = useCallback((open: boolean) => {
+    setScheduleOpen(open);
+    if (open) setTodoOpen(false);
+  }, []);
   const userProfile = useUserProfile();
   const [userProfileOpen, setUserProfileOpen] = useState(false);
   const localUser = localConnected();
@@ -496,9 +508,10 @@ function SpaceShell() {
     : view !== null || inGroup || remoteGroupId || routeChat?.groupId
       ? undefined
       : (bots.find((b) => b.id === (botId ?? routeChat?.botId)) ?? bots[0]);
-  // The to-do popover belongs to one Bot's chat; switching chats leaves it closed.
+  // Header popovers belong to one Bot's chat; switching chats leaves them closed.
   useEffect(() => {
     setTodoOpen(false);
+    setScheduleOpen(false);
   }, [active?.id]);
   const selectBot = useCallback(
     (id: string) => {
@@ -568,6 +581,10 @@ function SpaceShell() {
   const dialogs = useShellDialogs();
   useShellShortcuts({
     run: (shortcut) => {
+      if (shortcut.type === "prompts") {
+        openPromptPalette();
+        return true;
+      }
       if (settingsBusy) return true;
       switch (shortcut.type) {
         case "command-menu":
@@ -596,7 +613,10 @@ function SpaceShell() {
       }
       if (shortcut.type === "todos") {
         if (hasOpenDialog(document, true)) return true;
-        if (active && !inGroup) setTodoOpen((open) => !open);
+        if (active && !inGroup) {
+          setScheduleOpen(false);
+          setTodoOpen((open) => !open);
+        }
         return true;
       }
       // The command menu picks its own Cmd/Ctrl+1–9 from what it lists.
@@ -1382,6 +1402,24 @@ function SpaceShell() {
       icon: ScrollText,
       onSelect: () => setOverlay({ kind: "skills" }),
     },
+    {
+      id: "new-prompt",
+      label: t`新建提示词…`,
+      icon: Plus,
+      onSelect: () => openPromptPalette({ mode: "new" }),
+    },
+    {
+      id: "open-prompts",
+      label: t`打开提示词面板`,
+      icon: ScrollText,
+      onSelect: () => openPromptPalette(),
+    },
+    {
+      id: "manage-prompts",
+      label: t`管理提示词库…`,
+      icon: Settings,
+      onSelect: () => openSettings("prompts"),
+    },
     ...settingsNavItems.map(({ id, label, icon }) => ({
       id: `settings-${id}`,
       label: t`Settings: ${label}`,
@@ -1802,8 +1840,10 @@ function SpaceShell() {
             activeSnapshot={activeSnapshot}
             panelOpen={chatPanelOpen}
             todoOpen={todoOpen}
+            scheduleOpen={scheduleOpen}
             role={isGoalHome ? "你的 CEO：出方案、管 Bot、盯进度，向你汇报" : undefined}
-            onTodoOpenChange={setTodoOpen}
+            onTodoOpenChange={changeTodoOpen}
+            onScheduleOpenChange={changeScheduleOpen}
             onNewSession={headerShowsSessionActions ? taskTabs.create : undefined}
             onAllSessions={headerShowsSessionActions ? () => taskTabs.setHistory(true) : undefined}
             sessionCount={headerSessionCount}
@@ -2205,6 +2245,7 @@ function SpaceShell() {
           onConnectedAppsChange={setFooterLogos}
         />
         <GroupApprovalPrompt />
+        <PromptPaletteHost />
       </Suspense>
 
       <Suspense fallback={null}>

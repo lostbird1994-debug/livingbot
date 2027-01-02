@@ -36,6 +36,7 @@ export function taskStatus(task: Pick<TaskSession, "status" | "resourceWaitReaso
   return (
     (
       {
+        idle: "空闲",
         queued: "已接收",
         leased: "准备中",
         running: "执行中",
@@ -44,6 +45,7 @@ export function taskStatus(task: Pick<TaskSession, "status" | "resourceWaitReaso
         completed: "已完成",
         failed: "失败",
         cancelled: "已停止",
+        interrupted: "已中断",
       } as Record<string, string>
     )[task.status] ?? "未发送"
   );

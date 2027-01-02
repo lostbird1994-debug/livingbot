@@ -46,6 +46,31 @@ describe("shellShortcut", () => {
     expect(shellShortcut(keyEvent({ key: "n", metaKey: true, shiftKey: true }), macApp)).toBeNull();
   });
 
+  it("opens the prompt library with Cmd/Ctrl+Alt+P even while typing", () => {
+    for (const host of [macApp, windowsApp, macBrowser, windowsBrowser]) {
+      // Option 会改写 key（macOS 上是 π），所以认物理键 code。
+      expect(
+        shellShortcut(
+          keyEvent({ key: "π", code: "KeyP", metaKey: true, altKey: true, target: textarea }),
+          host,
+        ),
+      ).toEqual({ type: "prompts" });
+      expect(
+        shellShortcut(
+          keyEvent({ key: "p", code: "KeyP", ctrlKey: true, altKey: true, target: textarea }),
+          host,
+        ),
+      ).toEqual({ type: "prompts" });
+    }
+    expect(
+      shellShortcut(
+        keyEvent({ key: "P", code: "KeyP", metaKey: true, altKey: true, shiftKey: true }),
+        macApp,
+      ),
+    ).toBeNull();
+    expect(shortcutGuide(macApp)[0]?.rows.some((row) => row.label === "提示词库")).toBe(true);
+  });
+
   it("toggles the sidebar with Cmd on Apple keyboards and Ctrl elsewhere", () => {
     expect(shellShortcut(keyEvent({ key: "b", metaKey: true }), macBrowser)).toEqual({
       type: "toggle-sidebar",

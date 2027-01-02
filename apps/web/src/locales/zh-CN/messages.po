@@ -51,6 +51,10 @@ msgstr "· 模型读取技能说明（skills_read）即计一次使用。"
 msgid "“Never used” counts the selected range; “Long unused” looks at the last use across all history (over 30 days); “Used occasionally” means 1–5 calls this period."
 msgstr "「从未使用」按所选时间范围统计；「长期未用」按全历史最后一次使用时间计算（超过 30 天）；「偶尔使用」为本期 1–5 次。"
 
+#: src/pages/PromptLibrarySettings.tsx
+msgid "（还没有正文）"
+msgstr "（还没有正文）"
+
 #. placeholder {0}: pinned.length
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "{0, plural, one {# bot has its own model:} other {# bots have their own model:}}"
@@ -544,6 +548,23 @@ msgstr "{0} 次有效调用"
 msgid "{0} valid calls; shows after {MIN_SAMPLES}"
 msgstr "{0} 次有效调用；满 {MIN_SAMPLES} 次后显示"
 
+#. placeholder {0}: body.length
+#. placeholder {0}: draftBody.length
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "{0} 字"
+msgstr "{0} 字"
+
+#. placeholder {0}: results.length
+#: src/pages/shell/prompt-palette.tsx
+msgid "{0} 条"
+msgstr "{0} 条"
+
+#. placeholder {0}: prompts?.length ?? 0
+#: src/pages/PromptLibrarySettings.tsx
+msgid "{0} 条提示词 · 放在这台电脑上，所有 Bot 共用 · 按 {hotkey} 在任意界面呼出"
+msgstr "{0} 条提示词 · 放在这台电脑上，所有 Bot 共用 · 按 {hotkey} 在任意界面呼出"
+
 #. placeholder {0}: slice.label
 #. placeholder {1}: formatValue(slice.value)
 #. placeholder {2}: Math.round(share * 100)
@@ -835,6 +856,10 @@ msgstr "剩余 {remaining}"
 msgid "{runCount} runs"
 msgstr "{runCount} 次运行"
 
+#: src/pages/shell/prompt-palette.tsx
+msgid "{saveHint} 保存 · Esc 取消"
+msgstr "{saveHint} 保存 · Esc 取消"
+
 #: src/components/ArtifactFileCard.tsx
 msgid "{size} B"
 msgstr "{size} B"
@@ -883,6 +908,10 @@ msgstr "{toolCount, plural, one {# 个工具} other {# 个工具}}"
 #: src/pages/shell/composer-slash-picker.tsx
 msgid "↑↓ to select · Enter to confirm"
 msgstr "↑↓ 选择 · Enter 确认"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "↑↓ 选择　⏎ 填入输入框　{saveHint} 直接发送　右键 编辑/删除"
+msgstr "↑↓ 选择　⏎ 填入输入框　{saveHint} 直接发送　右键 编辑/删除"
 
 #: src/components/integrations/space-availability.tsx
 msgid "1 space"
@@ -5042,10 +5071,6 @@ msgstr "来自 {peer} 的消息"
 msgid "Message from another agent"
 msgstr "来自其他 Agent 的消息"
 
-#: src/pages/shell/composer.tsx
-msgid "Message…"
-msgstr "消息…"
-
 #: src/pages/shell/message-view.tsx
 msgid "Messaged {peer}"
 msgstr "已发给 {peer}"
@@ -6272,6 +6297,10 @@ msgstr "程序：{name}"
 msgid "Progress"
 msgstr "进度"
 
+#: src/pages/settings-nav.ts
+msgid "Prompt library"
+msgstr "提示词库"
+
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "Protected input"
 msgstr "受保护输入"
@@ -6304,6 +6333,10 @@ msgstr "排队等待 P50"
 #: src/pages/shell/pending-queue.tsx
 msgid "Queued"
 msgstr "排队中"
+
+#: src/pages/shell/quote-selection-button.tsx
+msgid "Quote"
+msgstr "引用"
 
 #: src/components/ToolActivityDisclosure.tsx
 msgid "Ran"
@@ -6583,7 +6616,6 @@ msgstr "替换密钥"
 
 #: src/pages/shell/message-hover-actions.tsx
 #: src/pages/shell/pending-queue.tsx
-#: src/pages/shell/quote-selection-button.tsx
 msgid "Reply"
 msgstr "回复"
 
@@ -9131,6 +9163,10 @@ msgstr "以后：它会这样对你，只影响你在这个 Bot 这里的体验�
 msgid "以后：遇到类似的事会照着这样做。"
 msgstr "以后：遇到类似的事会照着这样做。"
 
+#: src/pages/shell/prompt-palette.tsx
+msgid "任何界面按 {modHint} 呼出，回车填进输入框；右键一条可以编辑、置顶、删除"
+msgstr "任何界面按 {modHint} 呼出，回车填进输入框；右键一条可以编辑、置顶、删除"
+
 #: src/components/feedback-tickets.tsx
 msgid "你撤回了这次点踩，处理已停止。"
 msgstr "你撤回了这次点踩，处理已停止。"
@@ -9138,6 +9174,16 @@ msgstr "你撤回了这次点踩，处理已停止。"
 #: src/components/feedback-tickets.tsx
 msgid "你补充的话"
 msgstr "你补充的话"
+
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "保存"
+msgstr "保存"
+
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "保存中…"
+msgstr "保存中…"
 
 #: src/components/feedback-tickets.tsx
 msgid "修复"
@@ -9200,6 +9246,11 @@ msgstr "写入记忆"
 msgid "出错了，点击重试"
 msgstr "出错了，点击重试"
 
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "删除"
+msgstr "删除"
+
 #: src/components/feedback-tickets.tsx
 msgid "加载更多"
 msgstr "加载更多"
@@ -9211,6 +9262,10 @@ msgstr "加载更多（还有 {remaining} 条）"
 #: src/components/feedback-tickets.tsx
 msgid "历史记录"
 msgstr "历史记录"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "去 设置 → 提示词库 新建，或把一段话贴进搜索框回车存"
+msgstr "去 设置 → 提示词库 新建，或把一段话贴进搜索框回车存"
 
 #: src/components/feedback-tickets.tsx
 msgid "反馈处理"
@@ -9245,8 +9300,13 @@ msgstr "反馈记录分类"
 #: src/components/feedback-tickets.tsx
 #: src/pages/shell/message-feedback-panel.tsx
 #: src/pages/shell/message-hover-actions.tsx
+#: src/pages/shell/prompt-palette.tsx
 msgid "取消"
 msgstr "取消"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "取消置顶"
+msgstr "取消置顶"
 
 #: src/components/SidebarFooter.tsx
 msgid "叫 Sky 开始对话"
@@ -9259,6 +9319,18 @@ msgstr "可以点「重试」再试一次，或之后重新点赞。"
 #: src/components/SidebarFooter.tsx
 msgid "右键：摆放字幕或设置"
 msgstr "右键：摆放字幕或设置"
+
+#: src/pages/PromptLibrarySettings.tsx
+msgid "名称"
+msgstr "名称"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "回车就能把这段话存成一条新提示词"
+msgstr "回车就能把这段话存成一条新提示词"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "在「设置 → 提示词库」把常说的话存起来；或把一段话贴进搜索框，回车直接存"
+msgstr "在「设置 → 提示词库」把常说的话存起来；或把一段话贴进搜索框，回车直接存"
 
 #: src/components/feedback-tickets.tsx
 msgid "在任意回复下点赞，它记住了什么会显示在这里。"
@@ -9280,6 +9352,19 @@ msgstr "处理过程"
 #: src/components/feedback-tickets.tsx
 msgid "处理进度"
 msgstr "处理进度"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "复制失败"
+msgstr "复制失败"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "复制正文"
+msgstr "复制正文"
+
+#. placeholder {0}: preview(query.trim(), 14)
+#: src/pages/shell/prompt-palette.tsx
+msgid "存为提示词「{0}」"
+msgstr "存为提示词「{0}」"
 
 #: src/components/feedback-tickets.tsx
 #: src/pages/shell/message-hover-actions.tsx
@@ -9316,6 +9401,17 @@ msgstr "对方正在处理中"
 msgid "展开全部（共 {0} 条）"
 msgstr "展开全部（共 {0} 条）"
 
+#: src/pages/PromptLibrarySettings.tsx
+msgid "左边选一条来编辑，或点「新建提示词」"
+msgstr "左边选一条来编辑，或点「新建提示词」"
+
+#. placeholder {0}: created.name
+#. placeholder {0}: updated.name
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "已保存「{0}」"
+msgstr "已保存「{0}」"
+
 #: src/components/feedback-tickets.tsx
 msgid "已修改"
 msgstr "已修改"
@@ -9328,9 +9424,34 @@ msgstr "已修改，未能验证"
 msgid "已写入记忆"
 msgstr "已写入记忆"
 
+#: src/pages/PromptLibrarySettings.tsx
+msgid "已删除"
+msgstr "已删除"
+
+#. placeholder {0}: undo.prompt.name
+#: src/pages/shell/prompt-palette.tsx
+msgid "已删除「{0}」"
+msgstr "已删除「{0}」"
+
 #: src/pages/shell/message-hover-actions.tsx
 msgid "已取消点赞"
 msgstr "已取消点赞"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "已取消置顶"
+msgstr "已取消置顶"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "已填入，可继续补充或直接发送"
+msgstr "已填入，可继续补充或直接发送"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "已填入并发送"
+msgstr "已填入并发送"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "已复制正文"
+msgstr "已复制正文"
 
 #: src/components/design-review-tickets.tsx
 msgid "已定稿"
@@ -9352,6 +9473,11 @@ msgstr "已定稿：轮次用尽，按最后一轮方案制作"
 #: src/components/design-review-tickets.tsx
 msgid "已定稿（轮次用尽）"
 msgstr "已定稿（轮次用尽）"
+
+#. placeholder {0}: restored.name
+#: src/pages/shell/prompt-palette.tsx
+msgid "已恢复「{0}」"
+msgstr "已恢复「{0}」"
 
 #: src/pages/shell/message-hover-actions.tsx
 msgid "已提交，Bot 开始处理"
@@ -9402,6 +9528,10 @@ msgstr "已移除这条记录"
 msgid "已经催了，正在处理中"
 msgstr "已经催了，正在处理中"
 
+#: src/pages/shell/prompt-palette.tsx
+msgid "已置顶，排到面板最前"
+msgstr "已置顶，排到面板最前"
+
 #: src/components/feedback-tickets.tsx
 msgid "已解决"
 msgstr "已解决"
@@ -9436,6 +9566,10 @@ msgstr "打开反馈记录，{openCount} 条处理中"
 msgid "打开反馈记录，共 {total} 条"
 msgstr "打开反馈记录，共 {total} 条"
 
+#: src/pages/Shell.tsx
+msgid "打开提示词面板"
+msgstr "打开提示词面板"
+
 #: src/components/feedback-tickets.tsx
 msgid "找到 {historyTotal} 条"
 msgstr "找到 {historyTotal} 条"
@@ -9444,6 +9578,18 @@ msgstr "找到 {historyTotal} 条"
 msgid "技能名："
 msgstr "技能名："
 
+#: src/pages/shell/prompt-palette.tsx
+msgid "把提示词内容粘贴到这里…"
+msgstr "把提示词内容粘贴到这里…"
+
+#: src/pages/PromptLibrarySettings.tsx
+msgid "把提示词粘贴到这里…"
+msgstr "把提示词粘贴到这里…"
+
+#: src/pages/shell/composer.tsx
+msgid "把文件拖进来，或直接粘贴截图"
+msgstr "把文件拖进来，或直接粘贴截图"
+
 #: src/pages/shell/message-hover-actions.tsx
 msgid "把这条回复存成技能？"
 msgstr "把这条回复存成技能？"
@@ -9451,6 +9597,25 @@ msgstr "把这条回复存成技能？"
 #: src/pages/shell/message-hover-actions.tsx
 msgid "把这次的做法整理成技能，以后遇到类似的事照着做"
 msgstr "把这次的做法整理成技能，以后遇到类似的事照着做"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "把这段话存为提示词"
+msgstr "把这段话存为提示词"
+
+#. placeholder {0}: apple ? "⌥⌘P" : "Ctrl+Alt+P"
+#: src/pages/shell/composer.tsx
+msgid "按 {0} 呼出提示词库"
+msgstr "按 {0} 呼出提示词库"
+
+#. placeholder {0}: apple ? "⌘⇧M" : "Ctrl+Shift+M"
+#: src/pages/shell/composer.tsx
+msgid "按 {0} 开始语音听写"
+msgstr "按 {0} 开始语音听写"
+
+#. placeholder {0}: apple ? "⌘K" : "Ctrl+K"
+#: src/pages/shell/composer.tsx
+msgid "按 {0} 打开命令菜单"
+msgstr "按 {0} 打开命令菜单"
 
 #: src/components/feedback-tickets.tsx
 msgid "换个词试试，或清空搜索"
@@ -9472,6 +9637,31 @@ msgstr "提交方案"
 msgid "提交者就是超级管理员，本次跳过评审，方案直接定稿。"
 msgstr "提交者就是超级管理员，本次跳过评审，方案直接定稿。"
 
+#: src/pages/shell/prompt-palette.tsx
+msgid "提示词"
+msgstr "提示词"
+
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "提示词库"
+msgstr "提示词库"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "提示词库怎么用"
+msgstr "提示词库怎么用"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "提示词库还是空的"
+msgstr "提示词库还是空的"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "提示词编辑"
+msgstr "提示词编辑"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "搜提示词，按名字或正文都可以"
+msgstr "搜提示词，按名字或正文都可以"
+
 #: src/components/feedback-tickets.tsx
 msgid "搜索 Bot、原因或说明…"
 msgstr "搜索 Bot、原因或说明…"
@@ -9483,6 +9673,11 @@ msgstr "搜索 Bot、意图或结果…"
 #: src/components/feedback-tickets.tsx
 msgid "搜索反馈记录"
 msgstr "搜索反馈记录"
+
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "搜索提示词"
+msgstr "搜索提示词"
 
 #: src/components/feedback-tickets.tsx
 msgid "搜索赞过的记录"
@@ -9497,6 +9692,7 @@ msgid "撤回点踩"
 msgstr "撤回点踩"
 
 #: src/components/feedback-tickets.tsx
+#: src/pages/shell/prompt-palette.tsx
 msgid "撤销"
 msgstr "撤销"
 
@@ -9551,6 +9747,15 @@ msgstr "文字版方案"
 msgid "新建"
 msgstr "新建"
 
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "新建提示词"
+msgstr "新建提示词"
+
+#: src/pages/Shell.tsx
+msgid "新建提示词…"
+msgstr "新建提示词…"
+
 #: src/components/design-review-tickets.tsx
 msgid "新建看板组件前，方案会先交超管评审，进度显示在这里。"
 msgstr "新建看板组件前，方案会先交超管评审，进度显示在这里。"
@@ -9581,6 +9786,10 @@ msgstr "暂未解决"
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "更多原因"
 msgstr "更多原因"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "更多操作"
+msgstr "更多操作"
 
 #: src/pages/shell/message-hover-actions.tsx
 msgid "更多点赞选项"
@@ -9618,6 +9827,10 @@ msgstr "查看设计方案评审进度"
 #: src/components/feedback-tickets.tsx
 msgid "查证"
 msgstr "查证"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "标题"
+msgstr "标题"
 
 #: src/pages/shell/composer-usage.tsx
 msgid "模型请求耗时"
@@ -9695,6 +9908,34 @@ msgstr "正在查证"
 msgid "正在讨论方案"
 msgstr "正在讨论方案"
 
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "正在读取提示词…"
+msgstr "正在读取提示词…"
+
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "正文"
+msgstr "正文"
+
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "正文还没写，写点内容再保存"
+msgstr "正文还没写，写点内容再保存"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "比如：批判性审稿"
+msgstr "比如：批判性审稿"
+
+#. placeholder {0}: query.trim()
+#: src/pages/shell/prompt-palette.tsx
+msgid "没有匹配「{0}」的提示词"
+msgstr "没有匹配「{0}」的提示词"
+
+#: src/pages/PromptLibrarySettings.tsx
+msgid "没有找到匹配的提示词"
+msgstr "没有找到匹配的提示词"
+
 #: src/components/feedback-tickets.tsx
 msgid "没有找到匹配的记录"
 msgstr "没有找到匹配的记录"
@@ -9707,9 +9948,24 @@ msgstr "没有改动任何文件"
 msgid "渠道"
 msgstr "渠道"
 
+#. placeholder {0}: prompt.uses
+#. placeholder {0}: prompts?.find((item) => item.id === selectedId)?.uses ?? 0
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "用过 {0} 次"
+msgstr "用过 {0} 次"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "留空会用正文开头当名字"
+msgstr "留空会用正文开头当名字"
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "留空使用官方地址"
 msgstr "留空使用官方地址"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "知道了"
+msgstr "知道了"
 
 #: src/components/feedback-tickets.tsx
 msgid "确认撤销"
@@ -9768,6 +10024,10 @@ msgstr "等待复核结果"
 msgid "等待超管评审（{0}/{1}）"
 msgstr "等待超管评审（{0}/{1}）"
 
+#: src/pages/Shell.tsx
+msgid "管理提示词库…"
+msgstr "管理提示词库…"
+
 #: src/components/feedback-tickets.tsx
 msgid "纯赞赏"
 msgstr "纯赞赏"
@@ -9779,6 +10039,31 @@ msgstr "纯赞赏 · 已记录"
 #: src/components/feedback-tickets.tsx
 msgid "结论已确定，正在整理说明…"
 msgstr "结论已确定，正在整理说明…"
+
+#: src/pages/PromptLibrarySettings.tsx
+msgid "给这条提示词起个短名字"
+msgstr "给这条提示词起个短名字"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "编辑 / 删除"
+msgstr "编辑 / 删除"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "编辑…"
+msgstr "编辑…"
+
+#: src/pages/shell/prompt-palette.tsx
+msgid "编辑提示词"
+msgstr "编辑提示词"
+
+#: src/pages/PromptLibrarySettings.tsx
+#: src/pages/shell/prompt-palette.tsx
+msgid "置顶"
+msgstr "置顶"
+
+#: src/pages/PromptLibrarySettings.tsx
+msgid "置顶到面板最前"
+msgstr "置顶到面板最前"
 
 #: src/components/feedback-tickets.tsx
 msgid "被你点赞"
@@ -9827,6 +10112,14 @@ msgstr "评审记录（{0}）"
 msgid "评审进度"
 msgstr "评审进度"
 
+#: src/pages/shell/prompt-palette.tsx
+msgid "读取提示词失败：{error}"
+msgstr "读取提示词失败：{error}"
+
+#: src/pages/PromptLibrarySettings.tsx
+msgid "读取提示词库失败：{error}"
+msgstr "读取提示词库失败：{error}"
+
 #: src/components/feedback-tickets.tsx
 msgid "赞过的"
 msgstr "赞过的"
@@ -9839,6 +10132,14 @@ msgstr "超管评审"
 msgid "超级管理员"
 msgstr "超级管理员"
 
+#: src/pages/shell/composer.tsx
+msgid "输入 @ 引用 Bot、文件或产出"
+msgstr "输入 @ 引用 Bot、文件或产出"
+
+#: src/pages/shell/composer.tsx
+msgid "输入 / 选择技能"
+msgstr "输入 / 选择技能"
+
 #: src/components/feedback-tickets.tsx
 msgid "返回记录列表"
 msgstr "返回记录列表"
@@ -9846,6 +10147,10 @@ msgstr "返回记录列表"
 #: src/components/feedback-tickets.tsx
 msgid "还没有反馈记录"
 msgstr "还没有反馈记录"
+
+#: src/pages/PromptLibrarySettings.tsx
+msgid "还没有提示词，点「新建提示词」开始"
+msgstr "还没有提示词，点「新建提示词」开始"
 
 #: src/components/design-review-tickets.tsx
 msgid "还没有设计方案评审"
@@ -9902,12 +10207,17 @@ msgstr "这次点赞想让它记住什么"
 msgid "这次点赞想让它记住什么？"
 msgstr "这次点赞想让它记住什么？"
 
+#: src/pages/shell/composer.tsx
+msgid "选中对话里的文字可以直接引用"
+msgstr "选中对话里的文字可以直接引用"
+
 #: src/pages/shell/message-feedback-panel.tsx
 msgid "选原因或写一句说明，提交后这个 Bot 会查证处理，进度看顶栏右侧。"
 msgstr "选原因或写一句说明，提交后这个 Bot 会查证处理，进度看顶栏右侧。"
 
 #: src/components/feedback-tickets.tsx
 #: src/pages/shell/message-feedback-panel.tsx
+#: src/pages/shell/prompt-palette.tsx
 msgid "重试"
 msgstr "重试"
 

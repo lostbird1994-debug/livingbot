@@ -77,7 +77,7 @@ import { localAbilitiesRpc } from "./local-abilities";
 import { handleLocalModelSettings, readLocalModelDefaults } from "./local-model-settings";
 import { createLocalRoutinesHandler, productLocalRoutine } from "./local-routines";
 import { hydrateLocalUiPreferences, uiPreferenceRevision } from "./local-ui-preferences";
-import { compareTranscriptOrder } from "./message-order";
+import { sortTranscriptOrder } from "./message-order";
 import type { MotionArc, MotionSpeed } from "./motion-preference";
 import {
   setMotionArc,
@@ -257,7 +257,7 @@ async function threadHistory(
       for (const id of delta.removedMessageIds ?? []) rows.delete(id);
       for (const message of delta.messages) rows.set(message.id, message);
       const value: LocalHistory = {
-        messages: [...rows.values()].sort(compareTranscriptOrder),
+        messages: sortTranscriptOrder([...rows.values()]),
         artifacts: delta.artifacts ?? previous?.artifacts,
         cursor: delta.cursor,
         pageStart: delta.pageStart ?? base?.pageStart ?? 0,
@@ -287,7 +287,7 @@ async function threadPage(
     `/api/conversations/${encodeURIComponent(conversationId)}/messages?${params}`,
   );
   return {
-    messages: [...delta.messages].sort(compareTranscriptOrder),
+    messages: sortTranscriptOrder(delta.messages),
     artifacts: delta.artifacts,
     cursor: delta.cursor,
     pageStart: delta.pageStart ?? 0,
@@ -1013,10 +1013,8 @@ function taskSessionRow(
   snapshot: LocalSnapshot,
 ): TaskSessionRow {
   const tasks = (snapshot.tasks ?? []).filter((task) => task.conversationId === entry.id);
-  const active = tasks
-    .filter((task) => ["queued", "running", "waiting", "stopping"].includes(task.status))
-    .sort((a, b) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0));
-  const latest = active[0];
+  const latest = [...tasks]
+    .sort((a, b) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0))[0];
   const read = (snapshot.readState ?? []).find((row) => row.conversationId === entry.id);
   const messages = (snapshot.lastMessageSeq ?? {})[entry.id];
   return {
@@ -1035,7 +1033,7 @@ function taskSessionRow(
       read && (read.unread || (typeof messages === "number" && read.lastReadSeq < messages)),
     ),
     latestRunId: latest ? latest.id : null,
-    status: latest ? taskSessionStatus(latest.status) : tasks.length ? "completed" : "queued",
+    status: latest ? taskSessionStatus(latest.status) : "idle",
     resourceWaitReason: latest?.status === "stopping" ? "stopping" : null,
   };
 }
@@ -1660,7 +1658,8 @@ async function threadSnapshot(
               snapshot.tasks.find((task) => task.id === prompt.taskId)?.botId ?? botId,
             ),
           )),
-  ].sort(compareTranscriptOrder);
+  ];
+  const orderedMessages = sortTranscriptOrder(messages);
   const group = groupId
     ? snapshot.conversations.find((entry) => entry.id === groupId && entry.kind === "group")
     : undefined;
@@ -1694,7 +1693,7 @@ async function threadSnapshot(
       : {}),
     cursor: history.cursor,
     olderCursor: history.olderBefore,
-    messages: messages.map((message) => {
+    messages: orderedMessages.map((message) => {
       const seq = seqById.get(message.id) ?? nextSeq++;
       const parent = message.replyToMessageId ? localById.get(message.replyToMessageId) : undefined;
       const feedback = verdicts.get(message.id);

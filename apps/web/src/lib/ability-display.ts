@@ -180,6 +180,7 @@ const tools: Readonly<Record<string, DisplayCopy>> = {
   livingbot_health_check: ["伙伴体检", "检查上下文、记忆与技能，改好文件并留备份"],
   livingbot_revise_document: ["精确修订文档", "按唯一文本锚点精确修改文档并交付新版本"],
   livingbot_scratchpad: ["待办", "记录和管理之后要办的事"],
+  livingbot_prompts: ["提示词库", "查看和管理收藏的常用提示词"],
   livingbot_sign_in_connection: ["账号登录入口", "为连接能力发起账号登录"],
 };
 

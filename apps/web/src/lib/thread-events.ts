@@ -9,7 +9,7 @@ import type {
   ThreadSnapshot,
 } from "@livingbot/contracts";
 import { RUN_TRIGGERS, TaskResultSchema } from "@livingbot/contracts";
-import { compareTranscriptOrder } from "./message-order";
+import { sortTranscriptOrder } from "./message-order";
 import {
   callIdFromClientNonce,
   isActive,
@@ -677,7 +677,7 @@ export function reduceThreadSnapshot(
     // Local history can deliver a newly restored continuation after a later user
     // input. Match its durable ordering instead of its network arrival order.
     if (event.payload.localTranscript === true) {
-      messages.sort(compareTranscriptOrder);
+      messages.splice(0, messages.length, ...sortTranscriptOrder(messages));
     }
     return { ...prev, cursor: event.seq, messages };
   }

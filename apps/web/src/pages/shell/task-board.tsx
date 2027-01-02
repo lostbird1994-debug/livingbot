@@ -32,6 +32,7 @@ import { useSpaceQueries } from "../../lib/query";
 import { formatRelativeTime } from "../../lib/relative-time";
 import { translateRunError } from "../../lib/run-error";
 import {
+  ROUTINES_KEY,
   formatClock,
   formatClockSeconds,
   formatElapsed,
@@ -53,8 +54,6 @@ import { errorText } from "../../lib/user-error";
 import type { TaskTodosHandle, TaskTodosSummary } from "./task-board-todos";
 import { TaskTodosPanel } from "./task-board-todos";
 import { FilterMenu } from "./filter-menu";
-
-const ROUTINES_KEY = ["local-task-routines"] as const;
 
 type TaskTab = "todos" | "routines" | "runs";
 const TASK_TAB_ORDER: TaskTab[] = ["todos", "routines", "runs"];

@@ -216,7 +216,9 @@ export const MessageView = memo(function MessageView({
     message.role === "bot" && !isLive ? (
       <MessageDeliveryFiles message={message} target={artifactTarget} />
     ) : null;
-  const quoteMessageId = message.id.includes(":") ? undefined : message.id;
+  // Every LivingBot message id is namespaced (`engine:<runId>`, `history:...`), so a row
+  // carrying a real message must stay quotable; transcript's lookup drops unknown ids.
+  const quoteMessageId = message.id;
 
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
   const blocks = useMemo(

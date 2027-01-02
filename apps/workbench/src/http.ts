@@ -126,6 +126,8 @@ import { WarehouseFail } from "../../../packages/workbench/src/warehouse/index.t
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
 import { createBoardHttp } from "./board-http.ts";
 import { createGoalsHttp, goalTurnGuidance } from "./goals-http.ts";
+import { createPromptsHttp } from "./prompts-http.ts";
+import { createPromptsKernelHttp } from "./prompts-kernel-http.ts";
 import { appendGoalSystemLine } from "../../../packages/workbench/src/goals/runtime.ts";
 import { transitionGoal, transitionTask } from "../../../packages/workbench/src/goals/machine.ts";
 import { BotChannels, CHANNEL_IDS } from "./bot-channels.ts";
@@ -1078,6 +1080,22 @@ export function createWorkbenchApi(options: ApiOptions) {
         fail: (status, message, code) => new HttpFailure(status, message, code),
       })
     : undefined;
+  const promptsHttp = createPromptsHttp({
+    store,
+    token: options.token,
+    authenticate,
+    input: (request) => body(request),
+    send: json,
+    fail: (status, message, code) => new HttpFailure(status, message, code),
+  });
+  const promptsKernelHttp = createPromptsKernelHttp({
+    store,
+    token: options.nativeToolToken,
+    authenticate,
+    input: (request) => body(request),
+    send: json,
+    fail: (status, message, code) => new HttpFailure(status, message, code),
+  });
   const goalsHttp = createGoalsHttp({
     service: options.service,
     store,
@@ -1462,6 +1480,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       response.end(await readFile(actual));
       return;
     }
+    if (await promptsHttp(url, request, response, method)) return;
+    if (await promptsKernelHttp(url, request, response, method)) return;
     if (warehouseHttp && (await warehouseHttp(url, request, response, method))) return;
     if (boardHttp && (await boardHttp(url, request, response, method))) return;
     if (goalsHttp && (await goalsHttp(url, request, response, method))) return;
@@ -2597,8 +2617,9 @@ export function createWorkbenchApi(options: ApiOptions) {
       if (operation === "cancel") {
         const taskId = string(input.taskId, "taskId");
         const task = store.get<Task>("tasks", taskId);
-        // Only this Bot's helpers are reachable from the tool; another Bot's task is refused.
-        if (!task || task.botId !== bot.id || task.delegation === undefined)
+        // Only this Bot's first-class background tasks are reachable here.
+        if (!task || task.botId !== bot.id || task.backgroundTask === undefined ||
+          task.backgroundTask.originConversationId !== conversationId)
           throw new HttpFailure(404, "Unknown background task");
         const stopped = await options.service.cancel(taskId);
         json(response, 200, { task: options.service.backgroundTaskView(stopped) });

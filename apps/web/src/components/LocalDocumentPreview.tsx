@@ -51,12 +51,13 @@ export function LocalDocumentPreview({ preview, message }: {
   useEffect(() => {
     let active = true;
     setError(undefined); setHtml(undefined);
+    if (pinned) return () => { active = false; };
     void client.request<{ html: string }>(
       `/api/messages/${encodeURIComponent(messageId)}/widgets/${encodeURIComponent(block.id)}`,
     ).then((value) => { if (active) setHtml(value.html); })
       .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "预览暂不可用"); });
     return () => { active = false; };
-  }, [client, messageId, block.id, attempt]);
+  }, [client, messageId, block.id, attempt, pinned]);
   return <section className="min-w-0 space-y-2" aria-label={block.title}>
     <div className="flex items-center justify-between gap-2 text-muted-foreground">
       <span className="min-w-0 flex-1 truncate">{block.title}</span>
@@ -79,10 +80,10 @@ export function LocalDocumentPreview({ preview, message }: {
       {html !== undefined && <Button variant="ghost" size="icon-sm" aria-label="导出预览"
         onClick={() => download("preview.html", html, "text/html;charset=utf-8")}><Download /></Button>}
     </div>
-    {html !== undefined ? <PreviewFrame source={html} title={block.title} nativeDocument
+    {!pinned && (html !== undefined ? <PreviewFrame source={html} title={block.title} nativeDocument
       onPrompt={message.botId && message.role === "bot" ? (text) => void sendPrompt(text) : undefined} /> : error
       ? <div role="alert">{error}<Button variant="ghost" onClick={() => setAttempt(attempt + 1)}>重试</Button></div>
-      : <span role="status">正在载入预览</span>}
+      : <span role="status">正在载入预览</span>)}
     {sendingPrompt && <span role="status">正在发送…</span>}
     {promptError && <div role="alert">{promptError}
       <Button variant="ghost" disabled={sendingPrompt} onClick={() => {

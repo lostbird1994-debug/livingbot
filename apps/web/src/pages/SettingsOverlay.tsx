@@ -39,6 +39,7 @@ import { LocalKnowledgeSettings } from "./LocalKnowledgeSettings";
 import { BotModelSettings, GroupModelSettings } from "./ModelInheritanceSettings";
 import { ModelSettingsOverlay } from "./ModelSettingsOverlay";
 import { MotionSettings } from "./MotionSettings";
+import { PromptLibrarySettings } from "./PromptLibrarySettings";
 import {
   NativeAdministratorSettings,
   NativeAdvancedSettings,
@@ -196,6 +197,7 @@ function GlobalPages({
   if (section === "notifications") return <GlobalNotificationSettings />;
   if (section === "system") return <SystemSettings />;
   if (section === "rules") return <SharedRulesSettings />;
+  if (section === "prompts") return <PromptLibrarySettings />;
   if (section === "shortcuts") return <ShortcutSettings />;
   if (section === "motion") return <MotionSettings />;
   if (section === "general" || section === "chat" || section === "regional") {

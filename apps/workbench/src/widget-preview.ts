@@ -102,7 +102,7 @@ export async function inlineLocalWidgetImages(
   load: (path: string) => Promise<Uint8Array> = (path) => readFile(path),
 ): Promise<string> {
   const references = new Set<string>();
-  const pattern = /(?:file:\/\/[^\s"'<>)]*|(?:\/Users|\/Volumes|\/private|\/tmp)\/[^\s"'<>)]*)/g;
+  const pattern = /(?:file:\/\/[^"'<>`)]+|(?:\/Users|\/Volumes|\/private|\/tmp)\/[^\s"'<>`)]+)/g;
   for (const match of html.matchAll(pattern)) references.add(match[0]);
   let result = html;
   for (const reference of references) {

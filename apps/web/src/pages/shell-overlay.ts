@@ -6,6 +6,7 @@ const SETTINGS_SECTIONS = [
   "regional",
   "system",
   "rules",
+  "prompts",
   "shortcuts",
   "advanced",
   "connections",

@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>提示词库交互演示 · LivingBot</title>
+<style>
+  :root{
+    --bg:#f6f6f3;
+    --surface:#ffffff;
+    --text:#1b1b1f;
+    --muted:#74747c;
+    --border:#e7e6e1;
+    --soft:#f4f3ef;
+    --accent:#17171a;
+    --blue:#2b5fd9;
+    --blue-bg:#eff4ff;
+    --ok:#15803d;
+    --ok-bg:#ecf7ef;
+    --danger:#b42318;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;}
+  button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+  input,textarea{font:inherit;color:inherit}
+  .app{display:flex;height:100vh;overflow:hidden}
+
+  /* ---------- 左侧图标栏 ---------- */
+  .rail{width:60px;flex:0 0 60px;background:#fbfaf7;border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:8px}
+  .rail .logo{width:34px;height:34px;border-radius:11px;background:#eceae4;display:grid;place-items:center;font-size:13px;font-weight:800;color:#3a3a40}
+  .rail .spacer{flex:1}
+  .rail-btn{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--muted);transition:background .15s,color .15s}
+  .rail-btn:hover{background:#eceae4;color:var(--text)}
+  .rail-btn.on{background:#e8e6e0;color:var(--text)}
+  .rail-btn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+  /* ---------- 会话侧栏 ---------- */
+  .sidebar{width:236px;flex:0 0 236px;background:#fbfaf7;border-right:1px solid var(--border);display:flex;flex-direction:column;padding:16px 12px 12px}
+  .sb-title{font-size:13px;font-weight:650;padding:0 8px 12px;display:flex;align-items:center;gap:8px}
+  .sb-title .bot-dot{width:22px;height:22px;border-radius:8px;background:#e8e3d8;display:grid;place-items:center;font-size:11px;font-weight:800;color:#5b5648}
+  .sb-new{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:10px;border:1px solid var(--border);background:#fff;font-size:13px;color:#3c3c42;margin-bottom:14px}
+  .sb-label{font-size:11px;color:#9a9a98;padding:10px 8px 6px;letter-spacing:.02em}
+  .sb-item{padding:8px 10px;border-radius:9px;font-size:13px;color:#4a4a52;display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sb-item.on{background:#eceae4;color:var(--text);font-weight:550}
+  .sb-item .dot{width:6px;height:6px;border-radius:50%;background:#c9c5bb;flex:0 0 6px}
+
+  /* ---------- 主区 ---------- */
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--surface);position:relative}
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .chat-title{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:650}
+  .chat-title .role{font-size:11px;font-weight:500;color:var(--muted);border:1px solid var(--border);padding:1px 7px;border-radius:99px}
+
+  .transcript{flex:1;overflow-y:auto;padding:26px 22px 16px}
+  .thread{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+  .row{display:flex;gap:10px;max-width:88%}
+  .row.user{align-self:flex-end;flex-direction:row-reverse}
+  .avatar{width:28px;height:28px;flex:0 0 28px;border-radius:9px;display:grid;place-items:center;font-size:11px;font-weight:800;margin-top:2px}
+  .avatar.bot{background:#e8e3d8;color:#5b5648}
+  .avatar.me{background:#e8e8ec;color:#4a4a52}
+  .bubble{padding:10px 14px;border-radius:14px;font-size:13.5px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+  .row.bot .bubble{background:var(--soft);border:1px solid #eeece6;border-bottom-left-radius:5px}
+  .row.user .bubble{background:#1e1e22;color:#f7f7f5;border-bottom-right-radius:5px}
+
+  /* ---------- 输入区 ---------- */
+  .composer-wrap{padding:0 22px 18px}
+  .composer-box{max-width:720px;margin:0 auto;border:1px solid var(--border);background:#fff;border-radius:16px;box-shadow:0 10px 30px -22px rgba(20,20,24,.28);padding:12px 12px 10px;transition:border-color .15s,box-shadow .15s}
+  .composer-box:focus-within{border-color:#cfcdc5;box-shadow:0 14px 34px -22px rgba(20,20,24,.35)}
+  .composer-input{width:100%;border:none;outline:none;resize:none;background:transparent;font-size:14px;line-height:1.65;min-height:44px;max-height:200px;padding:2px 4px 6px;color:var(--text)}
+  .composer-input::placeholder{color:#a3a39f}
+  .composer-bar{display:flex;align-items:center;justify-content:space-between;padding-top:6px;border-top:1px solid #f1efe9;margin-top:4px}
+  .composer-left{display:flex;align-items:center;gap:6px}
+  .chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:8px;border:1px solid var(--border);background:#fff;font-size:12px;color:#55555c}
+  .chip.hint-chip:hover{background:var(--soft)}
+  .chip kbd{font-family:inherit;font-size:11px;color:#8a8a90;background:var(--soft);border-radius:5px;padding:1px 5px}
+  .send-btn{width:32px;height:32px;border-radius:10px;background:var(--accent);color:#fff;display:grid;place-items:center}
+  .send-btn:disabled{background:#d8d6cf;cursor:default}
+  .send-btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .under-hint{max-width:720px;margin:8px auto 0;display:flex;justify-content:space-between;gap:10px;font-size:11.5px;color:#9a9a98;padding:0 4px;flex-wrap:wrap}
+
+  /* ---------- 提示词面板（任意界面 ⌥⌘P 呼出，屏幕正中半透明浮层） ---------- */
+  .palette-mask{position:fixed;inset:0;background:rgba(22,22,28,.26);backdrop-filter:blur(12px) saturate(1.1);-webkit-backdrop-filter:blur(12px) saturate(1.1);display:none;align-items:center;justify-content:center;z-index:60;padding:24px}
+  .palette-mask.open{display:flex}
+  .palette{width:min(580px,calc(100vw - 32px));background:rgba(255,255,255,.78);backdrop-filter:blur(28px) saturate(1.5);-webkit-backdrop-filter:blur(28px) saturate(1.5);border:1px solid rgba(255,255,255,.6);border-radius:18px;overflow:hidden;box-shadow:0 32px 80px -24px rgba(15,23,42,.42),0 2px 10px rgba(15,23,42,.08),inset 0 0 0 .5px rgba(255,255,255,.5);animation:pop .16s ease-out}
+  @keyframes pop{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
+  .p-search{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid rgba(27,27,31,.07)}
+  .p-search svg{width:17px;height:17px;stroke:#9a9a98;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:0 0 17px}
+  .p-search input{flex:1;border:none;outline:none;font-size:15px;background:transparent}
+  .p-search input::placeholder{color:#a6a6a2}
+  .p-search .p-key{font-size:11px;color:#8a8a90;border:1px solid var(--border);border-radius:6px;padding:2px 6px;background:#faf9f6;white-space:nowrap}
+  .p-list{max-height:336px;overflow-y:auto;padding:6px}
+  .p-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 10px;border-radius:10px;position:relative}
+  .p-more{width:24px;height:24px;flex:0 0 24px;border-radius:7px;display:grid;place-items:center;color:#8a8a90;font-size:14px;letter-spacing:1px;opacity:0;transition:opacity .12s,background .12s}
+  .p-item:hover .p-more,.p-item.active .p-more{opacity:1}
+  .p-more:hover{background:rgba(27,27,31,.08);color:var(--text)}
+  .p-item.active{background:rgba(43,95,217,.14)}
+  .p-item:hover{background:rgba(27,27,31,.05)}
+  .p-item.active:hover{background:rgba(43,95,217,.14)}
+  .p-tile{width:30px;height:30px;flex:0 0 30px;border-radius:9px;display:grid;place-items:center;font-size:12.5px;font-weight:750;color:#fff;background:#7c9bd6}
+  .p-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .p-name{font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:6px}
+  .p-name mark{background:#fde8a8;color:inherit;border-radius:3px;padding:0 1px}
+  .p-pin{font-size:10.5px;font-weight:500;color:#8a6a12;background:#fbf3db;border-radius:5px;padding:1px 5px}
+  .p-prev{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .p-uses{font-size:11px;color:#a0a09c;white-space:nowrap;flex:0 0 auto}
+  .p-empty{padding:26px 16px 22px;text-align:center}
+  .p-empty-title{font-size:13.5px;color:#55555c}
+  .p-empty-sub{font-size:12px;color:var(--muted);margin-top:6px}
+  .p-empty-btn{margin-top:14px;display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:9px;background:var(--accent);color:#fff;font-size:12.5px}
+  .p-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 14px;border-top:1px solid rgba(27,27,31,.07);background:rgba(251,250,247,.55);font-size:11.5px;color:#8a8a90;flex-wrap:wrap}
+  .p-foot kbd{font-family:inherit;background:#fff;border:1px solid var(--border);border-radius:5px;padding:0 4px;font-size:11px}
+  .p-foot .count{color:#a0a09c}
+
+  /* ---------- 设置 · 提示词库 ---------- */
+  .settings-view{display:none;flex:1;min-height:0;overflow-y:auto;padding:28px 34px 40px}
+  .settings-view.on{display:block}
+  .back-link{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--muted);margin-bottom:12px;padding:3px 8px 3px 4px;border-radius:7px}
+  .back-link:hover{background:var(--soft);color:var(--text)}
+  .chat-view{display:flex;flex-direction:column;flex:1;min-height:0}
+  .chat-view.off{display:none}
+  .set-head{max-width:960px;margin:0 auto 20px;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  .set-title{font-size:20px;font-weight:650;margin:0}
+  .set-sub{font-size:12.5px;color:var(--muted);margin-top:5px}
+  .btn-primary{display:inline-flex;align-items:center;gap:6px;background:var(--accent);color:#fff;font-size:13px;font-weight:550;padding:8px 14px;border-radius:10px}
+  .btn-ghost{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:#fff;border-radius:10px;padding:8px 13px;font-size:13px;color:#4a4a52}
+  .btn-ghost.danger{color:var(--danger);border-color:#f1d9d5}
+  .set-grid{max-width:960px;margin:0 auto;display:grid;grid-template-columns:290px 1fr;gap:18px;align-items:start}
+  .set-list-card,.set-edit-card{background:#fff;border:1px solid var(--border);border-radius:16px;overflow:hidden}
+  .set-list-card{display:flex;flex-direction:column;min-height:420px}
+  .set-list-head{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px}
+  .set-search{flex:1;display:flex;align-items:center;gap:7px;background:var(--soft);border-radius:9px;padding:7px 10px}
+  .set-search svg{width:14px;height:14px;stroke:#9a9a98;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .set-search input{border:none;outline:none;background:transparent;font-size:12.5px;width:100%}
+  .set-items{overflow-y:auto;padding:6px;flex:1;max-height:520px}
+  .s-item{display:flex;flex-direction:column;gap:3px;width:100%;text-align:left;padding:10px 11px;border-radius:11px}
+  .s-item.active{background:var(--blue-bg)}
+  .s-item:hover{background:#f6f5f1}
+  .s-item.active:hover{background:var(--blue-bg)}
+  .s-item-top{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
+  .s-item-top .s-uses{margin-left:auto;font-weight:400;font-size:11px;color:#a0a09c}
+  .s-item-prev{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .set-edit-card{padding:18px 20px 20px}
+  .field-label{font-size:12px;color:var(--muted);margin:0 0 6px;display:flex;align-items:center;justify-content:space-between}
+  .field-label .count{color:#a0a09c;font-size:11.5px}
+  .name-input{width:100%;border:1px solid var(--border);border-radius:11px;padding:10px 12px;font-size:14.5px;font-weight:600;outline:none;background:#fff}
+  .name-input:focus,.body-input:focus{border-color:#c6c3ba;box-shadow:0 0 0 3px rgba(27,27,31,.05)}
+  .body-input{width:100%;min-height:260px;border:1px solid var(--border);border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.75;outline:none;resize:vertical;background:#fff}
+  .edit-meta{display:flex;align-items:center;gap:14px;margin-top:14px;flex-wrap:wrap}
+  .pin-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#4a4a52;cursor:pointer;user-select:none}
+  .pin-toggle input{accent-color:#17171a;width:14px;height:14px}
+  .meta-uses{font-size:12px;color:#9a9a98}
+  .edit-actions{display:flex;align-items:center;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--border)}
+  .edit-actions .spacer{flex:1}
+  .save-state{font-size:11.5px;color:#a0a09c}
+
+  /* ---------- 引导卡 / 命令面板 / 小窗 / 右键菜单 ---------- */
+  .guide{margin:6px 6px 4px;padding:12px 14px;border-radius:12px;background:rgba(43,95,217,.08);border:1px solid rgba(43,95,217,.16);display:flex;flex-direction:column;gap:5px}
+  .guide-title{font-size:12.5px;font-weight:650;color:#27437f}
+  .guide ol{margin:0;padding-left:18px;font-size:12px;color:#4a5a80;line-height:1.75}
+  .guide-foot{display:flex;justify-content:flex-end}
+  .guide-ok{font-size:12px;color:#2b5fd9;font-weight:600;padding:3px 8px;border-radius:7px}
+  .guide-ok:hover{background:rgba(43,95,217,.12)}
+
+  .cmdk-mask{position:fixed;inset:0;background:rgba(22,22,28,.26);backdrop-filter:blur(12px) saturate(1.1);-webkit-backdrop-filter:blur(12px) saturate(1.1);display:none;align-items:center;justify-content:center;z-index:70;padding:24px}
+  .cmdk-mask.open{display:flex}
+  .cmdk{width:min(520px,calc(100vw - 32px));background:rgba(255,255,255,.82);backdrop-filter:blur(28px) saturate(1.5);-webkit-backdrop-filter:blur(28px) saturate(1.5);border:1px solid rgba(255,255,255,.6);border-radius:16px;overflow:hidden;box-shadow:0 32px 80px -24px rgba(15,23,42,.42),0 2px 10px rgba(15,23,42,.08);animation:pop .14s ease-out}
+  .cmdk-list{max-height:320px;overflow-y:auto;padding:6px}
+  .cmdk-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 10px;border-radius:10px}
+  .cmdk-item.active{background:rgba(43,95,217,.14)}
+  .cmdk-item:hover{background:rgba(27,27,31,.05)}
+  .cmdk-item.active:hover{background:rgba(43,95,217,.14)}
+  .cmdk-ico{width:28px;height:28px;flex:0 0 28px;border-radius:8px;background:rgba(27,27,31,.06);display:grid;place-items:center;font-size:14px;color:#4a4a52}
+  .cmdk-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .cmdk-name{font-size:13.5px;font-weight:600}
+  .cmdk-desc{font-size:11.5px;color:var(--muted)}
+  .cmdk-kbd{font-size:11px;color:#9a9a98;white-space:nowrap}
+  .cmdk-empty{padding:26px 16px;text-align:center;font-size:13px;color:#8a8a90}
+
+  .modal{width:min(560px,calc(100vw - 32px));background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 32px 80px -24px rgba(15,23,42,.45),0 2px 10px rgba(15,23,42,.08);animation:pop .16s ease-out}
+  .modal-head{padding:18px 20px 0;font-size:15px;font-weight:650}
+  .modal-body{padding:14px 20px 4px}
+  .modal-body .body-input{min-height:170px}
+  .modal-foot{display:flex;align-items:center;gap:8px;padding:14px 20px 18px}
+  .modal-foot .hint{font-size:11.5px;color:#a0a09c}
+  .modal-foot .spacer{flex:1}
+
+  .ctx-menu{position:fixed;z-index:95;min-width:172px;background:rgba(255,255,255,.94);backdrop-filter:blur(24px) saturate(1.4);-webkit-backdrop-filter:blur(24px) saturate(1.4);border:1px solid rgba(27,27,31,.08);border-radius:12px;box-shadow:0 18px 44px -14px rgba(15,23,42,.32);padding:5px;display:none}
+  .ctx-menu.open{display:block}
+  .ctx-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 10px;border-radius:8px;font-size:12.5px;color:#2a2a2f}
+  .ctx-item:hover{background:rgba(27,27,31,.06)}
+  .ctx-item.danger{color:var(--danger)}
+  .ctx-sep{height:1px;background:rgba(27,27,31,.07);margin:4px 6px}
+
+  /* ---------- 粘贴后保存提示 & 轻提示 ---------- */
+  .row-tip{align-self:flex-end;display:flex;align-items:center;gap:8px;margin-top:-10px;font-size:11.5px;color:#9a9a98}
+  .save-tip-btn{color:var(--blue);font-weight:600;padding:2px 7px;border-radius:6px;background:rgba(43,95,217,.08)}
+  .save-tip-btn:hover{background:rgba(43,95,217,.16)}
+  .toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%) translateY(8px);background:#1e1e22;color:#f7f7f5;font-size:12.5px;padding:8px 14px;border-radius:99px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:99;white-space:nowrap;display:flex;align-items:center;gap:10px}
+  .toast.show{opacity:1;transform:translateX(-50%);pointer-events:auto}
+  .toast-act{color:#9ec5ff;font-weight:600;font-size:12.5px;display:none}
+  .toast-act.show{display:inline}
+
+  @media (max-width:900px){
+    .sidebar,.rail{display:none}
+    .set-grid{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="logo">L</div>
+    <button class="rail-btn on" title="会话">
+      <svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>
+    </button>
+    <button class="rail-btn" title="任务">
+      <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 10h8M8 14h5"/></svg>
+    </button>
+    <button class="rail-btn" title="产物">
+      <svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/></svg>
+    </button>
+    <div class="spacer"></div>
+    <button class="rail-btn" id="rail-settings" title="设置">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2L5.5 5.9l-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>
+    </button>
+  </aside>
+
+  <nav class="sidebar">
+    <div class="sb-title"><span class="bot-dot">C</span>Captain | 飞书经理</div>
+    <div class="sb-new">＋ 新会话</div>
+    <div class="sb-label">今天</div>
+    <div class="sb-item on"><span class="dot"></span>提示词库体验</div>
+    <div class="sb-item"><span class="dot"></span>周报润色</div>
+    <div class="sb-label">昨天</div>
+    <div class="sb-item"><span class="dot"></span>旅行路线规划</div>
+    <div class="sb-item"><span class="dot"></span>读书笔记整理</div>
+  </nav>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="chat-title">提示词库体验 <span class="role">主私聊</span></div>
+    </header>
+
+    <!-- 会话视图 -->
+    <div class="chat-view" id="chat-view">
+      <div class="transcript" id="transcript">
+        <div class="thread" id="thread">
+          <div class="row user">
+            <div class="avatar me">我</div>
+            <div class="bubble">帮我把这段周报润色一下：本周对接了三个客户……</div>
+          </div>
+          <div class="row bot">
+            <div class="avatar bot">C</div>
+            <div class="bubble">好的，发给我吧。我会保留你的原始信息，只调整表达。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer-wrap">
+        <div class="composer-box">
+          <textarea id="composer-input" class="composer-input" rows="1" placeholder="给 Captain 发消息…（输入 # 呼出提示词）"></textarea>
+          <div class="composer-bar">
+            <div class="composer-left">
+              <button class="chip" title="附件（演示）">＋</button>
+            </div>
+            <button class="send-btn" id="send-btn" disabled title="发送（Enter）">
+              <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="under-hint">
+          <span>⌥⌘P 呼出提示词库 · 输入 # 也可以</span>
+          <span>Enter 发送 · Shift+Enter 换行</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 设置 · 提示词库视图 -->
+    <section class="settings-view" id="settings-view">
+      <div class="set-head">
+        <div>
+          <button class="back-link" id="settings-back">← 返回会话</button>
+          <h2 class="set-title">提示词库</h2>
+          <div class="set-sub" id="set-count">放在这台电脑上，所有 Bot 共用 · 按 ⌥⌘P 在任意界面呼出</div>
+        </div>
+        <button class="btn-primary" id="new-prompt-btn">＋ 新建提示词</button>
+      </div>
+      <div class="set-grid">
+        <div class="set-list-card">
+          <div class="set-list-head">
+            <div class="set-search">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="settings-search" type="text" placeholder="搜索提示词" />
+            </div>
+          </div>
+          <div class="set-items" id="settings-items"></div>
+        </div>
+        <div class="set-edit-card" id="set-editor">
+          <div class="field-label"><span>名称</span></div>
+          <input id="edit-name" class="name-input" type="text" placeholder="给这条提示词起个短名字" />
+          <div class="field-label" style="margin-top:16px"><span>正文</span><span class="count" id="edit-len"></span></div>
+          <textarea id="edit-body" class="body-input" placeholder="把提示词粘贴到这里…"></textarea>
+          <div class="edit-meta">
+            <label class="pin-toggle"><input type="checkbox" id="edit-pin" /> 置顶到面板最前</label>
+            <span class="meta-uses" id="edit-uses"></span>
+          </div>
+          <div class="edit-actions">
+            <button class="btn-primary" id="save-btn">保存</button>
+            <button class="btn-ghost danger" id="delete-btn">删除</button>
+            <div class="spacer"></div>
+            <span class="save-state" id="save-state"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 提示词面板 -->
+    <div class="palette-mask" id="palette-mask">
+      <div class="palette" id="palette" role="dialog" aria-label="提示词库">
+        <div class="p-search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="palette-input" type="text" autocomplete="off" spellcheck="false" placeholder="搜提示词，按名字或正文都可以" />
+          <span class="p-key">Esc</span>
+        </div>
+        <div class="p-list" id="palette-list"></div>
+        <div class="p-foot">
+          <span><kbd>↑</kbd> <kbd>↓</kbd> 选择　<kbd>⏎</kbd> 填入输入框　<kbd>⌘⏎</kbd> 直接发送　右键 编辑/删除</span>
+          <span class="count" id="palette-count"></span>
+        </div>
+      </div>
+    </div>
+    <!-- 命令面板 ⌘K -->
+    <div class="cmdk-mask" id="cmdk-mask">
+      <div class="cmdk" role="dialog" aria-label="命令面板">
+        <div class="p-search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="cmdk-input" type="text" autocomplete="off" spellcheck="false" placeholder="搜索操作、设置或新建提示词" />
+          <span class="p-key">Esc</span>
+        </div>
+        <div class="cmdk-list" id="cmdk-list"></div>
+      </div>
+    </div>
+
+    <!-- 新建 / 编辑提示词 小窗 -->
+    <div class="cmdk-mask" id="editor-mask">
+      <div class="modal" role="dialog" aria-label="提示词编辑器">
+        <div class="modal-head" id="modal-title">新建提示词</div>
+        <div class="modal-body">
+          <div class="field-label"><span>标题</span><span class="count">留空会用正文开头当名字</span></div>
+          <input id="modal-name" class="name-input" type="text" placeholder="比如：批判性审稿" />
+          <div class="field-label" style="margin-top:14px"><span>正文</span><span class="count" id="modal-len"></span></div>
+          <textarea id="modal-body-input" class="body-input" placeholder="把提示词内容粘贴到这里…"></textarea>
+        </div>
+        <div class="modal-foot">
+          <span class="hint">⌘⏎ 保存 · Esc 取消</span>
+          <div class="spacer"></div>
+          <button class="btn-ghost" id="modal-cancel">取消</button>
+          <button class="btn-primary" id="modal-save">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右键菜单 -->
+    <div class="ctx-menu" id="ctx-menu"></div>
+  </main>
+</div>
+
+<div class="toast" id="toast"><span id="toast-msg"></span><button class="toast-act" id="toast-act"></button></div>
+
+<script>
+(function () {
+  const TILES = ["#7c9bd6", "#83b18e", "#d3a564", "#a58bd0", "#d38b9c", "#7bb8b6", "#9aa3b2", "#c3a65c"];
+
+  let prompts = [
+    { id: "p1", name: "批判性审稿", pinned: true, uses: 23, body: "请用批判性视角审一遍下面这篇稿子：先逐段找出逻辑漏洞和论据不足的地方，再给出三条最值得改的建议。只讲问题，不要客套。\n\n" },
+    { id: "p2", name: "费曼讲解", pinned: true, uses: 17, body: "用费曼的方式给我讲清楚这个概念：先用一句大白话说明它是什么，再举一个生活中的例子，最后指出我理解时最容易卡住的地方。\n\n概念：" },
+    { id: "p3", name: "周报整理", pinned: false, uses: 14, body: "把下面的零散记录整理成一份周报，分「本周完成」「进行中」「下周计划」「风险」四段。不要编造我没提到的事。\n\n" },
+    { id: "p4", name: "文案去 AI 味", pinned: false, uses: 9, body: "下面这段文字读起来太像 AI 写的，帮我改得自然一些：删掉空话和排比，长短句混着来，保留原意和信息量。\n\n" },
+    { id: "p5", name: "决策对比表", pinned: false, uses: 6, body: "我要在两个方案之间做选择：A 是……，B 是……。请帮我做一张对比表，列出成本、收益、风险、可逆性四个维度，最后给出你的推荐和理由。\n\n" },
+    { id: "p6", name: "面试反问准备", pinned: false, uses: 4, body: "我是去面试的候选人，面试最后问「你有什么想问的吗」。请以面试官的角度帮我准备 5 个能体现我认真了解过岗位的问题，并说明每个问题想问出什么信息。" },
+    { id: "p7", name: "读书笔记提纲", pinned: false, uses: 2, body: "把下面这本书的内容整理成一份笔记提纲：一句话概括全书，三个核心观点（各带一条原文依据），一个我可能不同意的观点，以及一个可以马上实践的动作。" }
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    thread: $("thread"),
+    transcript: $("transcript"),
+    composer: $("composer-input"),
+    sendBtn: $("send-btn"),
+    paletteMask: $("palette-mask"),
+    paletteInput: $("palette-input"),
+    paletteList: $("palette-list"),
+    paletteCount: $("palette-count"),
+    chatView: $("chat-view"),
+    settingsView: $("settings-view"),
+    settingsItems: $("settings-items"),
+    settingsSearch: $("settings-search"),
+    editName: $("edit-name"),
+    editBody: $("edit-body"),
+    editPin: $("edit-pin"),
+    editUses: $("edit-uses"),
+    editLen: $("edit-len"),
+    saveState: $("save-state"),
+    setCount: $("set-count"),
+    toast: $("toast"),
+    toastMsg: $("toast-msg"),
+    toastAct: $("toast-act"),
+    cmdkMask: $("cmdk-mask"),
+    cmdkInput: $("cmdk-input"),
+    cmdkList: $("cmdk-list"),
+    editorMask: $("editor-mask"),
+    modalTitle: $("modal-title"),
+    modalName: $("modal-name"),
+    modalBody: $("modal-body-input"),
+    modalLen: $("modal-len"),
+    ctxMenu: $("ctx-menu")
+  };
+
+  const state = {
+    view: "chat",
+    paletteOpen: false,
+    query: "",
+    active: 0,
+    results: [],
+    selectedId: "p1",
+    filter: "",
+    dirty: false,
+    guided: false,
+    cmdkOpen: false,
+    cmdkActive: 0,
+    cmdkResults: [],
+    modal: null,
+    ctxTargetId: null
+  };
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function tileColor(name) {
+    let h = 0;
+    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+    return TILES[h % TILES.length];
+  }
+
+  function sorted(list) {
+    return list.slice().sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || (b.uses - a.uses));
+  }
+
+  function filtered(query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return sorted(prompts);
+    return sorted(prompts.filter((p) => p.name.toLowerCase().includes(q) || p.body.toLowerCase().includes(q)));
+  }
+
+  function preview(text, max) {
+    const flat = text.replace(/\s+/g, " ").trim();
+    return flat.length > max ? flat.slice(0, max) + "…" : flat;
+  }
+
+  function highlight(text, query) {
+    const q = query.trim();
+    if (!q) return esc(text);
+    const idx = text.toLowerCase().indexOf(q.toLowerCase());
+    if (idx < 0) return esc(text);
+    return esc(text.slice(0, idx)) + "<mark>" + esc(text.slice(idx, idx + q.length)) + "</mark>" + esc(text.slice(idx + q.length));
+  }
+
+  let toastTimer = null;
+  function toast(msg, actLabel, actFn, ms) {
+    els.toastMsg.textContent = msg;
+    if (actLabel && actFn) {
+      els.toastAct.textContent = actLabel;
+      els.toastAct.classList.add("show");
+      els.toastAct.onclick = () => {
+        els.toast.classList.remove("show");
+        actFn();
+      };
+    } else {
+      els.toastAct.classList.remove("show");
+      els.toastAct.onclick = null;
+    }
+    els.toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.remove("show"), ms || (actLabel ? 5000 : 1900));
+  }
+
+  /* ---------- 面板 ---------- */
+  function renderPalette() {
+    const q = state.query;
+    state.results = filtered(q);
+    if (state.active >= state.results.length) state.active = Math.max(0, state.results.length - 1);
+
+    const guideHtml = state.guided ? "" :
+      '<div class="guide">' +
+        '<div class="guide-title">提示词库怎么用</div>' +
+        '<ol>' +
+          '<li>在「设置 → 提示词库」把常说的话存起来；或把一段话贴进上面搜索框，回车直接存</li>' +
+          '<li>以后任何界面按 ⌥⌘P 呼出，⏎ 填进输入框；右键一条可以编辑、置顶、删除</li>' +
+        '</ol>' +
+        '<div class="guide-foot"><button class="guide-ok" data-guide-ok="1">知道了</button></div>' +
+      '</div>';
+
+    if (state.results.length === 0) {
+      const canCreate = q.trim().length > 0;
+      els.paletteList.innerHTML = guideHtml +
+        '<div class="p-empty">' +
+          '<div class="p-empty-title">' + (canCreate ? "没有匹配「" + esc(q.trim()) + "」的提示词" : "提示词库还是空的") + "</div>" +
+          '<div class="p-empty-sub">' + (canCreate ? "还没存过？回车就能把这段话存成一条新提示词" : "去设置里粘贴保存第一条吧") + "</div>" +
+          (canCreate ? '<button class="p-empty-btn" data-create="1">存为提示词「' + esc(preview(q.trim(), 14)) + "」</button>" : "") +
+        "</div>";
+    } else {
+      els.paletteList.innerHTML = guideHtml + state.results.map((p, i) =>
+        '<button class="p-item' + (i === state.active ? " active" : "") + '" data-id="' + p.id + '">' +
+          '<span class="p-tile" style="background:' + tileColor(p.name) + '">' + esc(Array.from(p.name)[0] || "词") + "</span>" +
+          '<span class="p-main">' +
+            '<span class="p-name">' + highlight(p.name, q) + (p.pinned ? '<span class="p-pin">置顶</span>' : "") + "</span>" +
+            '<span class="p-prev">' + esc(preview(p.body, 46)) + "</span>" +
+          "</span>" +
+          '<span class="p-uses">用过 ' + p.uses + " 次</span>" +
+          '<span class="p-more" data-more="1" title="编辑 / 删除">⋯</span>' +
+        "</button>"
+      ).join("");
+    }
+    els.paletteCount.textContent = state.results.length ? state.results.length + " 条" : "";
+    const active = els.paletteList.querySelector(".p-item.active");
+    if (active) active.scrollIntoView({ block: "nearest" });
+  }
+
+  function openPalette() {
+    state.paletteOpen = true;
+    state.query = "";
+    state.active = 0;
+    els.paletteInput.value = "";
+    els.paletteMask.classList.add("open");
+    renderPalette();
+    requestAnimationFrame(() => els.paletteInput.focus());
+  }
+
+  function closePalette() {
+    state.paletteOpen = false;
+    els.paletteMask.classList.remove("open");
+    els.composer.focus();
+  }
+
+  function insertPrompt(p, direct) {
+    state.guided = true;
+    const ta = els.composer;
+    const cur = ta.value;
+    const start = ta.selectionStart == null ? cur.length : ta.selectionStart;
+    const end = ta.selectionEnd == null ? cur.length : ta.selectionEnd;
+    const next = cur.slice(0, start) + p.body + cur.slice(end);
+    ta.value = next;
+    const pos = start + p.body.length;
+    ta.setSelectionRange(pos, pos);
+    p.uses += 1;
+    autoGrow();
+    updateComposerUI();
+    closePalette();
+    if (direct) {
+      sendMessage();
+    } else {
+      toast("已填入，可继续补充或直接发送");
+    }
+  }
+
+  function createFromQuery(text) {
+    const name = preview(text, 12);
+    const p = { id: "p" + Date.now(), name: name, pinned: false, uses: 0, body: text };
+    prompts.unshift(p);
+    state.selectedId = p.id;
+    closePalette();
+    renderSettingsList();
+    toast("已保存为「" + name + "」，下次搜得到");
+  }
+
+  /* ---------- 会话 ---------- */
+  function autoGrow() {
+    const ta = els.composer;
+    ta.style.height = "auto";
+    ta.style.height = Math.min(ta.scrollHeight, 200) + "px";
+  }
+
+  function updateComposerUI() {
+    els.sendBtn.disabled = els.composer.value.trim().length === 0;
+  }
+
+  function appendMessage(role, text) {
+    const row = document.createElement("div");
+    row.className = "row " + role;
+    const avatar = document.createElement("div");
+    avatar.className = "avatar " + (role === "user" ? "me" : "bot");
+    avatar.textContent = role === "user" ? "我" : "C";
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.textContent = text;
+    row.appendChild(avatar);
+    row.appendChild(bubble);
+    els.thread.appendChild(row);
+    els.transcript.scrollTop = els.transcript.scrollHeight;
+  }
+
+  function appendPasteTip(text) {
+    const tip = document.createElement("div");
+    tip.className = "row-tip";
+    const label = document.createElement("span");
+    label.textContent = "这段常用的话可以存成提示词，下次一键调出";
+    const btn = document.createElement("button");
+    btn.className = "save-tip-btn";
+    btn.textContent = "存为提示词";
+    btn.addEventListener("click", () => {
+      tip.remove();
+      openEditor({ mode: "paste", body: text });
+    });
+    tip.appendChild(label);
+    tip.appendChild(btn);
+    els.thread.appendChild(tip);
+    els.transcript.scrollTop = els.transcript.scrollHeight;
+  }
+
+  function sendMessage() {
+    const text = els.composer.value.trim();
+    if (!text) return;
+    appendMessage("user", text);
+    if (text.length >= 80 || text.includes("\n")) {
+      appendPasteTip(text);
+    }
+    els.composer.value = "";
+    autoGrow();
+    updateComposerUI();
+    setTimeout(() => {
+      appendMessage("bot", "（演示）收到。我会按这条提示词的要求处理，稍后把结果给你。");
+    }, 420);
+  }
+
+  /* ---------- 复制 / 右键菜单 ---------- */
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(() => { fallbackCopy(text); });
+    }
+    fallbackCopy(text);
+    return Promise.resolve();
+  }
+  function fallbackCopy(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch (err) { /* 忽略 */ }
+    document.body.removeChild(ta);
+  }
+
+  function closeCtx() {
+    state.ctxTargetId = null;
+    els.ctxMenu.classList.remove("open");
+  }
+  function openCtx(p, x, y) {
+    state.ctxTargetId = p.id;
+    els.ctxMenu.innerHTML =
+      '<button class="ctx-item" data-act="edit">编辑…</button>' +
+      '<button class="ctx-item" data-act="pin">' + (p.pinned ? "取消置顶" : "置顶") + "</button>" +
+      '<button class="ctx-item" data-act="copy">复制正文</button>' +
+      '<div class="ctx-sep"></div>' +
+      '<button class="ctx-item danger" data-act="delete">删除</button>';
+    els.ctxMenu.classList.add("open");
+    const w = els.ctxMenu.offsetWidth;
+    const h = els.ctxMenu.offsetHeight;
+    els.ctxMenu.style.left = Math.max(8, Math.min(x, window.innerWidth - w - 8)) + "px";
+    els.ctxMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - h - 8)) + "px";
+  }
+  function deleteWithUndo(id) {
+    const idx = prompts.findIndex((x) => x.id === id);
+    if (idx < 0) return;
+    const removed = prompts.splice(idx, 1)[0];
+    if (state.selectedId === id) state.selectedId = prompts.length ? sorted(prompts)[0].id : null;
+    renderPalette();
+    if (state.view === "settings") renderSettingsList();
+    toast("已删除「" + removed.name + "」", "撤销", () => {
+      prompts.splice(Math.min(idx, prompts.length), 0, removed);
+      renderPalette();
+      if (state.view === "settings") renderSettingsList();
+      toast("已恢复「" + removed.name + "」");
+    }, 5000);
+  }
+
+  /* ---------- 新建 / 编辑提示词 小窗 ---------- */
+  function openEditor(opts) {
+    state.modal = opts || { mode: "new" };
+    const isEdit = state.modal.mode === "edit";
+    const p = isEdit ? prompts.find((x) => x.id === state.modal.id) : null;
+    els.modalTitle.textContent = state.modal.mode === "paste" ? "把这段话存为提示词" : isEdit ? "编辑提示词" : "新建提示词";
+    els.modalName.value = p ? p.name : "";
+    els.modalBody.value = p ? p.body : (state.modal.body || "");
+    els.modalLen.textContent = els.modalBody.value.length + " 字";
+    els.editorMask.classList.add("open");
+    requestAnimationFrame(() => {
+      if (state.modal && state.modal.mode === "paste") els.modalName.focus();
+      else if (isEdit) els.modalBody.focus();
+      else els.modalName.focus();
+    });
+  }
+  function closeEditor() {
+    state.modal = null;
+    els.editorMask.classList.remove("open");
+    if (state.paletteOpen) {
+      renderPalette();
+      els.paletteInput.focus();
+    } else if (state.view === "chat") {
+      els.composer.focus();
+    }
+  }
+  function saveEditor() {
+    if (!state.modal) return;
+    const mode = state.modal.mode;
+    const body = els.modalBody.value.trim();
+    if (!body) {
+      toast("正文还没写，写点内容再保存");
+      els.modalBody.focus();
+      return;
+    }
+    const name = els.modalName.value.trim() || preview(body, 12);
+    if (mode === "edit") {
+      const p = prompts.find((x) => x.id === state.modal.id);
+      if (p) { p.name = name; p.body = body; }
+    } else {
+      const fresh = { id: "p" + Date.now(), name: name, pinned: false, uses: 0, body: body };
+      prompts.unshift(fresh);
+      state.selectedId = fresh.id;
+    }
+    closeEditor();
+    if (state.view === "settings") renderSettingsList();
+    toast("已保存「" + name + "」");
+  }
+
+  /* ---------- 命令面板 ⌘K ---------- */
+  const CMDK_ACTIONS = [
+    { id: "new-prompt", label: "新建提示词…", desc: "填标题和正文，保存后随处可搜", ico: "＋", run: () => openEditor({ mode: "new" }) },
+    { id: "manage-prompts", label: "管理提示词库", desc: "打开设置里的提示词库页面", ico: "☰", run: () => setView("settings") },
+    { id: "open-palette", label: "打开提示词面板", desc: "也可以用 ⌥⌘P 或输入 # 呼出", ico: "#", run: () => openPalette() }
+  ];
+
+  function renderCmdk() {
+    const q = els.cmdkInput.value.trim().toLowerCase();
+    state.cmdkResults = CMDK_ACTIONS.filter((a) => !q || a.label.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q));
+    if (state.cmdkActive >= state.cmdkResults.length) state.cmdkActive = Math.max(0, state.cmdkResults.length - 1);
+    els.cmdkList.innerHTML = state.cmdkResults.length
+      ? state.cmdkResults.map((a, i) =>
+          '<button class="cmdk-item' + (i === state.cmdkActive ? " active" : "") + '" data-cmdk="' + a.id + '">' +
+            '<span class="cmdk-ico">' + a.ico + "</span>" +
+            '<span class="cmdk-main"><span class="cmdk-name">' + esc(a.label) + '</span><span class="cmdk-desc">' + esc(a.desc) + "</span></span>" +
+            '<span class="cmdk-kbd">⏎</span>' +
+          "</button>"
+        ).join("")
+      : '<div class="cmdk-empty">没有找到匹配的操作</div>';
+  }
+  function openCmdk() {
+    state.cmdkOpen = true;
+    state.cmdkActive = 0;
+    els.cmdkInput.value = "";
+    els.cmdkMask.classList.add("open");
+    renderCmdk();
+    requestAnimationFrame(() => els.cmdkInput.focus());
+  }
+  function closeCmdk() {
+    state.cmdkOpen = false;
+    els.cmdkMask.classList.remove("open");
+  }
+  function runCmdk(action) {
+    if (!action) return;
+    closeCmdk();
+    action.run();
+  }
+
+  /* ---------- 设置 · 列表与编辑 ---------- */
+  function currentSelected() {
+    return prompts.find((p) => p.id === state.selectedId) || null;
+  }
+
+  function renderSettingsList() {
+    const f = state.filter.trim().toLowerCase();
+    const list = sorted(prompts).filter((p) => !f || p.name.toLowerCase().includes(f) || p.body.toLowerCase().includes(f));
+    if (!list.some((p) => p.id === state.selectedId)) {
+      state.selectedId = list.length ? list[0].id : null;
+    }
+    els.settingsItems.innerHTML = list.length
+      ? list.map((p) =>
+          '<button class="s-item' + (p.id === state.selectedId ? " active" : "") + '" data-id="' + p.id + '">' +
+            '<span class="s-item-top">' + esc(p.name || "未命名提示词") + (p.pinned ? '<span class="p-pin">置顶</span>' : "") +
+              '<span class="s-uses">用过 ' + p.uses + " 次</span></span>" +
+            '<span class="s-item-prev">' + esc(preview(p.body, 30) || "（还没有正文）") + "</span>" +
+          "</button>"
+        ).join("")
+      : '<div style="padding:26px 12px;text-align:center;font-size:12.5px;color:#9a9a98">没有找到匹配的提示词</div>';
+    els.setCount.textContent = prompts.length + " 条提示词 · 放在这台电脑上，所有 Bot 共用 · 按 ⌥⌘P 在任意界面呼出";
+    fillEditor();
+  }
+
+  function fillEditor() {
+    const p = currentSelected();
+    const has = Boolean(p);
+    [els.editName, els.editBody, els.editPin].forEach((el) => { el.disabled = !has; });
+    $("save-btn").disabled = !has;
+    $("delete-btn").disabled = !has;
+    if (!p) {
+      els.editName.value = "";
+      els.editBody.value = "";
+      els.editPin.checked = false;
+      els.editUses.textContent = "";
+      els.editLen.textContent = "";
+      els.saveState.textContent = "";
+      return;
+    }
+    els.editName.value = p.name;
+    els.editBody.value = p.body;
+    els.editPin.checked = Boolean(p.pinned);
+    els.editUses.textContent = "用过 " + p.uses + " 次";
+    els.editLen.textContent = p.body.length + " 字";
+    els.saveState.textContent = "已保存";
+    state.dirty = false;
+  }
+
+  function markDirty() {
+    state.dirty = true;
+    els.saveState.textContent = "有改动，记得保存";
+    els.editLen.textContent = els.editBody.value.length + " 字";
+  }
+
+  function applyEdit() {
+    const p = currentSelected();
+    if (!p) return;
+    p.name = els.editName.value.trim() || "未命名提示词";
+    p.body = els.editBody.value;
+    p.pinned = els.editPin.checked;
+    state.dirty = false;
+    els.saveState.textContent = "已保存";
+    renderSettingsList();
+    toast("已保存");
+  }
+
+  function setView(view) {
+    state.view = view;
+    els.chatView.classList.toggle("off", view !== "chat");
+    els.settingsView.classList.toggle("on", view === "settings");
+    if (view === "settings") { renderSettingsList(); els.settingsSearch.value = ""; state.filter = ""; }
+    else { els.composer.focus(); }
+  }
+
+  /* ---------- 事件 ---------- */
+  $("settings-back").addEventListener("click", () => setView("chat"));
+  $("rail-settings").addEventListener("click", () => setView("settings"));
+
+  els.composer.addEventListener("input", () => { autoGrow(); updateComposerUI(); });
+  els.composer.addEventListener("keydown", (e) => {
+    if (e.key === "#" && !e.isComposing && !state.paletteOpen) {
+      e.preventDefault();
+      openPalette();
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+  els.sendBtn.addEventListener("click", sendMessage);
+
+  els.paletteInput.addEventListener("input", () => {
+    state.query = els.paletteInput.value;
+    state.active = 0;
+    renderPalette();
+  });
+  els.paletteInput.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (state.results.length) { state.active = (state.active + 1) % state.results.length; renderPalette(); }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (state.results.length) { state.active = (state.active - 1 + state.results.length) % state.results.length; renderPalette(); }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (state.results.length === 0) {
+        if (state.query.trim()) createFromQuery(state.query.trim());
+        return;
+      }
+      const p = state.results[state.active];
+      if (p) insertPrompt(p, e.metaKey || e.ctrlKey);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      if (state.ctxTargetId) { closeCtx(); return; }
+      closePalette();
+    }
+  });
+  els.paletteMask.addEventListener("mousedown", (e) => {
+    if (e.target === els.paletteMask) { closeCtx(); closePalette(); }
+  });
+  els.paletteList.addEventListener("click", (e) => {
+    if (e.target.closest("[data-guide-ok]")) {
+      state.guided = true;
+      renderPalette();
+      return;
+    }
+    const createBtn = e.target.closest("[data-create]");
+    if (createBtn) { if (state.query.trim()) createFromQuery(state.query.trim()); return; }
+    const item = e.target.closest(".p-item");
+    if (!item) return;
+    const p = prompts.find((x) => x.id === item.dataset.id);
+    if (!p) return;
+    if (e.target.closest("[data-more]")) {
+      const rect = e.target.closest("[data-more]").getBoundingClientRect();
+      openCtx(p, rect.left - 140, rect.bottom + 6);
+      return;
+    }
+    insertPrompt(p, false);
+  });
+  els.paletteList.addEventListener("contextmenu", (e) => {
+    const item = e.target.closest(".p-item");
+    if (!item) return;
+    e.preventDefault();
+    const p = prompts.find((x) => x.id === item.dataset.id);
+    if (p) openCtx(p, e.clientX, e.clientY);
+  });
+  els.ctxMenu.addEventListener("click", (e) => {
+    const item = e.target.closest(".ctx-item");
+    if (!item) return;
+    const p = prompts.find((x) => x.id === state.ctxTargetId);
+    const act = item.dataset.act;
+    closeCtx();
+    if (!p) return;
+    if (act === "edit") openEditor({ mode: "edit", id: p.id });
+    else if (act === "pin") {
+      p.pinned = !p.pinned;
+      renderPalette();
+      if (state.view === "settings") renderSettingsList();
+      toast(p.pinned ? "已置顶，排到面板最前" : "已取消置顶");
+    } else if (act === "copy") {
+      copyText(p.body).then(() => toast("已复制正文"));
+    } else if (act === "delete") {
+      deleteWithUndo(p.id);
+    }
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (state.ctxTargetId && !e.target.closest("#ctx-menu")) closeCtx();
+  });
+
+  els.editorMask.addEventListener("mousedown", (e) => {
+    if (e.target === els.editorMask) closeEditor();
+  });
+  els.editorMask.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeEditor(); }
+    else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); e.stopPropagation(); saveEditor(); }
+  });
+  els.modalBody.addEventListener("input", () => {
+    els.modalLen.textContent = els.modalBody.value.length + " 字";
+  });
+  $("modal-cancel").addEventListener("click", closeEditor);
+  $("modal-save").addEventListener("click", saveEditor);
+
+  els.cmdkMask.addEventListener("mousedown", (e) => {
+    if (e.target === els.cmdkMask) closeCmdk();
+  });
+  els.cmdkInput.addEventListener("input", () => {
+    state.cmdkActive = 0;
+    renderCmdk();
+  });
+  els.cmdkInput.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (state.cmdkResults.length) { state.cmdkActive = (state.cmdkActive + 1) % state.cmdkResults.length; renderCmdk(); }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (state.cmdkResults.length) { state.cmdkActive = (state.cmdkActive - 1 + state.cmdkResults.length) % state.cmdkResults.length; renderCmdk(); }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      runCmdk(state.cmdkResults[state.cmdkActive]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeCmdk();
+    }
+  });
+  els.cmdkList.addEventListener("click", (e) => {
+    const item = e.target.closest(".cmdk-item");
+    if (!item) return;
+    runCmdk(CMDK_ACTIONS.find((a) => a.id === item.dataset.cmdk));
+  });
+
+  els.settingsItems.addEventListener("click", (e) => {
+    const item = e.target.closest(".s-item");
+    if (!item) return;
+    state.selectedId = item.dataset.id;
+    renderSettingsList();
+  });
+  els.settingsSearch.addEventListener("input", () => {
+    state.filter = els.settingsSearch.value;
+    renderSettingsList();
+  });
+  els.editName.addEventListener("input", markDirty);
+  els.editBody.addEventListener("input", markDirty);
+  els.editPin.addEventListener("change", markDirty);
+  els.editBody.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); applyEdit(); }
+  });
+  $("save-btn").addEventListener("click", applyEdit);
+  $("delete-btn").addEventListener("click", () => {
+    const p = currentSelected();
+    if (!p) return;
+    prompts = prompts.filter((x) => x.id !== p.id);
+    state.selectedId = prompts.length ? sorted(prompts)[0].id : null;
+    renderSettingsList();
+    toast("已删除");
+  });
+  $("new-prompt-btn").addEventListener("click", () => {
+    state.filter = "";
+    els.settingsSearch.value = "";
+    openEditor({ mode: "new" });
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === "KeyK") {
+      e.preventDefault();
+      if (state.cmdkOpen) closeCmdk();
+      else openCmdk();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === "KeyP") {
+      e.preventDefault();
+      if (state.paletteOpen) closePalette();
+      else openPalette();
+      return;
+    }
+    if (e.key === "Escape" && state.ctxTargetId) {
+      e.preventDefault();
+      closeCtx();
+      return;
+    }
+    if (state.paletteOpen && e.key === "Escape") {
+      e.preventDefault();
+      closePalette();
+    }
+  });
+
+  updateComposerUI();
+})();
+</script>
+</body>
+</html>

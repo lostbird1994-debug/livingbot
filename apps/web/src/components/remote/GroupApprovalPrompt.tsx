@@ -267,8 +267,13 @@ export function GroupApprovalPrompt() {
   const meta = top?.pluginApproval;
   const isFence = Boolean(top && fenceIntent !== "loading" && fenceIntent);
   // Only an approval with no fence intent is treated as a shared-group approval; while the
-  // intent is still being read, use the neutral wording so the header does not flicker.
-  const isShared = Boolean(top && fenceIntent === null);
+  // intent is still being read, use the neutral wording so the header does not flicker. A
+  // private chat's own approval (e.g. editing the prompt library) is not a shared group.
+  const isShared = Boolean(top && fenceIntent === null && meta?.sharedGroup !== false);
+  const toolLabel =
+    meta?.toolName && !/^dispatch_action$|^livingbot_/.test(meta.toolName)
+      ? `工具：${meta.toolName} · `
+      : "";
   const severity = SEVERITY_STYLE[meta?.severity ?? "warning"] ?? SEVERITY_STYLE.warning!;
   const seconds = top ? remainingSeconds(top, now) : 0;
   const decisionLabel = {
@@ -334,9 +339,12 @@ export function GroupApprovalPrompt() {
           )}
 
           <p className="mt-2 text-xs text-muted-foreground">
+            {toolLabel}
             {isShared
-              ? `${meta?.toolName ? `工具：${meta.toolName} · ` : ""}写文件到工作区外、改动记忆这类操作会被直接拒绝，不会在这里弹窗。`
-              : `${meta?.toolName ? `工具：${meta.toolName} · ` : ""}只有你同意后它才会继续；Bot 工作区和资料仓库已授权的位置不会打扰你。`}
+              ? "写文件到工作区外、改动记忆这类操作会被直接拒绝，不会在这里弹窗。"
+              : isFence
+                ? "只有你同意后它才会继续；Bot 工作区和资料仓库已授权的位置不会打扰你。"
+                : "只有你同意后它才会继续。"}
           </p>
           {visible.length > 1 ? (
             <p className="mt-1 text-xs text-muted-foreground">

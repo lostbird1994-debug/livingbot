@@ -3,7 +3,11 @@ import { isDesktopMenuCommand } from "@livingbot/contracts";
 import { useEffect, useRef } from "react";
 import { desktopBridge } from "../../lib/desktop";
 
-export type ShellShortcut = { type: DesktopMenuCommand } | { type: "bot"; index: number } | { type: "todos" };
+export type ShellShortcut =
+  | { type: DesktopMenuCommand }
+  | { type: "bot"; index: number }
+  | { type: "todos" }
+  | { type: "prompts" };
 
 /**
  * Browsers keep Cmd+F, Cmd+1–9 and their history chords, so those only reach the desktop app.
@@ -42,6 +46,10 @@ export function shellShortcut(event: KeyboardEvent, host: ShortcutHost): ShellSh
   // The to-do panel answers to both modifiers on every platform, and even while typing.
   if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && key === "t") {
     return { type: "todos" };
+  }
+  // 提示词库在任意界面都能呼出，包括正在输入框里打字的时候。
+  if ((event.metaKey || event.ctrlKey) && event.altKey && !event.shiftKey && event.code === "KeyP") {
+    return { type: "prompts" };
   }
   const primary = host.apple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   if (primary && !event.altKey && !event.shiftKey) {
@@ -95,6 +103,7 @@ export function shortcutGuide(host: ShortcutHost): ShortcutGuide[] {
       { keys: "Enter", label: "发送消息" },
       { keys: `${cmd} Enter`, label: "发送消息（关掉回车发送后）" },
       { keys: `${cmd} ${shift} M`, label: "开始听写" },
+      { keys: `${cmd} ${alt} P`, label: "提示词库" },
     ],
   };
   const navigation: ShortcutGuide = {

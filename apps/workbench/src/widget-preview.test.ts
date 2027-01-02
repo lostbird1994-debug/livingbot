@@ -72,6 +72,19 @@ test("local image references are resolved while serving private widgets, not cop
   assert.equal((html.match(/data:image\/(?:jpeg|png);base64,AQID/g) ?? []).length, 2);
 });
 
+test("file URLs with spaces in their local path are inlined in private widgets", async () => {
+  const reads: string[] = [];
+  const html = await inlineLocalWidgetImages(
+    '<img src="file:///Users/alice/Library/Application Support/LivingBot/data/workspaces/bot/tasks/ai-feed/covers/cover.jpg">',
+    async (path) => { reads.push(path); return new Uint8Array([4, 5, 6]); },
+  );
+  assert.deepEqual(reads, [
+    "/Users/alice/Library/Application Support/LivingBot/data/workspaces/bot/tasks/ai-feed/covers/cover.jpg",
+  ]);
+  assert.match(html, /data:image\/jpeg;base64,BAUG/);
+  assert.doesNotMatch(html, /file:\/\//);
+});
+
 test("non-image local paths are not inlined", async () => {
   let reads = 0;
   const html = await inlineLocalWidgetImages('<img src="/Users/alice/notes.txt">', async () => {

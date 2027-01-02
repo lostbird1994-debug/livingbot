@@ -126,7 +126,7 @@ const toolLabels: Record<string, string> = {
   livingbot_assign_group: "分派群内工作", livingbot_message_bot: "给伙伴 Bot 发消息", livingbot_background: "后台任务",
   livingbot_feedback_letter: "反馈处理通信", livingbot_feedback_write: "反馈修复写入", livingbot_feedback_finish: "反馈结案交付",
   livingbot_upvote_write: "点赞整理写入", livingbot_upvote_finish: "点赞整理结果",
-  livingbot_ask_user: "向通话中的用户提问",
+  livingbot_ask_user: "向通话中的用户提问", livingbot_prompts: "管理提示词库",
   call_user: "语音来电", end_call: "结束通话",
 };
 

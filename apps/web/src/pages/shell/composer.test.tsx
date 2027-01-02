@@ -1569,6 +1569,29 @@ it("starts and stops voice input with the composer shortcut", () => {
   }
 });
 
+it("starts voice input from elsewhere in the app, but not while typing in another field", () => {
+  const listen = vi.spyOn(dictation, "listen").mockImplementation(async () => {});
+  try {
+    renderComposer(vi.fn());
+    const press = () =>
+      act(() =>
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "M", metaKey: true, shiftKey: true, bubbles: true }),
+        ),
+      );
+    const elsewhere = document.createElement("input");
+    document.body.append(elsewhere);
+    act(() => elsewhere.focus());
+    press();
+    expect(listen).not.toHaveBeenCalled();
+    elsewhere.remove();
+    press();
+    expect(listen).toHaveBeenCalledTimes(1);
+  } finally {
+    listen.mockRestore();
+  }
+});
+
 it("shows file confirmation only for a recognized server response", () => {
   renderComposer(async () => false, {
     sendError: "This model cannot read images. Choose a model that supports images.",

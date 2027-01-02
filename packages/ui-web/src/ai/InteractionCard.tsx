@@ -90,7 +90,7 @@ export function InteractionCard({
     const analysis = metadata?.commandAnalysis;
     const context = isPlugin ? (
       <>
-        {plugin?.toolName && (
+        {plugin?.toolName && !/^dispatch_action$|^livingbot_/.test(plugin.toolName) && (
           <p className="break-all text-xs text-muted-foreground">工具：{plugin.toolName}</p>
         )}
         {plugin?.severity === "critical" && (

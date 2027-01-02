@@ -66,6 +66,9 @@ import {
   type MentionPickerTopOption,
 } from "./composer-mentions";
 import { SlashPicker } from "./composer-slash-picker";
+import { onInsertPrompt } from "../../lib/prompt-events";
+import { nextComposerTip } from "./composer-tips";
+import { isApplePlatform } from "./shell-shortcuts";
 import { displayTitle, matchesQuery, SOURCE_KINDS } from "../warehouse/format";
 import {
   ContextSourceChips,
@@ -236,6 +239,23 @@ export const Composer = memo(function Composer({
   onQueueReorder?: (ids: string[]) => void | Promise<void>;
 }) {
   const { t } = useLingui();
+  // 输入框为空时显示的占位文案：每次切到另一个会话随机换一条用法小贴士。
+  const apple = isApplePlatform();
+  const composerTips = [
+    t`按 ${apple ? "⌥⌘P" : "Ctrl+Alt+P"} 呼出提示词库`,
+    t`输入 / 选择技能`,
+    t`输入 @ 引用 Bot、文件或产出`,
+    t`把文件拖进来，或直接粘贴截图`,
+    t`按 ${apple ? "⌘K" : "Ctrl+K"} 打开命令菜单`,
+    t`选中对话里的文字可以直接引用`,
+    t`按 ${apple ? "⌘⇧M" : "Ctrl+Shift+M"} 开始语音听写`,
+  ];
+  const [tipIndex, setTipIndex] = useState(() => Math.floor(Math.random() * composerTips.length));
+  useEffect(() => {
+    setTipIndex((previous) => nextComposerTip(previous, composerTips.length));
+    // 只在切换会话时换一条；composerTips 每次都新建，不进依赖。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey]);
   const [composition, setComposition] = useState(() => ({
     text: readComposerDraft(draftKey),
     bindings: readComposerDraftBindings(draftKey),
@@ -250,6 +270,8 @@ export const Composer = memo(function Composer({
    */
   const history = useRef<ComposerHistory | null>(null);
   const historyLog = () => (history.current ??= new ComposerHistory());
+  const directSendRef = useRef(false);
+  const [directSendTick, setDirectSendTick] = useState(0);
   useEffect(() => {
     const reference = (event: Event) => {
       const text = (event as CustomEvent<{ text?: unknown }>).detail?.text;
@@ -264,6 +286,33 @@ export const Composer = memo(function Composer({
     window.addEventListener(INLINE_VISUAL_REFERENCE_EVENT, reference);
     return () => window.removeEventListener(INLINE_VISUAL_REFERENCE_EVENT, reference);
   }, [draftKey, disabled, onDraftEdited]);
+  /**
+   * 提示词面板选中一条后，把正文放进草稿：有光标就插在光标处（没有 @ 提及绑定时），
+   * 否则接在末尾。⌘⏎ 的直接发送在下一帧等草稿进了 state 再由下面的 effect 触发。
+   */
+  useEffect(() => {
+    return onInsertPrompt(({ text, direct }) => {
+      if (disabled || !text) return;
+      const current = compositionRef.current;
+      const field = textareaRef.current;
+      const splice = Boolean(field) && current.bindings.length === 0;
+      const start = splice ? (field!.selectionStart ?? current.text.length) : current.text.length;
+      const end = splice ? (field!.selectionEnd ?? start) : current.text.length;
+      const next = current.text.slice(0, start) + text + current.text.slice(end);
+      const caret = start + text.length;
+      pendingCaret.current = { start: caret, end: caret };
+      commitComposition({ text: next, bindings: current.bindings });
+      setSlashQuery(null);
+      setMentionQuery(null);
+      onDraftEdited?.();
+      field?.focus();
+      if (direct) {
+        directSendRef.current = true;
+        // 正文和现有草稿一模一样时 draft 不变，递一个计数让发送 effect 照样跑。
+        setDirectSendTick((tick) => tick + 1);
+      }
+    });
+  }, [disabled, onDraftEdited, draftKey]);
   const selectedMentions = useMemo(
     () => composerSelectedMentions(mentionBindings),
     [mentionBindings],
@@ -425,7 +474,15 @@ export const Composer = memo(function Composer({
         event.key.toLowerCase() !== "m"
       )
         return;
-      if (!talk.recording && !composerBarRef.current?.contains(document.activeElement)) return;
+      const active = document.activeElement;
+      const typingElsewhere =
+        active instanceof HTMLElement &&
+        !composerBarRef.current?.contains(active) &&
+        (active.isContentEditable ||
+          active.tagName === "INPUT" ||
+          active.tagName === "TEXTAREA" ||
+          active.tagName === "SELECT");
+      if (!talk.recording && typingElsewhere) return;
       if (disabled || onCall || talk.transcribing) return;
       event.preventDefault();
       talk.toggle();
@@ -498,6 +555,13 @@ export const Composer = memo(function Composer({
     selectedSkill !== null ||
     pendingAttachments.length > 0 ||
     contextSources.selectedIds.length > 0;
+  /** 提示词面板里按 ⌘⏎ 选了「直接发送」：等草稿落进 state 后替用户按下发送。 */
+  useEffect(() => {
+    if (!directSendRef.current) return;
+    if (disabled || sending) return;
+    directSendRef.current = false;
+    if (canSend) void send();
+  }, [canSend, disabled, sending, draft, directSendTick]);
 
   function markEdited() {
     onDraftEdited?.();
@@ -1670,9 +1734,7 @@ export const Composer = memo(function Composer({
               }}
               disabled={disabled}
               placeholder={
-                showComposerPlaceholder
-                  ? (targetLabel ?? (activeName ? t`Message ${activeName}` : t`Message…`))
-                  : undefined
+                showComposerPlaceholder ? (composerTips[tipIndex] ?? composerTips[0]) : undefined
               }
               aria-label={targetLabel ?? (activeName ? t`Message ${activeName}` : t`Message`)}
               role="combobox"

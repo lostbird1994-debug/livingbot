@@ -8,6 +8,9 @@ import { formatCron } from "@livingbot/core";
 
 export type RunBucket = "running" | "waiting" | "failed" | "done";
 
+/** Cache key of the local routines overview shared by the task board and the header popover. */
+export const ROUTINES_KEY = ["local-task-routines"] as const;
+
 export type RunBoardStatus = {
   bucket: RunBucket;
   label: string;

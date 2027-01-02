@@ -99,9 +99,10 @@ function renderView(
   role: ThreadMessage["role"],
   blocks: ThreadMessage["blocks"],
   props: Partial<ComponentProps<typeof MessageView>> = {},
+  messageId = "message",
 ) {
   const message: ThreadMessage = {
-    id: "message",
+    id: messageId,
     threadId: "thread",
     seq: 1,
     role,
@@ -706,4 +707,10 @@ it("rewrites a question in place and hands the new words to the turn that replac
   question("history:session-1:entry-1");
   expect(container.querySelector('button[aria-label="Edit"]')).toBeNull();
   expect(container.querySelector('button[aria-label="Copy"]')).not.toBeNull();
+});
+
+it("keeps namespaced runtime message ids quotable", () => {
+  renderView("bot", [{ kind: "text", text: "可以先看这一句" }], {}, "engine:run-1");
+  const marked = container.querySelector('[data-quote-message-id="engine:run-1"]');
+  expect(marked?.textContent).toContain("可以先看这一句");
 });

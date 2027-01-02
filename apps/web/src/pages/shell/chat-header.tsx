@@ -32,6 +32,7 @@ import {
   elsewhereActivityLabel,
 } from "../../lib/roster-status";
 import { ChannelBadges } from "./channel-badges";
+import { ScheduleQuickPanel } from "./schedule-quick-panel";
 import { TodoQuickPanel } from "./todo-quick-panel";
 
 /** The chat's title bar: a bare title and its rarer actions on the page background, with no rule under it. */
@@ -42,8 +43,10 @@ export function ChatHeader({
   activeSnapshot,
   panelOpen,
   todoOpen,
+  scheduleOpen,
   role,
   onTodoOpenChange,
+  onScheduleOpenChange,
   onOpenNavigation,
   onTogglePanel,
   onNewSession,
@@ -62,9 +65,11 @@ export function ChatHeader({
   activeSnapshot: ThreadSnapshot | null;
   panelOpen: boolean;
   todoOpen: boolean;
+  scheduleOpen: boolean;
   /** One line under the title saying what this chat is for (the goal home names the CEO's job). */
   role?: string;
   onTodoOpenChange: (open: boolean) => void;
+  onScheduleOpenChange: (open: boolean) => void;
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
   /** Present while the chat has only its main session open and no tabs are shown. */
@@ -196,7 +201,14 @@ export function ChatHeader({
           contextBotName={contextBotName}
         />
         {!inGroup && active ? (
-          <TodoQuickPanel bot={active} open={todoOpen} onOpenChange={onTodoOpenChange} />
+          <>
+            <ScheduleQuickPanel
+              bot={active}
+              open={scheduleOpen}
+              onOpenChange={onScheduleOpenChange}
+            />
+            <TodoQuickPanel bot={active} open={todoOpen} onOpenChange={onTodoOpenChange} />
+          </>
         ) : null}
         {/* The panel owns its own collapse button; this is the way back once it is closed. */}
         <Button
