@@ -23,3 +23,17 @@ export const createOpenClawPeer: PeerFactory = async (options) => {
     caps: ["tool-events", "approvals", "inline-widgets"],
   });
 };
+
+/** Gateway's own startup signal includes the startup sidecars required by sessions.create. */
+async function startupProbe(port: number, listening: boolean): Promise<boolean> {
+  const response = await fetch(`http://127.0.0.1:${port}/startupz`, {
+    signal: AbortSignal.timeout(2_000), redirect: "error",
+  }).catch(() => undefined);
+  if (!response) return false;
+  const body = await response.json().catch(() => null);
+  if (listening && response.status === 503 && body?.status === "starting") return true;
+  return response.ok && body?.ok === true && body.status === "started";
+}
+
+export const openClawListening = (port: number) => startupProbe(port, true);
+export const openClawStartupReady = (port: number) => startupProbe(port, false);

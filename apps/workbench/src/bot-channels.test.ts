@@ -6,7 +6,7 @@ import test from "node:test";
 import type { Bot } from "../../../packages/workbench/src/contracts.ts";
 import { WorkbenchStore } from "../../../packages/workbench/src/store.ts";
 import type { WorkbenchService } from "../../../packages/workbench/src/service.ts";
-import { BotChannels, botAccountId, humanizeChannelError } from "./bot-channels.ts";
+import { BotChannels, botAccountId, deferUnusedChannels, humanizeChannelError } from "./bot-channels.ts";
 
 type Config = Record<string, any>;
 
@@ -576,4 +576,30 @@ test("loginStart: weixin maps an already-connected scan to a readable error", as
 test("loginStart: wecom is rejected with a hint to use credentials", async () => {
   const { bot, channels } = setup();
   await assert.rejects(channels.loginStart(bot.id, "wecom"), /不支持扫码/);
+});
+
+
+test("startup defers only unused plugins and setup enables an installed channel without reinstalling", async () => {
+  const root = await mkdtemp(join(tmpdir(), "startup-channels-"));
+  const entries = {
+    feishu: { enabled: true }, "openclaw-qqbot": { enabled: true },
+    "wecom-openclaw-plugin": { enabled: true }, "openclaw-weixin": { enabled: true },
+  };
+  const plugins = { entries };
+  deferUnusedChannels({ plugins }, root);
+  assert.deepEqual(Object.values(entries).map((entry) => entry.enabled), [true, false, false, false]);
+  for (const entry of Object.values(entries)) entry.enabled = true;
+  await mkdir(join(root, "openclaw-weixin"));
+  deferUnusedChannels({ plugins, channels: { qqbot: { accounts: {} } },
+    bindings: [{ match: { channel: "wecom" } }] }, root);
+  assert.ok(Object.values(entries).every((entry) => entry.enabled));
+  const { bot, kernel, channels } = setup();
+  kernel.rpc["plugins.list"] = () => ({ plugins: [{ id: "openclaw-qqbot", installed: true, enabled: false }] });
+  kernel.rpc["plugins.setEnabled"] = (input) => {
+    assert.deepEqual(input, { pluginId: "openclaw-qqbot", enabled: true });
+    return { ok: true };
+  };
+  await channels.connectManual(bot.id, "qqbot", { appId: "demo", appSecret: "synthetic" });
+  assert.deepEqual(kernel.requests.filter((item) => item.method.startsWith("plugins.")).map((item) => item.method),
+    ["plugins.list", "plugins.setEnabled"]);
 });

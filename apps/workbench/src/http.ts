@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { Worker } from "node:worker_threads";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
@@ -39,6 +40,7 @@ import {
   routineSchedule,
 } from "../../../packages/kernel-runtime/src/routines.ts";
 import { SkillDocuments } from "../../../packages/kernel-runtime/src/skill-documents.ts";
+import { isSilentReply } from "../../../packages/workbench/src/reply-content.ts";
 import { SuperAdministrator } from "../../../packages/workbench/src/admin.ts";
 import { BotHealth } from "../../../packages/workbench/src/bot-health.ts";
 import { botIntroPrompt, companionIntroPrompt } from "../../../packages/workbench/src/bot-intro.ts";
@@ -806,11 +808,12 @@ export function createWorkbenchApi(options: ApiOptions) {
   const streams = new Set<ServerResponse>();
   // Reuse the existing visible-message projection. Journal invalidation avoids
   // rebuilding it for run progress, and cursor deltas avoid retransmitting it.
+  type TranscriptRow = { message: Message; cursor: number };
   type TranscriptRead = {
     base: number;
     dirty: boolean;
     reset: boolean;
-    rows: Map<string, { message: Message; encoded: string; cursor: number }>;
+    rows: Map<string, TranscriptRow>;
     removed: Map<string, number>;
     artifacts: Artifact[];
   };
@@ -827,6 +830,26 @@ export function createWorkbenchApi(options: ApiOptions) {
         (data as { reportConversationId?: string }).reportConversationId !== conversationId
       )
         continue;
+      // A plain streaming edit keeps its position and visibility. Structural changes
+      // (cuts, files, silence, terminal frames) still use the full transcript projection.
+      if (!cached.dirty && event.type === "messages.changed" && id === conversationId) {
+        const message = event.data as Message;
+        const old = cached.rows.get(event.entityId);
+        const previous = old?.message;
+        if (old && previous && previous.role === "assistant" && message.role === "assistant" &&
+          !previous.final && !message.final && message.removedAt === undefined && !message.silent &&
+          !previous.interruptions && !message.interruptions && previous.createdAt === message.createdAt &&
+          previous.turnSeq === message.turnSeq && previous.taskId === message.taskId &&
+          previous.routine === message.routine && previous.runId === message.runId &&
+          !previous.blocks.some((block) => block.kind === "file") &&
+          message.blocks.every((block) => block.kind !== "file" &&
+            (block.kind !== "text" || !isSilentReply(block.text))) &&
+          message.blocks.some((block) => block.kind === "text" && block.text.trim())) {
+          if (!isDeepStrictEqual(message, previous))
+            cached.rows.set(message.id, { message, cursor: event.cursor });
+          continue;
+        }
+      }
       cached.dirty = true;
       if (event.type.startsWith("artifacts.") || event.type === "conversations.cleared")
         cached.reset = true;
@@ -6686,23 +6709,19 @@ export function createWorkbenchApi(options: ApiOptions) {
       }
       if (cached.dirty) {
         const history = store.visibleMessages(messages[1]);
-        const next = new Map<string, { message: Message; encoded: string; cursor: number }>();
+        const next = new Map<string, TranscriptRow>();
+        const fileIds = new Set<string>();
         for (const message of history) {
-          const encoded = JSON.stringify(message);
+          // Keep a single copy of each revision, including after structural edits.
           const previous = cached.rows.get(message.id);
-          next.set(
-            message.id,
-            previous?.encoded === encoded ? previous : { message, encoded, cursor },
-          );
+          next.set(message.id, previous && isDeepStrictEqual(previous.message, message)
+            ? previous
+            : { message, cursor });
+          for (const block of message.blocks) if (block.kind === "file") fileIds.add(block.artifactId);
           cached.removed.delete(message.id);
         }
         for (const id of cached.rows.keys()) if (!next.has(id)) cached.removed.set(id, cursor);
         cached.rows = next;
-        const fileIds = new Set(
-          history.flatMap((message) =>
-            message.blocks.flatMap((block) => (block.kind === "file" ? [block.artifactId] : [])),
-          ),
-        );
         cached.artifacts = [...fileIds].flatMap((id) => {
           const file = store.get<Artifact>("artifacts", id);
           return file ? [file] : [];
@@ -6794,11 +6813,10 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     if (method === "POST" && url.pathname === "/api/submissions") {
-      // Turn execution belongs to the kernel; before it is ready nothing is written, so the
-      // composer keeps (or restores) the draft and a retry is the first durable submission.
-      if (options.service.kernel.phase !== "ready")
-        throw new HttpFailure(503, "本机内核还在启动，消息已保留为草稿，稍后重试即可");
       const input = await body(request);
+      // Live steering and playback receipts cannot be represented by a waiting text message.
+      if (options.service.kernel.phase !== "ready" && (input.queueMode || input.voicePlayback))
+        throw new HttpFailure(503, "本机内核还在启动，消息已保留为草稿，稍后重试即可");
       if (
         input.voicePlayback !== undefined &&
         (!input.voicePlayback ||
@@ -6881,8 +6899,6 @@ export function createWorkbenchApi(options: ApiOptions) {
       return;
     }
     if (method === "POST" && url.pathname === "/api/group-submissions") {
-      if (options.service.kernel.phase !== "ready")
-        throw new HttpFailure(503, "本机内核还在启动，消息已保留为草稿，稍后重试即可");
       const input = await body(request);
       if (
         input.queueMode !== undefined &&
@@ -6914,6 +6930,8 @@ export function createWorkbenchApi(options: ApiOptions) {
       // A shared group only wakes the Bots named with @, including when the owner types
       // in the host's own window; a message that names none is chat only.
       const sharedConversation = store.get<Conversation>("conversations", conversationId);
+      if (options.service.kernel.phase !== "ready" && (input.queueMode || sharedConversation?.sharedGroupId))
+        throw new HttpFailure(503, "本机内核还在启动，消息已保留为草稿，稍后重试即可");
       if (sharedConversation?.sharedGroupId && options.remoteGroups) {
         const matched = options.remoteGroups.ownerRecipients(conversationId, message) ?? [];
         // Record the owner's own message first so the Bot's turn sees the owner's name as

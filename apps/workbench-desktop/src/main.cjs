@@ -16,6 +16,7 @@ const { fork, spawn } = require("node:child_process");
 const { createSystemSpeech } = require("./system-speech.cjs");
 const { createBackendReady } = require("./backend-ready.cjs");
 const { createStartupTiming } = require("./startup-timing.cjs");
+const { resolveWebRoot } = require("./web-root.cjs");
 const timing = createStartupTiming("main");
 timing.mark("main-entry");
 const {
@@ -346,11 +347,14 @@ async function start() {
   timing.mark("app-ready");
   const resources = process.resourcesPath;
   const runtime = join(resources, "runtime");
-  // A checked-out UI in the data directory wins over the bundled copy: editing the bundle
-  // invalidates its signature, and re-signing resets the microphone and speech permissions
-  // macOS granted to this app.
-  const overrideWeb = join(dataRoot, "web");
-  const web = existsSync(join(overrideWeb, "index.html")) ? overrideWeb : join(resources, "web");
+  // Installed apps always use the UI shipped in their signed bundle. Only development
+  // launches may opt into a profile-local web override.
+  const web = resolveWebRoot({
+    isPackaged: app.isPackaged,
+    dataRoot,
+    resourcesPath: resources,
+    existsSync,
+  });
   mkdirSync(join(dataRoot, "logs"), { recursive: true, mode: 0o700 });
   readPowerPreferences();
   const output = openSync(join(dataRoot, "logs", "desktop-backend.log"), "a", 0o600);

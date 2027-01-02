@@ -3,6 +3,12 @@ import type { Artifact, Message } from "./contracts.ts";
 
 /** Read projection only: retain legacy receipts on disk and merge only exact run ownership. */
 export function deliveredMessages(messages: Message[], artifacts: Artifact[]): Message[] {
+  // Plain text has neither delivery receipts to merge nor files to reorder.
+  if (messages.every((message) => !message.id.startsWith("file:") && message.blocks.length === 1 &&
+    message.blocks[0]?.kind === "text" && !isSilentReply(message.blocks[0].text))) {
+    return messages.filter((message) => message.role !== "assistant" || !message.final ||
+      hasReplyContent(message.blocks, message.silent));
+  }
   const superseded = new Set(artifacts.flatMap((file) => file.supersedesId ? [file.supersedesId] : []));
   const output = messages.map((message) => ({ ...message, blocks: message.blocks.filter((block) =>
     (block.kind !== "file" || !superseded.has(block.artifactId)) &&

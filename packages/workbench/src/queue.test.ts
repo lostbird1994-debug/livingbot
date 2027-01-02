@@ -497,3 +497,43 @@ test("a rejected beginSubmission rolls the queue row back into place", () => {
   }
 });
 
+
+test("startup queues survive reconnect, coalesce retries and honour withdrawal before dispatch", async () => {
+  const f = fixture();
+  try {
+    f.kernel.phase = "connecting";
+    const input = { submissionId: "boot", conversationId: f.privateId, botId: f.atlas.id, message: "first" };
+    await f.service.submitFromUser({ ...input, submissionId: "withdraw" });
+    assert.equal((await f.service.submitFromUser(input)).queued, true);
+    assert.equal((await f.service.submitFromUser(input)).queued, true);
+    assert.deepEqual(await f.service.sendQueuedNow(f.privateId, "boot"), { sent: false, reason: "busy" });
+    f.service.removeQueuedMessage(f.privateId, "withdraw");
+    const group = await f.service.submitGroupFromUser({ submissionId: "group-boot", conversationId: f.group.id,
+      botIds: [f.moss.id], message: "group message" });
+    assert.equal(group.queued, true);
+    assert.equal(f.kernel.sent.length, 0);
+    f.service.detach();
+    f.service = new WorkbenchService(f.store, f.kernel);
+    f.kernel.phase = "ready";
+    f.kernel.emit("observation", { type: "ready", generation: 1 });
+    await until(() => f.kernel.sent.length === 2);
+    await f.service.reconcile();
+    assert.equal(f.kernel.sent.length, 2);
+    assert.equal(f.store.messages(f.privateId).length, 1);
+    assert.equal(f.store.messages(f.group.id).length, 1);
+    assert.equal(f.store.list("queuedMessages").length, 0);
+  } finally { f.service.detach(); f.store.close(); }
+});
+
+test("startup skips terminal history, keeps interrupted and pending work, and gaps still repair all", async () => {
+  const f = fixture();
+  try {
+    for (const state of ["completed", "cancelled", "failed", "interrupted", "queued", "running", "waiting", "stopping"]) {
+      f.store.put("runs", { id: state, state, sessionKey: state });
+    }
+    f.store.put("submissions", { id: "pending", state: "pending", sessionKey: "pending" });
+    f.store.put("submissions", { id: "old", state: "accepted", sessionKey: "completed" });
+    assert.deepEqual(f.store.sessionKeys(true).sort(), ["interrupted", "pending", "queued", "running", "stopping", "waiting"]);
+    assert.equal(f.store.sessionKeys().length, 9);
+  } finally { f.service.detach(); f.store.close(); }
+});

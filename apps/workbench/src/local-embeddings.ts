@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 /**
  * A local embedding runtime placed inside this application's own state directory.
@@ -113,30 +114,45 @@ export async function discoverLocalEmbeddings(
  * the kernel starts indexing. If it never becomes ready the caller wires nothing.
  */
 export async function warmLocalEmbeddings(
-  service: LocalEmbeddingService, timeoutMs = 30_000,
+  service: LocalEmbeddingService, timeoutMs = 30_000, signal?: AbortSignal,
 ): Promise<{ child?: ChildProcess; ready: boolean }> {
-  const running = await healthy(service.healthUrl);
+  const running = await healthy(service.healthUrl, signal);
+  signal?.throwIfAborted();
   if (running) return { ready: true };
   const child = spawn(service.command, service.args, { stdio: "ignore" });
+  // The desktop shutdown deadline can expire while Gateway is still flushing.
+  // Tie only the server we spawned to this backend, including during warmup.
+  const stopOwned = () => stopLocalEmbeddings({ child });
+  process.once("exit", stopOwned);
+  child.once("close", () => process.off("exit", stopOwned));
+  let failed = false;
+  child.once("error", () => { failed = true; });
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) return { child, ready: false };
-    if (await healthy(service.healthUrl)) return { child, ready: true };
-    await new Promise((resolve) => setTimeout(resolve, 250));
+  try {
+    while (!failed && child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
+      if (await healthy(service.healthUrl, signal)) return { child, ready: true };
+      await delay(250, undefined, { signal });
+    }
+  } catch (error) {
+    stopOwned();
+    signal?.throwIfAborted();
+    throw error;
   }
+  stopOwned();
   return { child, ready: false };
 }
 
-async function healthy(url: string): Promise<boolean> {
+async function healthy(url: string, signal?: AbortSignal): Promise<boolean> {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    const timeout = AbortSignal.timeout(1500);
+    const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     return response.ok;
   } catch { return false; }
 }
 
 /** Only the child this process started is stopped; a pre-existing service is left alone. */
 export function stopLocalEmbeddings(service: { child?: ChildProcess } | undefined): void {
-  if (service?.child && service.child.exitCode === null) service.child.kill("SIGTERM");
+  if (service?.child && service.child.exitCode === null && !service.child.killed) service.child.kill("SIGTERM");
 }
 
 /** True when this installation can serve embeddings, without touching the network. */

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import type { TestContext } from "node:test";
+import { openClawListening, openClawStartupReady } from "./sdk-peer.ts";
 import { KernelRuntime } from "./runtime.ts";
 import { preparePaths, runtimePaths } from "./paths.ts";
 import type { GatewayPeer, RuntimeObservation } from "./contracts.ts";
@@ -265,4 +268,78 @@ test("credential retries remain bounded by the startup deadline", async (t) => {
   assert.equal(stopped, 2);
   await new Promise(resolve => setTimeout(resolve, 550));
   assert.equal(attempts, 2);
+});
+
+test("subscription alone does not release startup work; stale probes cannot admit a reconnect", async (t) => {
+  const { runtime } = await fixture(t);
+  const factory = runtime.options.peerFactory;
+  let connection!: Parameters<typeof factory>[0];
+  runtime.options.peerFactory = (options) => {
+    connection = options;
+    return factory(options);
+  };
+  let finish!: (ready: boolean) => void;
+  let notify!: () => void;
+  const first = new Promise<boolean>((resolve) => { finish = resolve; });
+  const probing = new Promise<void>((resolve) => { notify = resolve; });
+  let probes = 0;
+  runtime.options.startupReady = async () => {
+    probes++;
+    if (probes === 1) {
+      notify();
+      return first;
+    }
+    return probes >= 3;
+  };
+  let admissions = 0;
+  runtime.on("observation", (event) => { if (event.type === "ready") admissions++; });
+  const started = runtime.start();
+  await probing;
+  assert.equal(runtime.phase, "connecting");
+  connection.onClose(1006, "reconnect");
+  finish(true);
+  await new Promise((done) => setImmediate(done));
+  assert.equal(admissions, 0);
+  connection.onHelloOk({ server: { version: "synthetic" } });
+  await started;
+  assert.equal(probes, 3);
+  assert.equal(admissions, 1);
+});
+
+test("the first socket waits for the listener, not for session admission", async (t) => {
+  const { runtime } = await fixture(t);
+  const order: string[] = [];
+  const factory = runtime.options.peerFactory;
+  runtime.options.peerFactory = async (options) => {
+    const peer = await factory(options);
+    return { ...peer, start() { order.push("socket"); peer.start(); } };
+  };
+  runtime.options.startupListening = async () => {
+    order.push("probe");
+    return order.length === 2;
+  };
+  runtime.options.onSubscribed = () => order.push("subscribed");
+  runtime.options.startupReady = async () => { order.push("admission"); return true; };
+  await runtime.start();
+  assert.deepEqual(order, ["probe", "probe", "socket", "subscribed", "admission"]);
+});
+
+test("a starting Gateway accepts a socket but not session writes", async (t) => {
+  let status = 503;
+  let body = { status: "starting", ok: false };
+  const server = createServer((_, response) => response.writeHead(status).end(JSON.stringify(body)));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const { port } = address;
+  assert.equal(await openClawListening(port), true);
+  assert.equal(await openClawStartupReady(port), false);
+  body = { status: "error", ok: false };
+  assert.equal(await openClawListening(port), false);
+  status = 200;
+  body = { status: "started", ok: true };
+  assert.equal(await openClawListening(port), true);
+  assert.equal(await openClawStartupReady(port), true);
 });

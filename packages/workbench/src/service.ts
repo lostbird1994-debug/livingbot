@@ -254,11 +254,14 @@ export class WorkbenchService {
           this.diagnostic("goal-reservations", error);
         }
         // Recovery is triggered by a connection fact, never by a polling clock.
-        void this.reconcile().catch((error: unknown) => this.diagnostic("recovery", error));
+        const sessions = new Set(this.store.sessionKeys(observation.type === "ready"));
+        // Snapshot before dispatch: freshly queued messages have no history to recover.
+        this.drainAllQueues();
+        void this.recoverWork(sessions, true).catch((error: unknown) => this.diagnostic("recovery", error));
         // System routines exist before the native inventory is read, so a fresh
         // install and an upgraded one both end with the same schedules.
         if (this.routines) void this.routines.ensureBuiltinRoutines()
-          .then(() => this.routines!.reconcile()).then(() => this.reconcile())
+          .then((rejected) => this.routines!.reconcile(rejected)).then(() => this.recoverSchedules(sessions))
           .catch((error: unknown) => this.diagnostic("schedules", error));
       }
     };
@@ -415,7 +418,7 @@ export class WorkbenchService {
     if (this.store.get<SubmissionRecord>("submissions", input.submissionId))
       return { queued: false, task: await this.submit(input) };
     this.setQueuePaused(input.conversationId, false);
-    if (this.isBusy(input.conversationId, [input.botId])) {
+    if (this.kernel.phase !== "ready" || this.isBusy(input.conversationId, [input.botId])) {
       const item = this.enqueueMessage(input.submissionId, {
         conversationId: input.conversationId,
         botIds: [input.botId],
@@ -462,7 +465,7 @@ export class WorkbenchService {
       return { queued: true, item: existing };
     }
     this.setQueuePaused(input.conversationId, false);
-    if (this.isBusy(input.conversationId, input.botIds)) {
+    if (this.kernel.phase !== "ready" || this.isBusy(input.conversationId, input.botIds)) {
       const item = this.enqueueMessage(input.submissionId, {
         conversationId: input.conversationId,
         botIds: input.botIds,
@@ -546,6 +549,7 @@ export class WorkbenchService {
   async sendQueuedNow(conversationId: string, id: string): Promise<SendQueuedNowOutcome> {
     const item = this.store.get<QueuedMessage>("queuedMessages", id);
     if (!item || item.conversationId !== conversationId) throw new Error("Unknown queued message");
+    if (this.kernel.phase !== "ready") return { sent: false, reason: "busy" };
     const recipients = item.botIds.length ? item.botIds : [item.botId];
     const active = this.store.find<Task>("tasks", "conversationId", conversationId)
       .filter((task) => backgroundStatuses.has(task.status) && recipients.includes(task.botId));
@@ -623,7 +627,7 @@ export class WorkbenchService {
   /** Hands the floor to the head of the queue while the chat is idle and not paused by Stop. */
   private async drainQueueLoop(conversationId: string): Promise<void> {
     while (!this.detached) {
-      if (this.kernel.maintenance || this.store.queuePaused(conversationId)) return;
+      if (this.kernel.phase !== "ready" || this.kernel.maintenance || this.store.queuePaused(conversationId)) return;
       const head = this.store.queueFor(conversationId)[0];
       if (!head) return;
       if (!this.store.get<Conversation>("conversations", conversationId)) return;
@@ -1893,18 +1897,30 @@ export class WorkbenchService {
     this.store.updateTask(taskId, "cancelled");
   }
 
+  private async recoverSchedules(covered: Set<string>): Promise<void> {
+    const routines = (this.routines?.list() ?? []).filter((routine) => this.reachable(routine));
+    const sessions = new Set(routines.filter((routine) => routine.nativeId)
+      .map((routine) => this.store.engineSessionKey(routine.conversationId, routine.botId)));
+    await Promise.all([...sessions].filter((key) => !covered.has(key)).map((key) => this.reconcileSession(key)));
+    await Promise.all(routines.map((routine) => this.reconcileRoutine(routine.id)));
+  }
+
   async reconcile(): Promise<void> {
+    return this.recoverWork(new Set(this.store.sessionKeys()), false);
+  }
+
+  private async recoverWork(sessions: Set<string>, automatic: boolean): Promise<void> {
+    // A sequence gap or explicit repair can cover any historical session. On connection
+    // only unfinished work and lost receipts need replay. Schedules sync independently.
     await this.interactions.recover();
     await this.processes.recover().catch((error: unknown) => this.diagnostic("process", error));
-    const sessions = new Set([
-      ...this.store.sessionKeys(),
-      ...(this.routines?.list() ?? []).filter((routine) => routine.nativeId && this.reachable(routine))
-        .map((routine) => this.store.engineSessionKey(routine.conversationId, routine.botId)),
-    ]);
-    await Promise.all([...sessions].map((sessionKey) => this.reconcileSession(sessionKey)));
+    await Promise.all([...sessions].map((sessionKey) => this.reconcileSession(sessionKey)
+      .catch((error: unknown) => {
+        if (!automatic) throw error;
+        this.diagnostic("history", error, sessionKey);
+      })));
     await this.backfillReplyMedia();
-    await Promise.all((this.routines?.list() ?? []).filter((routine) => this.reachable(routine))
-      .map((routine) => this.reconcileRoutine(routine.id)));
+    if (!automatic) await this.recoverSchedules(sessions);
     // Retrying the exact accepted-input identity is safe under the Gateway's
     // durable receipt contract, including after a lost acknowledgment.
     await Promise.all(this.store.pendingSubmissions()

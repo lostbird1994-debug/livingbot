@@ -636,7 +636,8 @@ export class Routines {
       promptStart: "工作区整理",
     });
   }
-  async ensureBuiltinRoutines(): Promise<void> {
+  async ensureBuiltinRoutines(): Promise<Set<string>> {
+    const rejected = new Set<string>();
     const pending = this.store.list<Bot>("bots", -1)
       .filter((bot) => !bot.removedAt && !bot.archivedAt)
       .map((bot) => bot.id);
@@ -658,8 +659,16 @@ export class Routines {
           await this.ensureWorkspaceOrganization(botId);
         } catch (error) {
           // One Bot's kernel job must not block the rest; its routine row keeps the error.
-          failed.push(botId);
           const retryAfter = rateLimitWait(error);
+          const failure = error as { code?: string; retryable?: boolean } | null;
+          // Replaying unchanged invalid parameters cannot repair missing configuration.
+          if (!retryAfter && failure?.code === "INVALID_REQUEST" && failure.retryable !== true) {
+            for (const row of this.list()) {
+              if (row.botId === botId && row.builtinKind && !row.nativeId && row.error) rejected.add(row.id);
+            }
+            continue;
+          }
+          failed.push(botId);
           if (retryAfter > 0) {
             // The kernel is refusing writes for a while; stop this pass and resume after it.
             nextDelayMs = Math.max(nextDelayMs, retryAfter);
@@ -668,17 +677,18 @@ export class Routines {
           }
         }
       }
-      if (!failed.length) return;
+      if (!failed.length) break;
       waiting = failed;
       delayMs = nextDelayMs;
     }
+    return rejected;
   }
 
-  async reconcile(): Promise<void> {
+  async reconcile(rejected?: ReadonlySet<string>): Promise<void> {
     await this.discover();
     // A schedule whose Bot left its conversation has no session left to bind; skipping it
     // keeps every other schedule reconciled instead of failing the whole pass.
-    await Promise.all(this.list().filter((routine) => routine.state !== "removed" && this.reachable(routine))
+    await Promise.all(this.list().filter((routine) => routine.state !== "removed" && this.reachable(routine) && !rejected?.has(routine.id))
       .map((routine) => routine.nativeId ? this.refresh(routine.id) :
         this.create(routine).then(() => undefined)));
   }

@@ -96,7 +96,7 @@ test("a result notification is read by id, so a late click never depends on the 
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });
 
-test("the shell reads and drafts while the kernel starts, then the same retry is accepted once", async () => {
+test("the shell reads and queues while the kernel starts, then dispatches once", async () => {
   let discoveries = 0;
   const provider: RoutineProvider = {
     async list() { discoveries++; return []; },
@@ -148,17 +148,20 @@ test("the shell reads and drafts while the kernel starts, then the same retry is
     const early = await fetch(`${f.url}/api/submissions`, {
       method: "POST", headers: f.headers, body: JSON.stringify(input),
     });
-    assert.equal(early.status, 503);
-    assert.match(((await early.json()) as { error: string }).error, /本机内核还在启动/);
-    const earlyGroup = await fetch(`${f.url}/api/group-submissions`, {
-      method: "POST", headers: f.headers, body: JSON.stringify({ submissionId: "group-boot" }),
+    assert.equal(early.status, 202);
+    assert.equal((await early.json()).queued, true);
+    assert.equal(f.store.queueFor(f.conversation.id).length, 1);
+    const steer = await fetch(`${f.url}/api/submissions`, {
+      method: "POST", headers: f.headers, body: JSON.stringify({ ...input, queueMode: "steer" }),
     });
-    assert.equal(earlyGroup.status, 503);
+    assert.equal(steer.status, 503);
     assert.equal(f.store.messages(f.conversation.id).length, 0);
     assert.equal(f.store.list("tasks").length, 0);
     assert.equal(f.store.list("submissions").length, 0);
 
     f.kernel.phase = "ready";
+    await f.service.reconcile();
+    assert.equal(f.store.queueFor(f.conversation.id).length, 0);
     const accepted = await fetch(`${f.url}/api/submissions`, {
       method: "POST", headers: f.headers, body: JSON.stringify(input),
     });
@@ -220,8 +223,14 @@ test("message deltas reuse idle projections, retain changed replies and reset af
     assert.equal(reply.reset, false);
     assert.equal(reply.messages.length, 1);
     assert.equal(reply.messages[0].role, "assistant");
+    const count = projections;
+    stream(2, "BEFORE MORE");
+    const edit = await get(reply.cursor);
+    assert.equal(projections, count);
+    assert.equal(edit.messages.length, 1);
+    assert.deepEqual(edit.messages, f.store.messages(f.conversation.id).filter((message) => message.role === "assistant"));
     await f.service.submit({ ...input, submissionId: "delta-second", message: "INTERRUPT" });
-    stream(2, "BEFOREAFTER");
+    stream(3, "BEFORE MOREAFTER");
     const delta = await get(reply.cursor);
     const merged = new Map([...first.messages, ...reply.messages].map((item: { id: string }) => [item.id, item]));
     for (const id of delta.removedMessageIds) merged.delete(id);
@@ -395,7 +404,7 @@ test("interrupted reply history, search and a verdict address the displayed cont
     });
     stream(1, "BEFORE");
     await f.service.submit({ ...input, submissionId: "second", message: "INTERRUPT", queueMode: "steer" });
-    stream(2, "BEFOREAFTER");
+    stream(3, "BEFORE MOREAFTER");
     const history = await (await fetch(`${f.url}/api/conversations/${f.conversation.id}/messages`, { headers: f.headers })).json();
     assert.deepEqual(history.messages.map((message: { blocks: { kind: string; text?: string }[] }) =>
       message.blocks.flatMap((block) => block.kind === "text" ? [block.text] : []).join("")), ["START", "BEFORE", "INTERRUPT", "AFTER"]);
@@ -3273,5 +3282,43 @@ test("the task board publishes worker usage once and still answers head reads", 
     const refreshed = await read("runs?limit=200");
     assert.equal(refreshed.activity["run-1"].usage?.total, 15);
     assert.equal(changes().length, 1);
+  } finally { await f.api.close(); f.service.detach(); f.store.close(); }
+});
+
+test("paged transcript keeps absolute indices, quiet filtering and exact deltas after cold reads", async () => {
+  const f = await fixture();
+  try {
+    const conversationId = f.conversation.id;
+    const path = `${f.url}/api/conversations/${conversationId}/messages`;
+    const read = async (query: string) => (await fetch(`${path}?${query}`, { headers: f.headers })).json();
+    for (let i = 0; i < 202; i++) {
+      f.store.put<Message>("messages", {
+        id: `page-${i}`, conversationId, createdAt: i + 1, updatedAt: i + 1,
+        role: i % 2 ? "assistant" : "user", final: i !== 201,
+        blocks: [{ id: "text", kind: "text", text: i === 5 ? "NO_REPLY" : `body-${i}` }],
+      });
+    }
+    const all = f.store.visibleMessages(conversationId);
+    assert.equal(all.length, 201);
+    const page = await read("limit=80");
+    assert.equal(page.pageStart, 121);
+    assert.equal(page.olderBefore, 121);
+    assert.deepEqual(page.messages, all.slice(121));
+    const older = await read("limit=80&before=121");
+    assert.deepEqual(older.messages, all.slice(41, 121));
+    const around = await read("limit=20&around=page-80");
+    assert.deepEqual(around.messages, all.slice(69, 89));
+    const last = all.at(-1)!;
+    const update = { ...last, updatedAt: 300, blocks: [{ id: "text", kind: "text" as const, text: "changed" }] };
+    f.store.put("messages", update);
+    assert.deepEqual((await read(`after=${page.cursor}`)).messages, [update]);
+    const latest = await read("limit=80");
+    f.store.recordEvent("tasks.changed", "refresh", { conversationId });
+    assert.deepEqual((await read(`after=${latest.cursor}`)).messages, []);
+    const revised = { ...update, blocks: [{ ...update.blocks[0]!, text: "same timestamp" }] };
+    f.store.put("messages", revised);
+    assert.deepEqual((await read(`after=${latest.cursor}`)).messages, [revised]);
+    f.store.put("messages", { ...update, final: true });
+    assert.deepEqual((await read(`after=${page.cursor}`)).messages, [{ ...update, final: true }]);
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }
 });

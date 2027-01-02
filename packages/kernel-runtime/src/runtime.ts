@@ -18,6 +18,9 @@ export type RuntimeOptions = {
   port: number;
   token: string;
   peerFactory: PeerFactory;
+  startupListening?: (port: number) => Promise<boolean>;
+  startupReady?: (port: number) => Promise<boolean>;
+  onSubscribed?: () => void;
   expectedVersion?: string;
   startupTimeoutMs?: number;
   initialGeneration?: number;
@@ -88,11 +91,12 @@ export class KernelRuntime extends EventEmitter {
     const output = createWriteStream(join(this.options.paths.logs, `kernel-${generation}-${Date.now()}.log`), {
       flags: "a", mode: 0o600,
     });
+    const env = runtimeEnvironment(this.options.paths);
     const child = spawn(this.options.nodeExecutable, [
       this.options.entry, "gateway", "--port", String(this.options.port),
     ], {
       cwd: this.options.paths.root,
-      env: runtimeEnvironment(this.options.paths),
+      env,
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.child = child;
@@ -132,11 +136,12 @@ export class KernelRuntime extends EventEmitter {
           this.options.startupTimeoutMs ?? 90_000);
         const connect = () => {
           const attempt = ++peerAttempt;
+          let connection = 0;
           const current = () => generation === this.generation && attempt === peerAttempt && !this.closing;
           void this.options.peerFactory({
             url: `ws://127.0.0.1:${this.options.port}`,
             token: this.options.token,
-            env: runtimeEnvironment(this.options.paths),
+            env,
             onEvent: (frame) => {
               if (!current()) return;
               this.acceptFrame(frame);
@@ -151,14 +156,26 @@ export class KernelRuntime extends EventEmitter {
               this.lastSequence = undefined;
               // Every successful reconnect must restore the formal subscriptions,
               // including reconnects that keep the same child generation.
-              void this.request("sessions.subscribe", {}).then(() => {
-                if (!current()) return;
+              const epoch = ++connection;
+              const connected = () => current() && epoch === connection && child.exitCode === null && child.signalCode === null;
+              void this.request("sessions.subscribe", {}).then(async () => {
+                if (!connected()) return;
+                this.options.onSubscribed?.();
+                // Subscription is available before the Gateway admits session writes.
+                // Only the first connection of this child needs its startup probe.
+                if (readyAt === undefined && this.options.startupReady) {
+                  while (connected() && !(await this.options.startupReady(this.options.port))) {
+                    await new Promise((done) => setTimeout(done, 250));
+                  }
+                  if (!connected()) return;
+                }
                 clearTimeout(credentialRetry);
                 readyAt ??= Date.now();
                 this.transition("ready");
                 this.observe({ type: "ready", hello, generation });
                 resolve();
               }).catch((error: unknown) => {
+                if (!connected()) return;
                 this.transition("recovering");
                 reject(error);
                 this.emit("diagnostic", { kind: "subscription", message: String(error), generation });
@@ -166,6 +183,7 @@ export class KernelRuntime extends EventEmitter {
             },
             onClose: (code, reason) => {
               if (!current()) return;
+              connection++;
               this.transition("recovering");
               this.observe({ type: "disconnected", code, reason, generation });
             },
@@ -192,7 +210,13 @@ export class KernelRuntime extends EventEmitter {
                 }
               }
             },
-          }).then((peer) => {
+          }).then(async (peer) => {
+            // A refused socket puts the SDK into exponential backoff. Let the local
+            // listener bind first; session admission still requires the post-hello probe.
+            const listening = this.options.startupListening;
+            while (listening && current() && startupPending && !(await listening(this.options.port))) {
+              await new Promise((done) => setTimeout(done, 200));
+            }
             if (!current() || !startupPending) return peer.stopAndWait();
             this.peer = peer;
             peer.start();

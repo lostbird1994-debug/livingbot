@@ -2973,6 +2973,8 @@
 
 /* ---------- stillness ---------- */
 
+.livingbot-companion-avatar[data-resting][data-state="idle"]:not([data-working="true"]):not(:hover),
+.livingbot-companion-avatar[data-resting][data-state="idle"]:not([data-working="true"]):not(:hover) *,
 .livingbot-companion-avatar[data-paused="true"],
 .livingbot-companion-avatar[data-paused="true"] * {
   animation-play-state: paused !important;

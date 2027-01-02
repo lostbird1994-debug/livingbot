@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -98,6 +99,19 @@ const FEISHU_ACCOUNTS: Record<"feishu" | "lark", string> = {
 };
 
 const WEIXIN_STATE_DIR = "openclaw-weixin";
+
+/** Installed but never configured: ensurePlugin re-enables these on login or manual setup. */
+export function deferUnusedChannels(config: RawConfig, stateDir: string): void {
+  for (const channel of CHANNEL_IDS) {
+    if (channel === "feishu" || config.channels?.[channel] ||
+        bindingsOf(config).some((binding) => binding.match?.channel === channel)) continue;
+    const entry = config.plugins?.entries?.[PLUGINS[channel].pluginId];
+    if (entry?.enabled !== true || Object.keys(entry).length !== 1) continue;
+    // WeChat also stores credentials outside the channel section.
+    if (channel === "openclaw-weixin" && existsSync(join(stateDir, WEIXIN_STATE_DIR))) continue;
+    entry.enabled = false;
+  }
+}
 
 function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message;

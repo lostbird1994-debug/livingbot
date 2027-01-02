@@ -222,6 +222,7 @@ for (const name of [
   "system-speech.cjs",
   "backend-ready.cjs",
   "startup-timing.cjs",
+  "web-root.cjs",
 ]) {
   await cp(join(root, "apps/workbench-desktop/src", name), join(resources, "app", name));
 }

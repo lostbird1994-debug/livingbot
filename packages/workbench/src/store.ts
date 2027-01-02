@@ -911,11 +911,15 @@ export class WorkbenchStore extends EventEmitter {
   }
 
   /** Every session key owned by stored submissions or runs, for startup recovery. */
-  sessionKeys(): string[] {
+  sessionKeys(unfinishedOnly = false): string[] {
+    const scope = unfinishedOnly ? `AND (
+      (kind='submissions' AND json_extract(data,'$.state')='pending') OR
+      (kind='runs' AND json_extract(data,'$.state') IN ('queued','running','waiting','stopping','interrupted'))
+    )` : "";
     return this.db
       .prepare(
         `SELECT DISTINCT json_extract(data,'$.sessionKey') AS sessionKey FROM records
-         WHERE kind IN ('submissions','runs') AND json_extract(data,'$.sessionKey') IS NOT NULL`,
+         WHERE kind IN ('submissions','runs') AND json_extract(data,'$.sessionKey') IS NOT NULL ${scope}`,
       )
       .all()
       .map((row) => String(row.sessionKey));
@@ -1849,6 +1853,7 @@ export class WorkbenchStore extends EventEmitter {
       .map((message) => {
         const task = message.taskId ? context.task(message.taskId) : undefined;
         const turnSeq = message.turnSeq ?? task?.turnSeq;
+        if (turnSeq === message.turnSeq && !(message.routine === undefined && task?.routine)) return message;
         return {
           ...message,
           ...(message.routine === undefined && task?.routine ? { routine: true } : {}),

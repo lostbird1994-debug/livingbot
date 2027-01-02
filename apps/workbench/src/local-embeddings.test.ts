@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, writeFile, chmod } from "node:fs/promises";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { buildKernelConfig } from "../../../packages/kernel-runtime/src/config.ts";
 import { runtimePaths } from "../../../packages/kernel-runtime/src/paths.ts";
-import { discoverLocalEmbeddings, embeddingModelId, localEmbeddingsPresent } from "./local-embeddings.ts";
+import { discoverLocalEmbeddings, embeddingModelId, localEmbeddingsPresent, warmLocalEmbeddings } from "./local-embeddings.ts";
 
 async function state(): Promise<string> {
   return mkdtemp(join(tmpdir(), "local-embeddings-"));
@@ -110,4 +111,38 @@ test("an operator's own copies win over the bundle", async () => {
 
 test("no bundle and no state keeps the text-only fallback", async () => {
   assert.equal(await discoverLocalEmbeddings(await state(), 43215, { bundledRoot: undefined }), undefined);
+});
+
+test("cancelling startup interrupts an in-flight embedding health check", async () => {
+  const controller = new AbortController();
+  let checks = 0;
+  const server = createServer((_request, response) => {
+    if (++checks === 2) controller.abort();
+    else response.writeHead(503).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const root = await state();
+    await placeAssets(root, { model: "test.gguf" });
+    const service = await discoverLocalEmbeddings(root, address.port);
+    assert.ok(service);
+    await assert.rejects(warmLocalEmbeddings({
+      ...service, command: process.execPath, args: ["-e", "setTimeout(() => {}, 5000)"],
+    }, 3000, controller.signal), { name: "AbortError" });
+    assert.equal(checks, 2);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("a missing embedding executable returns unavailable without a process error", async () => {
+  const root = await state();
+  await placeAssets(root, { model: "test.gguf" });
+  const service = await discoverLocalEmbeddings(root, 1);
+  assert.ok(service);
+  const result = await warmLocalEmbeddings({ ...service, command: join(root, "absent") });
+  assert.equal(result.ready, false);
 });

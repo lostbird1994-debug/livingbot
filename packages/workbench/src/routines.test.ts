@@ -973,3 +973,24 @@ test("a manual run of an idle-only routine waits for the running turn instead of
     store.close();
   }
 });
+
+test("an invalid built-in is attempted once per sync, not forgotten on the next sync", async () => {
+  const { store, routines, provider } = fixture();
+  let attempts = 0;
+  provider.create = async () => {
+    attempts++;
+    throw Object.assign(new Error("invalid configuration"), { code: "INVALID_REQUEST", retryable: false });
+  };
+  try {
+    const rejected = await routines.ensureBuiltinRoutines();
+    assert.equal(rejected.size, 1);
+    await routines.reconcile(rejected);
+    assert.equal(attempts, 1);
+    assert.match(routines.list()[0]!.error!, /invalid configuration/);
+    await routines.ensureBuiltinRoutines();
+    assert.equal(attempts, 2);
+  } finally {
+    routines.detach();
+    store.close();
+  }
+});

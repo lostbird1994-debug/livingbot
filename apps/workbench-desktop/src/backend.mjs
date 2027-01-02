@@ -65,9 +65,13 @@ async function stop() {
     // Closing stops the work this process was keeping the computer awake for.
     reportedActiveTasks = 0;
     sendToParent({ type: "active-tasks", count: 0 });
-    if (instance) await instance.close();
-    else startup.abort();
+    if (instance) {
+      await instance.close();
+      timing.mark("backend-closed");
+    } else startup.abort();
     if (process.connected) process.disconnect?.();
+    // The gateway has exited and SQLite is closed. SDK timers must not hold the shell open.
+    if (instance) process.exit(process.exitCode ?? 0);
   })();
   const clear = () => clearTimeout(deadline);
   void closing.then(clear, clear);
@@ -119,6 +123,7 @@ try {
   timing.mark("launch-returned");
   if (closing || !process.connected) {
     await instance.close();
+    process.exit(process.exitCode ?? 0);
   } else {
     const { token } = JSON.parse(await readFile(join(root, "client-auth.json"), "utf8"));
     detachNotifications = watchResultNotifications(instance.store, (message) => {
@@ -130,10 +135,9 @@ try {
     sendToParent({ type: "ready", origin: instance.url, token });
   }
 } catch (error) {
-  if (!startup.signal.aborted) {
-    console.error(error);
-    sendToParent({ type: "failed" });
-    await stop().catch(() => {});
-    process.exitCode = 1;
-  }
+  if (startup.signal.aborted) process.exit(process.exitCode ?? 0);
+  console.error(error);
+  sendToParent({ type: "failed" });
+  await stop().catch(() => {});
+  process.exitCode = 1;
 }

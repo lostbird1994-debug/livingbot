@@ -27,7 +27,7 @@ import {
 } from "../../../packages/kernel-runtime/src/paths.ts";
 import { OpenClawRoutines } from "../../../packages/kernel-runtime/src/routines.ts";
 import { KernelRuntime } from "../../../packages/kernel-runtime/src/runtime.ts";
-import { createOpenClawPeer } from "../../../packages/kernel-runtime/src/sdk-peer.ts";
+import { createOpenClawPeer, openClawListening, openClawStartupReady } from "../../../packages/kernel-runtime/src/sdk-peer.ts";
 import type { Bot } from "../../../packages/workbench/src/contracts.ts";
 import { Files } from "../../../packages/workbench/src/files.ts";
 import { GitHubPackages, Marketplace } from "../../../packages/workbench/src/marketplace.ts";
@@ -45,6 +45,7 @@ import {
 } from "../../../packages/workbench/src/warehouse/index.ts";
 import { Workspaces } from "../../../packages/workbench/src/workspaces.ts";
 import type { VoiceTaskBridge } from "./http.ts";
+import { deferUnusedChannels } from "./bot-channels.ts";
 import { createWorkbenchApi } from "./http.ts";
 import {
   discoverLocalEmbeddings,
@@ -253,6 +254,9 @@ export async function launchWorkbench(options: {
     port,
     token,
     peerFactory: createOpenClawPeer,
+    startupListening: openClawListening,
+    startupReady: openClawStartupReady,
+    onSubscribed: () => options.onStartupMark?.("kernel-subscribed"),
     expectedVersion: "2026.11.5",
     initialGeneration: store.get<{ id: string; generation: number }>(
       "settings",
@@ -737,7 +741,8 @@ export async function launchWorkbench(options: {
         bundledRoot,
       });
       if (embeddings) {
-        warmed = await warmLocalEmbeddings(embeddings);
+        warmed = await warmLocalEmbeddings(embeddings, undefined, options.startupSignal);
+        options.startupSignal?.throwIfAborted();
         // An unwarmed service would stamp the first index as fts-only, so it is not wired.
         if (!warmed.ready) embeddings = undefined;
       }
@@ -762,15 +767,18 @@ export async function launchWorkbench(options: {
           delegationMode: "prefer",
         };
     }
-    const mcp = config.mcp as { apps?: { enabled?: boolean; sandboxPort?: number } } | undefined;
+    const mcp = config.mcp as { sessionIdleTtlMs?: number; apps?: { enabled?: boolean; sandboxPort?: number } } | undefined;
     config.mcp = {
       ...mcp,
+      // Use Gateway lease-aware retirement, not process termination. Explicit zero opts out.
+      sessionIdleTtlMs: mcp?.sessionIdleTtlMs ?? 10 * 60_000,
       apps: {
         ...mcp?.apps,
         enabled: mcp?.apps?.enabled ?? true,
         sandboxPort: mcp?.apps?.sandboxPort ?? (await freeLoopbackPort()),
       },
     };
+    deferUnusedChannels(config, paths.state);
     const plugins = config.plugins as
       | {
           allow?: string[];
@@ -848,7 +856,7 @@ export async function launchWorkbench(options: {
       options.startupSignal?.removeEventListener("abort", cancelStartup);
     }
     options.startupSignal?.throwIfAborted();
-    options.onStartupMark?.("kernel-subscribed");
+    options.onStartupMark?.("kernel-admitting");
     stopChinaHolidays = startChinaHolidayRefresh(
       paths.root,
       async () => {
