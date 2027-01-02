@@ -528,3 +528,22 @@ it("draws a send's time separator with its own bubble, not once its message land
     after[1],
   );
 });
+
+it("shows a working run until its own visible output arrives, even without a user row", () => {
+  const activeRunIds = new Set(["new"]);
+  const old = { ...message("history", "上一轮"), runId: "old" };
+  const live = { ...message("reply", "新回复"), runId: "new" };
+  const frames = () => container.querySelectorAll("[data-testid=pending-reply]");
+  render(<Host messages={[]} running activeRunIds={activeRunIds} />);
+  expect(frames()).toHaveLength(1);
+  const hidden: ThreadMessage = {
+    ...live,
+    blocks: [{ kind: "progress", activity: true, text: "tool" }],
+  };
+  render(<Host messages={[old, hidden]} running activeRunIds={activeRunIds} />);
+  expect(frames()).toHaveLength(1);
+  render(<Host messages={[old, live]} running activeRunIds={activeRunIds} />);
+  expect(frames()).toHaveLength(0);
+  render(<Host messages={[]} />);
+  expect(frames()).toHaveLength(0);
+});

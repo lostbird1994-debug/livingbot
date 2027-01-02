@@ -1305,6 +1305,14 @@ it("feeds every journal subscription from one shared event stream", async () => 
   expect((await aSecond).value).toMatchObject({ cursor: 12, type: "messages.changed" });
   // The second subscriber asked to start after cursor 11, so it only sees 12.
   expect((await bFirst).value).toMatchObject({ cursor: 12, type: "messages.changed" });
+  // The list already consumed the only update after the detail snapshot.
+  const late = openLocalThreadEvents(new AbortController().signal, 10);
+  const catchUp = late.next();
+  push!(": heartbeat\n\n");
+  expect((await catchUp).value).toMatchObject({ cursor: 12, type: "journal.reset" });
+  await late.return(undefined);
+  await a.next();
+  await b.next();
   const aEnd = a.next();
   const bEnd = b.next();
   close!();

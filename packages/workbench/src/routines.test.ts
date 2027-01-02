@@ -585,6 +585,39 @@ test("schedule edits retain native identity and receipts; a lost acknowledgment 
   } finally { f.routines.detach(); f.store.close(); }
 });
 
+test("switching a schedule to independent background execution rebuilds the native job on a background session", async () => {
+  const f = fixture();
+  try {
+    const routine = await f.routines.create(f.input);
+    const originalSession = f.native().sessionKey;
+    let jobs = 0;
+    f.provider.remove = async () => {};
+    f.provider.create = async (definition) => {
+      jobs += 1;
+      const next = { ...definition, id: `native-job-${jobs + 1}`, revision: `rev-${jobs + 1}`, enabled: true };
+      f.changeNative(next);
+      return next;
+    };
+    const edit = { name: routine.name, message: routine.message, schedule: routine.schedule };
+    const background = await f.routines.update(routine.id, routine.revision!, { ...edit, runInBackground: true });
+    assert.ok(background.executionConversationId);
+    const execution = f.store.get<{ backgroundTaskFor?: { originConversationId: string } }>(
+      "conversations", background.executionConversationId!,
+    );
+    assert.equal(execution?.backgroundTaskFor?.originConversationId, routine.conversationId);
+    assert.equal(f.native().sessionKey, f.store.engineSessionKey(background.executionConversationId!, routine.botId));
+    assert.notEqual(f.native().sessionKey, originalSession);
+    assert.equal(f.routines.get(routine.id).nativeId, "native-job-2");
+
+    const direct = await f.routines.update(routine.id, f.routines.get(routine.id).revision!, {
+      ...edit, runInBackground: false,
+    });
+    assert.equal(direct.executionConversationId, undefined);
+    assert.equal(f.native().sessionKey, originalSession);
+    assert.equal(f.routines.get(routine.id).nativeId, "native-job-3");
+  } finally { f.routines.detach(); f.store.close(); }
+});
+
 test("active or invalid schedule edits leave execution and native policy intact", async () => {
   const f = fixture();
   try {

@@ -3472,6 +3472,7 @@ export function createWorkbenchApi(options: ApiOptions) {
             name: string(input.name, "name"),
             message: string(input.message, "message"),
             schedule: routineSchedule(input.schedule),
+            ...(typeof input.runInBackground === "boolean" ? { runInBackground: input.runInBackground } : {}),
           }),
         );
         return;
@@ -5283,14 +5284,16 @@ export function createWorkbenchApi(options: ApiOptions) {
           conversations: [conversation],
           tasks: store
             .find<Task>("tasks", "conversationId", conversationId)
-            .map(({ id, botId, conversationId, status, createdAt, updatedAt }) => ({
-              id,
-              botId,
-              conversationId,
-              status,
-              createdAt,
-              updatedAt,
-            })),
+            .map(({ id, botId, conversationId, status, createdAt, updatedAt }) => {
+              const task = { id, botId, conversationId, status, createdAt, updatedAt };
+              if (!["queued", "running", "waiting", "stopping"].includes(status)) return task;
+              // Read the native identity at the same journal boundary as the task.
+              const run = store.find<Run>("runs", "taskId", id).at(-1);
+              return {
+                ...task,
+                run: run ? { id: run.id, state: run.state, createdAt: run.createdAt } : null,
+              };
+            }),
           interactions: store.find("interactions", "conversationId", conversationId),
           // The verdicts this reader already gave, so a reopened transcript still shows them.
           feedback: store

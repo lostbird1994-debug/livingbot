@@ -11,7 +11,7 @@ import {
   chatUserBubbleColors,
   dismissableAskMessageIds,
   foldPeerReplies,
-  isTerminal,
+  isRunWorking,
   newClientId,
 } from "@livingbot/core";
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, toast } from "@livingbot/ui-web";
@@ -25,7 +25,9 @@ import type { RpcClient } from "../../lib/rpc";
 import type { TaskDraftFile } from "../../lib/task-draft-files";
 import { readTaskDraftFiles, writeTaskDraftFiles } from "../../lib/task-draft-files";
 import {
+  activeThreadRuns,
   liveThreadRunIds,
+  mergeThreadSnapshot,
   prependThreadMessagePage,
   reduceThreadSnapshot,
 } from "../../lib/thread-events";
@@ -37,6 +39,7 @@ import { BackgroundTaskBar } from "./background-task-bar";
 import { Composer } from "./composer";
 import { ComposerUsage } from "./composer-usage";
 import { ConversationFindPanel } from "./conversation-find-panel";
+import { taskTabMark } from "./task-tabs";
 import { Transcript } from "./transcript";
 import { useConversationUsage } from "./use-conversation-usage";
 import { useFindRequest } from "./use-find-request";
@@ -124,10 +127,13 @@ export function TaskConversation({
     snapshotRef.current = value;
     if (mounted.current) setSnapshot(value);
   }
+  function commitRefresh(value: ThreadSnapshot) {
+    commit(mergeThreadSnapshot(snapshotRef.current, value));
+  }
   async function refresh() {
     if (isDraft) return;
     const value = await rpc.threads.get(target);
-    commit(value);
+    commitRefresh(value);
     return value;
   }
   useEffect(() => {
@@ -137,8 +143,9 @@ export function TaskConversation({
     async function follow() {
       try {
         const value = await rpc.threads.get(target, { signal: controller.signal });
-        commit(value);
-        if (!controller.signal.aborted && mounted.current) setError(null);
+        if (controller.signal.aborted) return;
+        commitRefresh(value);
+        setError(null);
         await rpc.threads.markRead(target, { signal: controller.signal });
         const events = await rpc.threads.subscribe(
           { ...target, cursor: value.cursor },
@@ -151,9 +158,13 @@ export function TaskConversation({
           if (localConnected() && event.type === "thread.meta") {
             const current = await rpc.threads.get(target, { signal: controller.signal });
             if (controller.signal.aborted) return;
-            commit(current);
+            commitRefresh(current);
             setError(null);
-            if (["tasks.changed", "runs.changed"].includes(String(event.payload.localJournalType)))
+            if (
+              ["tasks.changed", "runs.changed", "journal.reset"].includes(
+                String(event.payload.localJournalType),
+              )
+            )
               void onChanged();
             continue;
           }
@@ -214,13 +225,12 @@ export function TaskConversation({
       })),
     [files, draftKey],
   );
-  const running = Boolean(
-    snapshot?.activeRuns?.length ||
-      (session &&
-        (!isTerminal(session.status) ||
-          ["unconfirmed", "stopping"].includes(session.resourceWaitReason ?? ""))),
-  );
   const activeRunIds = useMemo(() => liveThreadRunIds(snapshot), [snapshot]);
+  const mark = session && taskTabMark(session);
+  const working = activeRunIds.size
+    ? activeThreadRuns(snapshot).some((run) => isRunWorking(run.status))
+    : mark === "working";
+  const running = activeRunIds.size > 0 || working || mark === "attention";
   const usageQuery = useConversationUsage({
     queries,
     target,
@@ -406,7 +416,7 @@ export function TaskConversation({
           loadingOlder={loadingOlder}
           answerableAskIds={answerableAskMessageIds(snapshot)}
           dismissableAskIds={dismissableAskMessageIds(snapshot, userId)}
-          running={running}
+          running={working}
           activeRunIds={activeRunIds}
           userBubble={chatUserBubbleColors(bot.color, bot.id)}
           onLoadOlder={async () => {

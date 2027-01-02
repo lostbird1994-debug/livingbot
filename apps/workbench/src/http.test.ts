@@ -60,6 +60,14 @@ test("conversation snapshots read scoped state without rebuilding global history
       assert.deepEqual(state.interactions, []);
       assert.equal(state.lastMessages, undefined);
       assert.equal(state.cursor, f.store.cursor());
+      const input = { botId: f.bot.id, conversationId: conversation.id };
+      await f.service.submit({ ...input, submissionId: "scoped-run", message: "Start" });
+      const active = await (await fetch(response.url, { headers: f.headers })).json();
+      const run = f.store.activeRuns()[0]!;
+      assert.equal(active.cursor, f.store.cursor());
+      assert.deepEqual(active.tasks.find((task: { id: string }) => task.id === run.taskId).run, {
+        id: run.id, state: run.state, createdAt: run.createdAt,
+      });
       assert.equal((await fetch(`${f.url}/api/snapshot?conversationId=missing`, { headers: f.headers })).status, 404);
     } finally { f.store.snapshot = original; }
   } finally { await f.api.close(); f.service.detach(); f.store.close(); }

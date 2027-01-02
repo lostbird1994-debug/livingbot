@@ -55,7 +55,7 @@ export function taskStatus(task: Pick<TaskSession, "status" | "resourceWaitReaso
  * Tabs carry a mark instead of status text: a pulsing ring while the task works,
  * a steady dot when it waits on you or has failed.
  */
-function taskTabMark(
+export function taskTabMark(
   task: Pick<TaskSession, "status" | "resourceWaitReason">,
 ): "working" | "attention" | "failed" | null {
   if (

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isChinaWorkdayCron, nextChinaWorkdayRun } from "../../core/src/china-workdays.ts";
 import type { RuntimeObservation } from "../../kernel-runtime/src/contracts.ts";
 import { routineExecutionId, routineSchedule } from "../../kernel-runtime/src/routines.ts";
@@ -389,21 +389,47 @@ export class Routines {
     this.changing.set(id, work);
     return work;
   }
-  async update(id: string, revision: string, input: RoutineEdit): Promise<Routine> {
+  async update(id: string, revision: string, input: RoutineEdit & { runInBackground?: boolean }): Promise<Routine> {
     const changes = content(input);
+    const background = typeof input.runInBackground === "boolean" ? input.runInBackground : undefined;
     if (this.changing.has(id)) throw new Error("This schedule is still being confirmed");
     const routine = this.get(id);
     if (!routine.nativeId || !routine.revision) throw new Error("Refresh this schedule before changing it");
     this.store.engineSessionKey(routine.executionConversationId ?? routine.conversationId, routine.botId);
     const work = (async () => {
       const native = await this.provider.get(routine.nativeId!);
-      this.accept(this.get(id), native);
+      const current = this.accept(this.get(id), native);
+      const backgroundChanged = background !== undefined &&
+        background !== (current.executionConversationId !== undefined);
       // An exact retry after a lost acknowledgment is read-only.
-      if (sameContent(native, changes)) return this.get(id);
+      if (!backgroundChanged && sameContent(native, changes)) return this.get(id);
       if (native.revision !== revision) throw new Error("The schedule changed; review it before trying again");
       if (native.runningAt !== undefined) throw new Error("请先暂停正在执行的安排");
       if (changes.schedule.kind === "at" && Date.parse(changes.schedule.at) <= Date.now() &&
         JSON.stringify(changes.schedule) !== JSON.stringify(native.schedule)) throw new Error("Choose a future date");
+      if (backgroundChanged) {
+        if (current.builtinKind) throw new Error("系统内置的定时事项不能切换执行方式");
+        // The kernel job's session binding cannot be edited in place; rebuild it on the new session.
+        const executionConversationId = background
+          ? this.backgroundExecutionConversation(current)
+          : undefined;
+        const { executionConversationId: _previous, ...rest } = current;
+        await this.provider.remove(native.id, native.revision);
+        const queued = this.store.put<Routine>("routines", {
+          ...rest,
+          ...(executionConversationId ? { executionConversationId } : {}),
+          name: changes.name, message: changes.message, schedule: changes.schedule,
+          ...(typeof changes.idleOnly === "boolean" ? { idleOnly: changes.idleOnly } : {}),
+          nativeId: undefined, revision: undefined, state: "pending", error: undefined, updatedAt: Date.now(),
+        });
+        let installed = await this.install(queued);
+        // A paused schedule stays paused on its new session.
+        if (!current.enabled && installed.revision && installed.nativeId) {
+          installed = this.accept(this.get(id),
+            await this.provider.setEnabled(installed.nativeId, installed.revision, false));
+        }
+        return installed;
+      }
       const edit: RoutineEdit = this.isChinaWorkdaySchedule(routine.schedule) &&
         !(changes.schedule.kind === "cron" && isChinaWorkdayCron(changes.schedule.expr))
         ? { ...changes, clearWorkday: true }
@@ -412,6 +438,20 @@ export class Routines {
     })().finally(() => this.changing.delete(id));
     this.changing.set(id, work);
     return work;
+  }
+  /** A fresh hidden background conversation for a routine switched to independent execution. */
+  private backgroundExecutionConversation(routine: Routine): string {
+    const origin = this.store.get<Conversation>("conversations", routine.conversationId);
+    if (!origin || origin.kind !== "private" || origin.botIds.length !== 1) {
+      throw new Error("只有 Bot 的私聊定时事项可以改为独立后台执行");
+    }
+    const id = `background-${randomUUID()}`;
+    const execution = this.store.createConversation("private", origin.botIds, `定时：${routine.name}`.slice(0, 100), id);
+    this.store.put("conversations", {
+      ...execution,
+      backgroundTaskFor: { originConversationId: origin.id, submissionId: id },
+    });
+    return execution.id;
   }
   private stopIntent(id: string): void {
     this.store.transaction(() => {

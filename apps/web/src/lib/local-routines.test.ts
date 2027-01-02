@@ -42,7 +42,9 @@ function fixture(options: {
       if (options.failUpdate) throw new Error("The schedule changed");
       expect(body?.revision).toBe(saved.revision);
       saved = { ...saved, name: String(body?.name), message: String(body?.message),
-        schedule: body?.schedule as Routine["schedule"], revision: "r2" };
+        schedule: body?.schedule as Routine["schedule"], revision: "r2",
+        executionConversationId: body?.runInBackground === true ? "background-1"
+          : body?.runInBackground === false ? undefined : saved.executionConversationId };
       value = saved;
     } else if (path.endsWith("/access")) {
       if (options.failAccess) throw new Error("Native access failed");
@@ -135,6 +137,20 @@ describe("original UI to native routines mapping", () => {
     expect(f.calls.at(-1)?.path).toContain("/refresh");
   });
 
+  it("toggles independent background execution without rewriting the schedule", async () => {
+    const f = fixture();
+    const result = await f.handle("routines.update", { routineId: original.id, runInBackground: true });
+    expect(result).toMatchObject({ runInBackground: true, active: true });
+    expect(f.calls.map((call) => call.path)).toEqual([
+      "/api/routines/routine%2Fone/refresh", "/api/routines/routine%2Fone/update",
+    ]);
+    expect(f.calls[1]?.body).toMatchObject({ revision: "r1", runInBackground: true });
+    const plain = fixture();
+    const unchanged = await plain.handle("routines.update", { routineId: original.id, runInBackground: false });
+    expect(unchanged).toMatchObject({ runInBackground: false });
+    expect(plain.calls.map((call) => call.path)).toEqual(["/api/routines/routine%2Fone/refresh"]);
+  });
+
   it("does not report success on conflicts or a failed second mutation", async () => {
     const conflict = fixture({ failUpdate: true });
     await expect(conflict.handle("routines.update", {
@@ -155,6 +171,9 @@ describe("original UI to native routines mapping", () => {
       ...original, schedule: { kind: "every", everyMs: 90_000 },
     })).toMatchObject({ crons: [], editable: false });
     expect(productLocalRoutine({ ...original, state: "pending" }).editable).toBe(false);
+    expect(productLocalRoutine({ ...original, executionConversationId: "background-1" })).toMatchObject({
+      runInBackground: true,
+    });
   });
 
   it("updates only a one-shot's explicit time and preserves ordinary metadata", async () => {

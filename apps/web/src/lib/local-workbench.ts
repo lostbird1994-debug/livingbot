@@ -138,6 +138,8 @@ type LocalHistory = {
   messages: LocalMessage[];
   artifacts?: Artifact[];
   cursor: number;
+  /** Journal boundary of the snapshot that used this history. */
+  snapshotCursor?: number;
   /** Index of `messages[0]` in the conversation's whole visible transcript. */
   pageStart: number;
   /** `before` value that fetches the page above these messages, when any exist. */
@@ -783,6 +785,7 @@ type LocalSnapshot = {
     botId: string;
     conversationId: string;
     status: string;
+    run?: LocalRun | null;
     title?: string;
     reportConversationId?: string;
     updatedAt?: number;
@@ -1297,7 +1300,6 @@ export function conversationUsage(threadId: string, raw: UsageResponse) {
 
 type LocalRun = {
   id: string;
-  taskId: string;
   state: string;
   createdAt: number;
   lastSequence?: number;
@@ -1633,7 +1635,8 @@ async function threadSnapshot(
   const runs = (
     await Promise.all(
       tasks.map(async (task) => {
-        const run = await latestRun(connection, task.id);
+        // Older local servers do not include run metadata. Null means not started yet.
+        const run = task.run === undefined ? await latestRun(connection, task.id) : task.run;
         return run ? productRun(run, task.botId ?? botId, conversationId, task.id) : undefined;
       }),
     )
@@ -1685,13 +1688,16 @@ async function threadSnapshot(
     history.messages.map((message, index) => [message.id, history.pageStart + index]),
   );
   let nextSeq = history.pageStart + history.messages.length;
+  // Resume only past changes covered by both parallel reads. Message deltas
+  // still use their own cursor, even when the run state was read first.
+  history.snapshotCursor = Math.min(history.cursor, snapshot.cursor ?? history.cursor);
   return {
     threadId: conversationId,
     ...(groupId ? { groupId } : { botId }),
     ...(group
       ? { groupName: group.title, members: productGroup(group, snapshot.bots).members }
       : {}),
-    cursor: history.cursor,
+    cursor: history.snapshotCursor,
     olderCursor: history.olderBefore,
     messages: orderedMessages.map((message) => {
       const seq = seqById.get(message.id) ?? nextSeq++;
@@ -1734,7 +1740,7 @@ async function latestRun(connection: Connection, taskId: string): Promise<LocalR
   const detail = await request<{ run: LocalRun | null }>(
     connection,
     `/api/tasks/${encodeURIComponent(taskId)}`,
-  ).catch(() => ({ run: null }));
+  );
   return detail.run ?? undefined;
 }
 
@@ -3996,15 +4002,13 @@ export async function* localThreadSubscription(
   if (!connection) return;
   const target = await resolveTarget(connection, input);
   const known = new Map<string, string>();
-  let artifacts: Artifact[] = [];
-  const loaded = await threadHistory(connection, target.conversationId).catch(() => ({
-    messages: [] as LocalMessage[],
-    artifacts: [] as Artifact[],
-    cursor: undefined,
-  }));
-  artifacts = loaded.artifacts ?? [];
-  let coveredCursor = Math.max(input.cursor ?? 0, loaded.cursor ?? 0);
-  for (const message of loaded.messages) known.set(message.id, messageFingerprint(message));
+  // Only the caller's snapshot has been painted. A new read here could silently
+  // consume the first (or only) reply before the journal delivers its event.
+  let coveredCursor = input.cursor ?? 0;
+  const cached = histories.get(`${connection.origin}:${target.conversationId}`)?.value;
+  if (cached?.snapshotCursor === coveredCursor) {
+    for (const message of cached.messages) known.set(message.id, messageFingerprint(message));
+  }
   for await (const stored of openLocalThreadEvents(signal, input.cursor ?? 0)) {
     if (
       stored.type === "thread.call.ended" &&
@@ -4038,13 +4042,9 @@ export async function* localThreadSubscription(
     if (!localThreadEventTypes.has(stored.type)) continue;
     if (!localThreadEventMatches(stored, target.conversationId, target.botId)) continue;
     if (stored.type !== "journal.reset" && stored.cursor <= coveredCursor) continue;
-    const history = await threadHistory(connection, target.conversationId).catch(() => ({
-      messages: [] as LocalMessage[],
-      artifacts: [] as Artifact[],
-      cursor: undefined,
-    }));
-    coveredCursor = Math.max(coveredCursor, history.cursor ?? stored.cursor);
-    if (history.artifacts) artifacts = history.artifacts;
+    const history = await threadHistory(connection, target.conversationId);
+    coveredCursor = Math.max(coveredCursor, history.cursor, stored.cursor);
+    const artifacts = history.artifacts ?? [];
     for (const message of history.messages) {
       const fingerprint = messageFingerprint(message);
       const previous = known.get(message.id);
@@ -4087,7 +4087,6 @@ export async function* localThreadSubscription(
         },
       };
     }
-    artifacts = history.artifacts ?? artifacts;
     yield {
       id: `local:${stored.cursor}:meta`,
       spaceId: selectedLocalSpaceId(),
@@ -4556,6 +4555,12 @@ function subscribeLocalEvents(connection: Connection, after: number): LocalEvent
     error: null,
     closed: false,
   };
+  // A shared stream cannot replay frames it already delivered to other screens.
+  // Invalidate only this late subscriber, before queuing any subsequent frames.
+  if (after < hub.cursor) {
+    subscriber.buffer.push({ cursor: hub.cursor, type: "journal.reset", data: {} });
+    subscriber.after = hub.cursor;
+  }
   hub.subscribers.add(subscriber);
   return subscriber;
 }

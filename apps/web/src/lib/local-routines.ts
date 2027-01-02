@@ -23,6 +23,7 @@ const updateInput = RoutineSchema.pick({
   name: true, prompt: true, crons: true, timezone: true, active: true,
   notify: true, requireOutput: true, webhookEnabled: true, githubEnabled: true,
   messageProvider: true, modelProvider: true, modelId: true, thinkingLevel: true, watch: true,
+  runInBackground: true,
 }).partial().extend({ routineId: z.string().min(1), runAt: z.iso.datetime().optional() }).strict();
 
 function supportedOptions(input: z.infer<typeof updateInput> | z.infer<typeof CreateRoutineInput>) {
@@ -49,6 +50,7 @@ export function productLocalRoutine(routine: NativeRoutine): Routine {
     nextRunAt: routine.nextRunAt === undefined ? null : new Date(routine.nextRunAt).toISOString(),
     createdAt: new Date(routine.createdAt).toISOString(),
     editable: routine.state === "ready" && routine.schedule.kind !== "every",
+    runInBackground: routine.executionConversationId !== undefined,
   });
 }
 
@@ -148,11 +150,14 @@ export function createLocalRoutinesHandler(
       const schedule = scheduleFor(body, saved);
       const name = body.name ?? saved.name;
       const message = body.prompt ?? saved.message;
-      if (name !== saved.name || message !== saved.message ||
+      const backgroundChanged = body.runInBackground !== undefined &&
+        body.runInBackground !== (saved.executionConversationId !== undefined);
+      if (name !== saved.name || message !== saved.message || backgroundChanged ||
         JSON.stringify(schedule) !== JSON.stringify(saved.schedule)) {
         if (!saved.revision) throw new Error("Refresh this schedule before changing it.");
         saved = await post<NativeRoutine>(`${endpoint(saved.id)}/update`, {
           revision: saved.revision, name, message, schedule,
+          ...(backgroundChanged ? { runInBackground: body.runInBackground } : {}),
         });
       }
       if (body.active !== undefined && body.active !== saved.enabled) {

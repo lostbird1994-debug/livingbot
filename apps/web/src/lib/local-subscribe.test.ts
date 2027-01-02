@@ -282,6 +282,7 @@ it("does not reload history for other conversations or a burst already covered b
     }
     return Response.json({});
   }));
+  await localRpc("threads.get", { botId: "bot-1", taskSessionId: "session-a" });
   const abort = new AbortController();
   try {
     for await (const event of localThreadSubscription(
@@ -291,4 +292,62 @@ it("does not reload history for other conversations or a burst already covered b
     }
     expect(reads).toHaveBeenCalledTimes(2); // initial + one read covering the entire burst
   } finally { abort.abort(); }
+});
+
+it("delivers the only reply even when it lands between snapshot and subscription", async () => {
+  const target = { botId: "bot-1", taskSessionId: "session-a" };
+  let replied = false;
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+    const url = new URL(input);
+    if (url.pathname === "/api/snapshot") return Response.json({
+      bots: [{ id: "bot-1" }], conversations: [{ id: "session-a", kind: "private", botIds: ["bot-1"] }],
+      tasks: [], cursor: 10,
+    });
+    if (url.pathname.endsWith("/messages")) return Response.json({
+      messages: replied ? [message] : [], cursor: replied ? 11 : 10, reset: !replied,
+    });
+    return new Response('data: {"cursor":11,"type":"messages.changed","data":{"conversationId":"session-a"}}\n\n: heartbeat\n\n');
+  }));
+  const initial = await localRpc("threads.get", target) as { cursor: number; messages: unknown[] };
+  expect(initial.messages).toEqual([]);
+  replied = true;
+  const events = localThreadSubscription({ ...target, cursor: initial.cursor }, new AbortController().signal);
+  try {
+    expect((await events.next()).value).toMatchObject({
+      type: "thread.message.created", payload: { messageId: message.id },
+    });
+  } finally { await events.return(undefined); }
+});
+
+it("resumes from the earlier run snapshot without replaying the saved history as new", async () => {
+  const target = { botId: "bot-1", taskSessionId: "session-a" };
+  const run = { id: "run-1", state: "running", createdAt: 1 };
+  const paths: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+    const url = new URL(input);
+    paths.push(url.pathname + url.search);
+    if (url.pathname === "/api/snapshot") return Response.json({
+      bots: [{ id: target.botId }],
+      conversations: [{ id: target.taskSessionId, kind: "private", botIds: [target.botId] }],
+      tasks: [{ id: "task-1", botId: target.botId, conversationId: target.taskSessionId, status: "running", run }],
+      cursor: 10,
+    });
+    if (url.pathname.endsWith("/messages")) {
+      const first = !url.searchParams.has("after");
+      return Response.json({ messages: first ? [message] : [], cursor: 11, reset: first });
+    }
+    if (url.pathname === "/api/events") {
+      return new Response('data: {"cursor":11,"type":"tasks.changed","data":{"conversationId":"session-a"}}\n\n');
+    }
+    throw new Error(url.pathname);
+  }));
+  const snapshot = await localRpc("threads.get", target) as { cursor: number };
+  expect(snapshot).toMatchObject({ cursor: 10, activeRuns: [{ id: run.id }], messages: [{ id: message.id }] });
+  const events = localThreadSubscription({ ...target, cursor: snapshot.cursor }, new AbortController().signal);
+  try {
+    expect((await events.next()).value).toMatchObject({ type: "thread.meta" });
+    expect(paths).toContain("/api/events?after=10");
+    expect(paths).toContain("/api/conversations/session-a/messages?after=11");
+    expect(paths).not.toContain("/api/tasks/task-1");
+  } finally { await events.return(undefined); }
 });

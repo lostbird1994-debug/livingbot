@@ -509,6 +509,42 @@ it("edits name and prompt inline without touching the schedule when it did not c
   }
 });
 
+it("lets an existing routine switch to independent background execution while editing", async () => {
+  boardMock.overview.mockResolvedValue({
+    routines: [entry("r1", "写周报")],
+    kind: "human-messages",
+    count: 1,
+    action: "ask",
+  });
+  rpcMock.routines.list.mockResolvedValue([routine("r1", "写周报")]);
+  const view = await mount(true);
+  try {
+    await click(view.container.querySelector(".tl-main")!);
+    const edit = [...view.container.querySelectorAll<HTMLButtonElement>(".tl-btn")].find((button) =>
+      button.textContent?.includes("编辑"),
+    )!;
+    await click(edit);
+    const background = view.container.querySelector<HTMLInputElement>(
+      '.tl-edit input[type="checkbox"]',
+    )!;
+    expect(background.checked).toBe(false);
+    await click(background);
+    const save = [...view.container.querySelectorAll<HTMLButtonElement>(".tl-btn")].find(
+      (button) => button.textContent === "保存",
+    )!;
+    await click(save);
+    await flush();
+    expect(rpcMock.routines.update).toHaveBeenCalledWith({
+      routineId: "r1",
+      name: "写周报",
+      prompt: "要做的事：写周报",
+      runInBackground: true,
+    });
+  } finally {
+    await view.unmount();
+  }
+});
+
 it("treats the built-in idle review as read-only except for its switch and run-now", async () => {
   boardMock.overview.mockResolvedValue({
     routines: [

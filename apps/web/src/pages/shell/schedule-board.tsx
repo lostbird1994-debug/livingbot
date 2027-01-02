@@ -265,6 +265,7 @@ function ScheduleEditForm({
     pickerFromSchedule(entry.schedule, new Date()),
   );
   const [picker, setPicker] = useState<PickerState | null>(initial);
+  const [runInBackground, setRunInBackground] = useState(routine.runInBackground === true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -283,7 +284,11 @@ function ScheduleEditForm({
       crons?: string[];
       timezone?: string;
       runAt?: string;
+      runInBackground?: boolean;
     } = { routineId: entry.id, name: trimmedName, prompt: trimmedPrompt };
+    if (runInBackground !== (routine.runInBackground === true)) {
+      patch.runInBackground = runInBackground;
+    }
     if (initial && picker && !pickerMatches(picker, initial)) {
       const next = pickerToSchedule(picker, new Date());
       if ("error" in next) {
@@ -339,6 +344,16 @@ function ScheduleEditForm({
               」，这里只改名称和内容。
             </span>
           )}
+        </div>
+        <div className="tl-field">
+          <span className="tl-field-label">执行方式</span>
+          <label className="flex items-center gap-2 px-1 py-1 text-xs text-muted-foreground">
+            <Checkbox
+              checked={runInBackground}
+              onCheckedChange={(checked) => setRunInBackground(checked === true)}
+            />
+            独立后台执行
+          </label>
         </div>
         {error ? (
           <div role="alert" className="tl-edit-error">
@@ -687,6 +702,7 @@ export function ScheduleBoard({
           name: routine.name,
           message: routine.prompt,
           schedule: { kind: "at", at: entry.schedule.at },
+          runInBackground: routine.runInBackground,
         });
       } else if (entry.schedule.kind === "every") {
         const client = await localTaskBoard();
@@ -695,6 +711,7 @@ export function ScheduleBoard({
           name: routine.name,
           message: routine.prompt,
           schedule: { kind: "every", everyMs: entry.schedule.everyMs },
+          runInBackground: routine.runInBackground,
         });
       } else if (entry.schedule.kind === "cron") {
         await createCronRoutine({
@@ -703,6 +720,7 @@ export function ScheduleBoard({
           prompt: routine.prompt,
           crons: [entry.schedule.expr],
           timezone: entry.schedule.tz,
+          runInBackground: routine.runInBackground,
         });
       }
       await refresh();

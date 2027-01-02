@@ -345,24 +345,22 @@ export const Transcript = memo(function Transcript({
       return first && drawnIds.has(first.id) ? [{ id: first.id, createdAt: first.createdAt }] : [];
     }),
   );
-  // Your question is the last thing said and nothing has answered it yet. The send itself
-  // decides this, not the run: waiting for the run is what left the bot's frame missing for
-  // the second between pressing Enter and the server taking it.
-  const composingLiveReply = messages.some(
+  // A send can reach the transcript one event before its run. Keep the same
+  // reply frame while the pending bubble gives way to the saved question.
+  const openSend = pendingSends.at(-1);
+  const last = shownMessages.at(-1);
+  const composingLiveReply = shownMessages.some(
     (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
   );
-  // The send itself says the bot will answer. Reading it from the list's last item made the
-  // frame wait for whatever row arrived next, which is the beat this removes.
-  const openSend = pendingSends.at(-1);
-  // Your question can reach the transcript one event before the run it opened does: the message
-  // carries your nonce, so the bubble steps aside, while the run is still only on its way back
-  // from the send. Waiting for the run alone is what let the head blink out in that beat and
-  // come back with the bot's first block.
-  const awaitingReply =
-    !composingLiveReply &&
-    (openSend
-      ? openSend.status !== "failed"
-      : (running || sending) && shownMessages.at(-1)?.role === "user");
+  // A restored run can precede its question or follow an older reply. Only
+  // visible output belonging to the current run takes over its waiting frame.
+  const hasRunOutput = running && shownMessages.some(
+    (message) => message.role === "bot" && message.runId && activeRunIds.has(message.runId),
+  );
+  const awaitingRun = running && (activeRunIds.size ? !hasRunOutput : !last || last.role === "user");
+  const awaitingReply = openSend
+    ? openSend.status !== "failed" && !composingLiveReply
+    : awaitingRun || (sending && last?.role === "user" && !composingLiveReply);
   // A group answers from whichever member takes it, so its head is only drawn when known.
   const replyBotId = "botId" in artifactTarget ? artifactTarget.botId : undefined;
   const replyBot = replyBotId ? peerBot(replyBotId) : undefined;
@@ -1028,7 +1026,7 @@ export const Transcript = memo(function Transcript({
             <Skeleton className="h-16 w-2/3 rounded-2xl" />
           </div>
         ) : null}
-        {emptyState && !loading && messages.length === 0 && pendingSends.length === 0 ? (
+        {emptyState && !awaitingReply && !loading && messages.length === 0 && pendingSends.length === 0 ? (
           <div data-testid="transcript-empty" className="flex flex-1 items-center justify-center py-6">
             {emptyState}
           </div>

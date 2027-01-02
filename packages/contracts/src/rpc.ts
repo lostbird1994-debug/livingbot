@@ -1136,6 +1136,8 @@ export const appContract = {
             thinkingLevel: ThinkingLevelSchema.nullable().optional(),
             /** ISO datetime to arm a never-run one-shot. */
             runAt: IsoDate.optional(),
+            /** Run each occurrence in an independent background session. */
+            runInBackground: z.boolean().optional(),
             /** Null removes the change trigger. */
             watch: RoutineWatchSchema.nullable().optional(),
           })
