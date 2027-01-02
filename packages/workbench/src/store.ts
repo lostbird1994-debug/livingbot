@@ -119,6 +119,7 @@ const allowedKinds = new Set([
   "designReviews",
   "designReviewLetters",
   "webSearch",
+  "prompts",
   "goals",
   "goalBriefs",
   "goalTasks",
@@ -135,6 +136,37 @@ const allowedKinds = new Set([
   "goalReports",
   "goalDrafts",
 ]);
+
+
+/** Groups sequenced messages into turns before ordering them beside legacy standalone rows. */
+function sortTranscriptRows<T extends Pick<Message, "id" | "createdAt" | "turnSeq">>(rows: T[]): T[] {
+  const groups = new Map<string, { anchor: number; tie: string; rows: T[] }>();
+  for (const row of rows) {
+    const key = row.turnSeq === undefined ? `row:${row.id}` : `turn:${row.turnSeq}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { anchor: row.createdAt, tie: key, rows: [] };
+      groups.set(key, group);
+    }
+    group.rows.push(row);
+    group.anchor = Math.min(group.anchor, row.createdAt);
+  }
+  let previousTurnAnchor = Number.NEGATIVE_INFINITY;
+  for (const group of [...groups.values()].filter((row) => row.rows[0]?.turnSeq !== undefined).sort((a, b) => a.rows[0]!.turnSeq! - b.rows[0]!.turnSeq!)) {
+    group.anchor = Math.max(group.anchor, previousTurnAnchor);
+    previousTurnAnchor = group.anchor;
+  }
+  return [...groups.values()]
+    .sort((a, b) => {
+      if (a.anchor !== b.anchor) return a.anchor - b.anchor;
+      const leftTurn = a.rows[0]?.turnSeq;
+      const rightTurn = b.rows[0]?.turnSeq;
+      return leftTurn !== undefined && rightTurn !== undefined
+        ? leftTurn - rightTurn
+        : a.tie.localeCompare(b.tie);
+    })
+    .flatMap((group) => group.rows.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)));
+}
 
 /** What a transcript filter reads besides its own messages, loaded once per pass. */
 type TranscriptContext = {
@@ -256,6 +288,8 @@ export class WorkbenchStore extends EventEmitter {
         ON records(kind,json_extract(data,'$.taskId'));
       CREATE INDEX IF NOT EXISTS records_parent_task
         ON records(kind,json_extract(data,'$.parentTaskId'));
+      CREATE INDEX IF NOT EXISTS records_background_task_origin
+        ON records(kind,json_extract(data,'$.botId'),json_extract(data,'$.backgroundTask.originConversationId'),updated_at);
       CREATE INDEX IF NOT EXISTS records_routine
         ON records(kind,json_extract(data,'$.routineId'));
       CREATE INDEX IF NOT EXISTS records_conversation_seq
@@ -809,6 +843,16 @@ export class WorkbenchStore extends EventEmitter {
       )
       .all(kind, value)
       .map((row) => JSON.parse(String(row.data)) as T);
+  }
+
+  /** First-class independent tasks, queried by origin rather than loading all task rows. */
+  backgroundTasks(botId: string, originConversationId?: string): Task[] {
+    const rows = originConversationId
+      ? this.db.prepare(`SELECT data FROM records WHERE kind='tasks' AND json_extract(data,'$.botId')=?
+          AND json_extract(data,'$.backgroundTask.originConversationId')=? ORDER BY updated_at DESC,id`).all(botId, originConversationId)
+      : this.db.prepare(`SELECT data FROM records WHERE kind='tasks' AND json_extract(data,'$.botId')=?
+          AND json_extract(data,'$.backgroundTask.originConversationId') IS NOT NULL ORDER BY updated_at DESC,id`).all(botId);
+    return rows.map((row) => JSON.parse(String(row.data)) as Task);
   }
 
   /** Native background helpers: the only tasks that carry a delegation receipt. */
@@ -1619,6 +1663,8 @@ export class WorkbenchStore extends EventEmitter {
         conversation.kind === "private" &&
         conversation.botIds[0] === botId &&
         conversation.helperFor === undefined &&
+        conversation.backgroundTaskFor === undefined &&
+        conversation.routineFor === undefined &&
         conversation.feedbackTicketFor === undefined &&
         conversation.upvoteFor === undefined &&
         conversation.designReviewFor === undefined,
@@ -1878,11 +1924,7 @@ export class WorkbenchStore extends EventEmitter {
       .filter((message) => !isQuietAssistantMessage(message));
     return ordered
       ? shaped
-      : shaped.sort((a, b) => {
-          if (a.turnSeq !== undefined && b.turnSeq !== undefined && a.turnSeq !== b.turnSeq)
-            return a.turnSeq - b.turnSeq;
-          return a.createdAt - b.createdAt || a.id.localeCompare(b.id);
-        });
+      : sortTranscriptRows(shaped);
   }
 
   /**
@@ -2099,6 +2141,8 @@ export class WorkbenchStore extends EventEmitter {
     hiddenInput?: boolean;
     voicePlayback?: SubmissionRecord["voicePlayback"];
     reportConversationId?: string;
+    backgroundTask?: Task["backgroundTask"];
+    title?: string;
     parentTaskId?: string;
     fileBatchId?: string;
     attachmentIds?: string[];
@@ -2201,6 +2245,7 @@ export class WorkbenchStore extends EventEmitter {
           existing.peerLetterId !== input.peerLetterId ||
           existing.peerReply !== input.peerReply ||
           task.parentTaskId !== input.parentTaskId ||
+          JSON.stringify(task.backgroundTask) !== JSON.stringify(input.backgroundTask) ||
           task.fileBatchId !== input.fileBatchId
         )
           throw new Error("Submission identity conflicts with existing routing");
@@ -2248,7 +2293,7 @@ export class WorkbenchStore extends EventEmitter {
         botId: input.botId,
         conversationId: input.conversationId,
         reportConversationId,
-        title: input.hiddenInput
+        title: input.title?.trim().slice(0, 100) || (input.hiddenInput
           ? input.feedbackTicketId
             ? input.feedbackTicketRole === "reviewer"
               ? "反馈复核"
@@ -2272,12 +2317,13 @@ export class WorkbenchStore extends EventEmitter {
                     : input.submissionId.startsWith("peer-answer:")
                       ? "伙伴回信"
                       : "开场引导"
-          : input.message.slice(0, 100),
+          : input.message.slice(0, 100)),
         status: "queued",
         ...(turnSeq !== undefined ? { turnSeq } : {}),
         createdAt: now,
         updatedAt: now,
         ...(input.parentTaskId ? { parentTaskId: input.parentTaskId } : {}),
+        ...(input.backgroundTask ? { backgroundTask: input.backgroundTask } : {}),
         ...(input.fileBatchId ? { fileBatchId: input.fileBatchId } : {}),
         ...(input.idleReviewId ? { idleReview: { reviewId: input.idleReviewId } } : {}),
         ...(input.feedbackTicketId
@@ -2902,6 +2948,8 @@ export class WorkbenchStore extends EventEmitter {
       bot.removedAt !== undefined ||
       conversation.archivedAt !== undefined ||
       conversation.helperFor !== undefined ||
+      conversation.backgroundTaskFor !== undefined ||
+      conversation.routineFor !== undefined ||
       conversation.peerInboxFor !== undefined ||
       conversation.feedbackTicketFor !== undefined ||
       conversation.upvoteFor !== undefined ||

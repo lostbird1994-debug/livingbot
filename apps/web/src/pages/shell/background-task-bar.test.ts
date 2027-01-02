@@ -9,10 +9,12 @@ import {
 function task(overrides: Partial<BackgroundTask>): BackgroundTask {
   return {
     taskId: "task-1",
+    botId: "bot-1",
     title: "整理表格",
     executor: "内置子代理",
     sessionKey: "agent:example:subagent:x",
     conversationId: "conv-1",
+    executionConversationId: "execution-1",
     status: "running",
     active: true,
     createdAt: 1000,
@@ -52,8 +54,20 @@ describe("background task visibility", () => {
     expect(visible.map((entry) => entry.taskId)).toEqual(["done"]);
   });
 
-  it("lets a finished success age out once the linger window passes", () => {
-    expect(visibleBackgroundTasks([done()], 10_000 + SETTLED_LINGER_MS, none)).toEqual([]);
+  it("keeps the latest successful task available until it is dismissed", () => {
+    const latest = done({ taskId: "latest", updatedAt: 20_000 });
+    expect(visibleBackgroundTasks([done(), latest], 20_000 + 60_000, none).map((entry) => entry.taskId)).toEqual([
+      "latest",
+    ]);
+    expect(visibleBackgroundTasks([latest], 20_000 + 60_000, new Set(["latest"]))).toEqual([]);
+  });
+
+  it("lets an older finished success age out once a newer result exists", () => {
+    expect(
+      visibleBackgroundTasks([done(), done({ taskId: "new", updatedAt: 20_000 })], 20_000 + SETTLED_LINGER_MS, none).map(
+        (entry) => entry.taskId,
+      ),
+    ).toEqual(["new"]);
   });
 
   it("keeps a stop requested by the user on the same short linger as a success", () => {

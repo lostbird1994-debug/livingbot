@@ -7,7 +7,7 @@ import { loadInsightKernel, type KernelUsage } from "./insights-kernel.ts";
 /** Usage of one run as the task board shows it. */
 export type RunActivityUsage = KernelUsage & { toolCalls: number };
 
-export type RunActivityOrigin = "manual" | "routine" | "idle_review" | "delegation";
+export type RunActivityOrigin = "manual" | "routine" | "idle_review" | "delegation" | "background";
 
 /** What the task board shows about one run beyond its bare status. */
 export type RunActivityMeta = {
@@ -128,6 +128,8 @@ export function describeRunActivity(input: {
         meta.routineName = routineNames.get(task.routine.id) ?? task.title;
       } else if (task.delegation) {
         meta.origin = "delegation";
+      } else if (task.backgroundTask?.source === "bot") {
+        meta.origin = "background";
       }
       const messages = messagesOf(task.conversationId).filter(
         (message) => message.taskId === task.id,

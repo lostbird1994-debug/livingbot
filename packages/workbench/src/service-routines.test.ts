@@ -224,7 +224,7 @@ test("kernel readiness discovers native schedules and installs the system routin
   }
 });
 
-test("a prompt sync refused during the restart is retried instead of staying stale", async () => {
+test("startup does not rewrite an existing built-in schedule", async () => {
   const store = new WorkbenchStore(":memory:");
   const bot = store.createBot({ name: "Atlas", agentId: "atlas" });
   const conversation = store.privateConversation(bot.id);
@@ -319,8 +319,9 @@ test("a prompt sync refused during the restart is retried instead of staying sta
     kernel.emit("observation", { type: "ready", generation: 1 } as RuntimeObservation);
     await new Promise<void>((resolve) => setTimeout(resolve, 2_500));
     const row = service.routines!.get(dailyReviewRoutineId(bot.id));
-    assert.equal(row.message, DAILY_REVIEW_PROMPT);
-    assert.equal(jobs[0]!.message, DAILY_REVIEW_PROMPT);
+    assert.equal(row.message, "旧版提示词");
+    assert.equal(jobs[0]!.message, "旧版提示词");
+    assert.equal(row.executionConversationId, undefined);
     assert.equal(row.error, undefined);
   } finally {
     service.detach();
@@ -536,7 +537,7 @@ test("a scheduled daily review reads the messages after its cursor and advances 
   const store = new WorkbenchStore(":memory:");
   const bot = store.createBot({ name: "Atlas", agentId: "atlas" });
   const conversation = store.privateConversation(bot.id);
-  const sessionKey = store.engineSessionKey(conversation.id, bot.id);
+  let sessionKey = store.engineSessionKey(conversation.id, bot.id);
   class Kernel extends EventEmitter {
     generation = 1;
     phase = "ready";
@@ -560,6 +561,7 @@ test("a scheduled daily review reads the messages after its cursor and advances 
       return native?.agentId === agentId ? [native] : [];
     },
     async create(definition) {
+      sessionKey = definition.sessionKey;
       return (native = {
         ...definition,
         id: "review-job",

@@ -56,6 +56,38 @@ export function createLocalTaskBoardClient(request: LocalAbilityRequest) {
       post<{ enabled: boolean }>("/api/system/idle-review", { enabled }),
     runIdleReviewNow: () =>
       post<{ result: "triggered" | "running" | "empty" }>("/api/system/idle-review/run", {}),
+    /**
+     * Creates a routine straight through the native schedule endpoint. Used for one-shots:
+     * the typed routine contract has no `runAt` on create, so a "once" schedule can only be
+     * armed through this route.
+     */
+    createRoutine: async (input: {
+      botId: string;
+      name: string;
+      message: string;
+      schedule:
+        | { kind: "cron"; expr: string; tz: string }
+        | { kind: "at"; at: string }
+        | { kind: "every"; everyMs: number };
+      runInBackground?: boolean;
+    }) => {
+      const conversation = await post<{ id: string }>(
+        `/api/bots/${encodeURIComponent(input.botId)}/private-conversation`,
+      );
+      const execution = input.runInBackground ? await post<{ id: string }>(
+        `/api/conversations/${encodeURIComponent(conversation.id)}/background-session`,
+        { title: `定时：${input.name}` },
+      ) : undefined;
+      return post<{ id: string }>("/api/routines", {
+        id: crypto.randomUUID(),
+        botId: input.botId,
+        conversationId: conversation.id,
+        ...(execution ? { executionConversationId: execution.id } : {}),
+        name: input.name,
+        message: input.message,
+        schedule: input.schedule,
+      });
+    },
     retryRun: (runId: string) =>
       post<{ runId: string; messageId: string; seq: number }>(
         `/api/runs/${encodeURIComponent(runId)}/retry`,

@@ -32,6 +32,29 @@ test("submission identity is durable, conflicts are refused and user input appea
   store.close();
 });
 
+test("transcript ordering is stable when legacy rows mix with sequenced turns", () => {
+  const { store, bot, conversation, task: firstTask } = setup();
+  try {
+    const secondTask = store.beginSubmission({
+      submissionId: "submission-2", conversationId: conversation.id, botId: bot.id, message: "Second",
+    }).task;
+    const messages: Message[] = [
+      { id: "turn-a-first", conversationId: conversation.id, botId: bot.id, role: "assistant", taskId: firstTask.id, turnSeq: 1, blocks: [], createdAt: 30, updatedAt: 30 },
+      { id: "turn-b", conversationId: conversation.id, botId: bot.id, role: "assistant", taskId: secondTask.id, turnSeq: 2, blocks: [], createdAt: 10, updatedAt: 10 },
+      { id: "legacy", conversationId: conversation.id, botId: bot.id, role: "assistant", blocks: [], createdAt: 20, updatedAt: 20 },
+      { id: "turn-a-last", conversationId: conversation.id, botId: bot.id, role: "assistant", taskId: firstTask.id, turnSeq: 1, blocks: [], createdAt: 31, updatedAt: 31 },
+    ];
+    for (const message of messages) store.put("messages", message);
+    const expected = ["legacy", "turn-a-first", "turn-a-last", "turn-b"];
+    assert.deepEqual(
+      store.messages(conversation.id).map((message) => message.id).filter((id) => !id.startsWith("input:")),
+      expected.filter((id) => !id.startsWith("input:")),
+    );
+  } finally {
+    store.close();
+  }
+});
+
 test("editing a question rewrites its own words in place, keeps its files and retires the turns after it", () => {
   const store = new WorkbenchStore(":memory:");
   try {

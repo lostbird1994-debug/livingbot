@@ -1,5 +1,5 @@
 import type { BackgroundTask } from "@livingbot/contracts";
-import { Button, Popover, PopoverContent, PopoverTrigger } from "@livingbot/ui-web";
+import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, Popover, PopoverContent, PopoverTrigger } from "@livingbot/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Loader2, Square, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -38,9 +38,14 @@ export function visibleBackgroundTasks(
   now: number,
   dismissed: ReadonlySet<string>,
 ): BackgroundTask[] {
+  const latestSuccess = [...tasks]
+    .filter((task) => task.status === "completed")
+    .sort((a, b) => b.updatedAt - a.updatedAt || b.taskId.localeCompare(a.taskId))[0];
   return tasks.filter((task) => {
     if (dismissed.has(task.taskId)) return false;
     if (task.active || reviewStatuses.has(task.status)) return true;
+    // Keep the newest success available until dismissed; older successes need no permanent UI.
+    if (task.taskId === latestSuccess?.taskId) return true;
     return now - task.updatedAt < SETTLED_LINGER_MS;
   });
 }
@@ -92,6 +97,7 @@ export function BackgroundTaskBar({
   conversationId: string | null | undefined;
 }) {
   const [open, setOpen] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(readDismissed);
@@ -99,6 +105,11 @@ export function BackgroundTaskBar({
     ...queries.taskSessions.background.queryOptions({ input: { conversationId: conversationId ?? "" } }),
     enabled: Boolean(conversationId),
     refetchInterval: open ? 5_000 : 15_000,
+  });
+  const detailQuery = useQuery({
+    ...queries.taskSessions.backgroundDetail.queryOptions({ input: { taskId: selectedTaskId ?? "" } }),
+    enabled: Boolean(selectedTaskId),
+    refetchInterval: selectedTaskId ? 2_000 : false,
   });
   useLocalJournalRefresh(
     ["tasks.changed"],
@@ -182,9 +193,14 @@ export function BackgroundTaskBar({
                 <li key={task.taskId} className="flex items-center gap-2 px-3 py-1.5 text-xs">
                   <StatusMark active={task.active} status={task.status} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-foreground" title={task.title}>
+                    <button
+                      type="button"
+                      className="block max-w-full truncate text-left text-foreground hover:underline"
+                      title={`查看「${task.title || "后台任务"}」的执行记录`}
+                      onClick={() => { setSelectedTaskId(task.taskId); setOpen(false); }}
+                    >
                       {task.title || "后台任务"}
-                    </div>
+                    </button>
                     <div className="text-[11px] text-muted-foreground">
                       {statusWords[task.status] ?? task.status}
                       {task.active ? ` · ${elapsed(task.createdAt, now)}` : ""}
@@ -220,6 +236,40 @@ export function BackgroundTaskBar({
           </ul>
         </PopoverContent>
       </Popover>
+      <Dialog open={selectedTaskId !== null} onOpenChange={(value) => { if (!value) setSelectedTaskId(null); }}>
+        <DialogContent className="max-h-[min(80vh,48rem)] w-[min(44rem,calc(100vw-2rem))] overflow-hidden p-0">
+          <DialogHeader className="border-b border-border px-4 py-3">
+            <DialogTitle>{detailQuery.data?.task.title ?? "后台任务"}</DialogTitle>
+            <div className="text-xs text-muted-foreground">
+              {detailQuery.data ? `${statusWords[detailQuery.data.task.status] ?? detailQuery.data.task.status} · 独立执行记录` : "正在读取执行记录…"}
+            </div>
+          </DialogHeader>
+          <div className="max-h-[65vh] space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
+            {detailQuery.isError ? <p className="text-sm text-destructive">执行记录暂时无法读取。</p> : null}
+            {(detailQuery.data?.snapshot.messages ?? []).map((message) => {
+              const body = message.blocks.map((block) => {
+                if (block.kind === "text") return block.text;
+                if (block.kind === "ask") return block.text;
+                if (block.kind === "card") return block.lines.map((line) => `${line.k}：${line.v}`).join("\n");
+                if (block.kind === "figure") return `图表：${block.title}`;
+                if (block.kind === "progress") return block.text;
+                if (block.kind === "steps") return block.steps.map((step) =>
+                  [step.action ?? step.label, step.detail].filter(Boolean).join(" · ")).join("\n");
+                if (block.kind === "subagent") return `协作：${block.name} · ${block.task}`;
+                return "";
+              }).filter(Boolean).join("\n");
+              if (!body) return null;
+              return (
+                <article key={message.id} className="border-b border-border/60 pb-3 last:border-0">
+                  <div className="mb-1 text-[11px] text-muted-foreground">{message.role === "user" ? "任务指令" : detailQuery.data?.task.executor === "livingbot" ? "Bot" : "执行过程"}</div>
+                  <p className="whitespace-pre-wrap break-words text-sm leading-6">{body}</p>
+                </article>
+              );
+            })}
+            {detailQuery.data && !detailQuery.data.snapshot.messages.length ? <p className="text-sm text-muted-foreground">任务已启动，等待执行记录。</p> : null}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

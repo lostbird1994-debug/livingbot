@@ -110,6 +110,10 @@ export type Conversation = {
   main?: boolean;
   /** The Bot's hidden conversation for its built-in sub-agent helpers. */
   helperFor?: string;
+  /** Hidden execution conversation for an independent background task. */
+  backgroundTaskFor?: { originConversationId: string; submissionId: string };
+  /** Hidden execution conversation for a system-owned routine. */
+  routineFor?: string;
   pinned?: boolean;
   sectionId?: string;
   updatedAt?: number;
@@ -195,6 +199,8 @@ export type Task = {
   conversationId: string;
   reportConversationId: string;
   parentTaskId?: string;
+  /** A first-class independent task, distinct from a delegated child task. */
+  backgroundTask?: { originConversationId: string; source: "bot" | "routine" };
   fileBatchId?: string;
   delegation?: {
     executor: string;

@@ -255,3 +255,19 @@ test("idle review and delegations carry their own origin labels", () => {
   assert.equal(result["run-delegated"]?.routineName, undefined);
   f.store.close();
 });
+
+test("first-class background runs are distinct from both chat and delegated child work", () => {
+  const f = fixture();
+  const background = putTask(f.store, {
+    id: "background-1", botId: f.bot.id, conversationId: "execution", reportConversationId: f.conversation.id,
+    backgroundTask: { originConversationId: f.conversation.id, source: "bot" },
+  });
+  const delegated = putTask(f.store, { id: "helper-1", botId: f.bot.id, conversationId: "execution", reportConversationId: f.conversation.id,
+    delegation: { executor: "subagent", sessionKey: "helper", parentRunId: "parent", toolCallId: "call" } });
+  const meta = describeRunActivity({ store: f.store,
+    runs: [putRun(f.store, "run-background", background.id), putRun(f.store, "run-helper", delegated.id)],
+    tasks: [background, delegated], bots: [f.bot] });
+  assert.equal(meta["run-background"]?.origin, "background");
+  assert.equal(meta["run-helper"]?.origin, "delegation");
+  f.store.close();
+});

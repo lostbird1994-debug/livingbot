@@ -9,6 +9,7 @@ import { registerFileFence } from "./file-fence.mjs";
 import { registerGoalGuard } from "./goal-guard.mjs";
 import { registerModelUsage } from "./model-usage.mjs";
 import { registerOfficeRouting } from "./office-routing.mjs";
+import { registerPromptLibrary } from "./prompt-library.mjs";
 import { registerSharedGroupFiles } from "./shared-group-files.mjs";
 import { registerShowFigure } from "./show-figure.mjs";
 import { registerToolUsage } from "./tool-usage.mjs";
@@ -65,6 +66,7 @@ export default definePluginEntry({
     // the goal policy first. Do not reorder.
     registerGoalGuard(api, target, token);
     registerSharedGroupFiles(api, target, token);
+    registerPromptLibrary(api, target, token);
     registerFileFence(api, target, token);
     registerChannelOwnerBind(api, target, token);
     registerWarehouse(api, target, token);
@@ -1207,13 +1209,15 @@ export default definePluginEntry({
             name: "livingbot_background",
             label: "后台任务",
             description:
-              "Inspect, wait for, or stop the background helpers this Bot spawned for a conversation: sessions the agent started with sessions_spawn (runtime subagent or acp) or the subagents tool's own runs. Use it when the user asks what is still running in the background, or asks you to cancel a background task; do not poll it to wait for results, wait for completion announcements instead. Each entry carries its task id, title, executor, status, and original request. Cancelling stops that task and its descendants and returns after the stop is confirmed.",
+              "Start, inspect, or stop an independent background task for the current conversation. Use start when the user asks for work to continue separately, or when a substantial separable task can proceed while the conversation continues. The task gets its own context and its result is delivered to the originating conversation without starting another turn. Use list when asked about independent background tasks and cancel only when asked to stop one. Do not use this for work delegated inside the current turn; sessions_spawn and subagents remain child workers, not top-level background tasks.",
             parameters: {
               type: "object",
               additionalProperties: false,
               required: ["operation"],
               properties: {
-                operation: { type: "string", enum: ["list", "cancel"] },
+                operation: { type: "string", enum: ["start", "list", "cancel"] },
+                title: { type: "string", description: "Short task name; required for start." },
+                message: { type: "string", description: "Complete standalone instructions and necessary context; required for start." },
                 taskId: {
                   type: "string",
                   description: "Task id from a list result; required for cancel.",
@@ -1236,6 +1240,8 @@ export default definePluginEntry({
                 headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
                 body: JSON.stringify({
                   operation: args.operation,
+                  title: args.title,
+                  message: args.message,
                   taskId: args.taskId,
                   conversationId: args.conversationId,
                   agentId: context.agentId,

@@ -53,6 +53,8 @@ export type RoutineInput = {
   id: string; botId: string; conversationId: string; name: string; message: string; schedule: RoutineSchedule;
   /** System-defined work the product maintains; the user only controls its settings. */
   builtinKind?: BuiltinKind;
+  /** Independent hidden execution session; report is still delivered to conversationId. */
+  executionConversationId?: string;
 };
 export type Routine = RoutineInput & {
   state: "pending" | "ready" | "unavailable" | "removed";
@@ -157,7 +159,7 @@ export class Routines {
     }
     // Other kernel schedules, such as memory maintenance, are not product tasks.
     if (!routine) return undefined;
-    this.store.engineSessionKey(routine.conversationId, routine.botId);
+    this.store.engineSessionKey(routine.executionConversationId ?? routine.conversationId, routine.botId);
     if (this.changing.has(routine.id)) throw new Error("Schedule configuration is being changed");
     const expected = this.definition(routine);
     if (expected.agentId !== input.agentId || expected.sessionKey !== input.sessionKey) {
@@ -172,7 +174,7 @@ export class Routines {
     this.accept(this.get(routine.id), native);
     if (!native.enabled || native.runningAt === undefined) throw new Error("Native scheduled work is not active");
     return this.store.transaction(() => {
-      this.store.engineSessionKey(routine.conversationId, routine.botId);
+      this.store.engineSessionKey(routine.executionConversationId ?? routine.conversationId, routine.botId);
       const current = this.get(routine.id);
       if (this.detached || !current.enabled || current.runningAt === undefined) throw new Error("Scheduled work is no longer active");
       const id = `scheduled:${createHash("sha256").update(JSON.stringify([input.jobId, input.runId])).digest("hex")}`;
@@ -194,7 +196,7 @@ export class Routines {
       }
       if (yielding && existing) throw new Error("Scheduled run identity is already owned");
       if (existing) {
-        if (existing.botId !== routine.botId || existing.conversationId !== routine.conversationId ||
+        if (existing.botId !== routine.botId || existing.conversationId !== (routine.executionConversationId ?? routine.conversationId) ||
           existing.routine?.sessionId !== input.sessionId || existing.routine.jobId !== input.jobId ||
           existing.routine.occurrenceId !== occurrenceId ||
           existing.stopRequestedAt !== undefined ||
@@ -217,9 +219,10 @@ export class Routines {
         ? buildDailyReviewBatch(this.store, current)
         : undefined;
       const task: Task = {
-        id, botId: routine.botId, conversationId: routine.conversationId,
+        id, botId: routine.botId, conversationId: routine.executionConversationId ?? routine.conversationId,
         reportConversationId: routine.conversationId, title: current.name, status: "running",
-        turnSeq: yielding?.turnSeq ?? this.store.nextTurnSeq(routine.conversationId),
+        ...(routine.executionConversationId ? { backgroundTask: { originConversationId: routine.conversationId, source: "routine" as const } } : {}),
+        turnSeq: yielding?.turnSeq ?? this.store.nextTurnSeq(routine.executionConversationId ?? routine.conversationId),
         createdAt: yielding?.createdAt ?? now, updatedAt: now,
         routine: { id: routine.id, jobId: input.jobId, sessionId: input.sessionId, occurrenceId, runId: input.runId },
         ...(dailyReview ? { dailyReview } : {}),
@@ -250,8 +253,12 @@ export class Routines {
       throw new Error("Enter a name and task for the schedule");
     }
     this.store.engineSessionKey(input.conversationId, input.botId);
+    const builtinExecution = input.builtinKind && !input.executionConversationId
+      ? this.executionConversation(this.store.get<Conversation>("conversations", input.conversationId)!, input.id)
+      : undefined;
     const normalized: RoutineInput = {
       id: input.id, botId: input.botId, conversationId: input.conversationId,
+      ...((input.executionConversationId ?? builtinExecution?.id) ? { executionConversationId: input.executionConversationId ?? builtinExecution!.id } : {}),
       ...(input.builtinKind ? { builtinKind: input.builtinKind } : {}),
       ...content(input),
     };
@@ -281,10 +288,10 @@ export class Routines {
     return {
       declarationKey: this.declarationKey(input.id), agentId,
       // Identity checks and disabling must remain possible after archival.
-      sessionKey: this.store.engineSessionKey(input.conversationId, input.botId, { allowArchived: true }),
+      sessionKey: this.store.engineSessionKey(input.executionConversationId ?? input.conversationId, input.botId, { allowArchived: true }),
       name: input.name, message: input.message, schedule: input.schedule,
-      // Built-in work yields to a running user turn instead of competing with it for the Bot.
-      ...(input.builtinKind ? { idleOnly: true } : {}),
+      // Newly created built-in work runs independently of the originating conversation.
+      ...(input.builtinKind ? { idleOnly: false } : {}),
     };
   }
   private accept(routine: Routine, native: NativeRoutine, enabled?: boolean): Routine {
@@ -298,7 +305,7 @@ export class Routines {
     const { idleOnly: _previousIdleOnly, ...rest } = routine;
     const next: Routine = {
       ...rest, name: native.name, message: native.message, schedule: native.schedule,
-      ...(native.idleOnly === true ? { idleOnly: true } : {}),
+      ...(typeof native.idleOnly === "boolean" ? { idleOnly: native.idleOnly } : {}),
       nativeId: native.id, revision: native.revision,
       // A "China workdays" schedule is armed one occurrence at a time; right after a run the
       // kernel briefly reports it disabled. The product's own on/off choice stays authoritative.
@@ -337,7 +344,7 @@ export class Routines {
   }
   private async install(routine: Routine): Promise<Routine> {
     try {
-      this.store.engineSessionKey(routine.conversationId, routine.botId);
+      this.store.engineSessionKey(routine.executionConversationId ?? routine.conversationId, routine.botId);
       return this.accept(routine, await this.provider.create(this.definition(routine)));
     }
     catch (error) {
@@ -387,7 +394,7 @@ export class Routines {
     if (this.changing.has(id)) throw new Error("This schedule is still being confirmed");
     const routine = this.get(id);
     if (!routine.nativeId || !routine.revision) throw new Error("Refresh this schedule before changing it");
-    this.store.engineSessionKey(routine.conversationId, routine.botId);
+    this.store.engineSessionKey(routine.executionConversationId ?? routine.conversationId, routine.botId);
     const work = (async () => {
       const native = await this.provider.get(routine.nativeId!);
       this.accept(this.get(id), native);
@@ -422,7 +429,7 @@ export class Routines {
       throw new Error("Refresh this schedule before running it");
     }
     if (routine.runningAt !== undefined) throw new Error("这次执行还没有结束");
-    this.store.engineSessionKey(routine.conversationId, routine.botId);
+    this.store.engineSessionKey(routine.executionConversationId ?? routine.conversationId, routine.botId);
     // An idle-only schedule cannot start while the Bot is answering; the kernel would skip
     // the manual run and leave a failure notice. Wait for the turn instead and then run it.
     if (routine.idleOnly === true && this.busy(routine)) {
@@ -435,9 +442,10 @@ export class Routines {
   }
 
   private busy(routine: Routine): boolean {
-    const active = this.store.find<Task>("tasks", "conversationId", routine.conversationId)
+    const active = this.store.find<Task>("tasks", "conversationId", routine.executionConversationId ?? routine.conversationId)
       .some((task) => task.botId === routine.botId && activeTaskStatuses.has(task.status));
-    return active || this.store.queueFor(routine.conversationId).length > 0;
+    const executionConversationId = routine.executionConversationId ?? routine.conversationId;
+    return active || this.store.queueFor(executionConversationId).length > 0;
   }
 
   private deferRun(id: string, deadline: number): void {
@@ -470,7 +478,7 @@ export class Routines {
     if (!routine.nativeId || !routine.revision || routine.revision !== revision) {
       throw new Error("Refresh this schedule before removing it");
     }
-    this.store.engineSessionKey(routine.conversationId, routine.botId);
+    this.store.engineSessionKey(routine.executionConversationId ?? routine.conversationId, routine.botId);
     const work = (async () => {
       await this.provider.remove(routine.nativeId!, revision);
       return this.store.put<Routine>("routines", {
@@ -486,6 +494,27 @@ export class Routines {
    * System-defined daily review. It is created for every Bot once; the user controls
    * only its enabled state and schedule through the routine settings.
    */
+  private executionConversation(origin: Conversation, routineId: string): Conversation {
+    const id = `routine-${createHash("sha256").update(routineId).digest("hex").slice(0, 32)}`;
+    const existing = this.store.createConversation("private", [origin.botIds[0]!], `执行：${routineId}`.slice(0, 100), id);
+    if (existing.routineFor && existing.routineFor !== routineId) throw new Error("Routine execution identity conflicts");
+    if (!existing.routineFor) return this.store.put("conversations", { ...existing, routineFor: routineId });
+    return existing;
+  }
+
+  private async isolateBuiltin(routine: Routine): Promise<Routine> {
+    // Existing native schedules are user data. Startup may classify one as a built-in,
+    // but changing its session binding requires an explicit migration flow.
+    if (routine.nativeId) return routine;
+    if (routine.executionConversationId) return routine;
+    const origin = this.store.get<Conversation>("conversations", routine.conversationId);
+    if (!origin) throw new Error("Routine report conversation is missing");
+    const execution = this.executionConversation(origin, routine.id);
+    return this.store.put<Routine>("routines", {
+      ...routine, executionConversationId: execution.id, idleOnly: false, updatedAt: Date.now(),
+    });
+  }
+
   async ensureDailyReview(botId: string): Promise<void> {
     const bot = this.store.get<Bot>("bots", botId);
     if (!bot || bot.removedAt || bot.archivedAt) return;
@@ -500,34 +529,18 @@ export class Routines {
     if (existing) {
       // A removed row means the user took it out of the schedule on purpose.
       if (existing.state === "removed") return;
-      let row = existing.builtinKind === DAILY_REVIEW_KIND ? existing
-        : this.store.put<Routine>("routines", {
-          ...existing, builtinKind: DAILY_REVIEW_KIND, updatedAt: Date.now(),
-        });
-      if (!row.nativeId) {
-        if (row.message !== DAILY_REVIEW_PROMPT)
-          row = this.store.put<Routine>("routines", { ...row, message: DAILY_REVIEW_PROMPT, updatedAt: Date.now() });
-        await this.install(row);
-        return;
-      }
-      // A job created before this feature shipped still carries its own brief, so the
-      // canonical review prompt replaces it while its name and schedule stay.
-      if ((row.message !== DAILY_REVIEW_PROMPT || row.idleOnly !== true) && row.revision) {
-        try {
-          await this.update(row.id, row.revision, {
-            name: row.name, message: DAILY_REVIEW_PROMPT, schedule: row.schedule, idleOnly: true,
-          });
-        } catch (error) {
-          if (!this.detached)
-            this.store.put("routines", { ...this.get(row.id), error: String(error), updatedAt: Date.now() });
-          throw error;
-        }
-      }
+      let row = this.store.put<Routine>("routines", { ...existing, builtinKind: DAILY_REVIEW_KIND, updatedAt: Date.now() });
+      row = await this.isolateBuiltin(row);
+      if (row.nativeId) return;
+      if (row.message !== DAILY_REVIEW_PROMPT)
+        row = this.store.put<Routine>("routines", { ...row, message: DAILY_REVIEW_PROMPT, updatedAt: Date.now() });
+      await this.install(row);
       return;
     }
     const conversation = this.store.privateConversation(botId);
+    const executionConversation = this.executionConversation(conversation, id);
     await this.create({
-      id, botId, conversationId: conversation.id, name: DAILY_REVIEW_NAME,
+      id, botId, conversationId: conversation.id, executionConversationId: executionConversation.id, name: DAILY_REVIEW_NAME,
       message: DAILY_REVIEW_PROMPT,
       schedule: { kind: "cron", expr: DAILY_REVIEW_CRON, tz: localTimezone() },
       builtinKind: DAILY_REVIEW_KIND,
@@ -554,49 +567,25 @@ export class Routines {
     if (existing) {
       // A removed row means the user took it out of the schedule on purpose.
       if (existing.state === "removed") return;
-      let row =
-        existing.builtinKind === spec.kind
-          ? existing
-          : this.store.put<Routine>("routines", {
-              ...existing,
-              builtinKind: spec.kind,
-              updatedAt: Date.now(),
-            });
-      if (!row.nativeId) {
-        if (row.message !== spec.prompt)
-          row = this.store.put<Routine>("routines", {
-            ...row,
-            message: spec.prompt,
-            updatedAt: Date.now(),
-          });
-        await this.install(row);
-        return;
-      }
-      if ((row.message !== spec.prompt || row.idleOnly !== true) && row.revision) {
-        try {
-          await this.update(row.id, row.revision, {
-            name: row.name,
-            message: spec.prompt,
-            schedule: row.schedule,
-            idleOnly: true,
-          });
-        } catch (error) {
-          if (!this.detached)
-            this.store.put("routines", {
-              ...this.get(row.id),
-              error: String(error),
-              updatedAt: Date.now(),
-            });
-          throw error;
-        }
-      }
+      let row = this.store.put<Routine>("routines", { ...existing, builtinKind: spec.kind, updatedAt: Date.now() });
+      row = await this.isolateBuiltin(row);
+      if (row.nativeId) return;
+      if (row.message !== spec.prompt)
+        row = this.store.put<Routine>("routines", {
+          ...row,
+          message: spec.prompt,
+          updatedAt: Date.now(),
+        });
+      await this.install(row);
       return;
     }
     const conversation = this.store.privateConversation(botId);
+    const executionConversation = this.executionConversation(conversation, spec.id);
     await this.create({
       id: spec.id,
       botId,
       conversationId: conversation.id,
+      executionConversationId: executionConversation.id,
       name: spec.name,
       message: spec.prompt,
       schedule: { kind: "cron", expr: spec.cron, tz: localTimezone() },
@@ -705,7 +694,8 @@ export class Routines {
   }
 
   private reachable(routine: Routine): boolean {
-    return this.store.get<Conversation>("conversations", routine.conversationId)?.botIds.includes(routine.botId) === true;
+    return this.store.get<Conversation>("conversations", routine.conversationId)?.botIds.includes(routine.botId) === true &&
+      (!routine.executionConversationId || this.store.get<Conversation>("conversations", routine.executionConversationId)?.botIds.includes(routine.botId) === true);
   }
   /** Native inventory owns schedules; local rows only supply UI identity and history. */
   async discover(agentId?: string): Promise<void> {

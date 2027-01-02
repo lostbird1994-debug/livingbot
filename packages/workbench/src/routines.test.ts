@@ -657,17 +657,19 @@ test("the system daily review is created once and adopts an existing same-named 
       const adopted = g.routines.list().find((row) => row.builtinKind === "daily-review");
       assert.equal(adopted?.nativeId, "manual-review");
       assert.equal(g.counts().creates, 0);
-      // The adopted job keeps its name and schedule but runs the canonical prompt.
+      // Startup may classify an existing schedule, but does not rewrite user-owned data.
       assert.equal(adopted?.name, "Daily review");
       assert.deepEqual(adopted?.schedule, g.input.schedule);
-      assert.equal(adopted?.message, DAILY_REVIEW_PROMPT);
-      assert.equal(g.native().message, DAILY_REVIEW_PROMPT);
+      assert.equal(adopted?.message, "Daily review · 旧版提示词");
+      assert.equal(g.native().message, "Daily review · 旧版提示词");
       assert.equal(g.native().name, "Daily review");
+      assert.equal(adopted?.executionConversationId, undefined);
+      assert.equal(g.native().sessionKey, sessionKey);
     } finally { g.routines.detach(); g.store.close(); }
   } finally { f.routines.detach(); f.store.close(); }
 });
 
-test("built-in routines ask the kernel to wait for an idle Bot while user schedules keep their own timing", async () => {
+test("built-in routines run in isolated sessions while user schedules keep their own timing", async () => {
   const store = new WorkbenchStore(":memory:");
   const bot = store.createBot({ name: "Atlas", agentId: "atlas" });
   const conversation = store.privateConversation(bot.id);
@@ -677,6 +679,10 @@ test("built-in routines ask the kernel to wait for an idle Bot while user schedu
   let revision = 0;
   const provider: RoutineProvider = {
     async list(agentId) { return [...jobs.values()].filter((job) => job.agentId === agentId); },
+    async rebind(id, _revision, sessionKey) {
+      const current = jobs.get(id)!;
+      jobs.set(id, { ...current, sessionKey, idleOnly: false, revision: `r${++revision}` });
+    },
     async create(definition) {
       const job: NativeRoutine = { ...definition, id: `declared-${++creates}`, revision: `r${++revision}`, enabled: true };
       jobs.set(job.id, job);
@@ -700,7 +706,7 @@ test("built-in routines ask the kernel to wait for an idle Bot while user schedu
   };
   const routines = new Routines(store, provider);
   try {
-    // A built-in job created before the rule shipped keeps its prompt and gains the idle rule.
+    // An existing native job is not rebound or rewritten during startup.
     const reviewId = dailyReviewRoutineId(bot.id);
     const declarationKey = `livingbot:${createHash("sha256").update(reviewId).digest("hex")}`;
     jobs.set("legacy-review", {
@@ -714,16 +720,19 @@ test("built-in routines ask the kernel to wait for an idle Bot while user schedu
     assert.equal(routines.get(reviewId).builtinKind, "daily-review");
     assert.equal(routines.get(reviewId).idleOnly, undefined);
     await routines.ensureDailyReview(bot.id);
-    assert.equal(jobs.get("legacy-review")!.idleOnly, true);
-    assert.equal(routines.get(reviewId).idleOnly, true);
-    assert.deepEqual(updates.map((change) => [change.idleOnly, change.message]), [[true, DAILY_REVIEW_PROMPT]]);
+    assert.equal(jobs.get("legacy-review")!.idleOnly, undefined);
+    assert.equal(routines.get(reviewId).idleOnly, undefined);
+    assert.equal(jobs.get("legacy-review")!.sessionKey, store.engineSessionKey(conversation.id, bot.id));
+    assert.equal(routines.get(reviewId).executionConversationId, undefined);
+    assert.deepEqual(updates, [], "Startup does not migrate an existing native schedule");
     await routines.ensureDailyReview(bot.id);
-    assert.equal(updates.length, 1, "A second pass must not patch the same job again");
+    assert.equal(updates.length, 0, "A second pass leaves the legacy schedule unchanged");
 
     await routines.ensureBotHealth(bot.id);
     const health = routines.list().find((row) => row.builtinKind === "bot-health")!;
-    assert.equal(health.idleOnly, true);
-    assert.equal(jobs.get(health.nativeId!)!.idleOnly, true);
+    assert.equal(health.idleOnly, false);
+    assert.equal(jobs.get(health.nativeId!)!.idleOnly, false);
+    assert.ok(health.executionConversationId);
 
     // A user-created schedule is not held back by a running user turn.
     await routines.create({
@@ -784,7 +793,10 @@ test("daily maintenance routines are created once per Bot at ten-minute offsets"
     await routines.ensureMemoryOrganization(bot.id);
     assert.equal(creates, 0, "An existing native job is adopted, not recreated");
     const memory = routines.get(memoryId);
-    assert.equal(memory.message, MEMORY_ORGANIZATION_PROMPT);
+    assert.equal(memory.message, "旧提示词", "Startup classification leaves the native schedule untouched");
+    assert.equal(memory.executionConversationId, undefined);
+    assert.equal(memory.idleOnly, undefined);
+    assert.equal(jobs.get("native-memory")!.sessionKey, store.engineSessionKey(conversation.id, bot.id));
     assert.equal(memory.enabled, true);
     assert.equal(memory.schedule.kind === "cron" ? memory.schedule.expr : "", "10 18 * * *");
 
@@ -805,7 +817,7 @@ test("daily maintenance routines are created once per Bot at ten-minute offsets"
     store.close();
   }
 });
-test("a rate-limited built-in update resumes after the kernel's retry window", async () => {
+test("startup leaves existing built-in schedules unchanged", async () => {
   const store = new WorkbenchStore(":memory:");
   const bot = store.createBot({ name: "Atlas", agentId: "atlas" });
   const conversation = store.privateConversation(bot.id);
@@ -816,6 +828,9 @@ test("a rate-limited built-in update resumes after the kernel's retry window", a
   let limited = true;
   const provider: RoutineProvider = {
     async list(agentId) { return [...jobs.values()].filter((job) => job.agentId === agentId); },
+    async rebind(id, _revision, sessionKey) {
+      jobs.set(id, { ...jobs.get(id)!, sessionKey, idleOnly: false, revision: `r${++revision}` });
+    },
     async create(definition) {
       const job: NativeRoutine = { ...definition, id: `declared-${++creates}`, revision: `r${++revision}`, enabled: true };
       jobs.set(job.id, job);
@@ -848,18 +863,21 @@ test("a rate-limited built-in update resumes after the kernel's retry window", a
     jobs.set("legacy-review", {
       id: "legacy-review", agentId: "atlas", declarationKey,
       sessionKey: store.engineSessionKey(conversation.id, bot.id),
-      name: DAILY_REVIEW_NAME, message: DAILY_REVIEW_PROMPT,
+      name: DAILY_REVIEW_NAME, message: `${DAILY_REVIEW_PROMPT} old version`,
       schedule: { kind: "cron", expr: DAILY_REVIEW_CRON, tz: "Asia/Shanghai" },
       enabled: true, revision: "r-old",
     });
     await routines.discover();
     await routines.ensureBuiltinRoutines();
-    assert.equal(updates, 2, "The limited pass stops and retries once the kernel allows writes");
-    assert.equal(jobs.get("legacy-review")!.idleOnly, true);
-    assert.equal(routines.get(reviewId).idleOnly, true);
+    assert.equal(updates, 0, "Existing schedules are not migrated during startup");
+    assert.equal(jobs.get("legacy-review")!.idleOnly, undefined);
+    assert.equal(routines.get(reviewId).idleOnly, undefined);
+    assert.equal(routines.get(reviewId).executionConversationId, undefined);
+    assert.equal(jobs.get("legacy-review")!.sessionKey, store.engineSessionKey(conversation.id, bot.id));
     for (const kind of ["bot-health", "memory-organization", "workspace-organization"]) {
       const row = routines.list().find((entry) => entry.botId === bot.id && entry.builtinKind === kind);
-      assert.equal(row?.idleOnly, true, `${kind} is created with the idle rule`);
+      assert.equal(row?.idleOnly, false, `${kind} is isolated from the main conversation`);
+      assert.ok(row?.executionConversationId);
       assert.equal(row?.state, "ready");
     }
   } finally {
@@ -914,7 +932,7 @@ test("a schedule the kernel left unbound is rebound into the panel, never droppe
   } finally { store.close(); }
 });
 
-test("a manual run of an idle-only routine waits for the running turn instead of being skipped", async () => {
+test("a manual run of a built-in routine starts in its independent session while the main turn is busy", async () => {
   const store = new WorkbenchStore(":memory:");
   const bot = store.createBot({ name: "Atlas", agentId: "atlas" });
   const conversation = store.privateConversation(bot.id);
@@ -953,21 +971,17 @@ test("a manual run of an idle-only routine waits for the running turn instead of
     store.put<Task>("tasks", task);
 
     const review = routines.get("builtin:daily-review:atlas");
-    assert.equal(review.idleOnly, true);
-    assert.deepEqual(await routines.testRun(review.id, review.revision!), { runId: null, deferred: true });
-    assert.equal(runs, 0, "The kernel is not asked to start a run the Bot cannot admit");
-    // The deferred trigger is registered once, even if the user clicks again.
-    assert.deepEqual(await routines.testRun(review.id, review.revision!), { runId: null, deferred: true });
+    assert.equal(review.idleOnly, false);
+    assert.ok(review.executionConversationId);
+    assert.deepEqual(await routines.testRun(review.id, review.revision!), { runId: "manual-1" });
+    assert.equal(runs, 1, "The main conversation does not block isolated built-in work");
+    assert.deepEqual(await routines.testRun(review.id, review.revision!), { runId: "manual-2" });
     // A user schedule is not held back by a running turn.
     const user = routines.get("user-schedule");
-    assert.deepEqual(await routines.testRun(user.id, user.revision!), { runId: "manual-1" });
+    assert.deepEqual(await routines.testRun(user.id, user.revision!), { runId: "manual-3" });
 
     store.put<Task>("tasks", { ...task, status: "completed", updatedAt: 2 });
-    await new Promise((resolve) => setTimeout(resolve, 2_300));
-    assert.equal(runs, 2, "The deferred run fires once the Bot is idle");
-    // Once the Bot is idle a manual run goes straight to the kernel.
-    const current = routines.get("builtin:daily-review:atlas");
-    assert.deepEqual(await routines.testRun(current.id, current.revision!), { runId: "manual-3" });
+    assert.equal(runs, 3, "No deferred retry is installed for isolated work");
   } finally {
     routines.detach();
     store.close();

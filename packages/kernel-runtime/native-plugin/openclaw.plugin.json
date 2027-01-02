@@ -24,6 +24,7 @@
       "livingbot_health_check",
       "widget_guidelines",
       "livingbot_scratchpad",
+      "livingbot_prompts",
       "call_user",
       "end_call",
       "show_figure",

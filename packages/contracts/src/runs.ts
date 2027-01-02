@@ -102,7 +102,7 @@ export const RunUsageSchema = z.object({
 export type RunUsage = z.infer<typeof RunUsageSchema>;
 
 /** Where a run came from, for the task board's one-line source label. */
-export const RUN_ORIGINS = ["manual", "routine", "idle_review", "delegation"] as const;
+export const RUN_ORIGINS = ["manual", "routine", "idle_review", "delegation", "background"] as const;
 export const RunOriginSchema = z.enum(RUN_ORIGINS);
 export type RunOrigin = z.infer<typeof RunOriginSchema>;
 

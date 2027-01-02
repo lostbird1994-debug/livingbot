@@ -1,5 +1,6 @@
 import type {
   AppBootstrap,
+  BackgroundTask,
   BotActivity,
   FeedbackReason,
   Group,
@@ -969,6 +970,8 @@ async function privateSessions(connection: Connection, botId: string): Promise<T
       .filter(
         (entry) =>
           entry.helperFor === undefined &&
+          entry.backgroundTaskFor === undefined &&
+          entry.routineFor === undefined &&
           entry.peerInboxFor === undefined &&
           entry.feedbackTicketFor === undefined &&
           entry.designReviewFor === undefined &&
@@ -2123,7 +2126,7 @@ async function bootstrap(
   // A task session is also private. Only the marked home thread can bypass server adoption.
   const homeThreads = new Map<string, string>();
   for (const chat of allSnapshot.conversations) {
-    if (chat.kind !== "private" || chat.helperFor || chat.peerInboxFor) continue;
+    if (chat.kind !== "private" || chat.helperFor || chat.backgroundTaskFor || chat.routineFor || chat.peerInboxFor) continue;
     const id = chat.botIds[0];
     if (id && (chat.main || !homeThreads.has(id))) homeThreads.set(id, chat.id);
   }
@@ -2519,6 +2522,8 @@ export async function localRpc(
             (conversation.spaceId ?? "local") === spaceId &&
             // A Bot's hidden background-task or peer-inbox conversation is not a sidebar session.
             conversation.helperFor === undefined &&
+            conversation.backgroundTaskFor === undefined &&
+            conversation.routineFor === undefined &&
             conversation.peerInboxFor === undefined &&
             conversation.feedbackTicketFor === undefined &&
             conversation.designReviewFor === undefined &&
@@ -2868,6 +2873,14 @@ export async function localRpc(
       connection,
       `/api/background-tasks?conversationId=${encodeURIComponent(body.conversationId ?? "")}`,
     );
+  }
+  if (path === "taskSessions.backgroundDetail") {
+    const taskId = String((input as { taskId?: string } | undefined)?.taskId ?? "");
+    const { task } = await request<{ task: BackgroundTask }>(connection,
+      `/api/background-tasks/${encodeURIComponent(taskId)}`);
+    return { task, snapshot: await threadSnapshot(connection, {
+      botId: task.botId, conversationId: task.executionConversationId,
+    }) };
   }
   if (path === "taskSessions.stopBackground") {
     const body = (input ?? {}) as { taskId?: string };

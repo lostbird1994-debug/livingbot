@@ -2575,6 +2575,18 @@ export function createWorkbenchApi(options: ApiOptions) {
         typeof input.conversationId === "string" && input.conversationId
           ? input.conversationId
           : current.id;
+      if (operation === "start") {
+        if (current.backgroundTaskFor) throw new HttpFailure(400, "A background task cannot start another top-level background task");
+        const task = await options.service.startBackgroundTask({
+          botId: bot.id,
+          originConversationId: current.id,
+          submissionId: `background:${runId}:${string(input.toolCallId, "toolCallId")}`,
+          title: string(input.title, "title").slice(0, 100),
+          message: string(input.message, "message"),
+        });
+        json(response, 201, { task: options.service.backgroundTaskView(task) });
+        return;
+      }
       if (operation === "list") {
         const tasks = options.service.backgroundTasks(bot.id, conversationId);
         json(response, 200, {
@@ -3338,6 +3350,15 @@ export function createWorkbenchApi(options: ApiOptions) {
         return;
       }
       const input = await body(request);
+      const originConversationId = string(input.conversationId, "conversationId");
+      const executionConversationId = typeof input.executionConversationId === "string" ? input.executionConversationId : undefined;
+      if (executionConversationId) {
+        const execution = store.get<Conversation>("conversations", executionConversationId);
+        const origin = store.get<Conversation>("conversations", originConversationId);
+        if (!execution?.backgroundTaskFor || execution.backgroundTaskFor.originConversationId !== originConversationId ||
+          !origin?.botIds.includes(string(input.botId, "botId")) || !execution.botIds.includes(string(input.botId, "botId")))
+          throw new HttpFailure(400, "Invalid background execution session");
+      }
       json(
         response,
         201,
@@ -3345,6 +3366,7 @@ export function createWorkbenchApi(options: ApiOptions) {
           id: string(input.id, "id"),
           botId: string(input.botId, "botId"),
           conversationId: string(input.conversationId, "conversationId"),
+          ...(typeof input.executionConversationId === "string" ? { executionConversationId: input.executionConversationId } : {}),
           name: string(input.name, "name"),
           message: string(input.message, "message"),
           schedule: routineSchedule(input.schedule),
@@ -4057,6 +4079,8 @@ export function createWorkbenchApi(options: ApiOptions) {
         .filter(
           (conversation) =>
             conversation.helperFor === undefined &&
+            conversation.backgroundTaskFor === undefined &&
+            conversation.routineFor === undefined &&
             conversation.peerInboxFor === undefined &&
             conversation.feedbackTicketFor === undefined &&
             conversation.upvoteFor === undefined &&
@@ -5150,6 +5174,13 @@ export function createWorkbenchApi(options: ApiOptions) {
       response.end(bytes);
       return;
     }
+    const backgroundTaskDetail = /^\/api\/background-tasks\/([^/]+)$/.exec(url.pathname);
+    if (method === "GET" && backgroundTaskDetail) {
+      const task = store.get<Task>("tasks", decodeURIComponent(backgroundTaskDetail[1]));
+      if (!task?.backgroundTask) throw new HttpFailure(404, "Unknown background task");
+      json(response, 200, { task: options.service.backgroundTaskView(task) });
+      return;
+    }
     if (method === "GET" && url.pathname === "/api/background-tasks") {
       // Background helpers of one conversation: the Bot's sub-agent child tasks, live and
       // settled. The list is read-only; stopping calls the ordinary task cancel endpoint.
@@ -5174,7 +5205,7 @@ export function createWorkbenchApi(options: ApiOptions) {
           bots: store.list<Bot>("bots", -1),
           conversations: store.list<Conversation>("conversations", -1).filter((chat) =>
             !chat.feedbackTicketFor && !chat.upvoteFor && !chat.designReviewFor &&
-            !chat.helperFor && !chat.peerInboxFor),
+            !chat.helperFor && !chat.backgroundTaskFor && !chat.routineFor && !chat.peerInboxFor),
           tasks: store.activeTasks(),
           interactions: [],
           readState: store.list("readState", -1),
@@ -5546,6 +5577,8 @@ export function createWorkbenchApi(options: ApiOptions) {
         conversation.upvoteFor !== undefined ||
         conversation.designReviewFor !== undefined ||
         conversation.helperFor !== undefined ||
+        conversation.backgroundTaskFor !== undefined ||
+        conversation.routineFor !== undefined ||
         conversation.peerInboxFor !== undefined;
       const visible = conversations.filter((conversation) => !hidden(conversation));
       // The home private conversation of each Bot: the row previews it and starts its chat there.
@@ -5678,6 +5711,8 @@ export function createWorkbenchApi(options: ApiOptions) {
               conversation.upvoteFor === undefined &&
               conversation.designReviewFor === undefined &&
               conversation.helperFor === undefined &&
+              conversation.backgroundTaskFor === undefined &&
+              conversation.routineFor === undefined &&
               conversation.peerInboxFor === undefined,
           );
           return {
@@ -6366,6 +6401,18 @@ export function createWorkbenchApi(options: ApiOptions) {
     const privateConversation = /^\/api\/bots\/([^/]+)\/private-conversation$/.exec(url.pathname);
     if (method === "POST" && privateConversation) {
       json(response, 200, store.privateConversation(privateConversation[1]));
+      return;
+    }
+    const backgroundSession = /^\/api\/conversations\/([^/]+)\/background-session$/.exec(url.pathname);
+    if (method === "POST" && backgroundSession) {
+      const origin = store.get<Conversation>("conversations", decodeURIComponent(backgroundSession[1]));
+      if (origin?.kind !== "private" || origin.botIds.length !== 1) throw new HttpFailure(400, "Select a Bot conversation");
+      const input = await body(request);
+      const title = typeof input.title === "string" ? input.title.slice(0, 100) : "后台任务";
+      const id = `background-${randomUUID()}`;
+      const execution = store.createConversation("private", origin.botIds, title, id);
+      store.put("conversations", { ...execution, backgroundTaskFor: { originConversationId: origin.id, submissionId: id } });
+      json(response, 201, { id: execution.id });
       return;
     }
     const memory =

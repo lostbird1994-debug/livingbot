@@ -77,6 +77,8 @@ type SubmissionInput = {
   hiddenInput?: boolean;
   voicePlayback?: SubmissionRecord["voicePlayback"];
   reportConversationId?: string;
+  backgroundTask?: Task["backgroundTask"];
+  title?: string;
   parentTaskId?: string;
   fileBatchId?: string;
   attachmentIds?: string[];
@@ -303,6 +305,28 @@ export class WorkbenchService {
   }
 
   /** The conversation's waiting messages and whether a Stop paused their delivery. */
+  /** Starts a first-class task in its own hidden private session and reports into its origin. */
+  async startBackgroundTask(input: {
+    botId: string; originConversationId: string; submissionId: string; title: string; message: string;
+  }): Promise<Task> {
+    if (this.kernel.maintenance) throw new Error("Kernel memory maintenance is in progress");
+    const origin = this.store.get<Conversation>("conversations", input.originConversationId);
+    if (!origin || !origin.botIds.includes(input.botId)) throw new Error("Bot is not in the originating conversation");
+    const prior = this.store.get<SubmissionRecord>("submissions", input.submissionId);
+    if (prior) {
+      const task = this.task(prior.taskId);
+      if (task.backgroundTask?.originConversationId !== origin.id || task.botId !== input.botId) throw new Error("Background task identity conflicts with existing work");
+      return task;
+    }
+    const executionId = `background-${createHash("sha256").update(`${input.botId}:${origin.id}:${input.submissionId}`).digest("hex").slice(0, 32)}`;
+    const execution = this.store.createConversation("private", [input.botId], input.title.trim().slice(0, 100) || "后台任务", executionId);
+    if (execution.backgroundTaskFor && (execution.backgroundTaskFor.originConversationId !== origin.id || execution.backgroundTaskFor.submissionId !== input.submissionId)) throw new Error("Background execution identity conflicts with existing conversation");
+    if (!execution.backgroundTaskFor) this.store.put("conversations", { ...execution, backgroundTaskFor: { originConversationId: origin.id, submissionId: input.submissionId } });
+    return this.submit({ submissionId: input.submissionId, conversationId: execution.id, botId: input.botId,
+      message: input.message, title: input.title, reportConversationId: origin.id,
+      backgroundTask: { originConversationId: origin.id, source: "bot" } });
+  }
+
   queueState(conversationId: string): QueueState {
     return { items: this.store.queueFor(conversationId), paused: this.store.queuePaused(conversationId) };
   }
@@ -1793,26 +1817,24 @@ export class WorkbenchService {
    * the ones that still own work or can be stopped.
    */
   backgroundTaskView(task: Task): {
-    taskId: string; title: string; executor: string; sessionKey: string; parentTaskId?: string;
-    conversationId: string; status: Task["status"]; active: boolean; stopRequestedAt?: number;
+    taskId: string; botId: string; title: string; executor: string; sessionKey: string; parentTaskId?: string;
+    conversationId: string; executionConversationId: string; status: Task["status"]; active: boolean; stopRequestedAt?: number;
     createdAt: number; updatedAt: number; error?: string;
   } {
-    return {
-      taskId: task.id, title: task.title, executor: task.delegation?.executor ?? "",
-      sessionKey: task.delegation?.sessionKey ?? "", ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
-      conversationId: task.reportConversationId, status: task.status,
-      active: backgroundStatuses.has(task.status), ...(task.stopRequestedAt !== undefined ? { stopRequestedAt: task.stopRequestedAt } : {}),
-      createdAt: task.createdAt, updatedAt: task.updatedAt, ...(task.error ? { error: task.error } : {}),
-    };
+    const run = this.store.find<Run>("runs", "taskId", task.id)[0];
+    return { taskId: task.id, botId: task.botId, title: task.title,
+      executor: task.delegation?.executor ?? (task.backgroundTask ? "livingbot" : ""),
+      sessionKey: run?.sessionKey ?? task.delegation?.sessionKey ?? "",
+      ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
+      conversationId: task.reportConversationId, executionConversationId: task.conversationId,
+      status: task.status, active: backgroundStatuses.has(task.status),
+      ...(task.stopRequestedAt !== undefined ? { stopRequestedAt: task.stopRequestedAt } : {}),
+      createdAt: task.createdAt, updatedAt: task.updatedAt, ...(task.error ? { error: task.error } : {}) };
   }
 
-  /** The native helpers spawned from a Bot's current or given conversation, newest first. */
+  /** First-class background work only; delegated helpers remain children of their parent task. */
   backgroundTasks(botId: string, conversationId?: string): Task[] {
-    return this.store.delegatedTasks()
-      .filter((task) => task.botId === botId &&
-        (conversationId === undefined || task.reportConversationId === conversationId ||
-          task.conversationId === conversationId))
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+    return this.store.backgroundTasks(botId, conversationId);
   }
 
   async cancel(taskId: string): Promise<Task> {

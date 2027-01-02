@@ -1118,3 +1118,30 @@ test("reconcile replays a pending submission beyond the stored list page", async
     assert.equal(f.store.get<SubmissionRecord>("submissions", f.input.submissionId)?.state, "accepted");
   } finally { f.service.detach(); f.store.close(); }
 });
+
+
+test("background tasks run in a hidden independent session and deliver their final reply to the origin", async () => {
+  const f = fixture();
+  try {
+    const task = await f.service.startBackgroundTask({ botId: f.bot.id, originConversationId: f.conversation.id,
+      submissionId: "background-request-1", title: "独立检查", message: "检查这份材料并报告问题" });
+    assert.notEqual(task.conversationId, f.conversation.id);
+    assert.equal(task.reportConversationId, f.conversation.id);
+    assert.deepEqual(task.backgroundTask, { originConversationId: f.conversation.id, source: "bot" });
+    assert.equal(f.store.get<any>("conversations", task.conversationId)?.backgroundTaskFor?.originConversationId, f.conversation.id);
+    assert.deepEqual(f.service.backgroundTasks(f.bot.id, f.conversation.id).map((row) => row.id), [task.id]);
+    const run = f.store.find<Run>("runs", "taskId", task.id)[0]!;
+    assert.notEqual(run.sessionKey, f.store.engineSessionKey(f.conversation.id, f.bot.id));
+    f.kernel.observe({ type: "frame", generation: 1, frame: {
+      event: "chat", payload: { runId: run.id, sessionKey: run.sessionKey, state: "final", message: { content: "检查完成：发现两项问题。" } },
+    } });
+    assert.equal(f.store.messages(task.conversationId).some((message) => message.role === "assistant"), true);
+    assert.equal(f.store.messages(f.conversation.id).some((message) => message.id === `report:${task.id}` && message.role === "assistant"), true);
+    assert.equal(f.service.backgroundTaskView(task).executionConversationId, task.conversationId);
+    // Retrying a start with the same accepted identity cannot create a second execution.
+    const retried = await f.service.startBackgroundTask({ botId: f.bot.id, originConversationId: f.conversation.id,
+      submissionId: "background-request-1", title: "独立检查", message: "检查这份材料并报告问题" });
+    assert.equal(retried.id, task.id);
+    assert.equal(f.store.list<Task>("tasks", -1).filter((row) => row.backgroundTask?.originConversationId === f.conversation.id).length, 1);
+  } finally { f.service.detach(); f.store.close(); }
+});

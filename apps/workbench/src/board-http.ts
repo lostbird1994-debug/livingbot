@@ -71,6 +71,8 @@ type BoardTarget = {
 /** Hidden private conversations never expose a board. */
 const HIDDEN_PRIVATE_FLAGS = [
   "helperFor",
+  "backgroundTaskFor",
+  "routineFor",
   "peerInboxFor",
   "feedbackTicketFor",
   "designReviewFor",

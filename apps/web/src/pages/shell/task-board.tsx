@@ -66,7 +66,7 @@ type BulkSnapshot = { ids: string[]; title: string; at: number };
 
 type RoutineCadence = "daily" | "weekly" | "monthly" | "interval" | "once" | "idle" | "other";
 type RoutineSourceFilter = "system" | "user";
-type RunKindFilter = "routine" | "private" | "group" | "idle" | "delegation";
+type RunKindFilter = "routine" | "private" | "group" | "idle" | "delegation" | "background";
 
 const ROUTINE_CADENCE_ORDER: RoutineCadence[] = [
   "daily",
@@ -100,13 +100,14 @@ const ROUTINE_SOURCE_LABELS: Record<RoutineSourceFilter, string> = {
   system: "系统内置",
   user: "用户创建",
 };
-const RUN_KIND_ORDER: RunKindFilter[] = ["routine", "private", "group", "idle", "delegation"];
+const RUN_KIND_ORDER: RunKindFilter[] = ["routine", "background", "private", "group", "idle", "delegation"];
 const RUN_KIND_LABELS: Record<RunKindFilter, string> = {
   routine: "定时任务",
   private: "私聊",
   group: "群聊",
   idle: "空闲复盘",
   delegation: "其他 Bot",
+  background: "后台任务",
 };
 
 /** Which broad cadence a routine's schedule falls into, for the toolbar filter. */
@@ -136,6 +137,7 @@ function runKind(run: RunActivityRow): RunKindFilter {
   if (run.origin === "routine") return "routine";
   if (run.origin === "idle_review") return "idle";
   if (run.origin === "delegation") return "delegation";
+  if (run.origin === "background") return "background";
   return run.groupName ? "group" : "private";
 }
 
@@ -1152,6 +1154,8 @@ function originLabel(run: RunActivityRow): string {
       return "来自「空闲复盘」";
     case "delegation":
       return "来自其他 Bot";
+    case "background":
+      return "来自后台任务";
     default:
       return run.groupName ? `来自群聊「${run.groupName}」` : "来自私聊";
   }

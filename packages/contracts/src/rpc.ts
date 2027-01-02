@@ -559,6 +559,9 @@ export const appContract = {
     stopBackground: oc
       .input(z.object({ taskId: Id }))
       .output(z.object({ ok: z.literal(true) })),
+    backgroundDetail: oc
+      .input(z.object({ taskId: Id }))
+      .output(z.object({ task: BackgroundTaskSchema, snapshot: ThreadSnapshotSchema })),
     activeRuns: oc.input(botId).output(
       z.array(
         z.object({
